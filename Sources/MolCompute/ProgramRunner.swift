@@ -1,9 +1,17 @@
 import Foundation
 
 public enum ProgramLocator {
-    /// `~/Library/Application Support/VibeView/`: where the installer puts helper programs such as xtb.
+    /// `~/Library/Application Support/VibeView/` (macOS) or `$XDG_DATA_HOME/VibeView` (Linux, default
+    /// `~/.local/share/VibeView`): where the installer puts helper programs such as xtb.
     public static var managedDirectory: URL {
+        #if os(Linux)
+        if let xdg = ProcessInfo.processInfo.environment["XDG_DATA_HOME"], xdg.hasPrefix("/") {
+            return URL(fileURLWithPath: xdg).appendingPathComponent("VibeView")
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/VibeView")
+        #else
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/VibeView")
+        #endif
     }
 
     public static func searchDirectories(for name: String = "") -> [String] {
@@ -11,14 +19,32 @@ public enum ProgramLocator {
         let home = NSHomeDirectory()
         var dirs: [String] = (ProcessInfo.processInfo.environment["PATH"] ?? "")
             .split(separator: ":").map(String.init)
-        for root in ["miniconda3", "miniforge3", "anaconda3", "mambaforge", "micromamba"] {
-            let envs = "\(home)/\(root)/envs"
+        #if os(Linux)
+        let condaRoots = ["\(home)/miniconda3", "\(home)/miniforge3", "\(home)/anaconda3", "\(home)/mambaforge",
+                          "\(home)/micromamba", "\(home)/.conda", "\(home)/.local/share/mamba",
+                          "/opt/conda", "/opt/miniconda3", "/opt/miniforge3", "/opt/anaconda3"]
+        #else
+        let condaRoots = ["miniconda3", "miniforge3", "anaconda3", "mambaforge", "micromamba"].map { "\(home)/\($0)" }
+        #endif
+        for root in condaRoots {
+            let envs = "\(root)/envs"
             if let subs = try? fm.contentsOfDirectory(atPath: envs) {
                 dirs += subs.sorted().map { "\(envs)/\($0)/bin" }
             }
-            dirs.append("\(home)/\(root)/bin")
+            dirs.append("\(root)/bin")
         }
+        #if os(Linux)
+        dirs += ["\(home)/.local/bin", "\(home)/bin", "/usr/local/bin", "/usr/bin", "/opt/xtb/bin", "/opt/orca",
+                 "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"]
+        // Program directories under /opt (e.g. /opt/xtb-6.7.1/bin, /opt/orca_6_0_1).
+        if let subs = try? fm.contentsOfDirectory(atPath: "/opt") {
+            for sub in subs.sorted() where !name.isEmpty ? sub.lowercased().hasPrefix(name.lowercased()) : true {
+                dirs += ["/opt/\(sub)/bin", "/opt/\(sub)"]
+            }
+        }
+        #else
         dirs += ["/opt/homebrew/bin", "/usr/local/bin"]
+        #endif
         // Programs VibeView installed itself (scripts/install.sh puts xtb here when none was found).
         dirs.append(ProgramLocator.managedDirectory.appendingPathComponent("xtb/bin").path)
         var seen = Set<String>()
@@ -188,11 +214,37 @@ enum ProcessTree {
     }
 
     static func children(of pid: pid_t) -> [pid_t] {
+        #if os(Linux)
+        // /proc/<pid>/task/<tid>/children lists the children of each thread (CONFIG_PROC_CHILDREN, standard on
+        // Ubuntu). Fall back to scanning /proc/*/stat for the parent pid when it is unavailable.
+        let fm = FileManager.default
+        var result: [pid_t] = []
+        var haveChildrenFiles = false
+        if let tids = try? fm.contentsOfDirectory(atPath: "/proc/\(pid)/task") {
+            for tid in tids {
+                guard let s = try? String(contentsOfFile: "/proc/\(pid)/task/\(tid)/children", encoding: .utf8) else { continue }
+                haveChildrenFiles = true
+                result += s.split(whereSeparator: { $0 == " " || $0 == "\n" }).compactMap { pid_t($0) }
+            }
+        }
+        if haveChildrenFiles { return result.filter { $0 > 0 } }
+        guard let entries = try? fm.contentsOfDirectory(atPath: "/proc") else { return [] }
+        for e in entries {
+            guard let child = pid_t(e),
+                  let stat = try? String(contentsOfFile: "/proc/\(e)/stat", encoding: .utf8),
+                  let close = stat.lastIndex(of: ")") else { continue }
+            // Fields after "comm)": state ppid ...
+            let fields = stat[stat.index(after: close)...].split(separator: " ")
+            if fields.count > 1, pid_t(fields[1]) == pid { result.append(child) }
+        }
+        return result
+        #else
         var buf = [pid_t](repeating: 0, count: 256)
         let bytes = buf.withUnsafeMutableBytes { proc_listchildpids(pid, $0.baseAddress, Int32($0.count)) }
         guard bytes > 0 else { return [] }
         // proc_listchildpids returns the number of pids on recent systems and bytes on older ones.
         let n = min(Int(bytes) > buf.count ? Int(bytes) / MemoryLayout<pid_t>.size : Int(bytes), buf.count)
         return Array(buf.prefix(n)).filter { $0 > 0 }
+        #endif
     }
 }

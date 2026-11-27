@@ -67,14 +67,14 @@ extension Checks {
         },
         Check("compute.pubchem.errors") {
             var t = Date()
-            let c1 = PubChemClient(timeout: 3, session: URLSession(configuration: .ephemeral),
+            let c1 = PubChemClient(timeout: 3, session: checkSession(.ephemeral),
                                    baseURL: URL(string: "http://127.0.0.1:9/rest/pug")!)
             let e1 = errA { _ = try await c1.fetch(name: "caffeine") }
             print("    refused: \(String(describing: e1)) in \(secs(t))")
             try expect((e1 as? ComputeError) == .offline, "got \(String(describing: e1))")
             try expect(Date().timeIntervalSince(t) < 3)
             t = Date()
-            let c2 = PubChemClient(timeout: 0.5, session: URLSession(configuration: .ephemeral),
+            let c2 = PubChemClient(timeout: 0.5, session: checkSession(.ephemeral),
                                    baseURL: URL(string: "http://10.255.255.1/rest/pug")!)
             let e2 = errA { _ = try await c2.fetch(name: "caffeine") }
             print("    non-routable: \(String(describing: e2)) in \(secs(t))")
@@ -86,7 +86,7 @@ extension Checks {
             let cfg = URLSessionConfiguration.ephemeral
             cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
             cfg.urlCache = nil
-            let client = PubChemClient(timeout: 15, session: URLSession(configuration: cfg))
+            let client = PubChemClient(timeout: 15, session: checkSession(cfg))
             do {
                 var t = Date()
                 let c = try runA { try await client.fetch(name: "caffeine") }
@@ -104,3 +104,16 @@ extension Checks {
         },
     ]
 }
+
+/// A URLSession for one check. On Linux the session is kept alive for the whole run: deallocating a used
+/// URLSession crashes swift-corelibs-foundation ("_MultiHandle deallocated with non-zero retain count").
+private func checkSession(_ cfg: URLSessionConfiguration) -> URLSession {
+    let s = URLSession(configuration: cfg)
+    #if os(Linux)
+    liveCheckSessions.append(s)
+    #endif
+    return s
+}
+#if os(Linux)
+nonisolated(unsafe) private var liveCheckSessions: [URLSession] = []
+#endif
