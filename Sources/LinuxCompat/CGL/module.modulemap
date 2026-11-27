@@ -1,0 +1,6 @@
+module CGL [system] {
+    header "cgl_shim.h"
+    link "OpenGL"
+    link "EGL"
+    export *
+}
