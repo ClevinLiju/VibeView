@@ -1,6 +1,5 @@
 import Foundation
 import simd
-import SceneKit
 import MolCore
 
 // Owned by Lead 3. Shared sizing/color helpers used by every layer builder and by picking.
@@ -84,19 +83,6 @@ public enum ElementPalette {
         return r > 0 ? r : 0.75
     }
     public static func symbol(_ z: Int) -> String { Elements.element(z).symbol }
-}
-
-// MARK: - SceneKit conversion helpers (internal, shared by all builders)
-
-extension SCNVector3 {
-    init(_ v: Vec3) { self.init(CGFloat(v.x), CGFloat(v.y), CGFloat(v.z)) }
-    init(_ v: SIMD3<Float>) { self.init(CGFloat(v.x), CGFloat(v.y), CGFloat(v.z)) }
-    var vec3: Vec3 { Vec3(Double(x), Double(y), Double(z)) }
-}
-
-extension RGBA {
-    public var nsColor: NSColor { NSColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
-    public var cgColor: CGColor { nsColor.cgColor }
 }
 
 /// Node-name scheme used across layers (pick by name is a fallback; picking is analytic).

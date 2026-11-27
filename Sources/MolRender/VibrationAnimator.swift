@@ -2,15 +2,6 @@ import SceneKit
 import Foundation
 import MolCore
 
-public enum VibrationMath {
-    /// base + amplitude * sin(phase) * displacement. Returns `base` unchanged on a count mismatch.
-    public static func displaced(base: [Vec3], mode: NormalMode, amplitude: Double, phase: Double) -> [Vec3] {
-        guard base.count == mode.displacements.count else { return base }
-        let f = amplitude * sin(phase)
-        return zip(base, mode.displacements).map { $0 + f * $1 }
-    }
-}
-
 /// Plays a normal mode.
 ///
 /// GPU path (default, `useGPU = true`): `play` builds one vibrating mesh (see `GPUVibration`) and hides
