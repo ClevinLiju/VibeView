@@ -1,0 +1,347 @@
+import Foundation
+import MolCore
+import MolIO
+import MolRender
+import MolAnalysis
+
+// Linux port of VibeViewApp/Core/EditorModel.swift. Same state and undo semantics; SwiftUI's @Published is replaced
+// by explicit change notifications (`observe`), which the GTK views use to refresh themselves.
+
+public enum EditorTool: String, CaseIterable, Identifiable, Sendable {
+    case rotate, select, move, build, bond, measure
+    public var id: String { rawValue }
+    public var title: String {
+        switch self { case .rotate: "Orbit"; case .select: "Pick"; case .move: "Shift"; case .build: "Sketch"; case .bond: "Link"; case .measure: "Gauge" }
+    }
+    /// Freedesktop/Adwaita icon names.
+    public var icon: String {
+        switch self {
+        case .rotate: "object-rotate-right-symbolic"; case .select: "edit-select-all-symbolic"; case .move: "view-fullscreen-symbolic"
+        case .build: "document-edit-symbolic"; case .bond: "insert-link-symbolic"; case .measure: "view-continuous-symbolic"
+        }
+    }
+    var shortcutDigit: Int { (EditorTool.allCases.firstIndex(of: self) ?? 0) + 1 }
+}
+
+public enum MeasureMode: String, CaseIterable, Identifiable, Sendable {
+    case distance, angle, dihedral
+    public var id: String { rawValue }
+    public var atomCount: Int { switch self { case .distance: 2; case .angle: 3; case .dihedral: 4 } }
+    public var title: String { switch self { case .distance: "Distance"; case .angle: "Angle"; case .dihedral: "Dihedral" } }
+}
+
+public enum BuildPayload: Equatable, Sendable {
+    case element(Int)
+    case fragment(String)
+    case group(String)
+}
+
+/// What changed in an editor (views refresh the parts that depend on it).
+enum EditorChange: Hashable {
+    case molecule, result, selection, tool, payload, measure, monitors, bondPick, frame, vibration, orbital, status, busy
+    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo
+}
+
+/// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
+@MainActor
+public final class EditorModel {
+    var molecule: Molecule { didSet { emit(.molecule) } }
+    var result: CalculationResult? { didSet { emit(.result) } }
+    var selection: Set<Int> = [] { didSet { if selection != oldValue { emit(.selection) } } }
+    var selectedBond: Bond? = nil { didSet { if selectedBond != oldValue { emit(.selection) } } }
+    var tool: EditorTool = .rotate { didSet { if tool != oldValue { emit(.tool) } } }
+    var payload: BuildPayload = .element(6) { didSet { if payload != oldValue { emit(.payload) } } }
+    var measurePicks: [Int] = [] { didSet { if measurePicks != oldValue { emit(.measure) } } }
+    var measureMode: MeasureMode = .distance { didSet { if measureMode != oldValue { emit(.measure) } } }
+    var monitors: [Monitor] = [] { didSet { if monitors != oldValue { emit(.monitors) } } }
+    var bondPick: Int? = nil { didSet { if bondPick != oldValue { emit(.bondPick) } } }
+    var bondOrder: BondOrder = .single { didSet { if bondOrder != oldValue { emit(.bondPick) } } }
+    var frameIndex: Int? = nil { didSet { if frameIndex != oldValue { emit(.frame) } } }
+    var activeModeIndex: Int? = nil { didSet { if activeModeIndex != oldValue { emit(.vibration) } } }
+    var vibrationAmplitude: Double = 0.5 { didSet { if vibrationAmplitude != oldValue { emit(.vibration) } } }
+    var activeOrbitalIndex: Int? = nil { didSet { if activeOrbitalIndex != oldValue { emit(.orbital) } } }
+    var orbitalIsovalue: Double = 0.03 { didSet { if orbitalIsovalue != oldValue { emit(.orbital) } } }
+    var orbitalStatus: String = "" { didSet { if orbitalStatus != oldValue { emit(.status) } } }
+    var orbitalLook: OrbitalLook = .load() { didSet { if orbitalLook != oldValue { orbitalLook.save(); emit(.orbital) } } }
+    var showDisplacementArrows: Bool = false { didSet { if showDisplacementArrows != oldValue { emit(.vibration) } } }
+    var isPlayingFrames: Bool = false { didSet { if isPlayingFrames != oldValue { emit(.frame) } } }
+    var statusMessage: String = "" { didSet { if statusMessage != oldValue { emit(.status) } } }
+    var fileURL: URL? = nil { didSet { if fileURL != oldValue { emit(.fileURL) } } }
+    var renderOptions: RenderOptions = EditorModel.defaultRenderOptions() { didSet { if renderOptions != oldValue { emit(.renderOptions) } } }
+    var wavefunction: Wavefunction? = nil { didSet { emit(.wavefunction) } }
+    var busyMessage: String? = nil { didSet { if busyMessage != oldValue { emit(.busy) } } }
+    var showCommandPalette = false { didSet { if showCommandPalette != oldValue { emit(.panels) } } }
+    var showCalcSetup = false { didSet { if showCalcSetup { showCalcSetup = false; actions?.showCalcSetup() } } }
+    var showPubChem = false { didSet { if showPubChem { showPubChem = false; actions?.showNameLookup() } } }
+    var showXTBSettings = false { didSet { if showXTBSettings { showXTBSettings = false; actions?.showXTBSettings() } } }
+    var showNameLookup = false { didSet { if showNameLookup { showNameLookup = false; actions?.showNameLookup() } } }
+    var showConsole = false { didSet { if showConsole != oldValue { emit(.panels) } } }
+    var showFromZMatrix = false { didSet { if showFromZMatrix { showFromZMatrix = false; actions?.showFromZMatrix() } } }
+    var companions: [CompanionFile] = [] { didSet { emit(.companions) } }
+    var showInspector = true { didSet { if showInspector != oldValue { emit(.panels) } } }
+    var showLibrary = true { didSet { if showLibrary != oldValue { emit(.panels) } } }
+    var showResults = true { didSet { if showResults != oldValue { emit(.panels) } } }
+    var resultsTab: ResultsTab = .trajectory { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
+
+    /// The 3-D view of this window.
+    private(set) lazy var viewport: ViewportSync = ViewportSync(editor: self)
+    /// Window-level actions the model can trigger (sheets, dialogs). Set by the window.
+    weak var actions: EditorWindowActions?
+
+    public var onCommit: ((Molecule) -> Void)?
+
+    private var undoStack: [(String, Molecule)] = []
+    private var redoStack: [(String, Molecule)] = []
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+    var undoActionName: String? { undoStack.last?.0 }
+    var redoActionName: String? { redoStack.last?.0 }
+    /// True after an edit since the last save.
+    private(set) var isEdited = false
+
+    public init(molecule: Molecule = Molecule(), result: CalculationResult? = nil, wavefunction: Wavefunction? = nil) {
+        self.molecule = molecule
+        self.result = result
+        self.wavefunction = wavefunction
+        EditorRegistry.all.append(WeakEditor(editor: self))
+    }
+
+    // MARK: Change notifications
+
+    private var observers: [(id: Int, keys: Set<EditorChange>?, f: (EditorChange) -> Void)] = []
+    private var nextObserver = 0
+
+    /// Calls `f` after each change in `keys` (nil = every change). Returns a token for `removeObserver`.
+    @discardableResult
+    func observe(_ keys: Set<EditorChange>? = nil, _ f: @escaping (EditorChange) -> Void) -> Int {
+        nextObserver += 1
+        observers.append((nextObserver, keys, f))
+        return nextObserver
+    }
+    func removeObserver(_ id: Int) { observers.removeAll { $0.id == id } }
+
+    private func emit(_ c: EditorChange) {
+        for o in observers where o.keys == nil || o.keys!.contains(c) { o.f(c) }
+    }
+
+    static func defaultRenderOptions() -> RenderOptions {
+        var o = RenderOptions()
+        let d = UserDefaults.standard
+        if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s) { o.style = st }
+        if let m = d.string(forKey: ViewKeys.material), let mt = MaterialPreset(rawValue: m) { o.material = mt }
+        o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? true
+        o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
+        o.theme = AppTheme.prefersDark ? .dark : .light
+        return o
+    }
+
+    public var displayedMolecule: Molecule {
+        if let f = frameIndex, let steps = result?.steps, steps.indices.contains(f) { return steps[f] }
+        return molecule
+    }
+
+    /// Apply an undoable edit. All mutations of `molecule` should go through here.
+    public func apply(_ actionName: String, _ change: (inout Molecule) -> Void) {
+        var m = molecule
+        change(&m)
+        guard m != molecule else { return }
+        undoStack.append((actionName, molecule))
+        trimUndo()
+        redoStack.removeAll()
+        molecule = m
+        selection = selection.filter { $0 < m.atoms.count }
+        measurePicks = measurePicks.filter { $0 < m.atoms.count }
+        pruneMonitors(m)
+        frameIndex = nil
+        isEdited = true
+        onCommit?(m)
+        emit(.undo)
+    }
+
+    private func pruneMonitors(_ m: Molecule) {
+        if bondPick.map({ $0 >= m.atoms.count }) == true { bondPick = nil }
+        let kept = monitors.filter { $0.atoms.allSatisfy { $0 < m.atoms.count } }
+        if kept != monitors { monitors = kept }
+    }
+
+    public func replaceMolecule(_ m: Molecule, actionName: String) { apply(actionName) { $0 = m } }
+
+    static let undoLimit = 200
+    static let undoByteBudget = 256 << 20
+    static let undoMinimumSteps = 20
+    static func snapshotBytes(_ m: Molecule) -> Int {
+        m.atoms.count * MemoryLayout<Atom>.stride + m.bonds.count * MemoryLayout<Bond>.stride
+    }
+    private func trimUndo() {
+        if undoStack.count > Self.undoLimit { undoStack.removeFirst(undoStack.count - Self.undoLimit) }
+        var total = undoStack.reduce(0) { $0 + Self.snapshotBytes($1.1) }
+        while total > Self.undoByteBudget && undoStack.count > Self.undoMinimumSteps {
+            total -= Self.snapshotBytes(undoStack.removeFirst().1)
+        }
+    }
+
+    public func undo() {
+        guard let (name, prev) = undoStack.popLast() else { return }
+        redoStack.append((name, molecule))
+        molecule = prev
+        selection = selection.filter { $0 < prev.atoms.count }
+        measurePicks = []
+        pruneMonitors(prev)
+        isEdited = true
+        onCommit?(prev)
+        emit(.undo)
+    }
+
+    public func redo() {
+        guard let (name, next) = redoStack.popLast() else { return }
+        undoStack.append((name, molecule))
+        molecule = next
+        selection = selection.filter { $0 < next.atoms.count }
+        measurePicks = []
+        pruneMonitors(next)
+        isEdited = true
+        onCommit?(next)
+        emit(.undo)
+    }
+
+    func markSaved() { isEdited = false; emit(.undo) }
+}
+
+/// Window-level presentation hooks (implemented by the GTK window).
+@MainActor protocol EditorWindowActions: AnyObject {
+    func showCalcSetup()
+    func showNameLookup()
+    func showXTBSettings()
+    func showFromZMatrix()
+    func showJobQueue()
+}
+
+enum ViewKeys {
+    static let style = "vibeview.view.style"
+    static let material = "vibeview.view.material"
+    static let ambientOcclusion = "vibeview.view.ambientOcclusion"
+    static let depthCue = "vibeview.view.depthCue"
+}
+
+struct WeakEditor { weak var editor: EditorModel? }
+@MainActor enum EditorRegistry { static var all: [WeakEditor] = []; static var live: [EditorModel] { all.compactMap(\.editor) } }
+
+public typealias Monitor = MolRender.Measurement
+
+/// Developer switches from `VIBEVIEW_<NAME>` environment variables.
+enum AppEnv {
+    static func value(_ name: String) -> String? {
+        guard let v = ProcessInfo.processInfo.environment["VIBEVIEW_" + name], !v.isEmpty else { return nil }
+        return v
+    }
+    static func isSet(_ name: String) -> Bool { value(name) != nil }
+}
+
+enum AppInfo {
+    static let name = "VibeView"
+    static let applicationID = "io.github.clevinliju.VibeView"
+    /// From the bundled VERSION file (copied from the repository root at build time).
+    static var version: String {
+        let candidates = [Bundle.module.url(forResource: "VERSION", withExtension: nil, subdirectory: "Resources"),
+                          Bundle.module.bundleURL.appendingPathComponent("Resources/VERSION")]
+        for case let u? in candidates {
+            if let s = try? String(contentsOf: u, encoding: .utf8) { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return "dev"
+    }
+}
+
+/// Lightweight timing log (VIBEVIEW_PERF=1), as on macOS.
+@MainActor enum PerfProbe {
+    static let enabled = AppEnv.isSet("PERF")
+    static func log(_ s: String, at: Date = Date()) {
+        guard enabled else { return }
+        FileHandle.standardError.write(Data("[perf] \(s)\n".utf8))
+    }
+}
+
+func debugLog(_ s: String) {
+    if AppEnv.isSet("DEBUG_IO") { FileHandle.standardError.write(Data((s + "\n").utf8)) }
+}
+
+/// Element display data for the app shell.
+enum ElementInfo {
+    static func symbol(_ z: Int) -> String { Elements.symbol(z) }
+    static func name(_ z: Int) -> String { Elements.element(z).name }
+    static func rgb(_ z: Int) -> (r: Double, g: Double, b: Double) {
+        let c = Elements.element(z).color
+        return (c.x, c.y, c.z)
+    }
+    static func gridPosition(_ z: Int) -> (row: Int, col: Int)? {
+        switch z {
+        case 1: return (0, 0)
+        case 2: return (0, 17)
+        case 3...4: return (1, z - 3)
+        case 5...10: return (1, z - 5 + 12)
+        case 11...12: return (2, z - 11)
+        case 13...18: return (2, z - 13 + 12)
+        case 19...36: return (3, z - 19)
+        case 37...54: return (4, z - 37)
+        case 55...56: return (5, z - 55)
+        case 57...70: return (8, z - 57 + 2)
+        case 71...86: return (5, z - 71 + 2)
+        case 87...88: return (6, z - 87)
+        case 89...102: return (9, z - 89 + 2)
+        case 103...118: return (6, z - 103 + 2)
+        default: return nil
+        }
+    }
+}
+
+func hillFormula(_ m: Molecule) -> String { m.atoms.isEmpty ? "—" : m.formula }
+
+/// How orbital surfaces are drawn (persisted app-wide), as on macOS.
+public struct OrbitalLook: Codable, Equatable, Sendable {
+    public var occupied: OrbitalColorScheme = .occupied
+    public var virtual: OrbitalColorScheme = .virtual
+    public var mode: SurfaceDisplayMode = .transparent
+    public var quality: OrbitalGridQuality = .normal
+
+    static let key = "vibeview.orbital.look"
+    public static func load() -> OrbitalLook {
+        guard let d = UserDefaults.standard.data(forKey: key), let l = try? JSONDecoder().decode(OrbitalLook.self, from: d) else { return OrbitalLook() }
+        return l
+    }
+    func save() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) } }
+    func scheme(occupied o: Bool) -> OrbitalColorScheme { o ? occupied : virtual }
+    static let modes: [SurfaceDisplayMode] = [.solid, .transparent, .wireframe, .points]
+}
+
+extension SurfaceDisplayMode {
+    var title: String {
+        switch self { case .solid: "Solid"; case .transparent: "Transparent"; case .wireframe, .mesh: "Wireframe"; case .points: "Points" }
+    }
+}
+
+extension OrbitalGridQuality {
+    var title: String { switch self { case .draft: "Draft"; case .normal: "Normal"; case .high: "High"; case .ultra: "Ultra" } }
+}
+
+extension RenderStyle {
+    var title: String {
+        switch self { case .ballAndStick: "Ball and Stick"; case .tube: "Tubes"; case .wireframe: "Wireframe"; case .spaceFilling: "Space Filling"; case .cartoon: "Cartoon" }
+    }
+    var shortcut: String {
+        switch self { case .ballAndStick: "1"; case .tube: "2"; case .wireframe: "3"; case .spaceFilling: "4"; case .cartoon: "5" }
+    }
+}
+
+extension LabelMode {
+    static let menuCases: [LabelMode] = [.none, .element, .index, .elementIndex, .charge]
+    var title: String {
+        switch self {
+        case .none: "None"; case .element: "Element"; case .index: "Atom Number"; case .elementIndex: "Element + Number"
+        case .charge: "Partial Charge"; case .custom: "Custom"
+        }
+    }
+}
+
+/// System dark-mode preference (GTK / GNOME color scheme).
+enum AppTheme {
+    nonisolated(unsafe) static var prefersDark = false
+}

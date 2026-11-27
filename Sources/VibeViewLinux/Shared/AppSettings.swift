@@ -1,0 +1,1 @@
+../../VibeViewApp/Core/AppSettings.swift

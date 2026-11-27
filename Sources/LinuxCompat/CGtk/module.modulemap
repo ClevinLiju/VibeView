@@ -1,0 +1,5 @@
+module CGtk [system] {
+    header "cgtk_shim.h"
+    link "gtk-4"
+    export *
+}
