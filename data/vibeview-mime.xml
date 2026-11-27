@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shared MIME info for the structure and output formats VibeView opens.
+     Most chemical/* types are also defined by the "chemical-mime-data" package; the entries below only add
+     globs and descriptions, so installing both is harmless. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="chemical/x-xyz">
+    <comment>XYZ molecular structure</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.xyz"/>
+  </mime-type>
+  <mime-type type="chemical/x-pdb">
+    <comment>Protein Data Bank structure</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.pdb"/>
+    <glob pattern="*.ent"/>
+  </mime-type>
+  <mime-type type="chemical/x-mdl-molfile">
+    <comment>MDL Molfile</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.mol"/>
+  </mime-type>
+  <mime-type type="chemical/x-mdl-sdfile">
+    <comment>MDL structure-data file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.sdf"/>
+    <glob pattern="*.sd"/>
+  </mime-type>
+  <mime-type type="chemical/x-cml">
+    <comment>Chemical Markup Language</comment>
+    <sub-class-of type="application/xml"/>
+    <glob pattern="*.cml"/>
+    <root-XML namespaceURI="http://www.xml-cml.org/schema" localName="cml"/>
+  </mime-type>
+  <mime-type type="chemical/x-gaussian-input">
+    <comment>Gaussian input</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.gjf"/>
+    <glob pattern="*.com"/>
+  </mime-type>
+  <mime-type type="chemical/x-gaussian-log">
+    <comment>Gaussian or ORCA output</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.log"/>
+    <glob pattern="*.out"/>
+    <magic priority="60">
+      <match type="string" value="Entering Gaussian System" offset="0:2000"/>
+      <match type="string" value="Gaussian, Inc." offset="0:4000"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-orca-output">
+    <comment>ORCA output</comment>
+    <sub-class-of type="text/plain"/>
+    <magic priority="60">
+      <match type="string" value="* O   R   C   A *" offset="0:4000"/>
+    </magic>
+  </mime-type>
+  <mime-type type="chemical/x-gaussian-checkpoint">
+    <comment>Gaussian formatted checkpoint</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.fchk"/>
+    <glob pattern="*.fch"/>
+  </mime-type>
+  <mime-type type="chemical/x-gaussian-cube">
+    <comment>Gaussian cube volume</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.cube"/>
+    <glob pattern="*.cub"/>
+  </mime-type>
+  <mime-type type="chemical/x-molden">
+    <comment>Molden file</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.molden"/>
+    <glob pattern="*.molden.input"/>
+  </mime-type>
+  <mime-type type="application/x-orca-hessian">
+    <comment>ORCA Hessian</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.hess"/>
+  </mime-type>
+  <mime-type type="application/x-vibeview-session">
+    <comment>VibeView session</comment>
+    <glob pattern="*.vibeview"/>
+    <icon name="io.github.clevinliju.VibeView"/>
+  </mime-type>
+</mime-info>

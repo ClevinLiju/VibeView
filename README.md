@@ -4,7 +4,7 @@
 
 <h1 align="center">VibeView</h1>
 
-VibeView is a native macOS molecular builder and viewer for computational chemistry: sketch a structure, set up a calculation, and look at the results (orbitals, vibrations, spectra) in one app.
+VibeView is a native macOS (and Linux) molecular builder and viewer for computational chemistry: sketch a structure, set up a calculation, and look at the results (orbitals, vibrations, spectra) in one app.
 
 Licensed under the MIT License (see `LICENSE`).
 
@@ -127,6 +127,16 @@ swift run vibeview-check    # self-checks
 scripts/make-app.sh         # dist/VibeView.app
 scripts/make-dmg.sh         # dist/VibeView-<version>.dmg
 ```
+
+## Linux
+
+VibeView also runs natively on Linux (GTK 4 + OpenGL) with the same scientific core. Build and install it with:
+
+```sh
+scripts/linux-build.sh && scripts/linux-install.sh
+```
+
+See [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md) for the required packages, the Swift toolchain and the differences from macOS.
 
 ## Optional external programs
 

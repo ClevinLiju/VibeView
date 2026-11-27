@@ -67,3 +67,32 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/*.dmg --generate-notes
           fi
+
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y libgtk-4-dev libepoxy-dev libopenblas-dev libcurl4-openssl-dev \
+            libgl-dev libegl-dev libegl-mesa0 libgl1-mesa-dri ffmpeg
+      - name: Build
+        run: swift build --build-system native
+      - name: Self-checks (offscreen rendering through Mesa's surfaceless EGL)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: swift run --build-system native vibeview-check
+      - name: Release package
+        run: scripts/linux-build.sh
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          apt-get install -y gh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # The macOS job creates the release; wait briefly for it, then add the tarball.
+          for i in $(seq 1 30); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz --clobber || gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --generate-notes
