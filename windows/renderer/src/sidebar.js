@@ -15,8 +15,50 @@ export function buildSidebar(app) {
   const groupTitle = h('span', {}, 'Groups');
   const groupChips = h('div.grp-chips');
   const groupSection = h('div.section', {}, h('h3', {}, groupTitle), groupChips);
+  // Elements drop-down: a button showing the current element; its menu holds the common tiles and "Periodic table…".
+  const ddSwatch = h('span.el-dd-swatch');
+  const ddName = h('span.el-dd-name');
+  const ddBtn = h('button.el-dd-btn', {
+    type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'el-dd-menu', title: 'Choose the element to place',
+    onclick: () => (ddMenu.hidden ? openMenu() : closeMenu()),
+    onkeydown: (ev) => { if (ev.key === 'ArrowDown' && ddMenu.hidden) { ev.preventDefault(); openMenu(true); } },
+  }, ddSwatch, ddName, h('span.grow'), h('span.el-dd-chev', { 'aria-hidden': 'true' }));
+  const ddMenu = h('div.el-dd-menu', { id: 'el-dd-menu', role: 'menu', 'aria-label': 'Elements', hidden: true }, tiles,
+    h('button.el-dd-periodic', { type: 'button', role: 'menuitem', title: 'Periodic table (Ctrl+T)', onclick: () => { closeMenu(); app.command('build.periodic'); } }, 'Periodic table…'));
+  const ddWrap = h('div.el-dd', {}, ddBtn, ddMenu);
+  const onDocDown = (ev) => { if (!ddWrap.contains(ev.target)) closeMenu(); };
+  const onDocKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMenu(true); } };
+  function openMenu(focusFirst = false) {
+    if (!ddMenu.hidden) return;
+    ddMenu.hidden = false;
+    ddBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('mousedown', onDocDown, true);
+    document.addEventListener('keydown', onDocKey, true);
+    if (focusFirst) (ddMenu.querySelector('.tile.on') || ddMenu.querySelector('.tile'))?.focus();
+  }
+  function closeMenu(refocus = false) {
+    if (ddMenu.hidden) return;
+    ddMenu.hidden = true;
+    ddBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', onDocDown, true);
+    document.removeEventListener('keydown', onDocKey, true);
+    if (refocus) ddBtn.focus();
+  }
+  // Label: the current element (atom or group); for a fragment, the last element picked, dimmed.
+  let lastZ = 6;
+  const renderLabel = () => {
+    const p = app.payload;
+    const isEl = p.kind === 'element' || p.kind === 'group';
+    if (isEl && p.z) lastZ = p.z;
+    const e = element(lastZ);
+    ddSwatch.textContent = e.symbol;
+    Object.assign(ddSwatch.style, { background: cssColor(lastZ), color: textOn(lastZ) });
+    ddName.textContent = p.kind === 'group' ? `${e.name} · ${p.label || p.name}` : e.name;
+    ddBtn.classList.toggle('dim', !isEl);
+    ddBtn.title = isEl ? `Element: ${e.name} (${lastZ}). Click to choose another` : `Placing a fragment (${p.name || p.id}). Click to choose an element`;
+  };
   root.append(
-    h('div.section', {}, h('h3', {}, 'Elements', h('span.grow'), h('button.link', { onclick: () => app.command('build.periodic'), title: 'Periodic table (Ctrl+T)' }, 'Periodic table…')), tiles),
+    h('div.section.el-dd-section', {}, h('h3', {}, 'Element'), ddWrap),
     groupSection,
     h('div.section', {}, h('h3', {}, 'Recently used'), recentTiles),
     h('div.section', {}, h('h3', {}, 'Fragments'), search, frags),
@@ -27,7 +69,7 @@ export function buildSidebar(app) {
     style: { background: cssColor(z), color: textOn(z) },
     onclick: () => app.setPayload({ kind: 'element', z }),
   }, h('small', {}, z), element(z).symbol);
-  for (const z of COMMON) tiles.append(tile(z));
+  for (const z of COMMON) { const t = tile(z); t.setAttribute('role', 'menuitem'); t.addEventListener('click', () => closeMenu(true)); tiles.append(t); }
   const renderRecent = () => { clear(recentTiles); for (const z of app.settings.recentElements.slice(0, 8)) recentTiles.append(tile(z)); mark(); };
   const mark = () => {
     const p = app.payload;
@@ -78,9 +120,9 @@ export function buildSidebar(app) {
     for (const p of list.slice(0, 8)) recent.append(h('button', { title: p, onclick: () => app.openPath(p) }, p.split(/[\\/]/).pop()));
   };
   app.on('fragments', () => { renderFragments(); groupZ = null; renderGroups(); });
-  app.on('payload', () => { renderRecent(); renderGroups(); mark(); });
+  app.on('payload', () => { renderRecent(); renderGroups(); mark(); renderLabel(); });
   app.on('docs', renderRecentFiles);
-  renderRecent(); renderFragments(); renderRecentFiles(); renderGroups();
+  renderRecent(); renderFragments(); renderRecentFiles(); renderGroups(); renderLabel();
 }
 
 // ---------- element groups (engine `build.groups`, MolBuild GroupLibrary) ----------
@@ -266,12 +308,19 @@ export function openPeriodicTable(app) {
 /**
  * Smoke test (VIBEVIEW_SMOKE_BUILD): steps separated by ';' go through the same Place-tool path as clicks.
  * `<groupId>` places it in empty space, `<groupId>@H` clicks the last hydrogen, `<groupId>@<n>` clicks atom n,
- * `periodic:<Symbol>` opens the periodic-table popover with that element picked (left open for the screenshot).
+ * `periodic:<Symbol>` opens the periodic-table popover with that element picked (left open for the screenshot),
+ * `elements:open` opens the sidebar's Elements drop-down.
  */
 export async function smokeBuild(app, spec, log) {
   let ok = true;
   for (const step of spec.split(';').map((s) => s.trim()).filter(Boolean)) {
     try {
+      if (step === 'elements:open') {   // opens the sidebar's Elements drop-down (left open for the screenshot)
+        const b = document.querySelector('.el-dd-btn');
+        if (b?.getAttribute('aria-expanded') !== 'true') b?.click();
+        log(`build: elements drop-down ${b?.getAttribute('aria-expanded') === 'true' ? 'open' : 'NOT open'}`);
+        continue;
+      }
       if (step.startsWith('periodic:')) {
         const sym = step.slice(9).toLowerCase();
         const e = ELEMENTS.find((x) => x.symbol.toLowerCase() === sym);

@@ -11,11 +11,12 @@ import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
-// light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white.
-const srgbHex = (r, g, b) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+// light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
+// truncated to 8 bits (dark measured as #1E2126 in a Mac screenshot), so the hex values are floored.
+const srgbHex = (r, g, b) => (Math.floor(r * 255) << 16) | (Math.floor(g * 255) << 8) | Math.floor(b * 255);
 export const THEMES = {
-  light: { bg: srgbHex(0.93, 0.94, 0.96), fg: '#1a1a1f' },
-  dark: { bg: srgbHex(0.12, 0.13, 0.15), fg: '#f2f2f2' },
+  light: { bg: srgbHex(0.93, 0.94, 0.96), fg: '#1a1a1f' }, // #EDEFF4
+  dark: { bg: srgbHex(0.12, 0.13, 0.15), fg: '#f2f2f2' }, // #1E2126
   black: { bg: 0x000000, fg: '#f2f2f2' },
   white: { bg: 0xffffff, fg: '#1a1a1f' },
 };
@@ -72,6 +73,7 @@ export const DEFAULT_OPTIONS = {
   theme: 'auto', background: null,
   material: 'glossy', // matte | glossy | satin | metallic | flat
   ambientOcclusion: true, projection: 'perspective', showAxes: true,
+  showScaleBar: false, scaleBarUnit: 'Å', // live-view overlay (bottom right), like the axes; unit: Å | nm | pm | bohr
   dihedralPlanes: false, // measure-overlay.js: show the two planes of dihedral monitors (per-monitor override m.planes)
 };
 
@@ -83,6 +85,23 @@ const MATERIALS = {
   ceramic: { roughness: 0.42, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.03 },
   metallic: { roughness: 0.3, metalness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.1 },
 };
+// Scale bar units: Å per unit (bohr = CODATA 2018 a0).
+export const SCALE_BAR_UNITS = { 'Å': 1, nm: 10, pm: 0.01, bohr: 0.529177210903 };
+/** macOS ScaleBarMath.niceLength: the 1, 2 or 5 × 10^k length (in the unit) closest in log scale to targetPx pixels. */
+export function scaleBarNiceLength(unitsPerPx, targetPx = 90) {
+  if (!(unitsPerPx > 0) || !Number.isFinite(unitsPerPx)) return { value: 1, px: 0 };
+  const want = unitsPerPx * targetPx, e = Math.floor(Math.log10(want));
+  let best = 1, err = Infinity;
+  for (const k of [e - 1, e, e + 1]) for (const m of [1, 2, 5]) {
+    const v = m * 10 ** k, d = Math.abs(Math.log(v / want));
+    if (d < err) { best = v; err = d; }
+  }
+  return { value: best, px: best / unitsPerPx };
+}
+/** "5 Å", "0.5 nm", "500 pm", "10 bohr". */
+export function scaleBarLabel(v, unit) {
+  return `${v >= 1 ? Math.round(v) : Number(v.toPrecision(1))} ${unit}`;
+}
 // SceneKit light intensity (lumen-like, 1000 = unit) → three.js physically based intensity (π = unit radiance).
 const SCN = (x) => (x / 1000) * Math.PI;
 
@@ -1374,6 +1393,7 @@ export class Viewport {
     }
     if (mol) this.measureOverlay.draw2D(ctx); // distance lines, angle/dihedral arcs and values
     if (this.options.showAxes) this.drawAxes(ctx, 44, h - 44, 26);
+    if (this.options.showScaleBar) this.drawScaleBar(ctx, w, h, fg);
     if (this.boxRect) {
       const r = this.boxRect;
       ctx.strokeStyle = '#2f7cf6'; ctx.fillStyle = 'rgba(47,124,246,0.12)'; ctx.lineWidth = 1;
@@ -1392,6 +1412,26 @@ export class Viewport {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + a.v.x * len, cy - a.v.y * len); ctx.stroke();
       ctx.fillText(a.n, cx + a.v.x * (len + 9), cy - a.v.y * (len + 9));
     }
+  }
+
+  /** Å per overlay (CSS) pixel at the camera target depth; the orthographic frustum matches the perspective one there. */
+  worldPerPixelAtTarget() {
+    const halfH = this.distance * Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    return (2 * halfH) / this.height;
+  }
+
+  /** macOS refreshAnnotations scale bar: a 1/2/5×10^n length of the chosen unit, ~90 px, bottom right. */
+  drawScaleBar(ctx, w, h, fg) {
+    const unit = SCALE_BAR_UNITS[this.options.scaleBarUnit] ? this.options.scaleBarUnit : 'Å';
+    const { value, px } = scaleBarNiceLength(this.worldPerPixelAtTarget() / SCALE_BAR_UNITS[unit], 90);
+    if (!(px > 4 && px < w)) return;
+    const x0 = w - 24 - px, y0 = h - 22;
+    ctx.strokeStyle = fg; ctx.fillStyle = fg; ctx.lineWidth = 1.5; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 - 4); ctx.lineTo(x0, y0); ctx.lineTo(x0 + px, y0); ctx.lineTo(x0 + px, y0 - 4);
+    ctx.stroke();
+    ctx.font = '10.5px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(scaleBarLabel(value, unit), x0 + px / 2, y0 - 6);
   }
 
   // ---------- export ----------
@@ -1423,12 +1463,13 @@ export class Viewport {
     if (!transparent) { ctx.fillStyle = '#' + this.backgroundColor().getHexString(THREE.SRGBColorSpace); ctx.fillRect(0, 0, width, height); }
     ctx.drawImage(this.renderer.domElement, 0, 0);
     const lay = document.createElement('canvas'); lay.width = width; lay.height = height;
-    const showAxes = this.options.showAxes; this.options.showAxes = false;
+    // Axes and scale bar are live-view overlays only (as on macOS): not drawn into exported images.
+    const { showAxes, showScaleBar } = this.options; this.options.showAxes = false; this.options.showScaleBar = false;
     const s = Math.max(1, Math.min(width / prev.w, height / prev.h));
     // Draw overlay in a logical coordinate system of the export size divided by s, scaled by s.
     this.width = width / s; this.height = height / s;
     this.drawOverlay(lay.getContext('2d'), width / s, height / s, s);
-    this.options.showAxes = showAxes;
+    this.options.showAxes = showAxes; this.options.showScaleBar = showScaleBar;
     ctx.drawImage(lay, 0, 0);
     // restore
     this.scene.background = prev.bg;

@@ -232,7 +232,7 @@ function main() {
       show: !cli.smoke,
       skipTaskbar: !!cli.smoke,
       title: 'VibeView',
-      backgroundColor: '#eef0f4',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171a' : '#dfe2e7',
       icon: path.join(APP_ROOT, 'build', 'icon.ico'),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),

@@ -41,6 +41,8 @@ export function buildInspector(app) {
   const theme = segmented([{ value: 'auto', label: 'Auto', title: 'Follow the interface theme' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'black', label: 'Black' }, { value: 'white', label: 'White' }], o().theme, (v) => set({ theme: v, background: null }));
   const bg = h('input', { type: 'color', value: '#eef0f4', title: 'Custom background', oninput: () => set({ background: bg.value }) });
   const uiTheme = segmented([{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], app.settings.uiTheme, (v) => { app.settings.uiTheme = v; app.applyUITheme(); app.saveSettingsSoon(); });
+  const scaleUnit = select([{ value: 'Å', label: 'Å' }, { value: 'nm', label: 'nm' }, { value: 'pm', label: 'pm' }, { value: 'bohr', label: 'bohr' }], o().scaleBarUnit || 'Å', (v) => set({ scaleBarUnit: v }));
+  scaleUnit.title = 'Scale bar unit'; scaleUnit.style.width = 'auto';
   const proj = segmented([{ value: 'perspective', label: 'Perspective' }, { value: 'orthographic', label: 'Orthographic' }], o().projection, (v) => set({ projection: v }));
 
   const molInfo = h('div.kv');
@@ -71,7 +73,8 @@ export function buildInspector(app) {
     h('div.section', {}, h('h3', {}, 'Scene'), theme,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Custom background'), bg),
       proj,
-      h('div', { style: { marginTop: '6px' } }, check('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)'), check('Axes', 'showAxes')),
+      h('div', { style: { marginTop: '6px' } }, check('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)'), check('Axes', 'showAxes'),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' }, title: 'Length bar at the bottom right of the view (at the depth of the rotation centre)' }, check('Scale bar', 'showScaleBar'), scaleUnit)),
       h('div.field', { style: { marginTop: '6px' } }, h('span.field-label', {}, 'Interface'), uiTheme)),
     h('div.section', {}, h('h3', {}, 'Molecule'), molInfo,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Charge'), chargeIn, h('label', {}, 'Mult.'), multIn),
@@ -92,6 +95,7 @@ export function buildInspector(app) {
     aromatic.value = o().aromaticStyle || 'kekule'; aromaticRow.hidden = !o().showBondOrders;
     labels.value = o().labelMode; colors.value = o().colorScheme; material.value = o().material;
     theme.setValue(o().theme); proj.setValue(o().projection);
+    scaleUnit.value = o().scaleBarUnit || 'Å'; scaleUnit.disabled = !o().showScaleBar; scaleUnit.style.opacity = o().showScaleBar ? '' : '0.5';
   };
   const refreshMol = () => {
     const d = app.active; clear(molInfo);
