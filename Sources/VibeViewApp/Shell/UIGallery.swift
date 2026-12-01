@@ -35,6 +35,11 @@ enum UIGallery {
         console.input = "st"; console.complete()
         entries.append(("console", CGSize(width: 900, height: 420), AnyView(ConsoleView(console: console))))
         for p in providers { entries += p(editor) }
+        // Network: RCSB search with entry images (skipped with VIBEVIEW_GALLERY_OFFLINE=1).
+        if !AppEnv.isSet("GALLERY_OFFLINE") {
+            entries.append(("lookup-pdb", CGSize(width: 720, height: 560),
+                            AnyView(NameLookupSheet(editor: editor, initialQuery: "hemoglobin", initialSource: .pdb))))
+        }
         var pending = entries
         func next() {
             guard !pending.isEmpty else { return }
@@ -57,7 +62,8 @@ enum UIGallery {
         w.orderFront(nil)
         hold.append(w)
         // Give SwiftUI (and any async work such as thumbnails) a moment to lay out.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        let wait = e.name.hasPrefix("lookup") ? 9.0 : 1.2   // network searches need longer
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             host.layoutSubtreeIfNeeded()
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)

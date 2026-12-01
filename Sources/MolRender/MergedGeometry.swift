@@ -170,7 +170,7 @@ enum MergedGeometry {
             let slice = idx[start..<end]
             let normals = source(count: slice.count * V, .normal) { out in
                 tplNormals.withUnsafeBufferPointer { t in
-                    for j in 0..<slice.count { UnsafeMutableBufferPointer(rebasing: out[(j * t.count)..<((j + 1) * t.count)]).initialize(from: t) }
+                    for j in 0..<slice.count { _ = UnsafeMutableBufferPointer(rebasing: out[(j * t.count)..<((j + 1) * t.count)]).initialize(from: t) }
                 }
             }
             let colorOf = slice.map { i in i < colors.count ? colors[i] : ElementPalette.color(molecule.atoms[i].atomicNumber) }

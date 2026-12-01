@@ -96,6 +96,7 @@ public final class EditorModel: ObservableObject {
     public var onCommit: ((Molecule) -> Void)?
 
     private var undoStack: [(String, Molecule)] = []
+    private var lastApply = Date.distantPast
     private var redoStack: [(String, Molecule)] = []
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
@@ -117,6 +118,13 @@ public final class EditorModel: ObservableObject {
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? false
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
         o.theme = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+        // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
+        if var h = d.string(forKey: AppSettings.backgroundColorKey)?.trimmingCharacters(in: .whitespaces), !h.isEmpty {
+            if h.hasPrefix("#") { h.removeFirst() }
+            if h.count == 6, let v = UInt32(h, radix: 16) {
+                o.backgroundColor = RGBA(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+            }
+        }
         return o
     }
 
@@ -127,11 +135,18 @@ public final class EditorModel: ObservableObject {
     }
 
     /// Apply an undoable edit. All mutations of `molecule` should go through here.
-    public func apply(_ actionName: String, _ change: (inout Molecule) -> Void) {
+    public func apply(_ actionName: String, _ change: (inout Molecule) -> Void) { apply(actionName, coalesce: false, change) }
+
+    /// `coalesce`: a repeat of the previous action within a second replaces it instead of adding an undo step
+    /// (continuous controls such as the colour wheel).
+    func apply(_ actionName: String, coalesce: Bool, _ change: (inout Molecule) -> Void) {
         var m = molecule
         change(&m)
         guard m != molecule else { return }
-        undoStack.append((actionName, molecule))
+        let now = Date()
+        let merge = coalesce && undoStack.last?.0 == actionName && now.timeIntervalSince(lastApply) < 1
+        lastApply = now
+        if !merge { undoStack.append((actionName, molecule)) }
         trimUndo()
         redoStack.removeAll()
         molecule = m

@@ -74,6 +74,9 @@ final class NameLookupModel: ObservableObject {
 struct NameLookupSheet: View {
     @ObservedObject var editor: EditorModel
     @StateObject private var model = NameLookupModel()
+    /// Search to run when the sheet appears (screenshots and scripted demos).
+    var initialQuery: String? = nil
+    var initialSource: LookupSource? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var working = false
     @State private var error: String?
@@ -147,6 +150,10 @@ struct NameLookupSheet: View {
         }
         .padding(18)
         .frame(width: 720)
+        .onAppear {
+            if let src = initialSource { model.source = src }
+            if let q = initialQuery { model.query = q; model.search() }
+        }
     }
 
     private enum Use { case fragment, insert, newWindow, openPDB }

@@ -12,6 +12,9 @@ public struct Atom: Identifiable, Hashable, Sendable, Codable {
     public var position: Vec3          // Ångström, Cartesian
     public var charge: Double = 0      // partial charge (e.g. Mulliken), if known
     public var label: String? = nil    // e.g. Gaussian fragment / PDB atom name
+    /// Display colour chosen by the user (sRGB 0...1), overriding the element colour; nil = element colour.
+    /// Kept on the atom so it follows edits (deletions renumber atoms); not written to chemistry file formats.
+    public var customColor: SIMD3<Double>? = nil
 
     public init(id: Int, atomicNumber: Int, position: Vec3) {
         self.id = id

@@ -145,7 +145,7 @@ enum GalleryJobs {
         Task { @MainActor in
             var tries = 0
             while EditorRegistry.live.last == nil, tries < 100 { try? await Task.sleep(nanoseconds: 200_000_000); tries += 1 }
-            guard let editor = EditorRegistry.live.last else { say("FAIL no editor window"); return }
+            guard EditorRegistry.live.last != nil else { say("FAIL no editor window"); return }
             var water = Molecule(atoms: [Atom(id: 0, atomicNumber: 8, position: Vec3(0, 0, 0.117)),
                                          Atom(id: 1, atomicNumber: 1, position: Vec3(0, 0.757, -0.469)),
                                          Atom(id: 2, atomicNumber: 1, position: Vec3(0, -0.757, -0.469))])

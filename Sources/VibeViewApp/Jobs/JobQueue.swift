@@ -341,8 +341,8 @@ final class JobQueue: ObservableObject {
             return
         }
         let p = JobProcess(launch: launch(for: jobs[i], exe: exe), interval: pollInterval,
-                           onUpdate: { snap in Task { @MainActor [weak self] in self?.apply(snap, to: id) } },
-                           onExit: { outcome, snap in Task { @MainActor [weak self] in self?.finish(id, outcome, snap) } })
+                           onUpdate: { [weak self] snap in Task { @MainActor in self?.apply(snap, to: id) } },
+                           onExit: { [weak self] outcome, snap in Task { @MainActor in self?.finish(id, outcome, snap) } })
         do {
             try p.start()
             runner = p; runningID = id

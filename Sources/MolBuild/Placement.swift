@@ -192,7 +192,7 @@ public extension Builder {
     }
 
     /// Maximum valence used for build refusals (nil = no limit, e.g. metals).
-    public static func maximumValence(_ z: Int) -> Int? {
+    static func maximumValence(_ z: Int) -> Int? {
         let v = Editing.allowedValences(z)
         return v.max()
     }

@@ -28,7 +28,7 @@ private func prefsHex(_ c: NSColor) -> String {
 
 private struct GeneralPrefs: View {
     @AppStorage(AppSettings.renderStyleKey) private var style = "ballAndStick"
-    @AppStorage(AppSettings.backgroundColorKey) private var bgHex = "#1E1F24"
+    @AppStorage(AppSettings.backgroundColorKey) private var bgHex = ""
     @AppStorage(AppSettings.showLabelsKey) private var labels = false
 
     var body: some View {
@@ -39,11 +39,18 @@ private struct GeneralPrefs: View {
                 Text("Sticks").tag("sticks")
                 Text("Wireframe").tag("wireframe")
             }
-            ColorPicker("Background", selection: Binding(
-                get: { Color(nsColor: prefsColor(hex: bgHex)) },
-                set: { bgHex = prefsHex(NSColor($0)) }), supportsOpacity: false)
+            LabeledContent("Background for new windows") {
+                HStack {
+                    ColorPicker("", selection: Binding(
+                        get: { Color(nsColor: prefsColor(hex: bgHex.isEmpty ? "#1E2126" : bgHex)) },
+                        set: { bgHex = prefsHex(NSColor($0)) }), supportsOpacity: false).labelsHidden()
+                    Text(bgHex.isEmpty ? "follows light/dark" : bgHex).foregroundStyle(.secondary).font(.caption)
+                    if !bgHex.isEmpty { Button("Use Theme Colour") { bgHex = "" } }
+                }
+            }
+            Text("Each window can also have its own background: Inspector ▸ Display ▸ Background.")
+                .font(.caption).foregroundStyle(.secondary)
             Toggle("Show atom labels", isOn: $labels)
-            Button("Reset Background") { bgHex = "#1E1F24" }
         }
         .padding()
     }

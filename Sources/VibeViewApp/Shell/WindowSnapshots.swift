@@ -24,6 +24,17 @@ enum WindowSnapshots {
         if AppEnv.isSet("SELFTEST") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { SelfTest.run(dir: url) }
         } else {
+            if AppEnv.isSet("COLOR_DEMO") {
+                // Custom atom colours and a custom background, with one coloured atom selected (inspector row).
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                    guard let ed = EditorRegistry.live.last, ed.molecule.atoms.count > 2 else { return }
+                    let carbons = ed.atomsOfElement(6)
+                    ed.setAtomColor(carbons, SIMD3(1.0, 0.55, 0.10))
+                    if let o = ed.atomsOfElement(8).first { ed.setAtomColor([o], SIMD3(0.20, 0.45, 0.95)) }
+                    ed.renderOptions.backgroundColor = RGBA(0.93, 0.94, 0.97)
+                    if let c = carbons.min() { ed.selection = [c] }
+                }
+            }
             if AppEnv.isSet("MODIFY_DEMO") {
                 // Open the right-click Modify Angle (or, with MODIFY_DEMO=dihedral, Dihedral) panel and preview a change.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {

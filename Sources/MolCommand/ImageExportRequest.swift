@@ -85,7 +85,7 @@ public struct ImageExportRequest: Equatable, Sendable {
             case "4k": r.width = 3840; r.height = 2160
             case "publication", "pub": r.width = 4200; r.height = 3000; r.dpi = 600; r.look = r.look ?? "whitepaper"
             default:
-                guard positional.count < 2, let n = Int(w) else { throw CommandError("unknown export option '\(words[i])'") }
+                guard positional.count < 2, Int(w) != nil else { throw CommandError("unknown export option '\(words[i])'") }
                 positional.append(try pixels(w))
             }
             i += 1

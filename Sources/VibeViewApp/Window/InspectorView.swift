@@ -77,6 +77,7 @@ private struct AtomSection: View {
         LabeledContent("Hybridization", value: BuildOps.hybridization(m, atom: index))
         LabeledContent("Neighbours", value: "\(m.neighbors(of: index).count)")
         LabeledContent("Partial charge", value: String(format: "%+.4f", a.charge))
+        AtomColorRow(editor: editor, atoms: [index])
     }
 }
 
@@ -114,6 +115,7 @@ private struct MultiSection: View {
         LabeledContent("Centroid x", value: String(format: "%.4f", c.x))
         LabeledContent("Centroid y", value: String(format: "%.4f", c.y))
         LabeledContent("Centroid z", value: String(format: "%.4f", c.z))
+        AtomColorRow(editor: editor, atoms: editor.selection)
         Button("Delete Selection") { editor.deleteSelection() }
     }
 }
@@ -137,6 +139,7 @@ private struct DisplaySection: View {
     @ObservedObject var editor: EditorModel
     var body: some View {
         Text("Display").font(.headline)
+        BackgroundColorRow(editor: editor)
         Picker("Style", selection: Binding(get: { editor.renderOptions.style }, set: { editor.setStyle($0) })) {
             ForEach(RenderStyle.allCases, id: \.self) { s in Image(systemName: s.symbol).help(s.title).tag(s) }
         }
