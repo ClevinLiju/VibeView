@@ -206,6 +206,9 @@ enum SelfTest {
         await runProtein(call: call, check: check, err: err)
         await runMisc(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Misc.swift
         await runJobs(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Jobs.swift
+        await runCalcText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+CalcText.swift
+        await runNaming(call: call, check: check, err: err)     // SelfTest+Naming.swift
+        await runWavefunction(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Wavefunction.swift
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

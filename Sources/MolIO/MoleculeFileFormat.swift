@@ -6,6 +6,10 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case gaussianInput, gaussianOutput, formattedCheckpoint, cube, xyz, pdb, mol, sdf, cml
     // round 2 (Lead A): other programs. Their outputs usually end in .out/.log, so they are found by content.
     case orcaInput, orcaOutput, orcaHessian, qchemInput, qchemOutput, xtbOutput, molden
+    // AIM wavefunction files (.wfn AIMPAC, .wfx AIMAll): basis primitives + MO coefficients (AIMWavefunction.swift).
+    case aimWavefunction
+    // More program outputs (GamessUKOutput / DiracOutput / GamessOutput / NWChemOutput.swift), found by content.
+    case gamessUKOutput, diracOutput, gamessOutput, nwchemOutput
 
     public var fileExtensions: [String] {
         switch self {
@@ -25,6 +29,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .qchemOutput: return ["qcout"]
         case .xtbOutput: return ["xtbout"]
         case .molden: return ["molden", "mold"]
+        case .aimWavefunction: return ["wfn", "wfx"]
+        case .gamessUKOutput: return ["gukout"]
+        case .diracOutput: return ["diracout"]
+        case .gamessOutput: return ["gamout"]
+        case .nwchemOutput: return ["nwout"]
         }
     }
 
@@ -46,6 +55,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .qchemOutput: return "Q-Chem Output"
         case .xtbOutput: return "xtb Output"
         case .molden: return "Molden"
+        case .aimWavefunction: return "AIM Wavefunction (wfn/wfx)"
+        case .gamessUKOutput: return "GAMESS-UK Output"
+        case .diracOutput: return "DIRAC Output"
+        case .gamessOutput: return "GAMESS Output"
+        case .nwchemOutput: return "NWChem Output"
         }
     }
 
@@ -53,12 +67,15 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     public var canWrite: Bool {
         switch self {
         case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint: return false
+        case .aimWavefunction: return false
+        case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput: return false
         default: return true
         }
     }
 
     /// Output of a quantum-chemistry program (results, possibly several geometries).
-    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden].contains(self) }
+    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction,
+                                               .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput].contains(self) }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
     private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", ""]
@@ -110,6 +127,9 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         if head.contains("Welcome to Q-Chem") || head.contains("Q-Chem, Inc.") { return .qchemOutput }
         if head.contains("x T B") || head.contains("* xtb version") { return .xtbOutput }
         if head.range(of: "[Molden Format]", options: .caseInsensitive) != nil { return .molden }
+        if head.contains("<Number of Nuclei>") || head.contains("<Number of Primitives>") { return .aimWavefunction }
+        if lines.count > 2, lines.prefix(4).contains(where: { $0.hasPrefix("GAUSSIAN") && $0.contains("MOL ORBITALS") && $0.contains("PRIMITIVES") }) { return .aimWavefunction }
+        if let f = programOutput(head) ?? programOutput(String(contents.prefix(65536))) { return f }
         if head.contains("$orca_hessian_file") { return .orcaHessian }
         // fchk: title, "type method basis", then "Number of atoms   I   n"
         for k in 2..<max(2, min(5, lines.count)) where lines[k].hasPrefix("Number of atoms") {
@@ -172,6 +192,17 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                 if Int(t1[0]) == 0 { return .xyz }
             }
         }
+        return nil
+    }
+}
+
+extension MoleculeFileFormat {
+    /// GAMESS-UK, DIRAC, GAMESS (US) and NWChem banners (GAMESS-UK before GAMESS: its banner also says GAMESS).
+    static func programOutput(_ head: String) -> MoleculeFileFormat? {
+        if GamessUKOutput.looksLike(head) { return .gamessUKOutput }
+        if DiracOutput.looksLike(head) { return .diracOutput }
+        if NWChemOutput.looksLike(head) { return .nwchemOutput }
+        if GamessOutput.looksLike(head) { return .gamessOutput }
         return nil
     }
 }

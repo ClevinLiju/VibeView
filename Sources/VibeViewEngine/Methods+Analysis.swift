@@ -60,7 +60,7 @@ extension Engine {
         } else if let orbs = d.result?.orbitals, !orbs.isEmpty {
             diagram = OrbitalLevelDiagram(orbitals: orbs)
         } else {
-            throw RPCError.notFound("this document has no orbitals")
+            throw RPCError.notFound("this document has no orbitals. " + (WavefunctionDiagnostics.noSurfacesReason(d) ?? ""))
         }
         let cols: [JSON] = diagram.columns.map { c in
             obj(["spin": c.spin.rawValue, "homoLumoGapEV": c.homoLumoGapEV,
@@ -69,8 +69,28 @@ extension Engine {
                           "isHOMO": l.isHOMO, "isLUMO": l.isLUMO, "label": l.label, "degeneracy": l.degeneracy])
                  })])
         }
+        // Orbitals without coefficients (a log that prints only some of them, Gaussian pop=regular).
+        let missingA = d.wavefunction.map { WavefunctionDiagnostics.missingOrbitals($0.alpha) } ?? []
+        let missingB = d.wavefunction?.beta.map { WavefunctionDiagnostics.missingOrbitals($0) } ?? []
+        let canDraw = d.wavefunction != nil || d.volumes.contains { $0.name.hasPrefix("MO ") }
         return obj(["columns": JSON.array(cols), "homoLumoGapEV": diagram.homoLumoGapEV,
-                    "canDrawSurfaces": d.wavefunction != nil || d.volumes.contains { $0.name.hasPrefix("MO ") }])
+                    "canDrawSurfaces": canDraw,
+                    "noSurfacesReason": canDraw ? nil : WavefunctionDiagnostics.noSurfacesReason(d),
+                    "missingOrbitals": obj(["alpha": missingA, "beta": missingB]),
+                    "wavefunctionSource": d.wavefunction == nil ? nil : Engine.wavefunctionSource(d)])
+    }
+
+    /// Where the document's basis + MO coefficients came from ("fchk", "molden", "wfn", "log", ...).
+    static func wavefunctionSource(_ d: EngineDocument) -> String {
+        if let c = d.companions.first(where: { $0.role == .wavefunction && $0.used }) {
+            return "companion:" + c.url.lastPathComponent
+        }
+        switch d.format {
+        case .gaussianOutput?, .orcaOutput?: return "printed coefficients"
+        case .aimWavefunction?: return "aim"
+        case let f?: return f.rawValue
+        case nil: return "unknown"
+        }
     }
 
     static func quality(_ s: String?) throws -> OrbitalGridQuality {
@@ -99,7 +119,14 @@ extension Engine {
                 return obj(["meshes": JSON.array(meshes.map(JSONShapes.mesh)), "energy": info?.energy ?? 0,
                             "isOccupied": info?.occupied ?? false, "isHOMO": false, "isLUMO": false, "source": "cube"])
             }
-            throw RPCError.notFound("no wavefunction: open a .fchk or Molden file (or an orbital cube) to draw orbital surfaces")
+            throw RPCError.notFound("no wavefunction: " + (WavefunctionDiagnostics.noSurfacesReason(d)
+                ?? "open a .fchk, Molden or .wfn file (or an orbital cube) to draw orbital surfaces"))
+        }
+        if let wf = d.wavefunction {
+            let set = spinName == "beta" ? (wf.beta ?? wf.alpha) : wf.alpha
+            if orbital >= 0, orbital < set.orbitalCount, !set.orbital(orbital).contains(where: { $0 != 0 }) {
+                throw RPCError.notFound("the file does not print the coefficients of orbital \(orbital + 1) (Gaussian pop=regular prints only some orbitals); re-run with pop=full or open the .fchk")
+            }
         }
         let req = OrbitalSurfaceRequest(orbital: orbital, spin: spinName == "beta" ? .beta : .alpha, isovalue: iso,
                                         quality: quality, smoothing: smoothing,
@@ -115,7 +142,15 @@ extension Engine {
 
     func analysisDensitySurface(_ p: Params) async throws -> JSON {
         let d = try await store.get(try p.docId())
-        guard let wf = d.wavefunction else { throw RPCError.notFound("no wavefunction: open a .fchk or Molden file to draw densities") }
+        guard let wf = d.wavefunction else {
+            throw RPCError.notFound("no wavefunction: " + (WavefunctionDiagnostics.noSurfacesReason(d) ?? "open a .fchk, Molden or .wfn file to draw densities"))
+        }
+        let nOccA = min(wf.alphaElectrons, wf.alpha.orbitalCount), nOccB = min(wf.betaElectrons, (wf.beta ?? wf.alpha).orbitalCount)
+        let missingOcc = WavefunctionDiagnostics.missingOrbitals(wf.alpha).filter { $0 < nOccA }.count
+            + (wf.beta.map { WavefunctionDiagnostics.missingOrbitals($0).filter { $0 < nOccB }.count } ?? 0)
+        if missingOcc > 0 {
+            throw RPCError.notFound("the file does not print the coefficients of \(missingOcc) occupied orbital(s), so the density cannot be computed; re-run with pop=full or open the .fchk")
+        }
         let kind = p.optString("kind") ?? "total"
         guard kind == "total" || kind == "spin" else { throw RPCError.badRequest("kind must be total or spin") }
         let iso = abs(p.optDouble("isovalue") ?? (kind == "spin" ? 0.002 : 0.0004))

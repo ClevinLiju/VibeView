@@ -12,13 +12,13 @@ Licensed under the MIT License (see `LICENSE`).
 
 - **Sketching:** element tiles, a periodic table, and functional groups for each element, sorted by hybridization. A fragment library, and building a molecule from a Z-matrix.
 - **Editing:** link, gauge (distance, angle and dihedral monitors) and selection tools. All edits can be undone.
-- **Name lookup:** search by name, CAS number, SMILES or CID through PubChem.
-- **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem.
+- **Name lookup:** name → structure (search by name, CAS number, SMILES or CID) and structure → name (IUPAC name, common name, SMILES, InChIKey, CAS) through PubChem.
+- **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem, with or without a molecule in the viewer (paste a geometry or import a .txt, .xyz or input file).
   - Large lists of functionals and basis sets for each program.
   - An input preview you can edit; the edited text is what runs.
   - A live job log.
   - Gaussian checkpoints are turned into `.fchk` files with `formchk` automatically.
-- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, MOL, SDF and CML. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`…) load automatically.
+- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, MOL, SDF and CML. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full) and ORCA outputs.
 - **Display:**
   - Ball-and-stick, spacefill and Kekulé bonds.
   - Protein cartoon with helices and sheets.

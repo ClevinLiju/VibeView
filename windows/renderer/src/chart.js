@@ -145,66 +145,397 @@ export class XYChart {
   }
 }
 
-/** Orbital energy-level diagram. columns: analysis.orbitals columns. onPick(level, column). */
+/**
+ * Orbital energy-level diagram (analysis.orbitals columns). Energy axis in eV with ticks, degenerate levels side
+ * by side, occupied / virtual colours, electron arrows (α ↑, β ↓; both in a restricted column), HOMO/LUMO labels
+ * and the gap, a hover tooltip, the selected orbital highlighted and an overview strip of every level on the right.
+ * Wheel scrolls the energy window, Ctrl+wheel zooms around the pointer, dragging pans, double-click recentres on
+ * the HOMO–LUMO gap. onPick(level, column, orbitalIndex).
+ */
 export class LevelDiagram {
   constructor(canvas, onPick) {
-    this.canvas = canvas; this.onPick = onPick; this.columns = []; this.selected = null; this.hits = [];
-    this.window = null; // [eMin, eMax] in eV
-    canvas.addEventListener('click', (e) => { const hit = this.hitAt(e.offsetX, e.offsetY); if (hit) this.onPick(hit.level, hit.column); });
-    canvas.addEventListener('mousemove', (e) => { const hit = this.hitAt(e.offsetX, e.offsetY); canvas.title = hit ? `${hit.label}: ${hit.level.energyEV.toFixed(3)} eV (${hit.level.energy.toFixed(5)} Eh), occ ${hit.level.occupation}` : ''; this.hover = hit; this.draw(); });
-    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
+    this.canvas = canvas; this.onPick = onPick;
+    this.columns = []; this.selected = null; this.hover = null; this.hits = [];
+    this.window = null;  // displayed [eMin, eMax] in eV
+    this.target = null;  // window the animation moves towards
+    this.full = null;    // [eMin, eMax] of every level
+    this.mouse = null;
+    this._raf = 0;
+    const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    let drag = null; // {y0, w0, moved, mini}
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !this.window) return;
+      const p = pos(e), lay = this.layout();
+      canvas.setPointerCapture(e.pointerId);
+      const mini = p.x >= lay.miniX - 3;
+      drag = { y0: p.y, w0: [...this.window], moved: false, mini };
+      if (mini) this.centerAt(this.miniToE(p.y, lay), false);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const p = pos(e);
+      this.mouse = p;
+      if (drag) {
+        const lay = this.layout();
+        if (drag.mini) { this.centerAt(this.miniToE(p.y, lay), false); return; }
+        if (!drag.moved && Math.abs(p.y - drag.y0) < 4) return;
+        drag.moved = true; canvas.style.cursor = 'grabbing';
+        const de = ((p.y - drag.y0) / lay.ph) * (drag.w0[1] - drag.w0[0]);
+        this.setWindow([drag.w0[0] + de, drag.w0[1] + de], false);
+        return;
+      }
+      const hit = this.hitAt(p.x, p.y);
+      canvas.style.cursor = hit ? 'pointer' : p.x >= this.layout().miniX - 3 ? 'ns-resize' : 'grab';
+      this.hover = hit;
+      this.draw();
+    });
+    const end = (e) => {
+      if (!drag) return;
+      const d = drag; drag = null; canvas.style.cursor = '';
+      if (!d.moved && !d.mini && e.type === 'pointerup') {
+        const p = pos(e); const hit = this.hitAt(p.x, p.y);
+        if (hit) this.onPick(hit.level, hit.column, hit.orbital);
+      }
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('mouseleave', () => { this.mouse = null; this.hover = null; this.draw(); });
+    canvas.addEventListener('dblclick', () => this.resetView());
+    canvas.addEventListener('wheel', (e) => {
+      if (!this.window) return;
+      e.preventDefault();
+      const lay = this.layout();
+      const base = this.target || this.window;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * lay.ph : e.deltaY;
+      if (e.ctrlKey) {
+        const p = pos(e);
+        const f = Math.exp(Math.max(-0.5, Math.min(0.5, dy * 0.0015)));
+        const at = Math.max(base[0], Math.min(base[1], this.yToE(p.y, lay, base)));
+        this.setWindow([at - (at - base[0]) * f, at + (base[1] - at) * f], true);
+      } else {
+        const de = -(dy / lay.ph) * (base[1] - base[0]) * 0.45; // wheel down = lower energies
+        this.setWindow([base[0] + de, base[1] + de], true);
+      }
+    }, { passive: false });
     this.ro = new ResizeObserver(() => this.draw()); this.ro.observe(canvas);
+    // Theme switches change the CSS tokens the drawing reads.
+    this.mo = new MutationObserver(() => this.draw());
+    this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ui-theme', 'class', 'style'] });
   }
+  dispose() { this.ro.disconnect(); this.mo.disconnect(); cancelAnimationFrame(this._raf); }
+
   set(columns) {
     this.columns = columns || [];
-    // Default window: HOMO-6 … LUMO+6 levels
     const all = this.columns.flatMap((c) => c.levels);
-    const homo = all.find((l) => l.isHOMO), lumo = all.find((l) => l.isLUMO);
-    if (homo && lumo) { const gap = Math.max(1, lumo.energyEV - homo.energyEV); this.window = [homo.energyEV - gap * 2.2, lumo.energyEV + gap * 2.2]; }
-    else if (all.length) this.window = [Math.min(...all.map((l) => l.energyEV)), Math.max(...all.map((l) => l.energyEV))];
-    this.draw();
+    this.full = all.length ? [Math.min(...all.map((l) => l.energyEV)), Math.max(...all.map((l) => l.energyEV))] : null;
+    this.window = this.target = this.home = null;
+    this.resetView(false);
   }
-  zoom(f) { if (!this.window) return; const c = (this.window[0] + this.window[1]) / 2, r = (this.window[1] - this.window[0]) / 2 * f; this.window = [c - r, c + r]; this.draw(); }
-  hitAt(x, y) { return this.hits.find((h) => x >= h.x0 && x <= h.x1 && Math.abs(y - h.y) <= 5) || null; }
+  /** HOMO/LUMO energies over all columns (highest HOMO, lowest LUMO). */
+  frontier() {
+    let homo = null, lumo = null;
+    for (const c of this.columns) for (const l of c.levels) {
+      if (l.isHOMO && (homo == null || l.energyEV > homo)) homo = l.energyEV;
+      if (l.isLUMO && (lumo == null || l.energyEV < lumo)) lumo = l.energyEV;
+    }
+    return { homo, lumo };
+  }
+  /** Default view: centred on the HOMO–LUMO gap, showing a few levels on either side. */
+  resetView(animate = true) {
+    if (!this.full) { this.window = null; this.draw(); return; }
+    const { homo, lumo } = this.frontier();
+    let w;
+    if (homo != null && lumo != null) {
+      const gap = Math.max(0.2, lumo - homo), c = (homo + lumo) / 2;
+      const half = gap / 2 + Math.max(3.5, gap * 0.5);
+      w = [c - half, c + half];
+    } else {
+      const pad = Math.max(1, (this.full[1] - this.full[0]) * 0.05);
+      w = [this.full[0] - pad, this.full[1] + pad];
+    }
+    this.home = w;
+    this.setWindow(w, animate && !!this.window);
+  }
+  limits() {
+    const span = this.full ? this.full[1] - this.full[0] : 10;
+    const pad = Math.max(2, span * 0.08);
+    const lo = (this.full ? this.full[0] : -10) - pad, hi = (this.full ? this.full[1] : 0) + pad;
+    // the default (gap-centred) window always fits, so a level at the edge of the data never sits on the border
+    return { lo: this.home ? Math.min(lo, this.home[0]) : lo, hi: this.home ? Math.max(hi, this.home[1]) : hi, minRange: 0.25 };
+  }
+  clamp(w) {
+    const { lo, hi, minRange } = this.limits();
+    let [a, b] = w; let r = Math.max(minRange, Math.min(hi - lo, b - a));
+    const c = (a + b) / 2; a = c - r / 2; b = c + r / 2;
+    if (a < lo) { b += lo - a; a = lo; }
+    if (b > hi) { a -= b - hi; b = hi; }
+    return [a, b];
+  }
+  /** Moves the window, smoothly when `animate`. */
+  setWindow(w, animate = true) {
+    const t = this.clamp(w);
+    if (!animate || !this.window) { this.window = t; this.target = null; cancelAnimationFrame(this._raf); this._raf = 0; this.draw(); return; }
+    this.target = t;
+    if (this._raf) return;
+    const step = () => {
+      if (!this.target) { this._raf = 0; return; }
+      const [a, b] = this.window, [ta, tb] = this.target;
+      const k = 0.28, eps = (tb - ta) * 0.002;
+      const na = a + (ta - a) * k, nb = b + (tb - b) * k;
+      if (Math.abs(na - ta) < eps && Math.abs(nb - tb) < eps) { this.window = this.target; this.target = null; this._raf = 0; }
+      else { this.window = [na, nb]; this._raf = requestAnimationFrame(step); }
+      this.draw();
+    };
+    this._raf = requestAnimationFrame(step);
+  }
+  zoom(f) { const w = this.target || this.window; if (!w) return; const c = (w[0] + w[1]) / 2, r = (w[1] - w[0]) / 2 * f; this.setWindow([c - r, c + r]); }
+  pan(fraction) { const w = this.target || this.window; if (!w) return; const de = (w[1] - w[0]) * fraction; this.setWindow([w[0] + de, w[1] + de]); }
+  centerAt(e, animate = true) { const w = this.target || this.window; if (!w) return; const r = (w[1] - w[0]) / 2; this.setWindow([e - r, e + r], animate); }
+  /** Scrolls (smoothly) so that energy `e` sits inside the window, away from the edges. */
+  ensureVisible(e) {
+    const w = this.target || this.window; if (!w || e == null) return;
+    const m = (w[1] - w[0]) * 0.12;
+    if (e < w[0] + m) this.setWindow([e - m, e - m + (w[1] - w[0])]);
+    else if (e > w[1] - m) this.setWindow([e + m - (w[1] - w[0]), e + m]);
+  }
+  /** sel: {orbital, spin: 'alpha'|'beta'} or null. */
+  setSelected(sel) { this.selected = sel; this.draw(); }
+
+  layout() {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const L = 50, T = this.columns.length > 1 ? 24 : 14, B = 10, miniW = 8;
+    const miniX = w - miniW - 6;
+    const R = miniW + 14;
+    return { w, h, L, T, B, R, miniX, miniW, pw: Math.max(10, w - L - R), ph: Math.max(10, h - T - B) };
+  }
+  eToY(e, lay, win = this.window) { return lay.T + (1 - (e - win[0]) / (win[1] - win[0])) * lay.ph; }
+  yToE(y, lay, win = this.window) { return win[0] + (1 - (y - lay.T) / lay.ph) * (win[1] - win[0]); }
+  miniRange() { const l = this.limits(); return [l.lo, l.hi]; }
+  miniToE(y, lay) { const [a, b] = this.miniRange(); return a + (1 - (y - lay.T) / lay.ph) * (b - a); }
+  hitAt(x, y) {
+    let best = null, bd = 7;
+    for (const hh of this.hits) {
+      if (x < hh.x0 - 3 || x > hh.x1 + 3) continue;
+      const d = Math.abs(y - hh.y);
+      if (d < bd) { bd = d; best = hh; }
+    }
+    return best;
+  }
+  isSelected(col, lv, orbital) {
+    const s = this.selected;
+    return !!s && (s.spin === 'beta') === (col.spin === 'beta') && (orbital != null ? s.orbital === orbital : lv.orbitalIndices.includes(s.orbital));
+  }
+
   draw() {
     const { ctx, w, h } = prepare(this.canvas);
+    const dpr = window.devicePixelRatio || 1;
+    const snap = (v) => (Math.round(v * dpr) + 0.5) / dpr; // centre of a device pixel: crisp 1-px lines
     this.hits = [];
-    if (!this.columns.length || !this.window) { ctx.fillStyle = css('--text-3'); ctx.font = '12px "Segoe UI"'; ctx.textAlign = 'center'; ctx.fillText('No orbitals', w / 2, h / 2); return; }
-    const [e0, e1] = this.window; const T = 10, B = 10, L = 44;
-    const y = (e) => T + (1 - (e - e0) / (e1 - e0)) * (h - T - B);
-    ctx.font = '10px "Segoe UI"'; ctx.fillStyle = css('--text-3'); ctx.strokeStyle = css('--border'); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    const step = niceStep(e1 - e0, 6);
-    for (let e = Math.ceil(e0 / step) * step; e <= e1; e += step) { ctx.fillText(e.toFixed(step < 1 ? 1 : 0), L - 6, y(e)); ctx.beginPath(); ctx.moveTo(L, y(e) + 0.5); ctx.lineTo(w, y(e) + 0.5); ctx.globalAlpha = 0.4; ctx.stroke(); ctx.globalAlpha = 1; }
-    ctx.save(); ctx.translate(9, h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('eV', 0, 0); ctx.restore();
-    const colW = (w - L - 6) / this.columns.length;
+    const C = {
+      text: css('--text'), text2: css('--text-2'), text3: css('--text-3'), border: css('--border'), strong: css('--border-strong'),
+      occ: css('--accent'), virt: css('--err'), soft: css('--accent-soft'), raised: css('--raised'), panel: css('--panel'),
+    };
+    const font = (px, weight = '') => `${weight ? weight + ' ' : ''}${px}px "Segoe UI Variable Text", "Segoe UI", sans-serif`;
+    if (!this.columns.length || !this.window) {
+      ctx.fillStyle = C.text3; ctx.font = font(12); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('No orbitals', w / 2, h / 2); return;
+    }
+    const lay = this.layout();
+    const win = this.window; const [e0, e1] = win;
+    const Y = (e) => this.eToY(e, lay);
+
+    // ---- energy axis: major ticks with labels and faint grid lines, minor ticks ----
+    const major = niceStep(e1 - e0, Math.max(3, Math.floor(lay.ph / 42)));
+    const lead = Math.round(major / Math.pow(10, Math.floor(Math.log10(major))));
+    const minor = major / (lead === 2 ? 4 : 5);
+    const digits = Math.max(0, -Math.floor(Math.log10(major) + 1e-9));
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = C.border; ctx.globalAlpha = 0.55;
+    for (let e = Math.ceil(e0 / major) * major; e <= e1 + 1e-9; e += major) {
+      const y = snap(Y(e)); ctx.beginPath(); ctx.moveTo(lay.L, y); ctx.lineTo(lay.L + lay.pw, y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = C.strong;
+    ctx.beginPath(); ctx.moveTo(snap(lay.L), lay.T); ctx.lineTo(snap(lay.L), lay.T + lay.ph); ctx.stroke();
+    ctx.beginPath();
+    for (let e = Math.ceil(e0 / minor) * minor; e <= e1 + 1e-9; e += minor) {
+      const isMajor = Math.abs(e / major - Math.round(e / major)) < 1e-6;
+      const y = snap(Y(e)); ctx.moveTo(lay.L - (isMajor ? 5 : 3), y); ctx.lineTo(lay.L, y);
+    }
+    ctx.stroke();
+    ctx.font = font(10.5); ctx.fillStyle = C.text2; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let e = Math.ceil(e0 / major) * major; e <= e1 + 1e-9; e += major) {
+      const y = Y(e); if (y < lay.T + 5 || y > lay.T + lay.ph - 4) continue;
+      const v = Math.abs(e) < major * 1e-6 ? 0 : e;
+      ctx.fillText(v.toFixed(digits).replace('-', '−'), lay.L - 7, y);
+    }
+    ctx.save(); ctx.translate(11, lay.T + lay.ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = C.text3;
+    ctx.fillText('Energy (eV)', 0, 0); ctx.restore();
+
+    // ---- columns ----
+    const nCol = this.columns.length;
+    const colW = lay.pw / nCol;
+    ctx.save(); ctx.beginPath(); ctx.rect(lay.L + 1, lay.T - 2, lay.pw + 4, lay.ph + 4); ctx.clip();
+    const labelsLater = [];
     this.columns.forEach((col, ci) => {
-      const x0 = L + ci * colW + 8, x1 = x0 + colW - 16;
-      if (this.columns.length > 1) { ctx.fillStyle = css('--text-2'); ctx.textAlign = 'center'; ctx.fillText(col.spin, (x0 + x1) / 2, h - 4); }
-      let homoIdx = 0;
-      for (const lv of col.levels) {
-        if (lv.energyEV < e0 || lv.energyEV > e1) continue;
-        const py = Math.round(y(lv.energyEV)) + 0.5;
+      const cx0 = lay.L + ci * colW;
+      const inner = colW - 16;
+      const labelW = inner > 150 ? 62 : inner > 100 ? 52 : 0;
+      const gapW = inner > 90 ? 22 : 0;
+      // Lines stay a readable length in a wide panel: the group (lines, gap arrow, labels) is centred instead.
+      const maxDeg = Math.max(1, ...col.levels.map((l) => l.orbitalIndices.length));
+      const avail = colW - 16 - labelW - gapW;
+      const lineW = Math.min(avail, Math.max(170, maxDeg * 90));
+      const x0 = cx0 + 10 + Math.max(0, (avail - lineW) / 2), x1 = x0 + lineW;
+      const levels = col.levels.filter((l) => l.energyEV >= e0 - (e1 - e0) * 0.02 && l.energyEV <= e1 + (e1 - e0) * 0.02);
+      const ys = levels.map((l) => Y(l.energyEV));
+      if (nCol > 1) {
+        ctx.font = font(11, '600'); ctx.fillStyle = C.text2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(col.spin === 'alpha' ? 'α spin' : col.spin === 'beta' ? 'β spin' : col.spin, (x0 + x1) / 2, lay.T - 13);
+      }
+      const homo = col.levels.find((l) => l.isHOMO), lumo = col.levels.find((l) => l.isLUMO);
+      levels.forEach((lv, k) => {
+        const yRaw = ys[k];
+        const py = snap(yRaw);
+        const room = Math.min(k > 0 ? Math.abs(ys[k - 1] - yRaw) : 99, k + 1 < ys.length ? Math.abs(ys[k + 1] - yRaw) : 99);
         const n = lv.orbitalIndices.length;
-        const segW = (x1 - x0 - (n - 1) * 4) / n;
+        const sp = n > 1 ? Math.min(8, Math.max(3, (x1 - x0) * 0.06)) : 0;
+        const segW = Math.max(4, (x1 - x0 - (n - 1) * sp) / n);
         const occ = lv.occupation > 0.01;
-        const isSel = this.selected && this.selected.spin === col.spin && lv.orbitalIndices.includes(this.selected.orbital);
-        const isHover = this.hover && this.hover.level === lv;
-        ctx.strokeStyle = isSel ? css('--accent') : occ ? css('--text') : css('--text-3'); ctx.lineWidth = isSel ? 3 : isHover ? 2.5 : 1.6;
-        for (let k = 0; k < n; k++) {
-          const a = x0 + k * (segW + 4);
-          ctx.beginPath(); ctx.moveTo(a, py); ctx.lineTo(a + segW, py); ctx.stroke();
-          if (occ) { // electrons
-            ctx.fillStyle = css('--accent');
-            const mid = a + segW / 2;
-            const spins = col.spin === 'restricted' ? Math.round(lv.occupation / Math.max(1, n)) : 1;
-            for (let s = 0; s < Math.min(2, Math.max(1, spins)); s++) { ctx.beginPath(); ctx.arc(mid + (spins > 1 ? (s ? 4 : -4) : 0), py - 4, 2, 0, Math.PI * 2); ctx.fill(); }
-          }
+        const color = occ ? C.occ : C.virt;
+        const hov = this.hover && this.hover.level === lv;
+        const anySel = this.isSelected(col, lv);
+        if (anySel) { // band behind the selected level
+          ctx.fillStyle = C.soft; ctx.fillRect(x0 - 7, yRaw - 7, Math.min(cx0 + colW - 3, x1 + gapW + labelW + 14) - (x0 - 7), 14);
         }
-        const label = lv.isHOMO ? 'HOMO' : lv.isLUMO ? 'LUMO' : null;
-        if (label) { ctx.fillStyle = css('--text-2'); ctx.textAlign = 'left'; ctx.fillText(label, x1 + 2 > w - 30 ? x0 : x1 - 30, py - 8); }
-        this.hits.push({ x0, x1, y: py, level: lv, column: col, label: label || `orbital ${lv.orbitalIndices[0] + 1}` });
-        homoIdx++;
+        lv.orbitalIndices.forEach((oi, s) => {
+          const a = x0 + s * (segW + sp);
+          const sel = this.isSelected(col, lv, oi);
+          ctx.strokeStyle = color; ctx.lineCap = 'round';
+          ctx.lineWidth = sel ? 3.2 : hov ? 2.6 : 2;
+          ctx.globalAlpha = occ || sel || hov ? 1 : 0.85;
+          ctx.beginPath(); ctx.moveTo(a, py); ctx.lineTo(a + segW, py); ctx.stroke();
+          ctx.globalAlpha = 1;
+          if (sel) { // outline marks the exact orbital of a degenerate set
+            ctx.strokeStyle = C.text; ctx.lineWidth = 1;
+            ctx.strokeRect(snap(a - 3), snap(yRaw - 5), Math.round(segW + 6), 10);
+          }
+          // electrons: α up, β down (both in a restricted column)
+          const ah = Math.min(15, room * 0.9);
+          if (occ && ah >= 7 && segW >= 10) {
+            const mid = a + segW / 2;
+            const ups = col.spin === 'beta' ? 0 : 1;
+            const downs = col.spin === 'beta' ? 1 : col.spin === 'alpha' ? 0 : lv.occupation > 1.5 ? 1 : 0;
+            const both = ups && downs;
+            ctx.strokeStyle = C.text; ctx.fillStyle = C.text; ctx.lineWidth = 1.3; ctx.lineCap = 'butt';
+            if (ups) arrow(ctx, both ? mid - 4 : mid, yRaw, ah, true);
+            if (downs) arrow(ctx, both ? mid + 4 : mid, yRaw, ah, false);
+          }
+          this.hits.push({ x0: a, x1: a + segW, y: yRaw, level: lv, column: col, orbital: oi });
+        });
+        labelsLater.push({ lv, y: yRaw, x: x1 + gapW + 8, maxX: Math.min(cx0 + colW - 4, x1 + gapW + labelW + 22), show: labelW > 0, room, color, sel: anySel });
+      });
+      // HOMO–LUMO gap: double arrow beside the levels with its value
+      if (homo && lumo && gapW) {
+        const yh = Y(homo.energyEV), yl = Y(lumo.energyEV);
+        const gx = snap(x1 + 12);
+        if (yh - yl > 16) {
+          ctx.strokeStyle = C.text3; ctx.fillStyle = C.text3; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(gx, yl + 4); ctx.lineTo(gx, yh - 4); ctx.stroke(); ctx.setLineDash([]);
+          head(ctx, gx, yl + 2, -1); head(ctx, gx, yh - 2, 1);
+          const g = lumo.energyEV - homo.energyEV;
+          const mid = (yh + yl) / 2;
+          const txt = `${g.toFixed(2)} eV`;
+          ctx.font = font(10.5, '600'); ctx.textBaseline = 'middle';
+          const tw = ctx.measureText(txt).width;
+          const tx = Math.min(gx + 6, Math.min(cx0 + colW - 6, x1 + gapW + labelW + 22) - tw);
+          ctx.fillStyle = C.panel; ctx.globalAlpha = 0.85; ctx.fillRect(tx - 2, mid - 8, tw + 4, 16); ctx.globalAlpha = 1;
+          ctx.fillStyle = C.text2; ctx.textAlign = 'left'; ctx.fillText(txt, tx, mid);
+          if (labelW === 0 && yh - yl > 34) { ctx.font = font(9.5); ctx.fillStyle = C.text3; ctx.fillText('gap', tx, mid + 12); }
+        }
       }
     });
+    // level labels: HOMO/LUMO always, the others where there is room
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const placed = [];
+    const put = (L, bold) => {
+      if (L.y < lay.T + 5 || L.y > lay.T + lay.ph - 4) return; // would be cut at the edge
+      if (placed.some((p) => p.x === L.x && Math.abs(p.y - L.y) < 12)) return;
+      ctx.font = font(bold ? 11 : 10.5, bold ? '700' : '');
+      ctx.fillStyle = bold ? L.color : L.sel ? C.text : C.text3;
+      const txt = L.lv.label || '';
+      const tw = ctx.measureText(txt).width;
+      ctx.fillText(txt, Math.min(L.x, L.maxX - tw), L.y);
+      placed.push(L);
+    };
+    for (const L of labelsLater) if (L.lv.isHOMO || L.lv.isLUMO) {
+      if (L.show) put(L, true);
+      else { // narrow column: tag over the line's right end
+        ctx.font = font(10, '700'); ctx.fillStyle = L.color; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+        ctx.fillText(L.lv.isHOMO ? 'HOMO' : 'LUMO', L.maxX, L.y - 3); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      }
+    }
+    for (const L of labelsLater) if (L.show && !(L.lv.isHOMO || L.lv.isLUMO) && (L.room >= 12 || L.sel)) put(L, false);
+    ctx.restore();
+
+    // ---- overview strip: every level, the visible window as a box ----
+    const [ma, mb] = this.miniRange();
+    const my = (e) => lay.T + (1 - (e - ma) / (mb - ma)) * lay.ph;
+    ctx.fillStyle = C.border; ctx.globalAlpha = 0.35; ctx.fillRect(lay.miniX, lay.T, lay.miniW, lay.ph); ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    for (const col of this.columns) for (const lv of col.levels) {
+      ctx.strokeStyle = lv.occupation > 0.01 ? C.occ : C.virt; ctx.globalAlpha = 0.8;
+      const y = snap(my(lv.energyEV)); ctx.beginPath(); ctx.moveTo(lay.miniX + 1, y); ctx.lineTo(lay.miniX + lay.miniW - 1, y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const wy0 = my(e1), wy1 = my(e0);
+    ctx.fillStyle = C.soft; ctx.fillRect(lay.miniX - 2, wy0, lay.miniW + 4, Math.max(3, wy1 - wy0));
+    ctx.strokeStyle = C.text2; ctx.strokeRect(snap(lay.miniX - 2), snap(wy0), Math.round(lay.miniW + 3), Math.max(3, Math.round(wy1 - wy0)));
+    // off-screen selection hint: a small triangle at the top/bottom edge
+    const selHit = this.selected ? this.columns.flatMap((c) => c.levels.filter((l) => this.isSelected(c, l)).map((l) => l)) : [];
+    for (const l of selHit) {
+      if (l.energyEV > e1) { ctx.fillStyle = C.text2; tri(ctx, lay.L + lay.pw / 2, lay.T + 2, -1); }
+      else if (l.energyEV < e0) { ctx.fillStyle = C.text2; tri(ctx, lay.L + lay.pw / 2, lay.T + lay.ph - 2, 1); }
+    }
+
+    // ---- hover tooltip ----
+    const hv = this.hover;
+    if (hv && this.mouse) {
+      const lv = hv.level;
+      const spin = hv.column.spin === 'alpha' ? ' α' : hv.column.spin === 'beta' ? ' β' : '';
+      const lines = [
+        [`${lv.label || 'Orbital'} · #${hv.orbital + 1}${spin}`, true],
+        [`${fmtE(lv.energyEV)} eV  (${fmtE(lv.energy, 5)} Eh)`, false],
+        [`${lv.occupation > 0.01 ? `occupied, ${+lv.occupation.toFixed(3)} e⁻` : 'virtual'}${lv.orbitalIndices.length > 1 ? ` · ${lv.orbitalIndices.length}-fold degenerate` : ''}`, false],
+      ];
+      ctx.font = font(11);
+      const tw = Math.max(...lines.map(([t, b]) => { ctx.font = font(11, b ? '600' : ''); return ctx.measureText(t).width; })) + 16;
+      const th = lines.length * 15 + 8;
+      let bx = this.mouse.x + 14, by = this.mouse.y + 12;
+      if (bx + tw > w - 2) bx = Math.max(2, this.mouse.x - tw - 10);
+      if (by + th > h - 2) by = Math.max(2, this.mouse.y - th - 8);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+      ctx.fillStyle = C.raised; roundRect(ctx, bx, by, tw, th, 5); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = C.border; ctx.lineWidth = 1; roundRect(ctx, snap(bx), snap(by), Math.round(tw), Math.round(th), 5); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      lines.forEach(([t, b], i) => { ctx.font = font(11, b ? '600' : ''); ctx.fillStyle = b ? C.text : C.text2; ctx.fillText(t, bx + 8, by + 5 + i * 15); });
+    }
   }
+}
+
+function fmtE(v, d = 3) { return v.toFixed(d).replace('-', '−'); }
+function arrow(ctx, x, y, len, up) {
+  const top = y - len / 2, bot = y + len / 2;
+  ctx.beginPath(); ctx.moveTo(x, up ? bot : top); ctx.lineTo(x, up ? top + 2 : bot - 2); ctx.stroke();
+  const tip = up ? top : bot, s = up ? 1 : -1;
+  ctx.beginPath(); ctx.moveTo(x, tip); ctx.lineTo(x - 2.6, tip + s * 4.2); ctx.lineTo(x + 2.6, tip + s * 4.2); ctx.closePath(); ctx.fill();
+}
+function head(ctx, x, y, dir) { // dir -1: pointing up
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y - dir * 5); ctx.lineTo(x + 3, y - dir * 5); ctx.closePath(); ctx.fill();
+}
+function tri(ctx, x, y, dir) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 5, y - dir * 6); ctx.lineTo(x + 5, y - dir * 6); ctx.closePath(); ctx.fill(); }
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }

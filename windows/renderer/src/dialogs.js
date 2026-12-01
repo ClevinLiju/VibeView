@@ -3,6 +3,8 @@ import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api } from './api.js';
 import { drawThumbnail } from './sidebar.js';
 import { escapeHTML } from './app.js';
+import { identifyActive, openByName } from './naming.js';
+import { openCalcSetup as openCalcSetupForXtb } from './calc-setup.js';
 
 // ---------- Structure lookup (PubChem, RCSB PDB, ChEMBL, DrugBank via PubChem, NCI CACTUS; engine lookup.*) ----------
 const LOOKUP_SOURCES = [
@@ -24,7 +26,7 @@ const SOURCE_FOOTER = {
   scifinder: 'SciFinder (CAS) has no public API.',
 };
 
-export function openLookup(app) {
+export function openLookup(app, initialQuery = '') {
   let source = LOOKUP_SOURCES.some((s) => s.id === app.settings.lookupSource) ? app.settings.lookupSource : 'auto';
   if (source === 'scifinder') source = 'auto';
   const input = h('input', { type: 'search', autofocus: true, style: { width: '100%' } });
@@ -117,6 +119,7 @@ export function openLookup(app) {
     if (e.key === 'ArrowDown' && candidates.length) { e.preventDefault(); chosen = Math.min(candidates.length - 1, chosen + 1); render(); }
     if (e.key === 'ArrowUp' && candidates.length) { e.preventDefault(); chosen = Math.max(0, chosen - 1); render(); }
   });
+  if (initialQuery) input.value = initialQuery;
   setSource(source);
   // For the smoke test: drive the dialog without synthesising key events.
   m.lookup = { setSource: (v) => { sourceSel.setValue(v); setSource(v); }, search: (q) => { input.value = q; return search(); }, use: (how, i = 0) => { chosen = i; return use(how); } };
@@ -162,11 +165,18 @@ export function openLookup(app) {
   }
 }
 
-/** Smoke test (VIBEVIEW_SMOKE_LOOKUP="source|query|how", how = show|open|insert|replace; several joined by ";;"). */
+/** Smoke test (VIBEVIEW_SMOKE_LOOKUP="source|query|how", how = show|open|insert|replace; several joined by ";;").
+ *  Naming: "name|aspirin" opens a name from the inspector field, "identify" identifies the active structure. */
 export async function smokeLookup(app, spec, log) {
   let ok = true;
   for (const one of spec.split(';;')) {
     const [source, query, how = 'show'] = one.split('|');
+    if (source === 'name') { const opened = await openByName(app, query); log(`name "${query}": ${opened ? 'opened ' + app.active?.name + ', ' + app.active?.molecule.atoms.length + ' atoms' : 'FAILED'}`); ok = ok && opened; continue; }
+    if (source === 'identify') {
+      const r = await identifyActive(app, { announce: true });
+      log(`identify "${app.active?.name}": ${r ? r.status + ' ' + (r.pubchem ? [r.pubchem.title, r.pubchem.iupacName, 'CID ' + r.pubchem.cid, r.pubchem.inchiKey].join(' | ') : r.message || '') + ' | local ' + r.formula + ' ' + (r.smiles || '') : 'no result'}`);
+      ok = ok && !!r; continue;
+    }
     openLookup(app);
     const dlg = app.lookupDialog;
     dlg.lookup.setSource(source);
@@ -223,7 +233,8 @@ export async function confirmGeometry(app, docId, program) {
 
 export async function runXTB(app, settings) {
   const d = app.active;
-  if (!d || !d.molecule.atoms.length) { toast('Build or open a molecule first.', { kind: 'warn' }); return; }
+  // No molecule: the Calculation Setup (xtb) takes a pasted, typed or imported geometry instead.
+  if (!d || !d.molecule.atoms.length) { openCalcSetupForXtb(app, 'xtb'); return; }
   const label = settings.task === 'optimize' ? 'xtb optimization' : settings.task === 'hessian' ? 'xtb optimization + Hessian' : 'xtb single point';
   if (!(await confirmGeometry(app, d.docId, 'xtb'))) { app.status('xtb run cancelled'); return; }
   app.setBusy('Starting xtb…');

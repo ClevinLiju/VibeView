@@ -7,6 +7,7 @@ import { openLookup, openCalcSetup, openXTBSettings, runXTB, defaultXTBSettings,
 import { toast } from './dom.js';
 import { openZMatrixDialog, showZMatrixTab } from './zmatrix.js';
 import { openExport } from './export.js';
+import { identifyActive } from './naming.js';
 
 export const CATALOG = [
   { id: 'file.new', title: 'New document', category: 'File', key: 'Ctrl+N' },
@@ -37,7 +38,8 @@ export const CATALOG = [
   { id: 'tool.link', title: 'Link tool (bonds)', category: 'Tool', key: 'Ctrl+3' },
   { id: 'tool.gauge', title: 'Gauge tool (measure)', category: 'Tool', key: 'Ctrl+4' },
   { id: 'tool.delete', title: 'Delete tool', category: 'Tool', key: 'Ctrl+5' },
-  { id: 'lookup.open', title: 'Look up structure by name…', category: 'Build', key: 'Ctrl+L', keywords: 'pubchem cas smiles cid' },
+  { id: 'lookup.open', title: 'Name → structure: look up by name…', category: 'Build', key: 'Ctrl+L', keywords: 'pubchem cas smiles cid iupac name structure' },
+  { id: 'lookup.identify', title: 'Structure → name: identify on PubChem', category: 'Build', key: 'Ctrl+Shift+L', keywords: 'name iupac identify inchi inchikey smiles cid what is this' },
   { id: 'view.style.ballAndStick', title: 'Ball and stick', category: 'View', key: 'Alt+1' },
   { id: 'view.style.tube', title: 'Tube', category: 'View', key: 'Alt+2', keywords: 'licorice stick' },
   { id: 'view.style.wireframe', title: 'Wireframe', category: 'View', key: 'Alt+3' },
@@ -110,7 +112,8 @@ export function installCommands(app) {
     'build.periodic': () => openPeriodicTable(app),
     'build.zmatrix': () => openZMatrixDialog(app),
     'results.zmatrix': () => showZMatrixTab(app),
-    'lookup.open': () => openLookup(app),
+    'lookup.open': (q) => openLookup(app, typeof q === 'string' ? q : ''),
+    'lookup.identify': () => identifyActive(app, { announce: true }),
     'view.fit': () => vp().fit(),
     'view.ortho': () => vp().setOptions({ projection: vp().options.projection === 'orthographic' ? 'perspective' : 'orthographic' }),
     'view.hydrogens': () => vp().setOptions({ showHydrogens: !vp().options.showHydrogens }),

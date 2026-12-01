@@ -3,6 +3,7 @@ import { h, $, clear } from './dom.js';
 import { ICONS } from './icons.js';
 import { element, cssColor, textOn } from './elements.js';
 import { api } from './api.js';
+import { notificationButton } from './notifications.js';
 
 export const TOOLS = [
   { id: 'select', label: 'Select', key: 'Ctrl+1', tip: 'Select atoms: click, Shift-click to add, Ctrl-click to toggle, double-click for a fragment, Shift-drag for a box. Drag selected atoms to move them, Alt-drag to rotate them.' },
@@ -38,7 +39,8 @@ export function buildToolbar(app) {
       btn('palette', 'Commands', 'Command palette (Ctrl+K)', 'panel.palette'),
       btn('results', 'Results', 'Results panel (Ctrl+Alt+R)', 'panel.results'),
       btn('library', 'Library', 'Library (Ctrl+Alt+L)', 'panel.library'),
-      btn('inspector', 'Inspector', 'Inspector (Ctrl+Alt+I)', 'panel.inspector')),
+      btn('inspector', 'Inspector', 'Inspector (Ctrl+Alt+I)', 'panel.inspector'),
+      notificationButton()),
   );
   const refreshTool = () => {
     for (const b of tb.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === app.tool);

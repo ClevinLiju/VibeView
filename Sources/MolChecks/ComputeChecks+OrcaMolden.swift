@@ -81,9 +81,9 @@ extension Checks {
             try FileManager.default.copyItem(at: src.appendingPathComponent("water_optfreq.out"), to: dir.appendingPathComponent("job.out"))
             try Data([0, 1, 2]).write(to: dir.appendingPathComponent("job.gbw"))
             var loaded = try MolecularFileLoader.load(url: dir.appendingPathComponent("job.out"))
-            try expect(loaded.wavefunction == nil)
+            let printed = loaded.wavefunction   // this output prints basis + MOs (OrcaOutputOrbitals); the Molden file still wins
             let report = CompanionFiles.merge(into: &loaded, primaryURL: dir.appendingPathComponent("job.out"))
-            try expect(loaded.wavefunction != nil, "\(report.map { "\($0.fileName) \($0.used) \($0.note)" })")
+            try expect(loaded.wavefunction != nil && loaded.wavefunction != printed, "\(report.map { "\($0.fileName) \($0.used) \($0.note)" })")
             let gbw = report.first { $0.fileName == "job.gbw" }
             try expect(gbw?.used == false && gbw?.note.hasPrefix("not needed") == true, "\(String(describing: gbw))")
         },

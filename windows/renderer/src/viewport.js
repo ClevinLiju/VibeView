@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { element, cssColor } from './elements.js';
 import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
@@ -118,14 +119,18 @@ const sQ = new THREE.Quaternion();
 
 function v3(a) { return new THREE.Vector3(a[0], a[1], a[2]); }
 
-// Adaptive quality: while the camera moves or atoms animate, frames use a cheaper ambient occlusion (half
-// resolution, fewer samples); IDLE_MS after the last motion one full-quality frame is drawn.
+// Adaptive quality: while the camera moves or atoms animate, frames use a cheaper ambient occlusion (fewer
+// samples; geometry, MSAA and SMAA stay at full resolution); IDLE_MS after the last motion one full-quality frame
+// is drawn.
 const IDLE_MS = 150;
 const FAST_AO_MIN_ATOMS = 400; // small molecules are cheap enough to keep full quality while moving
 // Camera feel: wheel/keyboard zoom eases toward its goal (time constant, s); orbit/pan glide after release.
 const ZOOM_TAU = 0.065;
 const INERTIA_TAU = 0.18, INERTIA_MIN_SPEED = 60, INERTIA_STOP = 10, INERTIA_MAX_SPEED = 2500; // s, px/s
 const DRAG_SAMPLE_MS = 80; // release velocity = pointer motion over the last 80 ms
+
+/** Drawing-buffer pixel ratio: the screen's, capped at 2 (4× MSAA + SMAA at 2× is already beyond visible). */
+function viewPixelRatio() { return Math.min(window.devicePixelRatio || 1, 2); }
 
 /** LightingRig.apply's test: mean sRGB component below 0.5 (THREE.Color stores linear components). */
 function isDarkBackground(c) {
@@ -313,8 +318,10 @@ export class Viewport {
     this.vibration = null;
     this.listeners = {};
     this.dirty = true;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // No default-framebuffer MSAA: every frame goes through the composer (its own MSAA target + SMAA), and the
+    // canvas only receives the final full-screen pass, so a multisampled backbuffer would just cost memory.
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: false, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(viewPixelRatio());
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // macOS renders HDR with a soft highlight shoulder (whitePoint 1.5) so white H atoms don't clip.
@@ -376,14 +383,27 @@ export class Viewport {
     this.hoverMat = new THREE.MeshBasicMaterial({ color: 0x4dccff, transparent: true, opacity: 0.4, depthWrite: false });
     this.pickMat = new THREE.MeshBasicMaterial({ color: 0x3dd68c, transparent: true, opacity: 0.5, depthWrite: false });
 
-    // The scene renders into a 4× MSAA half-float target: EffectComposer targets are not antialiased by
-    // `antialias: true` (that only affects the default framebuffer), which caused jagged bond edges.
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    // Antialiasing. The scene renders into a 4× MSAA half-float target (EffectComposer targets are not
+    // antialiased by the renderer's `antialias` flag). Two things used to defeat that MSAA:
+    //  1. HDR resolve: the samples were averaged before tone mapping, so a pixel half covered by a specular or
+    //     rim highlight (values far above 1) still resolved above 1 and came out pure white: hard, stair-stepped
+    //     sparkles along every atom and bond silhouette that crawled while rotating. The scene is now tone
+    //     mapped per sample (flagged targets below) and OutputPass only encodes sRGB, so the resolve averages
+    //     displayable values.
+    //  2. Ambient occlusion is computed from a single-sample G-buffer and multiplied over the resolved image, which
+    //     re-introduces aliased steps wherever AO differs across an edge (an atom in front of a shadowed one).
+    //     A final SMAA pass (on the sRGB image, where its edge thresholds are tuned) smooths those steps.
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, colorSpace: THREE.LinearSRGBColorSpace });
     this.composer = new EffectComposer(this.renderer, rt);
+    // three.js tone maps only when drawing to the canvas or to an XR target; flagging the composer's two ping-pong
+    // targets as such makes the scene materials tone map per sample (the targets' linear colour space keeps the
+    // output linear). The flag has no other effect on half-float linear targets.
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) t.isXRRenderTarget = true;
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
     // Ground-truth AO with a depth-aware Poisson denoise: smooth contact shadows (macOS SSAO radius 1.4 Å).
     const makeAO = (samples) => {
+      // (The AO passes' own G-buffer targets are not flagged: normals and depth must not be tone mapped.)
       const p = new GTAOPass(this.scene, this.camera, 1, 1);
       p.output = GTAOPass.OUTPUT.Default;
       p.blendIntensity = 0.85;
@@ -392,11 +412,10 @@ export class Viewport {
       return p;
     };
     this.sao = makeAO(16);
-    // Cheap AO for frames drawn while the view is moving: its G-buffer, AO and denoise run at half resolution
-    // (a quarter of the pixels) with 8 samples, blended over the full-resolution image like the full pass.
+    // Cheaper AO for frames drawn while the view is moving: half the samples, same resolution and denoise. (It
+    // used to run at half resolution; the bilinear upsample of a half-size AO image across silhouettes produced
+    // 2-pixel steps and halos that shimmered during rotation and popped when the full frame replaced them.)
     this.saoFast = makeAO(8);
-    const fastSetSize = this.saoFast.setSize.bind(this.saoFast);
-    this.saoFast.setSize = (w, h) => fastSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
     this.saoFast.enabled = false;
     this.aoPasses = [this.sao, this.saoFast];
     this.fastFrame = false; // the last frame drawn used the cheap path (a full-quality frame is owed)
@@ -408,7 +427,17 @@ export class Viewport {
     this.composer.addPass(this.sao);
     this.composer.addPass(this.saoFast);
     this.composer.addPass(toggle(true));
-    this.composer.addPass(new OutputPass());
+    // Tone mapping already happened per sample in the scene pass: OutputPass must only convert to sRGB.
+    const output = new OutputPass();
+    const outputRender = output.render.bind(output);
+    output.render = (renderer, ...rest) => {
+      const tm = renderer.toneMapping;
+      renderer.toneMapping = THREE.NoToneMapping;
+      try { outputRender(renderer, ...rest); } finally { renderer.toneMapping = tm; }
+    };
+    this.composer.addPass(output);
+    this.smaa = new SMAAPass(1, 1);
+    this.composer.addPass(this.smaa);
     // Camera motion: pointer deltas queued by the drag* methods (applied once per frame), eased zoom, inertia.
     this.cam = { orbit: [0, 0], pan: [0, 0], roll: 0, zoom: 1, zoomGoal: null, vel: null, samples: [], lastT: 0 };
     this.frameCallbacks = new Set();
@@ -423,6 +452,12 @@ export class Viewport {
       requestAnimationFrame(() => { this.resizePending = false; this.resize(); });
     });
     this.resizeObserver.observe(container);
+    // A devicePixelRatio change without a CSS size change (window dragged to another monitor) fires no resize.
+    const watchDpr = () => {
+      const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      mq.addEventListener('change', () => { watchDpr(); this.resize(); }, { once: true });
+    };
+    watchDpr();
     this.resize();
     this.applyLook();
     this.loop = this.loop.bind(this);
@@ -471,11 +506,15 @@ export class Viewport {
     if (this.exportHold) return; // an animation export owns the drawing buffer size (endExportHold restores it)
     const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
     const dpr = window.devicePixelRatio || 1;
+    // The drawing buffer follows devicePixelRatio, which changes with Larger/Smaller Interface (Ctrl +/-) and when
+    // the window moves to a monitor with another scale; a stale ratio left the image upscaled, soft and jagged.
+    const pr = viewPixelRatio();
     // Unchanged size (ResizeObserver also fires for layout-only changes): keep every render target.
-    const key = `${w}x${h}@${dpr}/${this.renderer.getPixelRatio()}`;
+    const key = `${w}x${h}@${dpr}/${pr}`;
     if (!force && key === this.sizeKey && this.width === w && this.height === h) return;
     this.sizeKey = key;
     this.width = w; this.height = h;
+    if (this.renderer.getPixelRatio() !== pr) { this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); }
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = w + 'px';
     this.renderer.domElement.style.height = h + 'px';

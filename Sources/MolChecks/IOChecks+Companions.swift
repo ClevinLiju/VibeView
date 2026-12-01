@@ -27,7 +27,8 @@ extension Checks {
             let (f, comps) = try MolecularFileLoader.loadWithCompanions(url: u)
             let used = Set(comps.filter(\.used).map(\.fileName))
             try expect(used.contains("water_optfreq.molden.input"), "molden used: \(comps.map { "\($0.fileName) \($0.used) \($0.note)" })")
-            try expect(f.wavefunction != nil && plain.wavefunction == nil, "wavefunction from molden")
+            // the output prints Print[P_Basis]/Print[P_MOs], so it has orbitals on its own; the Molden companion wins
+            try expect(f.wavefunction != nil && plain.wavefunction != nil && f.wavefunction != plain.wavefunction, "wavefunction from molden")
             try expect(f.companions == comps)
             // primary wins: the log already has modes, so the .hess is not used and modes equal the log's
             try expect(!(plain.result?.normalModes.isEmpty ?? true))

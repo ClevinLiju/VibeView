@@ -3,6 +3,7 @@ import { h, $, clear, segmented, select, fmt } from './dom.js';
 import { STYLE_ICONS } from './icons.js';
 import { request } from './api.js';
 import { CARTOON_STYLE, CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
+import { buildNamingSection } from './naming.js';
 
 const STYLES = [
   { value: 'ballAndStick', label: 'Ball & stick' }, { value: 'tube', label: 'Tube' },
@@ -61,6 +62,7 @@ export function buildInspector(app) {
   const measures = h('div.measure-list');
 
   root.append(
+    buildNamingSection(app),
     h('div.section', {}, h('h3', {}, 'Style'), styleGrid, cartoonRow, assemblyRow,
       h('div', { style: { marginTop: '8px' } },
         check('Hydrogens', 'showHydrogens'), check('Bond orders', 'showBondOrders', 'Draw double, triple and aromatic bonds'),

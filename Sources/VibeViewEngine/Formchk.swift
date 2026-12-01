@@ -165,7 +165,9 @@ extension Engine {
                 throw RPCError.badRequest("\(fchk.lastPathComponent) has \(n) atoms, the document has \(atoms)")
             }
             let fromSameFile = d.companions.contains { $0.role == .wavefunction && $0.used && $0.url.path == fchk.path }
-            guard d.wavefunction == nil || fromSameFile else {
+            // Orbitals rebuilt from pop=full coefficients in the log (5 decimals) give way to the checkpoint's.
+            let fromPrintedCoefficients = d.format == .gaussianOutput && !d.companions.contains { $0.role == .wavefunction && $0.used }
+            guard d.wavefunction == nil || fromSameFile || fromPrintedCoefficients else {
                 throw RPCError.badRequest("the document already has a wavefunction")
             }
             d.wavefunction = wf

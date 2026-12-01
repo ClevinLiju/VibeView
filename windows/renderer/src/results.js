@@ -1,5 +1,5 @@
 // Results panel: Summary, Orbitals, Vibrations (+ IR/Raman), UV-Vis and Trajectory tabs.
-import { h, $, clear, segmented, select, decodeF32, fmt, toast } from './dom.js';
+import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal } from './dom.js';
 import { request, api } from './api.js';
 import { XYChart, LevelDiagram } from './chart.js';
 import { ICONS } from './icons.js';
@@ -24,7 +24,7 @@ export function buildResults(app) {
     { id: 'zmatrix', label: 'Z-Matrix', show: (d) => true, build: buildZMatrixTab }, // zmatrix.js
   ];
   let current = null; let builtFor = null;
-  const seen = new Set(); // documents the panel has shown (the first showing may pick the Trajectory tab)
+  const seen = new Set(); // documents the panel has shown (a calculation output first opens on Summary)
   const render = () => {
     const d = app.active;
     clear(tabsEl);
@@ -32,11 +32,14 @@ export function buildResults(app) {
     const visible = tabs.filter((t) => t.show(d));
     const frames = d.summary.frameCount || 1;
     const isCalcOutput = !!d.summary.program && d.summary.format !== 'pdb';
-    // A geometry optimization (or scan / IRC) opens on its Trajectory tab, unless the file also has vibrations or
-    // excited states to look at first; the "Play" button next to the tabs reaches it from anywhere.
+    // An opened calculation output shows the Results panel on its Summary tab (also when the panel was hidden);
+    // the "Play" button next to the tabs reaches an optimization's Trajectory tab from anywhere.
     if (!seen.has(d.docId)) {
       seen.add(d.docId);
-      if (frames > 1 && isCalcOutput && !d.summary.modeCount && !d.summary.excitedStateCount) state.tab = 'trajectory';
+      if (isCalcOutput && visible.some((t) => t.id === 'summary')) {
+        state.tab = 'summary';
+        if (!app.settings.panels.results) { app.settings.panels.results = true; queueMicrotask(() => app.emit('panels')); }
+      }
     }
     if (!visible.some((t) => t.id === state.tab)) state.tab = visible[0].id;
     for (const t of visible) tabsEl.append(h('button.tab' + (t.id === state.tab ? '.on' : ''), { onclick: () => { state.tab = t.id; render(); } }, t.label));
@@ -70,6 +73,7 @@ export function buildResults(app) {
     const [id, arg] = String(req).split(':');
     if (id === 'zmatrix') app.zmatrixOpen = true;
     if (id === 'trajectory' && arg === 'play' && app.active) (app.active.cache.traj || (app.active.cache.traj = {})).autoplay = true;
+    if (id === 'orbitals' && (arg === 'wide' || arg === 'normal')) app.settings.orbitalLook.wide = arg === 'wide'; // smoke: orbitals:wide
     state.tab = id; builtFor = null; app.settings.panels.results = true; app.emit('panels'); render();
   });
   app.on('molecule', () => current?.onMolecule?.());
@@ -128,7 +132,7 @@ function buildSummary(app, d, body) {
     const kv = h('div.kv.selectable');
     const s = d.summary;
     const rows = [
-      ['File', d.path || '–'], ['Program', s.program || '–'], ['Format', s.format || '–'],
+      ['File', d.path || '–'], ['Program', s.program || r.program || '–'], ['Format', s.format || '–'],
       ['Level of theory', r.info?.levelOfTheory || '–'],
       ['Termination', r.normalTermination ? 'normal' : 'not normal'],
     ];
@@ -182,22 +186,39 @@ function buildSummary(app, d, body) {
 }
 
 // ---------- Orbitals ----------
+/**
+ * Level diagram + orbital list + surface controls. Keyboard (diagram or list focused): ↑/↓ next/previous orbital,
+ * PgUp/PgDn five at a time, H / L jump to HOMO / LUMO, +/− zoom, 0 recentres on the gap. "Wide" hides the side
+ * panels and makes the Results panel taller while the Orbitals tab is shown (orbitalLook.wide, remembered).
+ */
 function buildOrbitals(app, d, body) {
-  const left = h('div.pane.fixed', { style: { width: '230px', padding: '6px' } });
-  const canvas = h('canvas.levels');
-  left.append(canvas);
-  const right = h('div.pane');
-  body.append(left, right);
   const look = app.settings.orbitalLook;
-  const info = h('div', { style: { fontSize: '12.5px', marginBottom: '8px' } }, 'Click a level to show its orbital.');
+  body.classList.add('orb-tab');
+  // --- diagram pane: toolbar + canvas ---
+  const canvas = h('canvas.levels.orb-canvas', { tabIndex: 0, title: '' });
+  const wideBtn = h('button.btn.small.orb-wide-btn', { onclick: () => setWide(!look.wide) });
+  const dtools = h('div.orb-tools',
+    {},
+    h('button.btn.small', { title: 'Show the HOMO (H)', onclick: () => pickSpecial('HOMO') }, 'HOMO'),
+    h('button.btn.small', { title: 'Show the LUMO (L)', onclick: () => pickSpecial('LUMO') }, 'LUMO'),
+    h('button.icon-btn', { title: 'Zoom in (Ctrl+wheel, +)', innerHTML: '+', onclick: () => diagram.zoom(0.7) }),
+    h('button.icon-btn', { title: 'Zoom out (Ctrl+wheel, −)', innerHTML: '&minus;', onclick: () => diagram.zoom(1 / 0.7) }),
+    h('button.btn.small', { title: 'Centre the view on the HOMO–LUMO gap (0, or double-click the diagram)', onclick: () => diagram.resetView() }, 'Gap'),
+    h('span.grow'), wideBtn);
+  const diagPane = h('div.pane.fixed.orb-diagram', {}, dtools, h('div.orb-canvas-wrap', {}, canvas));
+  // --- list pane ---
+  const spinSeg = h('div.orb-spin');
+  const listBox = h('div.orb-list', { tabIndex: 0 });
+  const listPane = h('div.pane.fixed.orb-listpane', {}, spinSeg, listBox,
+    h('div.orb-hint', {}, '↑ ↓ PgUp PgDn step · H/L HOMO/LUMO · wheel scrolls, Ctrl+wheel zooms, drag pans'));
+  const right = h('div.pane.orb-controls');
+  body.append(diagPane, listPane, right);
+
+  const info = h('div.orb-info.selectable', {}, 'Click a level or a row to show its orbital.');
   let selected = d.cache.orbitalSel || null; // {orbital, spin, level}
-  const diagram = new LevelDiagram(canvas, (level, column) => {
-    selected = { orbital: level.orbitalIndices[0], spin: column.spin === 'beta' ? 'beta' : 'alpha', level };
-    d.cache.orbitalSel = selected;
-    diagram.selected = selected; diagram.draw();
-    show();
+  const diagram = new LevelDiagram(canvas, (level, column, orbital) => {
+    choose({ orbital: orbital ?? level.orbitalIndices[0], spin: column.spin === 'beta' ? 'beta' : 'alpha', level }, { now: true });
   });
-  diagram.selected = selected;
   const iso = h('input', { type: 'range', min: 0.002, max: 0.1, step: 0.001, value: look.isovalue });
   const isoVal = h('span', { style: { width: '48px', textAlign: 'right' } }, look.isovalue.toFixed(3));
   iso.addEventListener('input', () => { isoVal.textContent = Number(iso.value).toFixed(3); });
@@ -205,92 +226,225 @@ function buildOrbitals(app, d, body) {
   const quality = segmented(['draft', 'normal', 'high', 'ultra'].map((q) => ({ value: q, label: q[0].toUpperCase() + q.slice(1) })), look.quality, (v) => { look.quality = v; app.saveSettingsSoon(); show(); });
   const mode = segmented([{ value: 'solid', label: 'Solid' }, { value: 'transparent', label: 'Transparent' }, { value: 'wireframe', label: 'Wireframe' }, { value: 'points', label: 'Points' }], look.mode, (v) => { look.mode = v; app.saveSettingsSoon(); restyle(true); });
   const opacity = h('input', { type: 'range', min: 0.1, max: 1, step: 0.02, value: look.opacity, oninput: () => { look.opacity = Number(opacity.value); restyle(false); app.saveSettingsSoon(); } });
-  const colorIn = (scheme, key) => h('input', { type: 'color', value: look[scheme][key], oninput: (e) => { look[scheme][key] = e.target.value; restyle(false); app.saveSettingsSoon(); } });
-  const gap = h('span');
+  const colorIn = (scheme, key) => h('input', { type: 'color', value: look[scheme][key], title: `${scheme === 'occupied' ? 'Occupied' : 'Virtual'} orbitals, ${key} lobe`, oninput: (e) => { look[scheme][key] = e.target.value; restyle(false); app.saveSettingsSoon(); } });
   const vols = d.summary.volumeNames || [];
   const volSel = vols.length ? select(vols, vols[0], () => {}) : null;
+  const lab = (t) => h('label', { style: { width: '64px', flex: 'none' } }, t);
   right.append(...[
     info,
-    h('div.row', {}, h('label', { style: { width: '70px' } }, 'Isovalue'), h('div.grow', {}, iso), isoVal),
-    h('div.row', {}, h('label', { style: { width: '70px' } }, 'Quality'), h('div.grow', {}, quality)),
-    h('div.row', {}, h('label', { style: { width: '70px' } }, 'Display'), h('div.grow', {}, mode)),
-    h('div.row', {}, h('label', { style: { width: '70px' } }, 'Opacity'), h('div.grow', {}, opacity)),
-    h('div.row', {}, h('label', { style: { width: '70px' } }, 'Occupied'), colorIn('occupied', 'positive'), colorIn('occupied', 'negative'), h('label', { style: { marginLeft: '12px' } }, 'Virtual'), colorIn('virtual', 'positive'), colorIn('virtual', 'negative')),
+    h('div.row', {}, lab('Isovalue'), h('div.grow', {}, iso), isoVal),
+    h('div.row', {}, lab('Quality'), h('div.grow', {}, quality)),
+    h('div.row', {}, lab('Display'), h('div.grow', {}, mode)),
+    h('div.row', {}, lab('Opacity'), h('div.grow', {}, opacity)),
+    h('div.row', {}, lab('Occupied'), colorIn('occupied', 'positive'), colorIn('occupied', 'negative'), h('label', { style: { marginLeft: '12px' } }, 'Virtual'), colorIn('virtual', 'positive'), colorIn('virtual', 'negative')),
     h('div.btn-row', { style: { marginTop: '6px' } },
-      h('button.btn', { onclick: () => pickSpecial('HOMO') }, 'HOMO'), h('button.btn', { onclick: () => pickSpecial('LUMO') }, 'LUMO'),
       d.summary.hasWavefunction ? [
         h('button.btn', { onclick: () => density('total') }, 'Total density'), h('button.btn', { onclick: () => density('total', true) }, 'ESP-mapped density'),
         d.summary.multiplicity > 1 || d.summary.isUnrestricted ? h('button.btn', { onclick: () => density('spin') }, 'Spin density') : null] : null,
-      h('button.btn', { onclick: () => { app.viewport.clearSurfaces(); d.surfaces = []; info.textContent = 'Surfaces cleared.'; } }, 'Clear surfaces')),
+      h('button.btn', { onclick: () => { cancelPending(); app.viewport.clearSurfaces(); d.surfaces = []; info.textContent = 'Surfaces cleared.'; } }, 'Clear surfaces')),
     volSel ? h('div.row', { style: { marginTop: '8px' } }, h('label', {}, 'Volume'), volSel, h('button.btn.small', { onclick: () => volume(volSel.value) }, 'Show')) : null,
-    h('div', { style: { marginTop: '8px', fontSize: '12px', color: 'var(--text-2)' } }, gap),
   ].filter(Boolean)); // Element.append would print a literal "null"
 
+  // --- wide layout ---
+  const resultsEl = $('#results');
+  function applyWide() {
+    const on = !!look.wide;
+    document.body.classList.toggle('orb-wide', on);
+    body.classList.toggle('wide', on);
+    wideBtn.textContent = on ? 'Normal width' : 'Wide';
+    wideBtn.classList.toggle('on', on);
+    wideBtn.title = on ? 'Back to the normal layout' : 'Wide: hide the side panels and enlarge the orbitals area (remembered)';
+    if (on) {
+      if (resultsEl.dataset.orbPrevHeight == null) resultsEl.dataset.orbPrevHeight = resultsEl.style.height || '';
+      const center = $('#center');
+      const want = Math.round((center?.clientHeight || 800) * 0.55);
+      if (resultsEl.offsetHeight < want) resultsEl.style.height = want + 'px';
+    } else restoreHeight();
+  }
+  function restoreHeight() {
+    if (resultsEl.dataset.orbPrevHeight != null) { resultsEl.style.height = resultsEl.dataset.orbPrevHeight; delete resultsEl.dataset.orbPrevHeight; }
+  }
+  function setWide(on) { look.wide = on; app.saveSettingsSoon(); applyWide(); }
+  applyWide();
+
+  // --- orbital list ---
+  let entries = [];   // per spin channel: [{orbital, spin, level, colSpin}] ascending in energy
+  let channel = selected?.spin === 'beta' ? 'beta' : 'alpha';
+  const channels = () => [...new Set((d.cache.orbitals?.columns || []).map((c) => (c.spin === 'beta' ? 'beta' : 'alpha')))];
+  function buildEntries() {
+    entries = [];
+    for (const col of d.cache.orbitals?.columns || []) {
+      const spin = col.spin === 'beta' ? 'beta' : 'alpha';
+      if (spin !== channel) continue;
+      for (const level of col.levels) for (const orbital of level.orbitalIndices) entries.push({ orbital, spin, level, colSpin: col.spin });
+    }
+    entries.sort((a, b) => a.level.energyEV - b.level.energyEV || a.orbital - b.orbital);
+  }
+  function renderList() {
+    clear(spinSeg);
+    const ch = channels();
+    if (ch.length > 1) {
+      spinSeg.append(segmented([{ value: 'alpha', label: 'α spin' }, { value: 'beta', label: 'β spin' }], channel, (v) => { channel = v; buildEntries(); renderList(); }));
+    }
+    buildEntries();
+    clear(listBox);
+    const t = h('table.list.orb-table', {}, h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, 'Label'), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ'))));
+    const tb = h('tbody');
+    for (let i = entries.length - 1; i >= 0; i--) { // highest energy first, like the diagram
+      const en = entries[i], lv = en.level;
+      const occ = lv.occupation > 0.01;
+      tb.append(h('tr' + (occ ? '.occ' : '.virt') + (lv.isHOMO || lv.isLUMO ? '.frontier' : ''), {
+        dataset: { k: i }, onclick: () => choose({ orbital: en.orbital, spin: en.spin, level: lv }, { now: true }),
+      },
+      h('td.num', {}, en.orbital + 1), h('td', {}, h('span.orb-dot'), lv.label || ''), h('td.num', {}, lv.energyEV.toFixed(3).replace('-', '−')),
+      h('td.num', {}, +lv.occupation.toFixed(2))));
+    }
+    t.append(tb); listBox.append(t);
+    if (!entries.length) listBox.append(h('div.empty', {}, 'No orbitals'));
+    markList();
+  }
+  function indexOfSel() { return selected ? entries.findIndex((e) => e.orbital === selected.orbital && e.spin === selected.spin) : -1; }
+  function markList(scroll = true) {
+    const k = indexOfSel();
+    for (const tr of listBox.querySelectorAll('tr.on')) tr.classList.remove('on');
+    const tr = k >= 0 ? listBox.querySelector(`tr[data-k="${k}"]`) : null;
+    if (tr) { tr.classList.add('on'); if (scroll) scrollRowIntoView(tr); }
+  }
+  function scrollRowIntoView(tr) {
+    const head = listBox.querySelector('thead')?.offsetHeight || 0;
+    const top = tr.offsetTop - head, bot = tr.offsetTop + tr.offsetHeight;
+    if (top < listBox.scrollTop) listBox.scrollTop = top - 2;
+    else if (bot > listBox.scrollTop + listBox.clientHeight) listBox.scrollTop = bot - listBox.clientHeight + 2;
+  }
+  function describe(sel) {
+    const lv = sel.level;
+    const spin = channels().length > 1 ? (sel.spin === 'beta' ? ' β' : ' α') : '';
+    if (!lv) return `Orbital ${sel.orbital + 1}${spin}`;
+    return `${lv.label ? lv.label + ' · ' : ''}orbital ${sel.orbital + 1}${spin} · ${lv.energyEV.toFixed(3).replace('-', '−')} eV · ${lv.occupation > 0.01 ? 'occupied' : 'virtual'}`;
+  }
+
+  // --- selection and navigation ---
+  let showTimer = 0;
+  function choose(sel, { now = false } = {}) {
+    selected = sel; d.cache.orbitalSel = sel;
+    if (sel.spin !== channel && channels().includes(sel.spin)) { channel = sel.spin; renderList(); } else markList();
+    diagram.setSelected({ orbital: sel.orbital, spin: sel.spin });
+    if (sel.level) diagram.ensureVisible(sel.level.energyEV);
+    info.textContent = describe(sel);
+    clearTimeout(showTimer);
+    if (now) show(); else showTimer = setTimeout(show, 260); // keyboard stepping: compute once the user pauses
+  }
+  function step(delta) {
+    if (!entries.length) return;
+    let k = indexOfSel();
+    if (k < 0) { const homo = entries.findIndex((e) => e.level.isHOMO); k = homo >= 0 ? homo : 0; if (delta > 0) k--; else if (delta < 0) k++; }
+    k = Math.max(0, Math.min(entries.length - 1, k + delta));
+    const en = entries[k];
+    choose({ orbital: en.orbital, spin: en.spin, level: en.level });
+  }
+  const onKey = (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = e.key;
+    let handled = true;
+    if (k === 'ArrowUp') step(1);
+    else if (k === 'ArrowDown') step(-1);
+    else if (k === 'PageUp') step(5);
+    else if (k === 'PageDown') step(-5);
+    else if (k === 'h' || k === 'H') pickSpecial('HOMO');
+    else if (k === 'l' || k === 'L') pickSpecial('LUMO');
+    else if (k === '+' || k === '=') diagram.zoom(0.7);
+    else if (k === '-' || k === '_') diagram.zoom(1 / 0.7);
+    else if (k === '0') diagram.resetView();
+    else handled = false;
+    if (handled) { e.preventDefault(); e.stopPropagation(); }
+  };
+  canvas.addEventListener('keydown', onKey);
+  listBox.addEventListener('keydown', onKey);
+  canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
+
+  // --- surfaces ---
   const lookFor = (occupied) => ({ ...look[occupied ? 'occupied' : 'virtual'], opacity: look.opacity, mode: look.mode });
   let lastOcc = true;
   function restyle(full) {
     if (full) { // rebuild with the new display mode
       const surf = d.surfaces; app.viewport.clearSurfaces();
-      for (const s of surf) { s.look = { ...lookFor(s.occupied), }; app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
+      for (const s of surf) { s.look = { ...lookFor(s.occupied) }; app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
     } else {
       for (const s of d.surfaces) s.look = lookFor(s.occupied);
       app.viewport.restyleSurfaces(lookFor(lastOcc));
     }
   }
+  // One surface request at a time: a newer request (e.g. the next orbital while stepping) cancels the running one.
+  let seq = 0; let running = null; let disposed = false;
+  function cancelPending() { clearTimeout(showTimer); seq++; if (running?.token != null) api.cancel(running.token); running = null; app.setBusy(null); }
+  /** Returns the result, null when superseded or cancelled; throws engine errors (callers decide how to report). */
   async function runSurface(method, params, label, occupied) {
-    const res = await app.runCancellable(method, { docId: d.docId, ...params }, `Computing ${label}…`);
-    if (!res) return;
-    lastOcc = occupied;
-    const lk = lookFor(occupied);
-    app.viewport.clearSurfaces();
-    d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied }];
-    app.viewport.addSurfaces(res.meshes, lk, label);
-    return res;
-  }
-  const noSurfaces = d.summary.formchkPending
-    ? 'formchk is converting the checkpoint (.chk → .fchk). Orbital surfaces become available when it finishes.'
-    : 'Energy levels only: this file has no wavefunction. Open the matching .fchk or Molden file (or an orbital cube) to draw orbital surfaces.';
-  async function show() {
-    if (!selected) return;
-    if (d.cache.orbitals && d.cache.orbitals.canDrawSurfaces === false) { info.textContent = noSurfaces; return; }
-    const occ = selected.level ? selected.level.occupation > 0.01 : true;
-    const res = await runSurface('analysis.orbitalSurface', { orbital: selected.orbital, spin: selected.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0 }, `orbital ${selected.orbital + 1}`, res0(occ));
-    if (res) {
-      const tri = res.meshes.reduce((s, m) => s + (m.triangleCount || 0), 0);
-      info.textContent = `Orbital ${selected.orbital + 1} (${selected.spin})${res.isHOMO ? ' · HOMO' : res.isLUMO ? ' · LUMO' : ''} · ${res.energy.toFixed(5)} Eh = ${(res.energy * HARTREE_EV).toFixed(3)} eV · ${res.isOccupied ? 'occupied' : 'virtual'} · ${tri} triangles`;
+    if (running?.token != null) api.cancel(running.token);
+    const my = ++seq; const cur = running = { token: null };
+    app.setBusy(`Computing ${label}…`, () => { if (cur.token != null) api.cancel(cur.token); });
+    try {
+      const res = await request(method, { docId: d.docId, ...params }, { cancellable: true, onToken: (t) => { cur.token = t; } });
+      if (my !== seq || disposed || app.active !== d) return null;
+      lastOcc = occupied;
+      const lk = lookFor(occupied);
+      app.viewport.clearSurfaces();
+      d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied }];
+      app.viewport.addSurfaces(res.meshes, lk, label);
+      return res;
+    } catch (e) {
+      if (my !== seq) return null;
+      if (e.code === 'cancelled') { app.status('Cancelled'); return null; }
+      throw e;
+    } finally {
+      if (my === seq) { running = null; app.setBusy(null); }
     }
   }
-  function res0(occ) { return occ; }
+  async function show() {
+    clearTimeout(showTimer);
+    if (!selected) return;
+    const orbs = d.cache.orbitals;
+    if (orbs && orbs.canDrawSurfaces === false) {
+      const why = noSurfacesText(d, orbs);
+      info.textContent = `${describe(selected)}. ${why.short}`;
+      noSurfacesPopup(app, d, why);
+      return;
+    }
+    const sel = selected;
+    const occ = sel.level ? sel.level.occupation > 0.01 : true;
+    let res;
+    try {
+      res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0 }, `orbital ${sel.orbital + 1}`, occ);
+    } catch (e) {
+      info.textContent = `${describe(sel)}. Could not draw the surface: ${e.message}`;
+      noSurfacesPopup(app, d, noSurfacesText(d, orbs, e));
+      return;
+    }
+    if (res) {
+      const tri = res.meshes.reduce((s, m) => s + (m.triangleCount || 0), 0);
+      info.textContent = `${describe(sel)}${res.isHOMO && !sel.level?.isHOMO ? ' · HOMO' : res.isLUMO && !sel.level?.isLUMO ? ' · LUMO' : ''} · ${res.energy.toFixed(5).replace('-', '−')} Eh · ${tri.toLocaleString()} triangles`;
+    }
+  }
   function pickSpecial(kind) {
     const cols = d.cache.orbitals?.columns || [];
-    for (const col of cols) {
+    const ordered = [...cols].sort((a, b) => ((a.spin === 'beta' ? 'beta' : 'alpha') === channel ? -1 : 0) - ((b.spin === 'beta' ? 'beta' : 'alpha') === channel ? -1 : 0));
+    for (const col of ordered) {
       const lv = col.levels.find((l) => (kind === 'HOMO' ? l.isHOMO : l.isLUMO));
-      if (lv) { selected = { orbital: lv.orbitalIndices[0], spin: col.spin === 'beta' ? 'beta' : 'alpha', level: lv }; d.cache.orbitalSel = selected; diagram.selected = selected; diagram.draw(); show(); return; }
+      if (lv) { choose({ orbital: kind === 'HOMO' ? lv.orbitalIndices[lv.orbitalIndices.length - 1] : lv.orbitalIndices[0], spin: col.spin === 'beta' ? 'beta' : 'alpha', level: lv }, { now: true }); return; }
     }
     app.status(`No ${kind} found`);
   }
   async function density(kind, esp = false) {
-    const r = await runSurface('analysis.densitySurface', { kind, isovalue: 0.002, quality: look.quality, esp }, `${kind} density`, true);
-    if (r) info.textContent = `${kind === 'spin' ? 'Spin' : 'Total'} density${esp ? ' mapped with the electrostatic potential' : ''}.`;
+    try {
+      const r = await runSurface('analysis.densitySurface', { kind, isovalue: 0.002, quality: look.quality, esp }, `${kind} density`, true);
+      if (r) info.textContent = `${kind === 'spin' ? 'Spin' : 'Total'} density${esp ? ' mapped with the electrostatic potential' : ''}.`;
+    } catch (e) { app.error(`${kind} density failed`, e); }
   }
   async function volume(name) {
-    const r = await runSurface('analysis.volumeSurface', { name, isovalue: look.isovalue }, name, true);
-    if (r) info.textContent = `Volume ${name} at ±${look.isovalue}`;
-  }
-  (async () => {
     try {
-      const r = d.cache.orbitals || (d.cache.orbitals = await request('analysis.orbitals', { docId: d.docId }));
-      diagram.set(r.columns);
-      gap.textContent = r.homoLumoGapEV != null ? `HOMO–LUMO gap ${r.homoLumoGapEV.toFixed(3)} eV. Scroll the diagram to zoom.` : 'Scroll the diagram to zoom.';
-      if (r.canDrawSurfaces === false) info.textContent = noSurfaces;
-      if (app.smokeOrbital && !d.surfaces.length) pickSpecial(app.smokeOrbital);
-      if (app.pendingOrbital) { showIndex(app.pendingOrbital); app.pendingOrbital = null; }
-    } catch (e) {
-      diagram.set([]);
-      // Cube-only documents have volumes but no orbital list: point at the Volume row instead of an error.
-      if (e.code === 'not_found' && vols.length) { gap.textContent = ''; info.textContent = 'This file holds volume data only: pick a volume below and click Show.'; if (!d.surfaces.length) volume(vols[0]); } else gap.textContent = e.message;
-    }
-  })();
+      const r = await runSurface('analysis.volumeSurface', { name, isovalue: look.isovalue }, name, true);
+      if (r) info.textContent = `Volume ${name} at ±${look.isovalue}`;
+    } catch (e) { app.error(`Volume ${name} failed`, e); }
+  }
   function showIndex(o) {
     const cols = d.cache.orbitals?.columns || [];
     let level = null;
@@ -299,12 +453,99 @@ function buildOrbitals(app, d, body) {
       level = col.levels.find((l) => l.orbitalIndices.includes(o.index)) || null;
       if (level) break;
     }
-    selected = { orbital: o.index, spin: o.spin === 'beta' ? 'beta' : 'alpha', level };
-    d.cache.orbitalSel = selected; diagram.selected = selected; diagram.draw();
-    show();
+    choose({ orbital: o.index, spin: o.spin === 'beta' ? 'beta' : 'alpha', level }, { now: true });
   }
+  (async () => {
+    try {
+      const r = d.cache.orbitals || (d.cache.orbitals = await request('analysis.orbitals', { docId: d.docId }));
+      if (disposed) return;
+      diagram.set(r.columns);
+      // a remembered selection keeps its level object from the cached result
+      if (selected) {
+        const col = r.columns.find((c) => (c.spin === 'beta') === (selected.spin === 'beta'));
+        selected.level = col?.levels.find((l) => l.orbitalIndices.includes(selected.orbital)) || null;
+        diagram.setSelected({ orbital: selected.orbital, spin: selected.spin });
+        if (selected.level) diagram.ensureVisible(selected.level.energyEV);
+        info.textContent = describe(selected);
+      } else if (r.canDrawSurfaces === false) info.textContent = noSurfacesText(d, r).short;
+      renderList();
+      if (app.smokeOrbital && !d.surfaces.length) {
+        // VIBEVIEW_SMOKE_ORBITAL=HOMO, LUMO, or e.g. HOMO-2 / LUMO+1 (reached with the arrow keys, as a user would)
+        const m = /^(HOMO|LUMO)([+-]\d+)?$/i.exec(String(app.smokeOrbital).replace('−', '-'));
+        pickSpecial(m ? m[1].toUpperCase() : app.smokeOrbital);
+        const n = m && m[2] ? Number(m[2]) : 0;
+        for (let i = 0; i < Math.abs(n); i++) canvas.dispatchEvent(new KeyboardEvent('keydown', { key: n > 0 ? 'ArrowUp' : 'ArrowDown', bubbles: true }));
+      }
+      if (app.pendingOrbital) { showIndex(app.pendingOrbital); app.pendingOrbital = null; }
+    } catch (e) {
+      if (disposed) return;
+      diagram.set([]);
+      renderList();
+      // Cube-only documents have volumes but no orbital list: point at the Volume row instead of an error.
+      if (e.code === 'not_found' && vols.length) { info.textContent = 'This file holds volume data only: pick a volume below and click Show.'; if (!d.surfaces.length) volume(vols[0]); } else info.textContent = e.message;
+    }
+  })();
   const off = app.on('show-orbital', (o) => { if (d.cache.orbitals) { app.pendingOrbital = null; showIndex(o); } });
-  return { dispose() { diagram.ro.disconnect(); off(); } };
+  return {
+    dispose() {
+      disposed = true; clearTimeout(showTimer);
+      diagram.dispose(); off();
+      document.body.classList.remove('orb-wide'); body.classList.remove('orb-tab', 'wide'); restoreHeight();
+    },
+  };
+}
+
+// ---------- "Cannot draw orbitals" explanation (once per document and reason) ----------
+const popupsShown = new WeakMap(); // doc -> Set of reasons already shown
+/** Why orbital surfaces cannot be drawn for `d`, and what to do about it. `err`: a failed surface request. */
+function noSurfacesText(d, orbs, err) {
+  const s = d.summary || {};
+  const file = fileOf(d.path) || d.name || 'this file';
+  const base = file.replace(/\.[^.]+$/, '');
+  const prog = String(s.program || '').toLowerCase();
+  if (s.formchkPending) {
+    return { key: 'formchk-pending', short: 'formchk is converting the checkpoint; surfaces follow when it finishes.',
+      reason: `formchk is converting the Gaussian checkpoint (.chk → .fchk) for ${file}. Orbital surfaces become available as soon as it finishes.`,
+      steps: ['Wait a moment: a notification appears when the .fchk is ready, and the Orbitals tab updates by itself.'] };
+  }
+  const engineReason = orbs?.noSurfacesReason;
+  const reason = err ? `The engine could not compute this orbital: ${err.message}` : engineReason
+    || `${file} lists the orbital energies but not the molecular-orbital coefficients (the wavefunction), so VibeView can draw the level diagram but not the orbital shapes.`;
+  const steps = [];
+  if (/gaussian/.test(prog)) {
+    steps.push(`Open the formatted checkpoint (${base}.fchk), or put it next to the log file: VibeView picks it up automatically.`);
+    steps.push(`Only a .chk? Convert it with formchk: formchk ${base}.chk ${base}.fchk (VibeView runs formchk for you when it can find it: Settings → program paths).`);
+    steps.push('Re-running? Keep %chk=… in the input, or add pop=full to print the orbital coefficients.');
+  } else if (/orca/.test(prog)) {
+    steps.push(`Open a Molden file of the run (${base}.molden.input), or put it next to the output: VibeView picks it up automatically.`);
+    steps.push(`Only the .gbw? Convert it with orca_2mkl ${base} -molden.`);
+    steps.push('Re-running? Add ! LargePrint (or %output Print[P_MOs] 1 end) to print the orbital coefficients.');
+  } else if (/q-?chem/.test(prog)) {
+    steps.push('Open the .fchk written by Q-Chem (GUI = 2 in $rem), or a Molden file (MOLDEN_FORMAT = TRUE, PRINT_ORBITALS = TRUE).');
+  } else if (/xtb/.test(prog)) {
+    steps.push('Re-run xtb with --molden and open the molden.input it writes.');
+  } else {
+    steps.push('Open a file that contains the wavefunction: Gaussian .fchk, Molden (.molden, .molden.input), or an orbital cube (.cube).');
+    steps.push('Re-run the calculation with the orbitals written out (Gaussian %chk + formchk, ORCA orca_2mkl -molden, xtb --molden).');
+  }
+  const key = err ? `error:${err.code || ''}:${err.message}` : `nosurf:${engineReason || ''}`;
+  return { key, reason, steps, short: err ? `Could not draw the surface: ${err.message}` : 'Energy levels only: no orbital coefficients in this file.' };
+}
+function noSurfacesPopup(app, d, why) {
+  let seen = popupsShown.get(d);
+  if (!seen) popupsShown.set(d, (seen = new Set()));
+  if (seen.has(why.key)) return;
+  seen.add(why.key);
+  let dlg = null;
+  const footer = [
+    h('button.btn', { onclick: () => { dlg.close(); app.command('file.open'); } }, 'Open file…'),
+    h('button.btn.primary', { onclick: () => dlg.close() }, 'OK'),
+  ];
+  dlg = modal('Orbital surfaces unavailable', h('div.orb-popup', {},
+    h('p', {}, why.reason),
+    why.steps.length ? [h('div.orb-popup-h', {}, 'What you can do'), h('ul', {}, why.steps.map((t) => h('li', {}, t)))] : null,
+    h('p.orb-popup-note', {}, 'The level diagram, energies and occupations stay available. This message is shown once for this file.')),
+  { width: 520, footer });
 }
 
 // ---------- Spectrum line shapes (shared by IR/Raman and UV-Vis) ----------

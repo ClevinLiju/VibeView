@@ -1,4 +1,5 @@
 // Tiny DOM helpers (no framework).
+import { recordNotification } from './notifications.js';
 export function h(tag, attrs = {}, ...children) {
   const [name, ...classes] = tag.split('.');
   const el = document.createElement(name || 'div');
@@ -76,12 +77,54 @@ export function modal(title, body, { width = 560, onClose, footer, cls = '' } = 
   return { root: dialog, close };
 }
 
+// Toasts: transient pop-ups that fade out by themselves (paused while hovered) and are also
+// recorded in the notification centre (notifications.js), so nothing is lost when one fades.
+// timeout: milliseconds on screen; 0 or omitted picks a duration from the kind and length
+// (errors and long messages stay longer). No toast is sticky any more.
+const MAX_TOASTS = 3;
 let toastHost = null;
-export function toast(message, { kind = 'info', timeout = 4500, action } = {}) {
-  if (!toastHost) { toastHost = h('div.toasts'); document.body.append(toastHost); }
-  const t = h('div.toast.' + kind, {}, h('span', {}, message), action ? h('button.link', { onclick: () => { action.run(); t.remove(); } }, action.label) : null,
-    h('button.icon-btn', { onclick: () => t.remove(), innerHTML: '&#x2715;', title: 'Dismiss' }));
+function toastDuration(kind, message, timeout) {
+  const base = kind === 'error' ? 9000 : kind === 'warn' ? 7000 : 4500;
+  const len = String(message ?? '').length;
+  const auto = Math.min(15000, base + Math.max(0, len - 60) * 35);
+  return timeout > 0 ? Math.max(timeout, 2500) : auto;
+}
+export function toast(message, { kind = 'info', timeout, action } = {}) {
+  if (!toastHost) { toastHost = h('div.toasts', { 'aria-live': 'polite' }); document.body.append(toastHost); }
+  recordNotification(message, { kind, action });
+  let remaining = toastDuration(kind, message, timeout);
+  let timer = null, started = 0, gone = false;
+  const dismiss = () => {
+    if (gone) return; gone = true; clearTimeout(timer);
+    t.classList.add('leaving');
+    setTimeout(() => t.remove(), 260);
+  };
+  const t = h('div.toast.' + kind, { role: kind === 'error' ? 'alert' : 'status' },
+    h('span', {}, message),
+    action ? h('button.link', { onclick: () => { action.run(); dismiss(); } }, action.label) : null,
+    h('button.icon-btn', { onclick: dismiss, innerHTML: '&#x2715;', title: 'Dismiss (kept in Notifications)' }),
+    h('div.toast-progress'));
+  const bar = t.lastChild;
+  const run = () => {
+    if (gone) return;
+    started = performance.now();
+    timer = setTimeout(dismiss, remaining);
+    bar.style.transition = 'none'; bar.style.transform = `scaleX(${remaining / total})`;
+    void bar.offsetWidth;
+    bar.style.transition = `transform ${remaining}ms linear`; bar.style.transform = 'scaleX(0)';
+  };
+  const total = remaining;
+  t.addEventListener('mouseenter', () => {
+    if (gone) return; clearTimeout(timer);
+    remaining = Math.max(1200, remaining - (performance.now() - started));
+    bar.style.transition = 'none'; bar.style.transform = `scaleX(${Math.min(1, remaining / total)})`;
+  });
+  t.addEventListener('mouseleave', run);
   toastHost.append(t);
-  if (timeout) setTimeout(() => t.remove(), timeout);
+  // Cap the stack: drop the oldest (it stays in the notification centre).
+  const live = [...toastHost.children].filter((c) => !c.classList.contains('leaving'));
+  for (const old of live.slice(0, Math.max(0, live.length - MAX_TOASTS))) old.dismiss?.();
+  t.dismiss = dismiss;
+  run();
   return t;
 }

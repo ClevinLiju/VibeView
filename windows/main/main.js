@@ -7,7 +7,7 @@ const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
 
 const APP_ROOT = path.resolve(__dirname, '..');
-const OPENABLE = ['xyz', 'pdb', 'cif', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input',
+const OPENABLE = ['xyz', 'pdb', 'cif', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
   'vibeview', 'inp', 'in', 'hess', 'mol2', 'zmat', 'gzmat', 'trj'];
 
 // ---------- command line ----------

@@ -120,9 +120,9 @@ export function iterationExtras(program, task, optN, scfN) {
 }
 
 /** Monospace textarea with a line-number gutter. */
-function codeEditor({ onInput }) {
+function codeEditor({ onInput, label = 'Input file', placeholder = '' }) {
   const gutter = h('div.code-gutter', { 'aria-hidden': 'true' });
-  const ta = h('textarea.code-text', { spellcheck: false, wrap: 'off', autocomplete: 'off', autocapitalize: 'off', 'aria-label': 'Input file' });
+  const ta = h('textarea.code-text', { spellcheck: false, wrap: 'off', autocomplete: 'off', autocapitalize: 'off', 'aria-label': label, placeholder });
   const root = h('div.code-editor', {}, gutter, ta);
   let lines = 0;
   const renumber = () => {
@@ -143,6 +143,14 @@ function codeEditor({ onInput }) {
   renumber();
   return {
     root, textarea: ta,
+    /** Selects line `n` (1-based) and scrolls it into view. */
+    selectLine(n) {
+      const lines = ta.value.split('\n');
+      if (!n || n > lines.length) return;
+      const start = lines.slice(0, n - 1).reduce((s, l) => s + l.length + 1, 0);
+      ta.focus(); ta.setSelectionRange(start, start + lines[n - 1].length);
+      ta.scrollTop = Math.max(0, (n - 3) * 16.8); gutter.scrollTop = ta.scrollTop;
+    },
     get value() { return ta.value; },
     set value(v) { const top = ta.scrollTop; ta.value = v; renumber(); ta.scrollTop = top; gutter.scrollTop = ta.scrollTop; },
   };
@@ -158,15 +166,33 @@ function groupedSelect(entries, value, onChange) {
   return s;
 }
 
+/** The geometry text of the last Calculation Setup opened without a molecule (kept for this session). */
+let lastGeometry = null;
+
+/** Pre-run check of a geometry given as text (calc.parseGeometry `preflight`), asked like confirmGeometry. */
+async function confirmGeometryText(text, program) {
+  if (!text) return true;
+  const choice = await prompt.ask({
+    type: 'warning', title: 'Check the structure', message: `Check the structure before running ${program}`,
+    detail: `${text}\n\nSuch geometries often make the SCF fail to converge.`,
+    buttons: ['Run Anyway', 'Cancel'], defaultId: 1, cancelId: 1,
+  });
+  return choice === 0;
+}
+
 export function openCalcSetup(app, presetProgram, preset = {}) {
-  const d = app.active;
-  if (!d || !d.molecule.atoms.length) { toast('Build or open a molecule first.', { kind: 'warn' }); return null; }
+  // With no molecule in the viewer the setup takes its geometry from text: typed or pasted (XYZ, "El x y z" lines,
+  // Z-matrix) or imported from a file (.xyz, .txt, or a Gaussian / ORCA / Q-Chem input). The engine parses it
+  // (calc.parseGeometry) and calc.preview / calc.run get `geometry` instead of a docId.
+  const d = app.active?.molecule?.atoms?.length ? app.active : null;
   const saved = { ...(app.settings.calcSpec || {}), ...preset };
-  const m = d.molecule;
+  // Without a document `m` stands in for the parsed geometry: charge, multiplicity and the heaviest element
+  // (resolve() warns when the basis set does not cover it).
+  let m = d ? d.molecule : { atoms: [], charge: 0, multiplicity: 1 };
   const programs = app.engineInfo?.programs || {};
   const spec = {
     program: presetProgram || saved.program || 'orca', task: saved.task || 'optimizeAndFrequencies',
-    title: d.summary.title || d.name.replace(/\.[^.]+$/, ''), solvation: null, unrestricted: null, excitedStates: null, scan: null,
+    title: d ? d.summary.title || d.name.replace(/\.[^.]+$/, '') : 'job', solvation: null, unrestricted: null, excitedStates: null, scan: null,
     frozenAtoms: [], tightOptimization: !!saved.tightOptimization, nprocs: saved.nprocs || 4, memoryMB: saved.memoryMB || 4000, extraInput: '',
     maxIterations: saved.maxIterations ?? null, scfMaxIter: null,
   };
@@ -247,7 +273,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const tight = h('input', { type: 'checkbox', checked: spec.tightOptimization, onchange: () => { spec.tightOptimization = tight.checked; changed(); } });
   const extraKw = h('input', { type: 'text', oninput: () => changed() });
   const extraIn = h('textarea', { rows: 2, placeholder: 'Raw input appended verbatim (% blocks, $sections…)', style: { width: '100%', fontFamily: 'var(--mono)' }, oninput: () => { spec.extraInput = extraIn.value; changed(); } });
-  const sel = [...d.selection];
+  const sel = d ? [...d.selection] : [];
   const scanAtoms = h('input', { type: 'text', value: sel.length >= 2 && sel.length <= 4 ? sel.map((i) => i + 1).join(' ') : '', placeholder: '1 2 (bond), 1 2 3 (angle) or 1 2 3 4', style: { width: '160px' } });
   const scanStart = h('input', { type: 'number', step: 0.1, style: { width: '70px' } });
   const scanEnd = h('input', { type: 'number', step: 0.1, style: { width: '70px' } });
@@ -261,6 +287,167 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   for (const i of [scanAtoms, scanStart, scanEnd, scanSteps]) i.addEventListener('input', readScan);
   const scanBox = h('div.row', { hidden: spec.task !== 'scan' }, h('label', {}, 'Scan atoms'), scanAtoms, h('label', {}, 'from'), scanStart, h('label', {}, 'to'), scanEnd, h('label', {}, 'points'), scanSteps);
   const dir = h('input', { type: 'text', placeholder: 'Default: a new folder in VibeView Jobs', style: { flex: 1 } });
+
+  // ---------- geometry text (no molecule in the viewer) ----------
+  // geo.fileName is passed while the text is the imported file unchanged (its extension helps the engine pick a
+  // reader); geo.source is an input file (imported or pasted) the setup was filled in from and that can be used as
+  // the input verbatim.
+  const geo = { result: null, seq: 0, givenCM: null, fileName: null, importedText: null, source: null, hintKey: null };
+  const geoEditor = d ? null : codeEditor({ label: 'Geometry',
+    placeholder: 'Paste or type a geometry, e.g.\n0 1\nO   0.000   0.000   0.117\nH   0.000   0.757  -0.469\nH   0.000  -0.757  -0.469\n\nXYZ files, Z-matrices (with variables) and whole Gaussian / ORCA / Q-Chem inputs work too.',
+    onInput: () => { if (geo.fileName && geoEditor.value !== geo.importedText) geo.fileName = null; parseGeometrySoon(); } });
+  const geoStatus = h('div.calc-geo-status');
+  const geoCM = h('div.calc-geo-cm');
+  const sourceBar = h('div.calc-geo-source', { hidden: true });
+  const geomParam = () => ({ text: geoEditor.value, ...(geo.fileName ? { fileName: geo.fileName } : {}) });
+  let geoTimer = null;
+  function parseGeometrySoon(ms = 250) { clearTimeout(geoTimer); geoTimer = setTimeout(parseGeometry, ms); }
+  async function parseGeometry() {
+    const my = ++geo.seq;
+    let r;
+    try { r = await request('calc.parseGeometry', geomParam()); } catch (e) { r = { ok: false, errors: [{ line: null, message: e.message }] }; }
+    if (my !== geo.seq) return;
+    geo.result = r;
+    viewBtn.disabled = !r.ok;
+    if (r.ok) {
+      m = { atoms: r.maxZ ? [{ z: r.maxZ }] : [], charge: r.charge, multiplicity: r.multiplicity };
+      // A charge / multiplicity written in the text fills the fields when it changes; the fields win otherwise.
+      const cm = r.chargeGiven ? `${r.charge} ${r.multiplicity}` : null;
+      if (cm && cm !== geo.givenCM) { charge.value = r.charge; mult.value = r.multiplicity; }
+      geo.givenCM = cm;
+      // A whole input file pasted into the box: fill in the setup from it (once per route).
+      const key = r.program ? `${r.program}|${r.route}|${r.task}` : null;
+      if (key && key !== geo.hintKey) {
+        geo.source = { text: geoEditor.value, name: null, program: r.program, route: r.route, formatLabel: r.formatLabel };
+        applyHints(r);
+      } else if (!key && geo.source && !geo.source.name) geo.source = null;
+      geo.hintKey = key;
+      if (!geo.titled && r.title) spec.title = r.title.replace(/[^\w.+-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || spec.title;
+    }
+    showGeometry();
+    showSource();
+    changed();
+  }
+  function showGeometry() {
+    const r = geo.result;
+    clear(geoStatus); geoStatus.className = 'calc-geo-status';
+    if (!r) return;
+    if (!geoEditor.value.trim()) {
+      geoStatus.textContent = 'No geometry yet. Paste or type one above, or import a file.';
+    } else if (!r.ok) {
+      const e = r.errors?.[0] || { message: 'not a geometry' };
+      geoStatus.classList.add('err');
+      geoStatus.append(e.line ? h('button.linklike', { title: 'Select this line', onclick: () => geoEditor.selectLine(e.line) }, `Line ${e.line}`) : '', e.line ? ': ' : '', e.message);
+    } else {
+      geoStatus.classList.add('ok');
+      geoStatus.append(h('b', {}, `${r.atomCount} atom${r.atomCount === 1 ? '' : 's'}`), ` · ${r.formula} · ${r.formatLabel}`,
+        ...(r.warnings || []).map((w) => h('span.warn', {}, ` · ${w}`)));
+    }
+    checkChargeMultiplicity();
+  }
+  /** Electron count for the charge and multiplicity in the fields; offers the nearest multiplicity that fits. */
+  function checkChargeMultiplicity() {
+    const r = geo.result;
+    clear(geoCM); geoCM.className = 'calc-geo-cm';
+    if (!r?.ok) return;
+    const c = Math.round(Number(charge.value) || 0); const s = Math.max(1, Math.round(Number(mult.value) || 1));
+    const e = r.nuclearCharge - c;
+    if (e < 0) { geoCM.classList.add('err'); geoCM.textContent = `Charge ${c} is more than the nuclear charge (${r.nuclearCharge}).`; return; }
+    if ((e + s - 1) % 2 !== 0) {
+      const fit = s > 1 ? s - 1 : 2;
+      geoCM.classList.add('err');
+      geoCM.append(`${e} electrons with charge ${c}: multiplicity ${s} is impossible (${e % 2 ? 'odd' : 'even'} electron count). `,
+        h('button.btn.small', { onclick: () => { mult.value = fit; changed(); } }, `Use multiplicity ${fit}`));
+      return;
+    }
+    geoCM.classList.add('ok');
+    geoCM.textContent = `${e} electrons, charge ${c}, multiplicity ${s}${s > 1 ? ` (${s - 1} unpaired)` : ''}: consistent.`;
+  }
+  /** Fills program, task, method, basis and dispersion from an input file's route / keywords. */
+  function applyHints(r) {
+    if (r.program && r.program !== st.program && PROGRAM_TITLES[r.program]) {
+      if (manual) setManual(false);
+      prog.setValue(r.program); st.program = r.program; spec.program = r.program; showFormchk(); buildMethodSel(); buildBasisSel(); fillSolvation();
+    }
+    if (r.task && TASKS.some((t) => t.value === r.task)) { spec.task = r.task; task.value = r.task; scanBox.hidden = r.task !== 'scan'; }
+    const words = r.keywords || [];
+    const bare = (x) => String(x || '').replace(/^(RO|R|U)(?=[A-Z])/i, '');
+    const me = (r.method && (findMethod(r.method) || findMethod(bare(r.method)))) || words.map((w) => findMethod(w)).find(Boolean);
+    const be = (r.basis && findBasis(r.basis)) || words.map((w) => findBasis(w)).find(Boolean);
+    if (me && methodsFor(st.program).some((x) => x.id === me.id)) st.methodId = me.id;
+    else if (r.method) { st.methodId = OTHER; st.methodText = r.method; methodOther.value = r.method; }
+    if (be && basesFor(st.program).some((x) => x.id === be.id)) st.basisId = be.id;
+    else if (r.basis) { st.basisId = OTHER; st.basisText = r.basis; basisOther.value = r.basis; }
+    const route = `${r.route || ''} ${words.join(' ')}`;
+    if (/\b(GD3BJ|D3BJ)\b/i.test(route)) st.dispersion = 'd3bj';
+    else if (/\b(GD3|D3ZERO|D3)\b/i.test(route)) st.dispersion = 'd3zero';
+    else if (/\bD4\b/i.test(route)) st.dispersion = 'd4';
+    else if (me || r.method) st.dispersion = null;
+    buildMethodSel(); buildBasisSel();
+  }
+  function showSource() {
+    const s = geo.source;
+    sourceBar.hidden = !s;
+    if (!s) return;
+    clear(sourceBar).append(
+      h('span', {}, h('b', {}, s.name || `Pasted ${s.formatLabel}`), s.name ? ` (${s.formatLabel})` : '', s.route ? ` · ${s.route}` : '',
+        ' · the setup was filled in from it.'),
+      h('button.btn.small', { title: 'Put this file into the input editor below as it is, to edit and run or save it', onclick: () => useSourceAsInput() }, 'Edit this file as the input'),
+      h('button.icon-btn', { title: 'Dismiss', 'aria-label': 'Dismiss', innerHTML: '&#x2715;', onclick: () => { geo.source = null; showSource(); } }));
+  }
+  /** The imported (or pasted) input file goes into the input editor verbatim, as manual edits. */
+  async function useSourceAsInput() {
+    const s = geo.source;
+    if (!s) return;
+    if (manual && editor.value !== s.text && !window.confirm('Replace your edits to the input with this file?')) return;
+    if (s.program !== st.program) { prog.setValue(s.program); setManual(false); setProgram(s.program); }
+    await update();   // generated text for the program, so the badge and "Reset to generated" compare against it
+    editor.value = s.text;
+    setManual(editor.value !== generated);
+    update();
+  }
+  async function importPath(path) {
+    let r;
+    try { r = await request('calc.parseGeometry', { path }); } catch (e) { toast(`Could not read ${path}: ${e.message}`, { kind: 'error' }); return null; }
+    const name = r.fileName || path.split(/[\\/]/).pop();
+    spec.title = name.replace(/\.[^.]+$/, '').replace(/[^\w.+-]+/g, '_') || 'job'; geo.titled = true;
+    if (r.ok && r.program) {
+      // An input file: its geometry goes into the box as Cartesian lines; the file itself can become the input.
+      const atoms = String(r.xyz || '').split('\n').slice(2).filter((l) => l.trim());
+      geoEditor.value = `${r.charge} ${r.multiplicity}\n${atoms.join('\n')}\n`;
+      geo.fileName = null; geo.importedText = null;
+      geo.source = { text: String(r.text || '').replace(/\r\n/g, '\n'), name, program: r.program, route: r.route, formatLabel: r.formatLabel };
+      geo.hintKey = null;
+      applyHints(r);
+    } else {
+      geoEditor.value = String(r.text ?? '').replace(/\r\n/g, '\n');
+      geo.fileName = name; geo.importedText = geoEditor.value; geo.source = null;
+    }
+    showSource();
+    clearTimeout(geoTimer);
+    await parseGeometry();
+    return r;
+  }
+  const importBtn = h('button.btn.small', { title: 'Read the geometry from a file: XYZ, text with "El x y z" lines or a Z-matrix, or a Gaussian (.gjf/.com), ORCA (.inp) or Q-Chem (.in) input', onclick: async () => {
+    const p = await api.openFileDialog({ title: 'Import Geometry or Input File', filters: [
+      { name: 'Geometry or input file', extensions: ['xyz', 'txt', 'gjf', 'com', 'gau', 'inp', 'in', 'qcin', 'zmat', 'mol', 'sdf', 'pdb', 'cml'] },
+      { name: 'All files', extensions: ['*'] }] });
+    if (p && p.length) await importPath(p[0]);
+  } }, 'Import file…');
+  const viewBtn = h('button.btn.small', { disabled: true, title: 'Also open this geometry in the viewer as a new document', onclick: async () => {
+    try {
+      const r = await request('calc.parseGeometry', { ...geomParam(), open: true, title: spec.title });
+      if (!r.ok || !r.docId) throw new Error(r.errors?.[0]?.message || 'not a geometry');
+      const mol = await request('doc.molecule', { docId: r.docId });
+      const nd = app.makeDoc(r.summary, mol);
+      nd.name = spec.title || 'Geometry';
+      app.activate(nd, { fit: true });
+      app.status(`Opened ${r.formula} in the viewer`);
+    } catch (e) { toast(`Could not open the geometry: ${e.message}`, { kind: 'error' }); }
+  } }, 'Open in viewer');
+  const geoSection = d ? null : h('div.calc-geo', {},
+    h('div.calc-input-head', {}, h('span', {}, 'Geometry'), h('span.hint', {}, 'no molecule is open: paste, type or import one'), h('span.grow'), importBtn, viewBtn),
+    sourceBar, geoEditor.root, h('div.calc-geo-foot', {}, geoStatus, geoCM));
 
   // ---------- editable input ----------
   let manual = false;        // the editor holds user edits
@@ -376,13 +563,22 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       for (const i of c.issues || []) engineNotes.append(h('div' + (i.severity === 'error' ? '.err' : ''), {}, (i.line ? 'Line ' + i.line + ': ' : '') + i.message + (i.fixable ? ' (fixed when the job runs)' : '')));
     } catch { /* older engine */ }
   }
-  function changed() { refreshOptions(); update(true); }
+  function changed() { refreshOptions(); if (geoEditor) checkChargeMultiplicity(); update(true); }
+  /** What calc.preview / calc.run read the molecule from: the document, or the geometry text. */
+  const source = () => (d ? { docId: d.docId } : { geometry: geomParam() });
   async function update(fromOption = false) {
     const my = ++seq;
     await new Promise((r) => setTimeout(r, 120));
     if (my !== seq) return;
+    if (!d && !geo.result?.ok) {   // nothing to generate from yet (an edited input is kept)
+      generated = ''; lastErrors = [geoEditor.value.trim() ? 'Fix the geometry above first.' : 'Paste, type or import a geometry first.'];
+      if (!manual) editor.value = '';
+      errors.textContent = geo.result ? lastErrors[0] : ''; cmdLine.textContent = ''; clear(engineNotes);
+      setManual(manual);
+      return;
+    }
     try {
-      const r = await request('calc.preview', { docId: d.docId, spec: fullSpec() });
+      const r = await request('calc.preview', { ...source(), spec: fullSpec() });
       if (my !== seq) return;
       generated = r.input ? iterationExtras(st.program, spec.task, spec.maxIterations, spec.scfMaxIter).post(r.input) : '';
       lastErrors = r.errors || [];
@@ -397,14 +593,15 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       cmdLine.textContent = xtbCmd ? `Command (edited): ${xtbCmd} > ${r.outputFile || 'job.out'}${r.files?.length ? '   Files: ' + r.files.join(', ') : ''}`
         : r.commandLine ? `Command: ${r.commandLine}${r.files?.length ? '   Files: ' + r.files.join(', ') : ''}` : '';
       setManual(manual);
-    } catch (e) { errors.textContent = e.message; }
+    } catch (e) { errors.textContent = e.message; if (!d) { lastErrors = [e.message]; setManual(manual); } }
   }
 
   const runBtn = h('button.btn.primary', { onclick: async () => {
     if (running) return;
     running = true; runBtn.disabled = true;
     try {
-      if (!(await confirmGeometry(app, d.docId, PROGRAM_TITLES[st.program]))) { errors.textContent = 'Run cancelled.'; return; }
+      const go = d ? await confirmGeometry(app, d.docId, PROGRAM_TITLES[st.program]) : await confirmGeometryText(geo.result?.preflight, PROGRAM_TITLES[st.program]);
+      if (!go) { errors.textContent = 'Run cancelled.'; return; }
       await runJob();
     } finally { running = false; runBtn.disabled = lastErrors.length > 0 || !editor.value.trim(); }
   } }, 'Run');
@@ -416,11 +613,11 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     app.saveSettingsSoon();
     try {
       // The input file is written exactly as shown (generated text with the iteration limits merged in, or the user's edits).
-      const params = { docId: d.docId, spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
+      const params = { ...source(), spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
         inputEdited: manual, orcaMolden: app.settings.orcaAutoMolden !== false };
       const r = await request('calc.run', params);
-      const title = `${PROGRAM_TITLES[st.program]} ${TASKS.find((t) => t.value === spec.task)?.label.toLowerCase()}${manual ? ' (edited input)' : ''} · ${d.name}`;
-      app.ensureJob(r.jobId, { title, directory: r.directory, docId: d.docId, inputFile: r.inputFile, outputFile: r.outputFile, inputEdited: manual });
+      const title = `${PROGRAM_TITLES[st.program]} ${TASKS.find((t) => t.value === spec.task)?.label.toLowerCase()}${manual ? ' (edited input)' : ''} · ${d ? d.name : spec.title}`;
+      app.ensureJob(r.jobId, { title, directory: r.directory, docId: d ? d.docId : null, inputFile: r.inputFile, outputFile: r.outputFile, inputEdited: manual });
       watchJobExtras(app, r.jobId, title);
       guard.release(); dlg.close();
       toast(`Job started in ${r.directory}`, { kind: 'info', action: { label: 'Show log', run: () => openJobLog(app, r.jobId) } });
@@ -449,6 +646,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
 
   buildMethodSel(); buildBasisSel(); fillSolvation();
   const body = h('div.calc-setup', {},
+    geoSection,
     field('Program', prog),
     h('div.grid3', {},
       field('Task', task), field('Method', methodBox), basisField,
@@ -465,7 +663,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     h('div.calc-input-head', {}, h('span', {}, 'Input file'), h('span.hint', {}, 'editable'), badge, h('span.grow'), regenBtn),
     conflict, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, errors,
   );
-  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => offInfo(),
+  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
     footer: [h('span.grow', {}, 'Results open as a new document when the job finishes.'), copyBtn, saveInputBtn, h('button.btn', { onclick: () => guard.close() }, 'Cancel'), runBtn] });
   // Closing with hand edits loses them: ask (X, Esc, click outside, Cancel).
   const guard = guardClose(dlg, () => manual, async () => (await prompt.ask({ type: 'warning', title: 'Calculation Setup',
@@ -473,9 +671,22 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     buttons: ['Discard Edits', 'Keep Editing'], defaultId: 1, cancelId: 1 })) === 0);
   refreshOptions();
   showFormchk();
+  if (geoEditor) {   // the geometry typed last time (this session), so closing the dialog does not lose it
+    if (lastGeometry?.text && !preset.geometry) {
+      geoEditor.value = lastGeometry.text; geo.fileName = lastGeometry.fileName; geo.importedText = lastGeometry.fileName ? lastGeometry.text : null;
+      geo.source = lastGeometry.source; geo.hintKey = '(restored)'; spec.title = lastGeometry.title; geo.titled = lastGeometry.titled;
+    }
+    if (preset.geometry) geoEditor.value = preset.geometry;
+    geoEditor.textarea.setAttribute('autofocus', '');
+    showSource();
+    parseGeometry();
+  }
   update();
   // handle for the smoke test
-  return { dialog: dlg, editor, regenerate, setProgram, switchProgram, requestClose: () => guard.close(), setMethod: (id) => { st.methodId = id; buildMethodSel(); changed(); }, setBasis: (id) => { st.basisId = id; buildBasisSel(); changed(); }, isManual: () => manual, fullSpec, run: () => runBtn.click() };
+  return { dialog: dlg, editor, regenerate, setProgram, switchProgram, requestClose: () => guard.close(), setMethod: (id) => { st.methodId = id; buildMethodSel(); changed(); }, setBasis: (id) => { st.basisId = id; buildBasisSel(); changed(); }, isManual: () => manual, fullSpec, run: () => runBtn.click(),
+    geometry: geoEditor, geometryResult: () => geo.result, importPath: (p) => importPath(p), useSourceAsInput: () => useSourceAsInput(), openInViewer: () => viewBtn.click(),
+    setGeometry: async (text) => { geoEditor.value = text; geo.fileName = null; clearTimeout(geoTimer); await parseGeometry(); },
+    status: () => `${geoStatus.textContent} | ${geoCM.textContent}` };
 }
 
 /**
@@ -501,6 +712,9 @@ function watchJobExtras(app, jobId, title) {
  * edits, answering the question so; closeVia "escape" | "x" | the Cancel path), preflight ("run" | "cancel": answer to the geometry check), run, then
  * view ("input" | "output" | "error": open the job log on that file after the job; wait = ms to wait for the job).
  * Questions are answered by the hook and logged instead of showing a native box.
+ * With no molecule open (no file on the smoke command line): geometry (text, or a list typed one after the other),
+ * import (path of a geometry / input file), useFile (that input file becomes the input), openInViewer, expectError
+ * (the last geometry must not parse), scrollTop (screenshot of the top of the dialog).
  */
 export async function smokeCalcDialog(app, arg, log) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -518,8 +732,28 @@ export async function smokeCalcDialog(app, arg, log) {
   const hd = openCalcSetup(app, o.program, { methodId: o.methodId, basisId: o.basisId, dispersion: o.dispersion, aux: o.aux, task: o.task });
   if (!hd) return { ok: false };
   await wait(900);
-  hd.dialog.root.querySelector('.modal-body').scrollTop = 1e6;
-  let ok = hd.editor.value.length > 0;
+  // No molecule open: geometry text typed (geometry, a list = typed one after the other), a file imported (import),
+  // that input file used verbatim (useFile), the geometry opened in the viewer (openInViewer).
+  let geoOk = true;
+  if (hd.geometry) {
+    for (const g of [].concat(o.geometry ?? [])) {
+      await hd.setGeometry(g);
+      await wait(500);
+      log(`calc dialog geometry status: ${hd.status()}`);
+    }
+    if (o.import) {
+      const r = await hd.importPath(o.import);
+      await wait(700);
+      log(`calc dialog import ${o.import}: ${r?.ok ? `${r.formatLabel} ${r.program || ''}` : JSON.stringify(r?.errors)} -> ${hd.status()}; spec ${JSON.stringify((({ program, task, method, basis, charge, multiplicity }) => ({ program, task, method, basis, charge, multiplicity }))(hd.fullSpec()))}`);
+      if (o.useFile) { await hd.useSourceAsInput(); await wait(600); log(`calc dialog uses the file as input: manual=${hd.isManual()}`); geoOk = geoOk && hd.isManual(); }
+    }
+    if (o.openInViewer) { hd.openInViewer(); await wait(900); log(`calc dialog opened in viewer: ${app.active?.molecule?.atoms?.length} atoms`); geoOk = geoOk && app.active?.molecule?.atoms?.length > 0; }
+    geoOk = geoOk && (o.expectError ? hd.geometryResult()?.ok === false : hd.geometryResult()?.ok === true);
+    await wait(400);
+  }
+  if (o.scrollTop) hd.dialog.root.querySelector('.modal-body').scrollTop = 0;
+  else hd.dialog.root.querySelector('.modal-body').scrollTop = 1e6;
+  let ok = geoOk && (o.expectError ? true : hd.editor.value.length > 0);
   log(`calc dialog spec: ${JSON.stringify((({ program, method, basis, dispersion, extraKeywords }) => ({ program, method, basis, dispersion, extraKeywords }))(hd.fullSpec()))}`);
   if (o.replace) {
     hd.editor.textarea.value = hd.editor.textarea.value.replace(o.replace[0], o.replace[1]);

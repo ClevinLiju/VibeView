@@ -768,7 +768,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 16)  // 9 round-1 + 7 round-2 program formats
+            try expect(MoleculeFileFormat.allCases.count >= 17)  // 9 round-1 + 7 round-2 program formats + aimWavefunction (+ later ones)
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })

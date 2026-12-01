@@ -34,6 +34,7 @@ let allChecks: [Check] = ([
     Checks.analysis,
     Checks.compute,
     Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups,
+    Checks.wavefunction,   // IOChecks+Wavefunction.swift (.wfn/.wfx, printed MO coefficients)
 ] as [[Check]]).flatMap { $0 }  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 
 @main

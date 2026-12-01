@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.4.1",
+  "version": "0.5.1",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -74,6 +74,8 @@
       { "ext": "fchk", "name": "Formatted checkpoint", "description": "Formatted checkpoint file", "role": "Viewer" },
       { "ext": "cube", "name": "Gaussian cube", "description": "Volumetric cube file", "role": "Viewer" },
       { "ext": "molden", "name": "Molden file", "description": "Molden wavefunction file", "role": "Viewer" },
+      { "ext": "wfn", "name": "AIM wavefunction", "description": "AIM wavefunction file (wfn)", "role": "Viewer" },
+      { "ext": "wfx", "name": "AIM wavefunction", "description": "AIM wavefunction file (wfx)", "role": "Viewer" },
       { "ext": "vibeview", "name": "VibeView session", "description": "VibeView session", "role": "Editor" }
     ]
   }

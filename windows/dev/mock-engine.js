@@ -147,7 +147,9 @@ function newDoc(molecule, extra = {}) {
   return d;
 }
 const MOCK_JOBS = new Map();   // jobId -> job.files info (calc.run)
-function getDoc(p) { const d = docs.get(p.docId); if (!d) throw err('not_found', `no document ${p.docId}`); return d; }
+function getDoc(p) {
+  if (!p.docId && p.geometry) { const g = mockGeometry(p.geometry.text); if (!g.ok) throw err('parse_error', `geometry line ${g.errors[0].line}: ${g.errors[0].message}`); return { molecule: g.molecule }; }   // calc.* without a document
+  const d = docs.get(p.docId); if (!d) throw err('not_found', `no document ${p.docId}`); return d; }
 function summary(d) {
   const m = d.molecule;
   return {
@@ -294,6 +296,24 @@ function zmatrixOf(m) {
   return { atomCount: m.atoms.length, ordering: 'input', order: rows.map((r) => r.atom), refs: rows.map((r) => [r.bondRow, r.angleRow, r.dihedralRow]), refsUsed: false, rows,
     gaussian, gaussianVariables: gaussian, orca: `* int ${m.charge} ${m.multiplicity}\n` + rows.map((r) => `${r.symbol} ${r.bondRow != null ? r.bondRow + 1 : 0} ${r.angleRow != null ? r.angleRow + 1 : 0} ${r.dihedralRow != null ? r.dihedralRow + 1 : 0} ${(r.bond || 0).toFixed(6)} ${(r.angle || 0).toFixed(4)} ${(r.dihedral || 0).toFixed(4)}`).join('\n') + '\n*\n',
     charge: m.charge, multiplicity: m.multiplicity };
+}
+function mockGeometry(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const rows = lines.map((l, i) => [i + 1, l.trim()]).filter(([, l]) => l);
+  if (!rows.length) return { ok: false, errors: [{ line: null, message: 'No geometry: type or paste XYZ, Cartesian lines (El x y z) or a Z-matrix, or import a file.' }] };
+  let charge = 0, mult = 1, chargeGiven = false, format = 'cartesian';
+  if (/^\d+$/.test(rows[0][1])) { rows.splice(0, 2); format = 'xyz'; }
+  else if (/^-?\d+\s+\d+$/.test(rows[0][1])) { [charge, mult] = rows.shift()[1].split(/\s+/).map(Number); chargeGiven = true; }
+  if (rows.length && rows[0][1].split(/\s+/).length === 1) {
+    try { const m = zmatrixParse(text); return { ok: true, molecule: m, format: 'zmatrix', chargeGiven }; } catch (e) { return { ok: false, errors: [{ line: null, message: e.message }] }; }
+  }
+  const atoms = [];
+  for (const [n, l] of rows) {
+    const t = l.split(/[\s,]+/);
+    if (t.length !== 4 || !t.slice(1).every((x) => Number.isFinite(Number(x)))) return { ok: false, errors: [{ line: n, message: `expected "Element x y z", found "${l}"` }] };
+    atoms.push(atom(zOf(t[0]), t.slice(1).map(Number)));
+  }
+  return { ok: true, molecule: { title: '', charge, multiplicity: mult, atoms, bonds: perceiveBonds(atoms) }, format, chargeGiven };
 }
 function zmatrixParse(text) {
   const lines = String(text).replace(/\r/g, '').split('\n').map((l) => l.trim());
@@ -531,6 +551,20 @@ const handlers = {
     return { input: `! ${s.method} ${s.basis} ${s.task}\n\n* xyz ${m.charge} ${m.multiplicity}\n` + m.atoms.map((a) => `  ${a.symbol} ${a.pos.map((v) => v.toFixed(6)).join(' ')}`).join('\n') + '\n*\n',
       inputFile: `job.${ext}`, errors: [], files: [`job.${ext}`], commandLine: `${s.program} job.${ext}` };
   },
+  // Geometry text for the Calculation Setup without a document (XYZ, "El x y z" lines, simple Z-matrix).
+  'calc.parseGeometry': (p) => {
+    const text = p.path ? fs.readFileSync(p.path, 'utf8') : p.text;
+    const g = mockGeometry(text);
+    const fileName = p.fileName || (p.path ? path.basename(p.path) : null);
+    if (!g.ok) return { ok: false, atomCount: 0, errors: g.errors, warnings: [], text: p.path ? text : null, fileName };
+    const m = g.molecule; const nuclear = m.atoms.reduce((a, x) => a + x.z, 0); const e = nuclear - m.charge;
+    const out = { ok: true, atomCount: m.atoms.length, formula: formula(m), format: g.format, formatLabel: g.format === 'xyz' ? 'XYZ' : g.format === 'zmatrix' ? 'Z-matrix' : 'Cartesian coordinates',
+      charge: m.charge, multiplicity: m.multiplicity, chargeGiven: g.chargeGiven, nuclearCharge: nuclear, electrons: e, consistent: e >= 0 && (e + m.multiplicity - 1) % 2 === 0,
+      dummyCount: 0, warnings: [], errors: [], program: null, title: '', method: null, basis: null, task: null, route: null, keywords: [], maxZ: Math.max(...m.atoms.map((a) => a.z)),
+      xyz: `${m.atoms.length}\n\n` + m.atoms.map((a) => `${a.symbol} ${a.pos.map((v) => v.toFixed(6)).join(' ')}`).join('\n') + '\n', preflight: null, text: p.path ? text : null, fileName };
+    if (p.open) { m.title = p.title || 'Geometry'; const d = newDoc(m); out.docId = d.id; out.summary = summary(d); }
+    return out;
+  },
   'calc.checkInput': (p) => {
     if (p.program === 'xtb' && !/^\s*#\s*\S*xtb(\.exe)?\b/i.test(p.text || '')) return { issues: [{ severity: 'error', line: 1, message: 'The first line must be the xtb command, e.g. “# xtb job.xyz --opt”.', fixable: false }], repaired: null, fixes: [], gaussian: null };
     return { issues: [], repaired: null, fixes: [], gaussian: null };
@@ -603,6 +637,7 @@ const handlers = {
   'jobs.list': () => ({ jobs: [] }),
   'lookup.suggest': () => ({ candidates: [], error: 'The mock engine is offline.' }),
   'lookup.structure': () => { throw err('offline', 'The mock engine is offline.'); },
+  'lookup.identify': (p) => { const m = getDoc(p).molecule; return { status: 'offline', message: 'The mock engine is offline: PubChem was not queried.', formula: formula(m), formulaWithCharge: formula(m), atomCount: m.atoms.length, heavyAtomCount: m.atoms.filter((a) => a.z > 1).length, charge: m.charge || 0, smiles: null }; },
   'command.execute': (p) => {
     const line = p.line.trim(); const [cmd, ...args] = line.split(/\s+/);
     if (cmd === 'style') return { results: [{ command: line, success: true, messages: [{ level: 'info', text: `style ${args[0]}` }] }], molecule: null, view: { style: args[0] || 'ball', labels: null, fit: false, view: null, orbital: null, background: null } };
