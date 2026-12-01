@@ -143,6 +143,47 @@ extension Checks {
                 try expectClose(abs(v), abs(deg), tol: 1e-6)
             }
         },
+        Check("render.interaction.measurement.dihedralPlanes") {
+            // Two planes hinged on b–c: (a, b, c) and (b, c, d). For a 90° dihedral their normals are perpendicular.
+            let t = degToRad(90.0)
+            let atoms = [Atom(id: 0, atomicNumber: 6, position: Vec3(1, 0, 1)),
+                         Atom(id: 1, atomicNumber: 6, position: Vec3(0, 0, 1)),
+                         Atom(id: 2, atomicNumber: 6, position: Vec3(0, 0, 0)),
+                         Atom(id: 3, atomicNumber: 6, position: Vec3(cos(t), sin(t), 0))]
+            let mol = Molecule(atoms: atoms, bonds: [Bond(0, 1), Bond(1, 2), Bond(2, 3)])
+            try mainActor {
+                var o = RenderOptions()
+                o.measurements = [.dihedral(0, 1, 2, 3)]
+                let layer = MeasurementLayerBuilder.build(molecule: mol, options: o)
+                var normals: [SIMD3<Double>] = []
+                layer.enumerateHierarchy { n, _ in
+                    guard n.name == "dihedralPlane", let src = n.geometry?.sources(for: .vertex).first else { return }
+                    let v = src.data.withUnsafeBytes { raw in (0..<src.vectorCount).map { k -> SIMD3<Double> in
+                        let o = k * src.dataStride + src.dataOffset
+                        let c = (0..<3).map { i -> Double in
+                            let at = o + i * src.bytesPerComponent
+                            return src.bytesPerComponent == 8 ? raw.loadUnaligned(fromByteOffset: at, as: Double.self)
+                                : Double(raw.loadUnaligned(fromByteOffset: at, as: Float.self)) }
+                        return SIMD3<Double>(c[0], c[1], c[2]) } }
+                    normals.append(simd_normalize(simd_cross(v[1] - v[0], v[3] - v[0])))
+                }
+                try expect(normals.count == 2, "planes \(normals.count)")
+                try expectClose(abs(simd_dot(normals[0], normals[1])), 0, tol: 1e-5)
+                // No dashed lines: every remaining segment is an outline edge (8 edges).
+                var cyl = 0
+                layer.enumerateHierarchy { n, _ in if n.geometry is SCNCylinder { cyl += 1 } }
+                try expect(cyl == 8, "edges \(cyl)")
+            }
+        },
+        Check("render.interaction.measurement.pickNumbers") {
+            try mainActor {
+                var o = RenderOptions()
+                o.pickNumbers = [2, 0, 99]
+                let layer = MeasurementLayerBuilder.build(molecule: RenderFixtures.water, options: o)
+                let names = layer.childNodes.compactMap(\.name).filter { $0.hasPrefix("pickNumber:") }
+                try expect(names == ["pickNumber:1", "pickNumber:2"], "\(names)")
+            }
+        },
         Check("render.interaction.measurement.layerNodes") {
             try mainActor {
                 var o = RenderOptions()

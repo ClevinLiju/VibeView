@@ -50,6 +50,8 @@ public final class EditorModel: ObservableObject {
     @Published public var measureMode: MeasureMode = .distance
     /// Measurements kept on screen ("monitors"); they follow edits and are saved in sessions.
     @Published public var monitors: [Monitor] = []
+    /// Right-click Modify Bond / Angle / Dihedral session (see ModifyPanel).
+    @Published var modify: ModifySession? = nil
     /// Link (bond) tool: first picked atom and the order new bonds get.
     @Published public var bondPick: Int? = nil
     @Published public var bondOrder: BondOrder = .single
@@ -167,6 +169,7 @@ public final class EditorModel: ObservableObject {
     }
 
     public func undo() {
+        if modify != nil { cancelModify() }
         guard let (name, prev) = undoStack.popLast() else { return }
         redoStack.append((name, molecule))
         molecule = prev
@@ -177,6 +180,7 @@ public final class EditorModel: ObservableObject {
     }
 
     public func redo() {
+        if modify != nil { cancelModify() }
         guard let (name, next) = redoStack.popLast() else { return }
         undoStack.append((name, molecule))
         molecule = next

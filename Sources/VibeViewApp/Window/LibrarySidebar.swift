@@ -54,8 +54,6 @@ struct LibrarySidebar: View {
         switch category {
         case "rings": "hexagon"
         case "groups": "point.3.connected.trianglepath.dotted"
-        case "aminoAcids": "link"
-        case "nucleobases": "allergens"
         default: "atom"
         }
     }

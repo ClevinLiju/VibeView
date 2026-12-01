@@ -44,8 +44,9 @@ final class ViewportEventMonitor {
             guard let start = rightDown, hypot(e.locationInWindow.x - start.x, e.locationInWindow.y - start.y) < 4 else { return e }
             let p = view.convert(e.locationInWindow, from: nil)
             // Right-clicking an unselected atom makes it the selection first, like Finder.
-            if case .atom(let i) = ed.viewport.renderer.pick(at: p), !ed.selection.contains(i) { ed.selection = [i] }
-            let menu = ViewportContextMenu.make(editor: ed)
+            let hit = ed.viewport.renderer.pick(at: p)
+            if case .atom(let i) = hit, !ed.selection.contains(i) { ed.selection = [i] }
+            let menu = ViewportContextMenu.make(editor: ed, hit: hit)
             DispatchQueue.main.async { menu.popUp(positioning: nil, at: p, in: view) }
             return e
         default:
@@ -56,9 +57,11 @@ final class ViewportEventMonitor {
 
 @MainActor
 enum ViewportContextMenu {
-    static func make(editor ed: EditorModel) -> NSMenu {
+    static func make(editor ed: EditorModel, hit: PickTarget = .none) -> NSMenu {
         let m = NSMenu()
         let n = ed.selection.count
+        addModifyItems(to: m, editor: ed, hit: hit)
+        m.addItem(.separator())
         let del = ClosureMenuItem(n == 1 ? "Delete Atom" : "Delete \(n) Atoms") { ed.deleteSelection() }
         del.isEnabled = n > 0 && ed.frameIndex == nil
         m.addItem(del)
@@ -70,7 +73,36 @@ enum ViewportContextMenu {
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Add Hydrogens") { ed.addHydrogens() })
         m.addItem(ClosureMenuItem("Fit to Window") { ed.fitView() })
+        if !ed.monitors.isEmpty {
+            m.addItem(ClosureMenuItem("Clear Monitors") { ed.monitors = []; ed.measurePicks = [] })
+        }
         return m
+    }
+
+    /// GaussView-style Modify Bond / Angle / Dihedral. Atoms come from the right-clicked bond, a bonded
+    /// selection of the right size, or the right-clicked atom; the rest are picked in the view.
+    private static func addModifyItems(to m: NSMenu, editor ed: EditorModel, hit: PickTarget) {
+        let mol = ed.molecule
+        var hitBond: [Int]? = nil
+        if case .bond(let k) = hit, mol.bonds.indices.contains(k) { hitBond = [mol.bonds[k].a, mol.bonds[k].b] }
+        var hitAtom: Int? = nil
+        if case .atom(let i) = hit { hitAtom = i }
+        let chain = ModifySession.chain(ed.selection, in: mol)
+        let editable = ed.frameIndex == nil && mol.atoms.count >= 2
+        let kinds: [(MeasureMode, String, String)] = [(.distance, "Modify Bond…", "ruler"),
+                                                      (.angle, "Modify Angle…", "angle"),
+                                                      (.dihedral, "Modify Dihedral…", "rotate.3d")]
+        for (kind, title, symbol) in kinds {
+            let atoms: [Int]
+            if let c = chain, c.count == kind.atomCount { atoms = c }
+            else if kind == .distance, let b = hitBond { atoms = b }
+            else if let a = hitAtom { atoms = [a] }
+            else { atoms = [] }
+            let item = ClosureMenuItem(title) { ed.beginModify(kind, atoms: atoms) }
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.isEnabled = editable && mol.atoms.count >= kind.atomCount
+            m.addItem(item)
+        }
     }
 }
 

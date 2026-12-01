@@ -9,7 +9,7 @@ public enum MeasurementLayerBuilder {
 
     public static func build(molecule: Molecule, options: RenderOptions) -> SCNNode {
         let layer = SCNNode(); layer.name = NodeName.measurements
-        guard !options.measurements.isEmpty else { return layer }
+        guard !options.measurements.isEmpty || !options.pickNumbers.isEmpty else { return layer }
         let mat = SCNMaterial()
         mat.lightingModel = .constant
         mat.diffuse.contents = color.nsColor
@@ -18,13 +18,17 @@ public enum MeasurementLayerBuilder {
         let unit = SCNCylinder(radius: 0.022, height: 1)
         unit.radialSegmentCount = 8
         unit.firstMaterial = mat
+        let unit2 = unit.copy() as! SCNCylinder
+        let mat2 = mat.copy() as! SCNMaterial
+        mat2.diffuse.contents = dihedralSecondColor.nsColor
+        unit2.firstMaterial = mat2
         var planes: [String: SCNPlane] = [:]
         let h = max(0.05, options.labelSize)
 
-        func seg(_ p: Vec3, _ q: Vec3) -> SCNNode? {
+        func seg(_ p: Vec3, _ q: Vec3, second: Bool = false) -> SCNNode? {
             let len = simd_length(q - p)
             guard len > 1e-6 else { return nil }
-            let n = SCNNode(geometry: unit)
+            let n = SCNNode(geometry: second ? unit2 : unit)
             let m = (p + q) / 2
             n.simdPosition = SIMD3<Float>(Float(m.x), Float(m.y), Float(m.z))
             n.simdOrientation = RenderMath.orientationFromY(to: q - p)
@@ -85,12 +89,54 @@ public enum MeasurementLayerBuilder {
                 }
                 label(String(format: "%.1f°", v), at: anchor, into: g)
             case .dihedral:
-                dashed(P[0], P[1], into: g); dashed(P[1], P[2], into: g); dashed(P[2], P[3], into: g)
-                label(String(format: "%.1f°", v), at: (P[1] + P[2]) / 2, into: g)
+                // Two translucent planes hinged on the b–c bond: (a, b, c) and (b, c, d), each drawn as a
+                // parallelogram with a solid outline. Coplanar planes mean 0° or 180°; the gap between them is the angle.
+                let quad1 = [P[1], P[2], P[2] + (P[0] - P[1]), P[0]]
+                let quad2 = [P[1], P[2], P[3], P[1] + (P[3] - P[2])]
+                g.addChildNode(planeNode(quad1, color: color))
+                g.addChildNode(planeNode(quad2, color: dihedralSecondColor))
+                for (qi, q) in [quad1, quad2].enumerated() {
+                    for k in 0..<4 { if let n = seg(q[k], q[(k + 1) % 4], second: qi == 1) { g.addChildNode(n) } }
+                }
+                label(String(format: "%.1f°", v), at: (P[0] + P[1] + P[2] + P[3]) / 4, into: g)
             }
             layer.addChildNode(g)
         }
+        // Order badges on the atoms being picked (Modify Bond / Angle / Dihedral).
+        for (k, i) in options.pickNumbers.enumerated() where molecule.atoms.indices.contains(i) {
+            let n = LabelLayerBuilder.labelNode(text: "\(k + 1)", color: pickNumberColor, height: h * 1.4, anchorOffset: 0.28, planes: &planes)
+            let p = molecule.atoms[i].position
+            n.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
+            n.name = "pickNumber:\(k + 1)"
+            layer.addChildNode(n)
+        }
         return layer
+    }
+
+    /// Second dihedral plane (the first uses `color`).
+    public static let dihedralSecondColor = RGBA(0.25, 0.6, 1.0)
+    /// Pick-order badges.
+    public static let pickNumberColor = RGBA(0.2, 0.85, 1.0)
+
+    /// A flat, translucent, double-sided polygon (convex, given in order).
+    static func planeNode(_ pts: [Vec3], color: RGBA) -> SCNNode {
+        let v = pts.map { SCNVector3($0.x, $0.y, $0.z) }
+        var idx: [Int32] = []
+        for k in 1..<(pts.count - 1) { idx += [0, Int32(k), Int32(k + 1)] }
+        let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: v)], elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = NSColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: 1)
+        m.transparency = 0.3
+        m.isDoubleSided = true
+        m.readsFromDepthBuffer = true
+        m.writesToDepthBuffer = false
+        m.blendMode = .alpha
+        geo.firstMaterial = m
+        let n = SCNNode(geometry: geo)
+        n.name = "dihedralPlane"
+        n.renderingOrder = 40
+        return n
     }
 }
 

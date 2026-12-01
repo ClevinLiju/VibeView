@@ -60,21 +60,21 @@ struct PeriodicTablePopover: View {
     private func button(_ z: Int) -> some View {
         let cell = Self.cell
         let selected = editor.payload == .element(z) || chosen == z
-        let c = ElementInfo.rgb(z)
-        let light = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55
         return Button {
             editor.payload = .element(z); editor.tool = .build
             // Elements with hybridized forms or groups keep the popover open and list them below the table.
             if ElementGroupPicker.hasGroups(z) { chosen = z } else { isPresented = false }
         } label: {
-            VStack(spacing: 0) {
-                Text("\(z)").font(.system(size: 7))
-                Text(ElementInfo.symbol(z)).font(.system(size: 12, weight: .semibold))
-            }
-            .foregroundStyle(light ? Color.black : Color.white)
-            .frame(width: cell - 2, height: cell - 2)
-            .background(ElementInfo.color(z).opacity(0.9), in: RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.accentColor : .clear, lineWidth: 2.5))
+            // Pastel category tiles (as in the Windows port): dark symbol, atomic number in the corner.
+            Text(ElementInfo.symbol(z)).font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color(white: 0.07))
+                .frame(width: cell - 2, height: cell - 2)
+                .overlay(alignment: .topLeading) {
+                    Text("\(z)").font(.system(size: 7)).foregroundStyle(Color.black.opacity(0.7)).padding(.leading, 2).padding(.top, 1)
+                }
+                .background(ElementInfo.category(z).color, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.black.opacity(0.22), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.accentColor : .clear, lineWidth: 2.5))
         }
         .buttonStyle(.plain)
         .onHover { inside in if inside { hover.value = z } else if hover.value == z { hover.value = nil } }

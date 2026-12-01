@@ -183,6 +183,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var labelMode: LabelMode = .none
     public var labelSize: Double = 0.35            // Å height of label text
     public var measurements: [Measurement] = []
+    /// Atoms shown with order badges "1", "2", … while picking (e.g. Modify Bond / Angle / Dihedral).
+    public var pickNumbers: [Int] = []
 
     public var unitCell: UnitCell? = nil
     public var showUnitCell: Bool = true

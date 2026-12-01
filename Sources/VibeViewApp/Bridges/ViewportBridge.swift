@@ -124,6 +124,8 @@ final class ViewportSync {
         }
         if let current, !list.contains(current) { list.append(current) }
         o.measurements = list
+        // Numbered badges on the atoms of a Modify Bond / Angle / Dihedral session.
+        o.pickNumbers = editor?.modify != nil ? p : []
         if renderer.options != o { renderer.options = o }
     }
 
@@ -186,7 +188,8 @@ struct MoleculeViewport: View {
             HoverTooltipOverlay(renderer: editor.viewport.renderer)
         }
             .overlay(alignment: .topTrailing) {
-                if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
+                if editor.modify != nil { ModifyPanel(editor: editor) }
+                else if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
                 else if editor.tool == .bond { LinkPanel(editor: editor) }
             }
             .overlay(alignment: .topLeading) {

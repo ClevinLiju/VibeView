@@ -11,7 +11,7 @@ struct PaletteCategory: Identifiable { let id: String; let title: String; let fr
 
 enum BuildOps {
     static var categories: [PaletteCategory] {
-        [FragmentCategory.rings, .groups, .aminoAcids, .nucleobases].map { c in
+        [FragmentCategory.rings, .groups].map { c in
             PaletteCategory(id: "\(c)", title: c.title, fragments: FragmentLibrary.fragments(in: c).map { PaletteFragment(id: $0.id, name: $0.name) })
         }
     }

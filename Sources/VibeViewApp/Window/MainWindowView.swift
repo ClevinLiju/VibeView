@@ -92,13 +92,14 @@ struct MainWindowView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Picker("Tool", selection: $editor.tool) {
-                ForEach(EditorTool.allCases) { t in
+                // Gauge (measure / modify) lives in the viewport's right-click menu, like GaussView.
+                ForEach(EditorTool.allCases.filter { $0 != .measure }) { t in
                     Label(t.title, systemImage: t.symbol).tag(t).help("\(t.title) (⌘\(t.shortcutDigit))")
                 }
             }
             .pickerStyle(.segmented)
             .labelStyle(.iconOnly)
-            .help("Orbit, Pick (lasso), Shift (move selection), Sketch, Link (bonds) or Gauge (measure)")
+            .help("Orbit, Pick (lasso), Shift (move selection), Sketch or Link (bonds). Right-click the structure to modify bonds, angles and dihedrals.")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { showElements.toggle() } label: {
