@@ -316,7 +316,7 @@ public struct PickEvent: Sendable {
         }
         if old.projection != options.projection { camera.projection = options.projection }
         if old.slabNear != options.slabNear || old.slabFar != options.slabFar { applySlab() }
-        if old.showAxes != options.showAxes || old.showScaleBar != options.showScaleBar || (annotationsShown && old.theme != options.theme) {
+        if old.showAxes != options.showAxes || old.showScaleBar != options.showScaleBar || old.scaleBarUnit != options.scaleBarUnit || (annotationsShown && old.theme != options.theme) {
             refreshAnnotations(); annotationsShown = options.showAxes || options.showScaleBar
         }
         applyEnvironment()

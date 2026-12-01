@@ -61,6 +61,7 @@ FORMATS=(
   "Cube File|io.github.clevinliju.vibeview.cube|Viewer|public.plain-text|cube cub"
   "XYZ Coordinates|io.github.clevinliju.vibeview.xyz|Editor|public.plain-text|xyz"
   "Protein Data Bank File|io.github.clevinliju.vibeview.pdb|Editor|public.plain-text|pdb ent"
+  "PDBx/mmCIF File|io.github.clevinliju.vibeview.mmcif|Viewer|public.plain-text|cif mmcif"
   "MDL Molfile|io.github.clevinliju.vibeview.mol|Editor|public.plain-text|mol"
   "SD File|io.github.clevinliju.vibeview.sdf|Editor|public.plain-text|sdf sd"
   "Chemical Markup Language|io.github.clevinliju.vibeview.cml|Editor|public.xml|cml"

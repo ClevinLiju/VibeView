@@ -170,6 +170,12 @@ private struct DisplaySection: View {
         .help("How aromatic bonds are drawn")
         Toggle("Axes", isOn: $editor.renderOptions.showAxes)
         Toggle("Scale bar", isOn: $editor.renderOptions.showScaleBar)
+        if editor.renderOptions.showScaleBar {
+            Picker("Scale bar unit", selection: $editor.renderOptions.scaleBarUnit) {
+                ForEach(ScaleBarUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
         Toggle("Hydrogen bonds", isOn: $editor.renderOptions.showHydrogenBonds)
             .help("Dashed lines for X–H···Y contacts (H···Y up to \(String(format: "%.1f", editor.renderOptions.hydrogenBondMaxDistance)) Å)")
         Toggle("Clipping slab", isOn: Binding(get: { editor.renderOptions.slabNear != nil },

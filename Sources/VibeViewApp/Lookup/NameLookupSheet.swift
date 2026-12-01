@@ -4,17 +4,21 @@ import MolCore
 import MolBuild
 import MolCompute
 
-/// Find a molecule by name, CAS number, SMILES or PubChem CID, pick one of the candidates, then sketch with it
-/// (it becomes the current Sketch fragment), insert it, or open it in a new window.
-/// Data come from PubChem (NIH) through MolCompute's `NameLookup`; SciFinder/CAS has no public API.
+/// Find a structure by name, CAS number, SMILES or database ID in PubChem, the RCSB PDB, ChEMBL, DrugBank (through
+/// PubChem) or NCI CACTUS (MolCompute `StructureLookup`), pick a candidate, then sketch with it, insert it, or open
+/// it in a new window. PDB entries open as their own PDB / mmCIF document (cartoon, chains, assemblies).
 @MainActor
 final class NameLookupModel: ObservableObject {
     @Published var query = ""
+    @Published var source: LookupSource = LookupSource(rawValue: UserDefaults.standard.string(forKey: "vibeview.lookup.source") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(source.rawValue, forKey: "vibeview.lookup.source") }
+    }
     @Published var candidates: [LookupCandidate] = []
     @Published var selected: LookupCandidate.ID?
     @Published var busy = false
     @Published var message: String?
-    private let lookup = NameLookup()
+    @Published var notice: String?
+    let lookup = StructureLookup()
     private var searchTask: Task<Void, Never>?
 
     var selectedCandidate: LookupCandidate? { candidates.first { $0.id == selected } }
@@ -23,23 +27,48 @@ final class NameLookupModel: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
         searchTask?.cancel()
-        busy = true; message = nil
+        busy = true; message = nil; notice = nil
+        let src = source
         searchTask = Task { [lookup] in
-            let found = await lookup.suggest(q, limit: 8)
-            let err = await lookup.lastError
+            let r = await lookup.suggest(q, source: src, limit: 8)
             guard !Task.isCancelled else { return }
-            self.candidates = found
-            self.selected = found.first?.id
+            self.candidates = r.candidates
+            self.selected = r.candidates.first?.id
             self.busy = false
-            if found.isEmpty {
-                self.message = err?.localizedDescription ?? "Nothing found for “\(q)”. Check the spelling, or try a CAS number or SMILES."
-            } else if let f = found.first, f.matchKind == .spellingSuggestion {
+            self.notice = r.notice
+            if r.candidates.isEmpty {
+                self.message = r.error?.localizedDescription ?? "Nothing found for “\(q)”. Check the spelling, or try another database."
+            } else if let f = r.candidates.first, f.matchKind == .spellingSuggestion {
                 self.message = "Showing results for “\(f.matchedQuery)”."
+            } else if r.resolvedSource != src, src == .auto {
+                self.message = "Searched \(r.resolvedSource.displayName)."
             }
         }
     }
 
-    func structure(for c: LookupCandidate) async throws -> Molecule { try await lookup.structure(for: c) }
+    func structure(for c: LookupCandidate) async throws -> Molecule { try await lookup.structure(id: c.id) }
+
+    static func placeholder(_ s: LookupSource) -> String {
+        switch s {
+        case .auto: "caffeine, 50-78-2, 1CRN, CHEMBL25, DB00945…"
+        case .pubchem: "caffeine, 50-78-2, c1ccccc1, 2244…"
+        case .pdb: "1CRN, 4HHB, hemoglobin, lysozyme…"
+        case .chembl: "CHEMBL25, imatinib…"
+        case .drugbank: "DB00945, ibuprofen…"
+        case .cactus: "name, CAS number or SMILES…"
+        }
+    }
+
+    static func footer(_ s: LookupSource) -> String {
+        switch s {
+        case .auto: "Auto picks the database from what you type: PDB IDs go to the RCSB, CHEMBL… IDs to ChEMBL, DB… IDs to DrugBank; names search PubChem and the PDB. SciFinder has no public interface, so it isn't searched."
+        case .pubchem: "Structures come from PubChem (NIH) 3D conformers."
+        case .pdb: "Entries come from the RCSB Protein Data Bank and open as PDB / mmCIF documents."
+        case .chembl: "Records come from ChEMBL (EMBL-EBI); 3D coordinates from PubChem by InChIKey, or built from the ChEMBL 2D structure."
+        case .drugbank: StructureLookup.drugBankNote
+        case .cactus: StructureLookup.cactusNote
+        }
+    }
 }
 
 struct NameLookupSheet: View {
@@ -54,12 +83,17 @@ struct NameLookupSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "text.magnifyingglass").font(.title2).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Find a Molecule").font(.headline)
-                    Text("Type a name, CAS number (e.g. 58-08-2), SMILES or PubChem CID.").font(.callout).foregroundStyle(.secondary)
+                    Text("Find a Structure").font(.headline)
+                    Text("Search PubChem, the RCSB PDB, ChEMBL, DrugBank or NCI CACTUS by name, CAS number, SMILES or ID.").font(.callout).foregroundStyle(.secondary)
                 }
             }
+            Picker("Database", selection: $model.source) {
+                ForEach(LookupSource.allCases, id: \.self) { Text($0 == .drugbank ? "DrugBank" : $0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .onChange(of: model.source) { if !model.query.isEmpty { model.search() } }
             HStack {
-                TextField("caffeine, 58-08-2, c1ccccc1O, 2244…", text: $model.query)
+                TextField(NameLookupModel.placeholder(model.source), text: $model.query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { model.search() }
                 Button("Search") { model.search() }
@@ -71,7 +105,7 @@ struct NameLookupSheet: View {
                 }
                 .frame(width: 300)
                 .overlay {
-                    if model.busy { ProgressView("Searching PubChem…") }
+                    if model.busy { ProgressView("Searching \(model.source == .auto ? "" : model.source.displayName + "")…") }
                     else if model.candidates.isEmpty {
                         Text(model.message ?? "Results appear here.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
                     }
@@ -81,30 +115,41 @@ struct NameLookupSheet: View {
             }
             .frame(height: 320)
             if let m = model.message, !model.candidates.isEmpty { Text(m).font(.caption).foregroundStyle(.secondary) }
+            if let n = model.notice { Text(n).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
             HStack {
-                Text("Structures come from PubChem (NIH), which is free and public. SciFinder has no public interface, so it isn't searched.")
+                Text(NameLookupModel.footer(model.source))
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Menu("Insert") {
-                    Button("Into This Window") { use(.insert) }
-                    Button("Open in New Window") { use(.newWindow) }
-                }
-                .fixedSize()
-                .disabled(model.selectedCandidate == nil || working)
-                Button("Sketch With It") { use(.fragment) }
-                    .keyboardShortcut(.defaultAction)
+                if model.selectedCandidate?.isMacromolecule == true {
+                    // Proteins and nucleic acids open as their own document (cartoon, chains, assemblies).
+                    Button("Insert Into This Window") { use(.insert) }
+                        .disabled(working)
+                    Button("Open Entry") { use(.openPDB) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(working)
+                        .help("Download the PDB / mmCIF file and open it in a new window")
+                } else {
+                    Menu("Insert") {
+                        Button("Into This Window") { use(.insert) }
+                        Button("Open in New Window") { use(.newWindow) }
+                    }
+                    .fixedSize()
                     .disabled(model.selectedCandidate == nil || working)
+                    Button("Sketch With It") { use(.fragment) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.selectedCandidate == nil || working)
                     .help("Make it the current fragment: click a hydrogen to attach it, an atom to replace it, or empty space to place it")
+                }
             }
         }
         .padding(18)
         .frame(width: 720)
     }
 
-    private enum Use { case fragment, insert, newWindow }
+    private enum Use { case fragment, insert, newWindow, openPDB }
 
     private func use(_ how: Use) {
         guard let c = model.selectedCandidate else { return }
@@ -112,12 +157,19 @@ struct NameLookupSheet: View {
         Task {
             defer { working = false }
             do {
+                if how == .openPDB {
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-Lookup", isDirectory: true)
+                    let f = try await model.lookup.downloadPDB(id: c.id, directory: dir)
+                    DocumentOpener.open(f.url)
+                    dismiss()
+                    return
+                }
                 var m = try await model.structure(for: c)
                 m = IOBridge.prepared(m)
                 if m.title.isEmpty { m.title = c.title }
                 switch how {
                 case .fragment:
-                    let id = "lookup:\(c.cid)"
+                    let id = "lookup:\(c.id)"
                     if let f = FragmentLibrary.makeFragment(id: id, name: c.title, molecule: m) {
                         FragmentLibrary.register(f)
                         editor.payload = .fragment(id)
@@ -141,6 +193,8 @@ struct NameLookupSheet: View {
                     editor.viewport.renderer.fitToView(animated: true)
                 case .newWindow:
                     try openInNewWindow(m, name: c.title)
+                case .openPDB:
+                    break
                 }
                 dismiss()
             } catch {
@@ -168,11 +222,23 @@ private struct CandidateRow: View {
             Thumb(data: candidate.thumbnail, side: 44)
             VStack(alignment: .leading, spacing: 1) {
                 Text(candidate.title).lineLimit(1)
-                Text([candidate.formula, candidate.casNumber.map { "CAS \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
+    }
+    private var subtitle: String {
+        let c = candidate
+        let parts: [String?] = c.source == .pubchem || c.source == .auto
+            ? [c.formula, c.casNumber.map { "CAS \($0)" }]
+            : [LookupBadge.name(c.source) + " " + c.identifier, c.formula]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+enum LookupBadge {
+    static func name(_ s: LookupSource) -> String {
+        switch s { case .pdb: "PDB"; case .chembl: "ChEMBL"; case .drugbank: "DrugBank"; case .cactus: "CACTUS"; case .pubchem, .auto: "PubChem" }
     }
 }
 
@@ -188,11 +254,15 @@ private struct CandidateDetail: View {
                         if let f = c.formula { row("Formula", f) }
                         if let w = c.molecularWeight { row("Mol. weight", String(format: "%.2f g/mol", w)) }
                         if let cas = c.casNumber { row("CAS", cas) }
-                        row("PubChem CID", "\(c.cid)")
-                        if let n = c.iupacName { row("IUPAC", n) }
+                        if c.source != .pubchem && c.source != .auto { row(LookupBadge.name(c.source), c.identifier) }
+                        if c.cid > 0 { row("PubChem CID", "\(c.cid)") }
+                        ForEach(Array(c.details.enumerated()), id: \.offset) { _, d in GridRow { Text(""); Text(d).foregroundStyle(.secondary).lineLimit(3) } }
+                        if let n = c.iupacName, c.source != .pdb { row("IUPAC", n) }
                         if let s = c.canonicalSMILES { row("SMILES", s) }
                     }
                     .font(.callout)
+                    if let note = c.sourceNote { Text(note).font(.caption).foregroundStyle(.secondary) }
+                    if let url = c.webURL { Link("Open the \(LookupBadge.name(c.source)) page", destination: url).font(.caption) }
                     if !c.synonyms.isEmpty {
                         Text("Also known as").font(.caption.weight(.semibold)).padding(.top, 4)
                         Text(c.synonyms.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)

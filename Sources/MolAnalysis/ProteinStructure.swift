@@ -470,3 +470,22 @@ public enum ProteinAnalysis {
         return ss
     }
 }
+
+import MolIO
+
+public extension PDBProteinRecords {
+    /// Records from PDB or PDBx/mmCIF text (mmCIF atom_site rows and struct_conf / struct_sheet_range ranges).
+    static func parseAny(_ text: String) -> PDBProteinRecords {
+        guard MMCIFFormat.looksLikeMMCIF(text), let f = try? MMCIFFormat.parse(text) else { return parse(text) }
+        let models = zip(f.pdb.models, f.pdb.atomRecords).map { m, recs in
+            zip(m.atoms, recs).map { a, r in
+                AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, position: a.position)
+            }
+        }
+        let ranges = f.secondary.compactMap { s -> SecondaryStructureRange? in
+            guard let c = s.kind.first, let ss = SecondaryStructure(rawValue: c) else { return nil }
+            return SecondaryStructureRange(chain: s.chain, startSeq: s.startSeq, startICode: s.startICode, endSeq: s.endSeq, endICode: s.endICode, ss: ss)
+        }
+        return PDBProteinRecords(models: models, ranges: ranges)
+    }
+}

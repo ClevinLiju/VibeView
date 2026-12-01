@@ -157,6 +157,10 @@ private struct JobDetail: View {
                     .font(.callout.monospacedDigit())
             }
             if let m = job.message { Label(m, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary) }
+            if let r = job.failureReason {
+                Label("Gaussian stopped: \(r)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
             if job.inputEdited { Label("Input edited by hand in Calculation Setup", systemImage: "pencil").font(.callout).foregroundStyle(.orange) }
             if let c = job.commandLine { Text(c).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
             if job.isPostProcessing { Label("Post-processing\u{2026}", systemImage: "gearshape.2").font(.callout).foregroundStyle(.blue) }

@@ -44,7 +44,9 @@ struct CheckRunner {
         setvbuf(stdout, nil, _IOLBF, 0)
         let filter = CommandLine.arguments.dropFirst().first
         var failed = 0, ran = 0
-        for c in allChecks where filter == nil || c.name.contains(filter!) {
+        // Network checks ("live.*") run only when asked for by name.
+        let pool = allChecks + (filter?.hasPrefix("live") == true ? Checks.liveLookup : [])
+        for c in pool where filter == nil || c.name.contains(filter!) {
             ran += 1
             do { try c.body(); print("PASS \(c.name)") } catch { failed += 1; print("FAIL \(c.name): \(error)") }
         }

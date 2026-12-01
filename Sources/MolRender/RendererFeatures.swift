@@ -134,7 +134,7 @@ extension MoleculeRenderer {
         }
         if options.showScaleBar {
             let wpp = worldPerPointAtTarget()
-            let (ang, pts) = ScaleBarMath.niceLength(worldPerPoint: wpp, targetPoints: 90)
+            let (ang, pts) = ScaleBarMath.niceLength(worldPerPoint: wpp, targetPoints: 90, unit: options.scaleBarUnit)
             guard pts > 4, pts < Double(v.bounds.width) else { return }
             let g = CALayer(); g.name = barName; g.zPosition = 900
             let x0 = v.bounds.width - 24 - CGFloat(pts), y0: CGFloat = 22
@@ -144,7 +144,7 @@ extension MoleculeRenderer {
             p.addLine(to: CGPoint(x: x0 + CGFloat(pts), y: y0)); p.addLine(to: CGPoint(x: x0 + CGFloat(pts), y: y0 + 4))
             bar.path = p; bar.strokeColor = fg; bar.fillColor = nil; bar.lineWidth = 1.5
             g.addSublayer(bar)
-            let t = CATextLayer(); t.string = ScaleBarMath.label(ang); t.fontSize = 10.5; t.foregroundColor = fg
+            let t = CATextLayer(); t.string = ScaleBarMath.label(ang, unit: options.scaleBarUnit); t.fontSize = 10.5; t.foregroundColor = fg
             t.contentsScale = v.window?.backingScaleFactor ?? 2; t.alignmentMode = .center
             t.frame = CGRect(x: x0, y: y0 + 5, width: CGFloat(pts), height: 14)
             g.addSublayer(t)

@@ -76,13 +76,13 @@ final class ViewportSync {
     }
 
     private func loadProteinRecords(_ url: URL?) {
-        guard let url, ["pdb", "ent"].contains(url.pathExtension.lowercased()) else {
+        guard let url, ["pdb", "ent", "cif", "mmcif"].contains(url.pathExtension.lowercased()) else {
             if renderer.proteinRecords != nil { renderer.proteinRecords = nil }
             return
         }
         Task.detached(priority: .userInitiated) {
             guard let data = try? Data(contentsOf: url) else { return }
-            let rec = PDBProteinRecords.parse(String(decoding: data, as: UTF8.self))
+            let rec = PDBProteinRecords.parseAny(String(decoding: data, as: UTF8.self))
             await MainActor.run { [weak self] in self?.renderer.proteinRecords = rec }
         }
     }

@@ -144,7 +144,27 @@ public enum HydrogenBonds {
     }
 }
 
+/// Units the scale bar can be labelled in.
+public enum ScaleBarUnit: String, CaseIterable, Sendable, Codable {
+    case angstrom, nanometer, picometer, bohr
+    /// Units per Å.
+    public var perAngstrom: Double {
+        switch self { case .angstrom: 1; case .nanometer: 0.1; case .picometer: 100; case .bohr: 1 / 0.529177210903 }
+    }
+    public var symbol: String { switch self { case .angstrom: "Å"; case .nanometer: "nm"; case .picometer: "pm"; case .bohr: "bohr" } }
+}
+
 public enum ScaleBarMath {
+    /// A nice bar length in `unit` and its on-screen length in points (`worldPerPoint` is in Å per point).
+    public static func niceLength(worldPerPoint: Double, targetPoints: Double = 100, unit: ScaleBarUnit) -> (value: Double, points: Double) {
+        let r = niceLength(worldPerPoint: worldPerPoint * unit.perAngstrom, targetPoints: targetPoints)
+        return (r.angstrom, r.points)
+    }
+    /// Label like "5 nm", "0.5 Å", "200 pm".
+    public static func label(_ v: Double, unit: ScaleBarUnit) -> String {
+        (v >= 1 ? String(format: "%.0f", v) : String(format: "%g", v)) + " " + unit.symbol
+    }
+
     /// A "nice" bar length (1, 2 or 5 × 10^k Å) whose on-screen length is closest to (and not above
     /// 1.5 ×) `targetPoints` given `worldPerPoint` Å per point. Returns (Å, points).
     public static func niceLength(worldPerPoint: Double, targetPoints: Double = 100) -> (angstrom: Double, points: Double) {

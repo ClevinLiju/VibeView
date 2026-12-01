@@ -7,8 +7,17 @@ struct TrajectoryView: View {
     let result: CalculationResult
 
     @State private var playing = false
-    @State private var loop = true
+    @State private var mode: PlayMode = .loop
+    @State private var smooth = true
     @State private var speed = 4.0   // frames per second
+
+    /// What happens at the last frame.
+    enum PlayMode: String, CaseIterable, Identifiable {
+        case once, loop, bounce
+        var id: String { rawValue }
+        var title: String { switch self { case .once: "Play Once"; case .loop: "Loop"; case .bounce: "Bounce" } }
+        var symbol: String { switch self { case .once: "arrow.right.to.line"; case .loop: "repeat"; case .bounce: "arrow.left.and.right" } }
+    }
 
     private var count: Int { max(result.steps.count, result.energies.count) }
     private var hasFrames: Bool { !result.steps.isEmpty }
@@ -27,8 +36,12 @@ struct TrajectoryView: View {
             footer
         }
         .padding(10)
-        .task(id: "\(playing)-\(speed)") { await runPlayback() }
-        .onChange(of: playing) { _, p in editor.isPlayingFrames = p }
+        .task(id: "\(playing)-\(speed)-\(smooth)-\(mode)") { await runPlayback() }
+        .onChange(of: playing) { _, p in
+            editor.isPlayingFrames = p
+            // Stopping mid-interpolation: snap the view to the frame shown in the chart.
+            if !p, result.steps.indices.contains(current) { editor.viewport.renderer.updatePositions(result.steps[current].positions) }
+        }
         .onDisappear { playing = false; editor.isPlayingFrames = false }
     }
 
@@ -45,7 +58,14 @@ struct TrajectoryView: View {
                    in: 0...Double(max(count - 1, 1)), step: 1)
             Text("\(current + 1) / \(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
                 .frame(minWidth: 56, alignment: .trailing)
-            Toggle(isOn: $loop) { Image(systemName: "repeat") }.toggleStyle(.button).help("Loop")
+            Menu {
+                Picker("At the end", selection: $mode) {
+                    ForEach(PlayMode.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Toggle("Smooth (interpolate between frames)", isOn: $smooth)
+            } label: { Image(systemName: mode.symbol) }
+                .menuStyle(.borderlessButton).fixedSize().help("Play once, loop or bounce; smooth playback")
             Menu {
                 ForEach([1.0, 2.0, 4.0, 8.0, 16.0], id: \.self) { s in
                     Button { speed = s } label: { Text("\(Int(s)) frames/s") }
@@ -64,6 +84,11 @@ struct TrajectoryView: View {
                         .foregroundStyle(Color.accentColor.opacity(0.7))
                     PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
                         .symbolSize(p.i == current ? 0 : 22).foregroundStyle(Color.accentColor)
+                }
+                if let c = convergedStep, let p = points.first(where: { $0.i == c }) {
+                    PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
+                        .symbol(.diamond).symbolSize(90).foregroundStyle(Color.green)
+                        .annotation(position: .top, alignment: .center) { Text("converged").font(.caption2).foregroundStyle(.green) }
                 }
                 if let cur = points.first(where: { $0.i == current }) {
                     RuleMark(x: .value("Step", cur.i)).foregroundStyle(.secondary.opacity(0.6))
@@ -98,6 +123,7 @@ struct TrajectoryView: View {
                 Text(String(format: "ΔE = %.3f kcal/mol", (e - minE) * SpectrumMath.hartreeToKcal))
                     .monospacedDigit().foregroundStyle(.secondary)
             }
+            if let info = stepInfo(current), !info.isEmpty { convergenceText(info) }
             TerminationBadge(normal: result.normalTermination)
             Spacer()
             if hasFrames {
@@ -118,16 +144,63 @@ struct TrajectoryView: View {
         editor.frameIndex = min(max(i, 0), count - 1)
     }
 
+    // MARK: Optimizer data
+
+    private func stepInfo(_ i: Int) -> OptimizationStepInfo? {
+        guard let info = result.extras?.stepInfo, info.indices.contains(i) else { return nil }
+        return info[i]
+    }
+
+    /// First step the optimizer reported as converged.
+    private var convergedStep: Int? { result.extras?.stepInfo?.firstIndex { $0.converged == true } }
+
+    private func convergenceText(_ s: OptimizationStepInfo) -> some View {
+        var parts: [String] = []
+        if let f = s.maxForce { parts.append(String(format: "max F %.2e", f)) }
+        if let f = s.rmsForce { parts.append(String(format: "rms F %.2e", f)) }
+        if let d = s.maxStep { parts.append(String(format: "max step %.2e", d)) }
+        if let d = s.energyChange { parts.append(String(format: "ΔE %.2e", d)) }
+        if let g = s.gradientNorm { parts.append(String(format: "|g| %.2e", g)) }
+        return HStack(spacing: 4) {
+            if s.converged == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(.green) }
+            Text(parts.joined(separator: " · ")).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .help("Optimizer convergence for this step (forces in Hartree/Bohr, as printed by the program)")
+    }
+
+    // MARK: Playback
+
+    /// Steps forward (or back in Bounce) at `speed` frames/s. Smooth playback interpolates atom positions between
+    /// frames at display rate; the frame index (chart, labels) follows the nearest frame.
     private func runPlayback() async {
-        guard playing else { return }
-        let delay = UInt64(1_000_000_000 / max(speed, 0.5))
+        guard playing, count > 1 else { return }
+        let steps = result.steps
+        let canInterpolate = smooth && steps.count == count && Set(steps.map(\.atoms.count)).count == 1
+        let tick = canInterpolate ? 1.0 / 60 : 1.0 / max(speed, 0.5)
+        var t = Double(current)
+        var dir = 1.0
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: delay)
+            try? await Task.sleep(nanoseconds: UInt64(tick * 1e9))
             if Task.isCancelled { break }
-            let next = current + 1
-            if next >= count {
-                if loop { go(0) } else { playing = false; break }
-            } else { go(next) }
+            t += dir * (canInterpolate ? speed * tick : 1)
+            let last = Double(count - 1)
+            if t > last || t < 0 {
+                switch mode {
+                case .once: go(t > last ? count - 1 : 0); playing = false; return
+                case .loop: t = t > last ? 0 : last
+                case .bounce: dir = -dir; t = min(max(t, 0), last)
+                }
+            }
+            let i = Int(t.rounded(.down)), f = t - Double(i)
+            if canInterpolate {
+                let j = min(i + 1, count - 1)
+                let nearest = f < 0.5 ? i : j
+                if editor.frameIndex != nearest { go(nearest) }
+                let a = steps[i].atoms, b = steps[j].atoms
+                editor.viewport.renderer.updatePositions(a.indices.map { a[$0].position + (b[$0].position - a[$0].position) * f })
+            } else {
+                go(i)
+            }
         }
     }
 }
