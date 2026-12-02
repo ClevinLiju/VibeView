@@ -1,8 +1,8 @@
 import SwiftUI
 import MolRender
 
-/// Settings ▸ General ▸ Interface. "Graphite" is a flat, near-black workspace: dark chrome, quiet neutral
-/// controls, floating panels as rounded cards, a near-black 3D background, and 2D drawings on white paper cards.
+/// Settings ▸ General ▸ Interface. "Graphite" is a flat, dark workspace: dark chrome, quiet neutral
+/// controls, floating panels as rounded cards, the dark theme's 3D background, and 2D drawings on white paper cards.
 enum InterfaceStyle: String, CaseIterable, Identifiable {
     case classic, graphite
     var id: String { rawValue }
@@ -11,7 +11,7 @@ enum InterfaceStyle: String, CaseIterable, Identifiable {
     static let key = "vibeview.interfaceStyle"
     static var current: InterfaceStyle { InterfaceStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .classic }
 
-    /// 3D background for Graphite windows that have no background of their own.
+    /// Former Graphite 3D background (0.5.2–0.5.3); windows that still carry it are moved back to the theme.
     static let graphiteBackground = RGBA(0.067, 0.071, 0.078)
     /// Panel card fill and edge for Graphite.
     static let cardFill = Color(red: 0.105, green: 0.110, blue: 0.122)

@@ -95,11 +95,9 @@ struct MainWindowView: View {
     private func syncTheme() {
         let want: RenderThemeChoice = (interface == .graphite || colorScheme == .dark) ? .dark : .light
         want.apply(to: editor)
-        // Graphite's near-black 3D background, unless the window has a background of its own.
-        let g = InterfaceStyle.graphiteBackground
-        if interface == .graphite, editor.renderOptions.backgroundColor == nil {
-            editor.renderOptions.backgroundColor = g
-        } else if interface == .classic, editor.renderOptions.backgroundColor == g {
+        // Every style uses the theme's background (dark theme in dark mode and in Graphite). Windows that still carry
+        // Graphite's old near-black background go back to the theme.
+        if editor.renderOptions.backgroundColor == InterfaceStyle.graphiteBackground {
             editor.renderOptions.backgroundColor = nil
         }
     }

@@ -40,7 +40,10 @@ struct DisplayPopover: View {
                 Toggle("Orthographic", isOn: Binding(get: { editor.renderOptions.projection == .orthographic }, set: { _ in editor.toggleProjection() }))
             }
             Section("Guides") {
-                Toggle("Axes", isOn: $editor.renderOptions.showAxes)
+                Toggle("Axes", isOn: Binding(get: { editor.renderOptions.showAxes }, set: { on in
+                    editor.renderOptions.showAxes = on
+                    UserDefaults.standard.set(on, forKey: ViewKeys.showAxes)   // remembered for new windows
+                }))
                 Toggle("Scale bar", isOn: $editor.renderOptions.showScaleBar)
                 if editor.renderOptions.showScaleBar {
                     Picker("Unit", selection: $editor.renderOptions.scaleBarUnit) {
@@ -51,28 +54,12 @@ struct DisplayPopover: View {
                 Toggle("Hydrogen bonds", isOn: $editor.renderOptions.showHydrogenBonds)
                     .help("Dashed lines for X–H···Y contacts (H···Y up to \(String(format: "%.1f", editor.renderOptions.hydrogenBondMaxDistance)) Å)")
             }
-            Section {
-                Toggle("Depth clipping (see inside)", isOn: Binding(get: { editor.renderOptions.slabNear != nil },
-                                                      set: { on in
-                                                          let r = max(editor.viewport.renderer.boundingSphere().radius, 2)
-                                                          editor.renderOptions.slabNear = on ? r * 0.5 : nil
-                                                          editor.renderOptions.slabFar = on ? r * 0.5 : nil }))
-                if let near = editor.renderOptions.slabNear {
-                    let r = max(editor.viewport.renderer.boundingSphere().radius, 2) * 1.2
-                    LabeledContent("Slice") {
-                        HStack {
-                            Slider(value: Binding(get: { near }, set: { editor.renderOptions.slabNear = $0; editor.renderOptions.slabFar = $0 }),
-                                   in: 0.3...max(r, 0.6))
-                            Text(String(format: "%.0f Å", 2 * near)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
-                        }
-                    }
-                }
-            } footer: {
-                Text("Shows only a slice around the centre of rotation, to see into a pocket. Double-click an atom to centre it.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         }
         .formStyle(.grouped)
+        // Switches in the system accent colour (not the interface tint, which is silver in Graphite), so on/off is
+        // easy to tell apart.
+        .toggleStyle(.switch)
+        .tint(Color(nsColor: .controlAccentColor))
         .frame(width: 330, height: 520)
     }
 }

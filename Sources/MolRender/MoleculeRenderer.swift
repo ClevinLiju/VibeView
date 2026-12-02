@@ -27,8 +27,6 @@ public struct PickEvent: Sendable {
     public let scene = SCNScene()
     public let view: MoleculeSCNView
     public let cameraNode = SCNNode()
-    /// Corner XYZ triad state (follows the camera).
-    public let axisGizmo = AxisGizmoModel()
     public private(set) var camera: CameraController!
     public let materials = MaterialLibrary()
 
@@ -160,7 +158,6 @@ public struct PickEvent: Sendable {
             self.lighting.updateFocus(distance: self.camera.distance)
             self.hoverRevision &+= 1
             self.applySlab()
-            self.axisGizmo.update(cameraOrientation: self.cameraNode.simdWorldOrientation)
             if self.options.showAxes || self.options.showScaleBar || self.annotationsShown { self.refreshAnnotations(); self.annotationsShown = self.options.showAxes || self.options.showScaleBar }
         }
         picking = PickingController(renderer: self)

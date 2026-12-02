@@ -40,9 +40,6 @@ struct ViewportPill: View {
             PillToggle(isOn: editor.renderOptions.labelMode != .none, help: "Atom labels") {
                 Image(systemName: "text.bubble")
             } action: { editor.setLabels(editor.renderOptions.labelMode == .none ? .elementIndex : .none) }
-            PillToggle(isOn: editor.isIllustrative, help: "Illustrative look: flat colours with outlines") {
-                Image(systemName: "pencil.and.outline")
-            } action: { editor.toggleIllustrative() }
             PillToggle(isOn: showDisplay, help: "All display settings") {
                 Image(systemName: "ellipsis")
             } action: { showDisplay.toggle() }
@@ -84,66 +81,12 @@ private struct PillToggle<L: View>: View {
     }
 }
 
-/// Vertical rail of view actions.
-struct ViewportRail: View {
-    @ObservedObject var editor: EditorModel
-
-    var body: some View {
-        VStack(spacing: 2) {
-            RailButton(symbol: "scope", help: "Fit the structure in the view (⌘0)") { editor.viewport.clearFocus(); editor.fitView() }
-            RailButton(symbol: "photo", help: "Copy an image of the view (⌥⇧⌘C); right-click for Save Image…") { editor.copyImage() }
-                .contextMenu { Button("Save Image…") { editor.exportImage() } }
-            RailButton(symbol: "arrow.counterclockwise", help: "Reset the view (front, fitted)") {
-                editor.viewport.clearFocus(); editor.standardView(.front); editor.fitView()
-            }
-            RailButton(symbol: editor.tool == .select ? "lasso" : "cursorarrow", active: editor.tool == .select,
-                       help: "Pick atoms with a lasso (toggle)") { editor.tool = editor.tool == .select ? .rotate : .select }
-        }
-        .padding(3)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-    }
-}
-
-private struct RailButton: View {
-    let symbol: String
-    var active = false
-    let help: String
-    let action: () -> Void
-    @State private var hovering = false
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .regular)).frame(width: 28, height: 28)
-                .foregroundStyle(active || hovering ? Color.primary : Color.secondary)
-                .background(active ? Color.primary.opacity(0.14) : (hovering ? Color.primary.opacity(0.07) : .clear), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(help)
-    }
-}
-
 extension RenderStyle {
     var shortTitle: String {
         switch self { case .ballAndStick: "Ball & Stick"; case .tube: "Sticks"; case .wireframe: "Wire"; case .spaceFilling: "Spacefill"; case .cartoon: "Cartoon" }
     }
 }
 
-extension EditorModel {
-    /// Flat material with dark outlines (the cel-shaded figure look).
-    var isIllustrative: Bool { renderOptions.outline && renderOptions.material == .flat }
-
-    func toggleIllustrative() {
-        var o = renderOptions
-        if isIllustrative {
-            o.outline = false; o.material = .glossy; o.outlineColor = nil
-        } else {
-            o.outline = true; o.material = .flat; o.outlineColor = RGBA(0, 0, 0); o.outlineWidth = 1.6
-            o.ambientOcclusion = false
-        }
-        renderOptions = o
-    }
-}
 
 /// Editing pill (top left of the view): tools, the element/fragment to sketch with, Compute and the command palette.
 /// Replaces the window toolbar.
