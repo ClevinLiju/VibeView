@@ -16,6 +16,8 @@ public struct NMRIsotope: Sendable, Equatable {
     public var mass: Int
     /// Ξ in % (¹H = 100).
     public var xi: Double
+    /// Natural abundance (fraction). Homonuclear couplings are only visible for abundant isotopes.
+    public var abundance: Double
     /// Usual reference compound for δ = 0, e.g. "TMS".
     public var referenceCompound: String
 
@@ -31,23 +33,23 @@ public struct NMRIsotope: Sendable, Equatable {
     }
 
     public static let table: [Int: NMRIsotope] = [
-        1: .init(element: 1, mass: 1, xi: 100.0, referenceCompound: "TMS"),
-        3: .init(element: 3, mass: 7, xi: 38.863797, referenceCompound: "LiCl (aq)"),
-        5: .init(element: 5, mass: 11, xi: 32.083974, referenceCompound: "BF₃·OEt₂"),
-        6: .init(element: 6, mass: 13, xi: 25.145020, referenceCompound: "TMS"),
-        7: .init(element: 7, mass: 15, xi: 10.136767, referenceCompound: "NH₃ (l)"),
-        8: .init(element: 8, mass: 17, xi: 13.556457, referenceCompound: "H₂O"),
-        9: .init(element: 9, mass: 19, xi: 94.094011, referenceCompound: "CFCl₃"),
-        14: .init(element: 14, mass: 29, xi: 19.867187, referenceCompound: "TMS"),
-        15: .init(element: 15, mass: 31, xi: 40.480742, referenceCompound: "H₃PO₄ (85 %)"),
-        34: .init(element: 34, mass: 77, xi: 19.071513, referenceCompound: "Me₂Se"),
-        50: .init(element: 50, mass: 119, xi: 37.290632, referenceCompound: "Me₄Sn"),
+        1: .init(element: 1, mass: 1, xi: 100.0, abundance: 0.99985, referenceCompound: "TMS"),
+        3: .init(element: 3, mass: 7, xi: 38.863797, abundance: 0.9241, referenceCompound: "LiCl (aq)"),
+        5: .init(element: 5, mass: 11, xi: 32.083974, abundance: 0.801, referenceCompound: "BF₃·OEt₂"),
+        6: .init(element: 6, mass: 13, xi: 25.145020, abundance: 0.0107, referenceCompound: "TMS"),
+        7: .init(element: 7, mass: 15, xi: 10.136767, abundance: 0.00364, referenceCompound: "NH₃ (l)"),
+        8: .init(element: 8, mass: 17, xi: 13.556457, abundance: 0.00038, referenceCompound: "H₂O"),
+        9: .init(element: 9, mass: 19, xi: 94.094011, abundance: 1.0, referenceCompound: "CFCl₃"),
+        14: .init(element: 14, mass: 29, xi: 19.867187, abundance: 0.0468, referenceCompound: "TMS"),
+        15: .init(element: 15, mass: 31, xi: 40.480742, abundance: 1.0, referenceCompound: "H₃PO₄ (85 %)"),
+        34: .init(element: 34, mass: 77, xi: 19.071513, abundance: 0.0763, referenceCompound: "Me₂Se"),
+        50: .init(element: 50, mass: 119, xi: 37.290632, abundance: 0.0859, referenceCompound: "Me₄Sn"),
     ]
 
     /// The isotope for an element; spin-½ / common nuclei above, otherwise a placeholder with Ξ = 0 (no Hz
     /// conversion possible).
     public static func forElement(_ z: Int) -> NMRIsotope {
-        table[z] ?? NMRIsotope(element: z, mass: Elements.isotopeMass(z), xi: 0, referenceCompound: "")
+        table[z] ?? NMRIsotope(element: z, mass: Elements.isotopeMass(z), xi: 0, abundance: 0, referenceCompound: "")
     }
 }
 
@@ -130,8 +132,8 @@ public struct NMRReferenceSet: Sendable, Equatable, Codable, Identifiable {
 /// Values for `NMRReferenceSet.computed` (filled from the ORCA runs documented in
 /// Sources/MolChecks/TestData/io/orca/README-nmr.md).
 enum NMRReferenceTables {
-    static let b3lypDef2SVP: [Int: Double] = [1: 0, 6: 0, 7: 0, 9: 0, 14: 0, 15: 0]
-    static let b3lypPcSseg1: [Int: Double] = [1: 0, 6: 0, 7: 0, 9: 0, 14: 0, 15: 0]
+    static let b3lypDef2SVP: [Int: Double] = [1: 31.352, 6: 188.958, 7: 266.212, 9: 204.123, 14: 402.922, 15: 379.981]
+    static let b3lypPcSseg1: [Int: Double] = [1: 31.500, 6: 180.112, 7: 263.261, 9: 157.579, 14: 337.707, 15: 294.370]
 }
 
 // MARK: - Equivalent nuclei
@@ -326,6 +328,7 @@ public struct NMRLine: Sendable, Equatable {
     public var intensity: Double
     /// Index into `NMRShiftTable.signals`.
     public var signal: Int
+    public init(delta: Double, intensity: Double, signal: Int) { self.delta = delta; self.intensity = intensity; self.signal = signal }
 }
 
 public enum NMRSpectrum {
@@ -333,7 +336,9 @@ public enum NMRSpectrum {
     /// - Parameters:
     ///   - couplings: J (Hz) between atoms; homonuclear couplings of the observed element split its signals
     ///     (n equivalent partners with the same J give n+1 lines, binomial intensities). Couplings inside one
-    ///     group of equivalent nuclei have no first-order effect and are ignored.
+    ///     group of equivalent nuclei have no first-order effect and are ignored. Rare isotopes (¹³C, ¹⁵N, ²⁹Si …,
+    ///     abundance < 50 %) are not split: their homonuclear couplings are invisible at natural abundance, and
+    ///     heteronuclear couplings (e.g. to ¹H) are assumed decoupled.
     ///   - protonMHz: spectrometer ¹H frequency, converts Hz to ppm with the nucleus' Ξ.
     ///   - minimumJ: |J| below this (Hz) is ignored.
     public static func lines(_ table: NMRShiftTable, element: Int, couplings: [NMRCoupling] = [], protonMHz: Double = 400,
@@ -341,7 +346,7 @@ public enum NMRSpectrum {
         let idx = table.signals(element: element).filter { table.signals[$0].delta != nil }
         let iso = NMRIsotope.forElement(element)
         let mhz = iso.frequencyMHz(protonMHz: protonMHz)
-        guard !couplings.isEmpty, mhz > 0 else {
+        guard !couplings.isEmpty, mhz > 0, iso.abundance >= 0.5 else {
             return idx.map { NMRLine(delta: table.signals[$0].delta!, intensity: Double(table.signals[$0].count), signal: $0) }
         }
         var jmap: [Int64: Double] = [:]

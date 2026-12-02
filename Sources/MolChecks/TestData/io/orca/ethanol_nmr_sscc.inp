@@ -1,0 +1,16 @@
+! B3LYP def2-SVP Opt NMR TightSCF
+* xyz 0 1
+C -1.17 -0.40 0.0
+C 0.08 0.46 0.0
+O 1.21 -0.39 0.0
+H -2.07 0.22 0.0
+H -1.18 -1.04 0.88
+H -1.18 -1.04 -0.88
+H 0.09 1.11 0.89
+H 0.09 1.11 -0.89
+H 2.00 0.15 0.0
+*
+%eprnmr
+ Nuclei = all H {ssall}
+ Nuclei = all C {ssall}
+end

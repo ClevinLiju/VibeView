@@ -1,0 +1,151 @@
+ Entering Gaussian System, Link 0=g03
+ Gaussian 03, Revision E.01,
+ M. J. Frisch, G. W. Trucks, H. B. Schlegel, G. E. Scuseria, 
+ M. A. Robb, J. R. Cheeseman, J. A. Montgomery, Jr., T. Vreven, 
+ K. N. Kudin, J. C. Burant, J. M. Millam, S. S. Iyengar, J. Tomasi, 
+ V. Barone, B. Mennucci, M. Cossi, G. Scalmani, N. Rega, 
+ G. A. Petersson, H. Nakatsuji, M. Hada, M. Ehara, K. Toyota, 
+ R. Fukuda, J. Hasegawa, M. Ishida, T. Nakajima, Y. Honda, O. Kitao, 
+ H. Nakai, M. Klene, X. Li, J. E. Knox, H. P. Hratchian, J. B. Cross, 
+ V. Bakken, C. Adamo, J. Jaramillo, R. Gomperts, R. E. Stratmann, 
+ O. Yazyev, A. J. Austin, R. Cammi, C. Pomelli, J. W. Ochterski, 
+ P. Y. Ayala, K. Morokuma, G. A. Voth, P. Salvador, J. J. Dannenberg, 
+ V. G. Zakrzewski, S. Dapprich, A. D. Daniels, M. C. Strain, 
+ O. Farkas, D. K. Malick, A. D. Rabuck, K. Raghavachari, 
+ J. B. Foresman, J. V. Ortiz, Q. Cui, A. G. Baboul, S. Clifford, 
+ J. Cioslowski, B. B. Stefanov, G. Liu, A. Liashenko, P. Piskorz, 
+ I. Komaromi, R. L. Martin, D. J. Fox, T. Keith, M. A. Al-Laham, 
+ C. Y. Peng, A. Nanayakkara, M. Challacombe, P. M. W. Gill, 
+ B. Johnson, W. Chen, M. W. Wong, C. Gonzalez, and J. A. Pople, 
+ Gaussian, Inc., Wallingford CT, 2004.
+ 
+ ******************************************
+ Gaussian 03:  AM64L-G03RevE.01 11-Sep-2007
+                 7-Dec-2009 
+ ******************************************
+ ---------------------------------------------------------------
+ #P HF/CC-PVDZ NMR(SPINSPIN) POP=FULL GFPRINT GFINPUT IOP(6/7=3)
+ ---------------------------------------------------------------
+ 1/38=1/1;
+ 2/17=6,18=5,40=1/2;
+ 3/5=16,11=9,16=1,24=110,25=1,30=1/1,2,8,3;
+ 4//1;
+ 5/5=2,38=5/2;
+ 8/6=1,10=90,11=11/1;
+ 10/13=100,45=16,47=1/2;
+ 6/7=3,28=1/1;
+ 99/9=1/99;
+ ------
+ ETANOL
+ ------
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ c
+ c                    1    cc2
+ o                    2    oc3      1    occ3
+ h                    1    hc4      2    hcc4     3    dih4     0
+ h                    1    hc5      2    hcc5     3    dih5     0
+ h                    1    hc6      2    hcc6     3    dih6     0
+ h                    2    hc7      1    hcc7     4    dih7     0
+ h                    2    hc8      1    hcc8     4    dih8     0
+ h                    3    ho9      2    hoc9     1    dih9     0
+       Variables:
+  cc2                   1.51818                  
+  oc3                   1.42312                  
+  occ3                107.775                    
+  hc4                   1.10207                  
+  hcc4                110.876                    
+  dih4                180.                       
+  hc5                   1.10182                  
+  hcc5                110.419                    
+  dih5                -59.68                     
+ 
+ Stoichiometry    C2H6O
+ Framework group  CS[SG(C2H2O),X(H4)]
+ Deg. of freedom    13
+ Full point group                 CS
+ Largest Abelian subgroup         CS      NOp   2
+ Largest concise Abelian subgroup CS      NOp   2
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic     Atomic              Coordinates (Angstroms)
+ Number     Number      Type              X           Y           Z
+ ---------------------------------------------------------------------
+    1          6             0        1.170143   -0.412176    0.000000
+    2          6             0        0.000000    0.555098    0.000000
+    3          8             0       -1.198286   -0.212620    0.000000
+    4          1             0        2.128905    0.131279    0.000000
+    5          1             0        1.134304   -1.058872    0.891349
+    6          1             0        1.134304   -1.058872   -0.891349
+    7          1             0        0.056140    1.213227    0.892313
+    8          1             0        0.056140    1.213227   -0.892313
+    9          1             0       -1.944368    0.403434    0.000000
+ ---------------------------------------------------------------------
+ Rotational constants (GHZ):     34.7900889      9.3633902      8.1397523
+ SCF Done:  E(RHF) =  -154.091411475     A.U. after   11 cycles
+ Inverted reduced A of dimension  166 with in-core refinement.
+ Calculating GIAO nuclear magnetic shielding tensors.
+ SCF GIAO Magnetic shielding tensor (ppm):
+  1  C    Isotropic =   182.9692   Anisotropy =    23.5352
+   XX=   195.0752   YX=    -3.8227   ZX=     0.0000
+   XY=    -9.8663   YY=   185.5884   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=   168.2441
+   Eigenvalues:   168.2441   182.0043   198.6593
+  2  C    Isotropic =   147.4609   Anisotropy =    52.6218
+   XX=   171.3257   YX=    22.3452   ZX=     0.0000
+   XY=    19.0270   YY=   144.3912   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=   126.6658
+   Eigenvalues:   126.6658   133.1748   182.5421
+  3  O    Isotropic =   323.8921   Anisotropy =   103.5347
+   XX=   363.2032   YX=   -36.8346   ZX=     0.0000
+   XY=   -60.6779   YY=   312.9083   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=   295.5649
+   Eigenvalues:   283.1963   295.5649   392.9153
+  4  H    Isotropic =    30.9050   Anisotropy =     9.5784
+   XX=    36.5585   YX=     2.5706   ZX=     0.0000
+   XY=     2.4019   YY=    28.8467   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=    27.3098
+   Eigenvalues:    27.3098    28.1146    37.2906
+  5  H    Isotropic =    30.3516   Anisotropy =     8.3659
+   XX=    28.4782   YX=    -1.9075   ZX=     1.1231
+   XY=    -1.2210   YY=    30.4906   ZY=    -4.5288
+   XZ=     0.8674   YZ=    -3.7612   ZZ=    32.0860
+   Eigenvalues:    26.8161    28.3098    35.9289
+  6  H    Isotropic =    30.3516   Anisotropy =     8.3659
+   XX=    28.4782   YX=    -1.9075   ZX=    -1.1231
+   XY=    -1.2210   YY=    30.4906   ZY=     4.5288
+   XZ=    -0.8674   YZ=     3.7612   ZZ=    32.0860
+   Eigenvalues:    26.8161    28.3098    35.9289
+  7  H    Isotropic =    28.4303   Anisotropy =     7.3449
+   XX=    28.3241   YX=     1.5393   ZX=     1.5141
+   XY=     0.7662   YY=    29.7097   ZY=     4.6228
+   XZ=    -0.3699   YZ=     4.0856   ZZ=    27.2571
+   Eigenvalues:    23.9461    28.0179    33.3269
+  8  H    Isotropic =    28.4303   Anisotropy =     7.3449
+   XX=    28.3241   YX=     1.5393   ZX=    -1.5141
+   XY=     0.7662   YY=    29.7097   ZY=    -4.6228
+   XZ=     0.3699   YZ=    -4.0856   ZZ=    27.2571
+   Eigenvalues:    23.9461    28.0179    33.3269
+  9  H    Isotropic =    31.6950   Anisotropy =    20.4169
+   XX=    41.2230   YX=    -8.3642   ZX=     0.0000
+   XY=    -6.5229   YY=    31.7370   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=    22.1250
+   Eigenvalues:    22.1250    27.6538    45.3062
+ Total nuclear spin-spin coupling J (Hz): 
+                1             2             3             4             5
+      1  0.000000D+00
+      2  0.725506D+02  0.000000D+00
+      3 -0.607420D+01 -0.654714D+01  0.000000D+00
+      4  0.151299D+03 -0.499973D+01 -0.106970D+02  0.000000D+00
+      5  0.155963D+03 -0.105301D+02 -0.109183D+01 -0.230587D+02  0.000000D+00
+      6  0.155963D+03 -0.105301D+02 -0.109183D+01 -0.230587D+02 -0.228695D+02
+      7 -0.784436D+01  0.167543D+03 -0.308712D+01  0.220665D+01  0.495000D+01
+      8 -0.784435D+01  0.167543D+03 -0.308712D+01  0.220665D+01  0.127274D+02
+      9  0.817897D+01 -0.634506D+01 -0.943056D+02  0.179439D+01 -0.151744D+01
+                6             7             8             9
+      6  0.000000D+00
+      7  0.127274D+02  0.000000D+00
+      8  0.495000D+01 -0.161070D+02  0.000000D+00
+      9 -0.151744D+01  0.500194D+00  0.500197D+00  0.000000D+00
+ End of Minotr Frequency-dependent properties file   721 does not exist.
+ Normal termination of Gaussian 03 at Mon Dec  7 21:54:41 2009.

@@ -36,6 +36,7 @@ let allChecks: [Check] = ([
     Checks.compute,
     Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups + Checks.buildCatalog + Checks.buildModify + Checks.buildModifyMoving + Checks.buildAtomColors,
     Checks.wavefunction,   // IOChecks+Wavefunction.swift (.wfn/.wfx, printed MO coefficients)
+    Checks.nmr,            // NMRChecks.swift (shieldings, couplings, shifts, multiplets)
 ] as [[Check]]).flatMap { $0 }  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 
 @main
