@@ -289,9 +289,9 @@ final class MainWindow: EditorWindowActions {
     func showCalcSetup() {
         // No molecule: take a pasted, typed or imported geometry first (Windows 0.5.1).
         guard !editor.molecule.atoms.isEmpty else {
-            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] in
+            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] g in
                 guard let self else { return }
-                CalcSetupSheet.present(editor: self.editor, parent: self.window)
+                CalcSetupSheet.present(editor: self.editor, parent: self.window, from: g)
             }
             return
         }

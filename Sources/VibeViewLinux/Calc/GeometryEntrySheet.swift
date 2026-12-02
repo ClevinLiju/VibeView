@@ -5,7 +5,8 @@ import MolIO
 
 /// Calculation Setup without a molecule (Windows 0.5.1): the geometry is typed or pasted (XYZ, "El x y z" lines with
 /// an optional "charge multiplicity" line, a Z-matrix, or a whole Gaussian / ORCA / Q-Chem input) or imported from a
-/// file. It is checked as you type; Continue puts it in the window and opens the Calculation Setup.
+/// file. It is checked as you type; Continue puts it in the window and opens the Calculation Setup (filled in from the
+/// text when it is a whole input file).
 @MainActor final class GeometryEntrySheet {
     private static var open: [GeometryEntrySheet] = []
     /// The text of the last sheet (kept for this session).
@@ -21,15 +22,15 @@ import MolIO
     private var fileName: String?
     private var importedText: String?
     private var pending = false
-    private let then: () -> Void
+    private let then: (CalcGeometryText) -> Void
 
-    static func present(editor: EditorModel, parent: Ptr, then: @escaping () -> Void) {
+    static func present(editor: EditorModel, parent: Ptr, then: @escaping (CalcGeometryText) -> Void) {
         let s = GeometryEntrySheet(editor: editor, parent: parent, then: then)
         s.sheet.present()
         open.append(s)
     }
 
-    private init(editor: EditorModel, parent: Ptr, then: @escaping () -> Void) {
+    private init(editor: EditorModel, parent: Ptr, then: @escaping (CalcGeometryText) -> Void) {
         self.editor = editor
         self.then = then
         sheet = SheetWindow(parent: parent, title: "Calculation Setup — Geometry", width: 620, height: 520)
@@ -67,6 +68,9 @@ import MolIO
         }
         parse()
     }
+
+    /// Self-test hook: Continue on the newest sheet.
+    static func testContinue() { open.last?.commit() }
 
     private func parseSoon() {
         guard !pending else { return }
@@ -135,6 +139,9 @@ import MolIO
         editor.replaceMolecule(m, actionName: "Geometry for Calculation")
         editor.viewport.renderer.fitToView(animated: false)
         sheet.close()
-        then()
+        // A whole Gaussian / ORCA / Q-Chem input fills in the setup (program, task, method, basis, solvent).
+        var source = g
+        source.sourceName = fileName
+        then(source)
     }
 }

@@ -45,6 +45,9 @@ enum UITestHooks {
         case "calc-any": w.showCalcSetup()
         case "clear": ed.replaceMolecule(Molecule(title: "Untitled"), actionName: "Clear")
         case "geomtext": GeometryEntrySheet.lastText = arg.replacingOccurrences(of: ";", with: "\n")
+        case "geomfile": GeometryEntrySheet.lastText = (try? String(contentsOfFile: arg, encoding: .utf8)) ?? ""
+        case "geom-continue": GeometryEntrySheet.testContinue()
+        case "calc-source": CalcSetupSheet.testUseSource()
         case "xtb": XTBSettingsSheet.present(editor: ed, parent: w.window)
         case "lookup":
             NameLookupSheet.present(editor: ed, parent: w.window)

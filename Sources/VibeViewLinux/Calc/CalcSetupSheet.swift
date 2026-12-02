@@ -10,8 +10,10 @@ import MolIO
 
 @MainActor
 final class CalcSetupSheet {
-    static func present(editor: EditorModel, parent: Ptr) {
-        let s = CalcSetupSheet(editor: editor, parent: parent)
+    /// `source`: the geometry typed, pasted or imported when there was no molecule; a whole input file fills in the
+    /// setup from it (Windows 0.5.1 applyHints) and can be used verbatim.
+    static func present(editor: EditorModel, parent: Ptr, from source: CalcGeometryText? = nil) {
+        let s = CalcSetupSheet(editor: editor, parent: parent, source: source?.program != nil ? source : nil)
         s.sheet.present()
         open.append(s)
     }
@@ -44,17 +46,23 @@ final class CalcSetupSheet {
     private var formSignature = ""
     private var rebuildPending = false
     private var queueObserver: Int?
+    /// The input file the setup was filled in from (dismissable).
+    private var source: CalcGeometryText?
+    private var sourceBar: Ptr!
 
-    private init(editor: EditorModel, parent: Ptr) {
+    private init(editor: EditorModel, parent: Ptr, source: CalcGeometryText? = nil) {
         self.editor = editor
         let initialEdit = Self.nextInitialEdit
         Self.nextInitialEdit = nil
         let d = UserDefaults.standard
-        let program = d.string(forKey: AppSettings.lastProgramKey).flatMap(QCProgram.init(rawValue:)) ?? .gaussian
+        let program = source?.program.flatMap(QCProgram.init(rawValue:))
+            ?? d.string(forKey: AppSettings.lastProgramKey).flatMap(QCProgram.init(rawValue:)) ?? .gaussian
         var s = CalcSetup(molecule: editor.molecule, program: program)
         Self.applyStored(&s, defaults: d)
         s.checkpoint = Self.baseName(editor) + ".chk"
         s.title = editor.molecule.title
+        if let g = source { Self.applyHints(&s, g) }
+        self.source = source
         setup = s
         var dr = CalcInputDraft(generated: Self.previewText(s, molecule: editor.molecule, iterations: CalcIterations()))
         if let f = initialEdit { dr.setText(f(dr.generated)) }
@@ -91,6 +99,46 @@ final class CalcSetupSheet {
         let np = d.integer(forKey: AppSettings.processorsKey)
         if np > 0 { s.nprocs = np }
         if let mem = d.string(forKey: AppSettings.memoryKey), let mb = CalcSetup.parseMemoryMB(mem) { s.memoryMB = mb }
+    }
+
+    /// Task, method, basis, dispersion and solvent from an input file's route / keywords (Windows applyHints).
+    static func applyHints(_ s: inout CalcSetup, _ g: CalcGeometryText) {
+        let p = s.program
+        let tasks: [String: JobType] = ["energy": .energy, "optimize": .optimize, "frequencies": .frequency,
+                                        "optimizeAndFrequencies": .optFreq, "transitionState": .transitionState,
+                                        "irc": .irc, "scan": .scan]
+        if let t = g.task.flatMap({ tasks[$0] }), s.supportedJobTypes.contains(t) { s.jobType = t }
+        let bare = { (x: String) in x.replacingOccurrences(of: #"^(RO|R|U)(?=[A-Za-z])"#, with: "", options: [.regularExpression, .caseInsensitive]) }
+        let me = g.method.flatMap { CalcCatalog.method(matching: $0, program: p) ?? CalcCatalog.method(matching: bare($0), program: p) }
+            ?? g.keywords.lazy.compactMap { CalcCatalog.method(matching: $0, program: p) }.first
+        let be = g.basis.flatMap { CalcCatalog.basis(matching: $0, program: p) }
+            ?? g.keywords.lazy.compactMap { CalcCatalog.basis(matching: $0, program: p) }.first
+        if p != .xtb {
+            if let kw = me?.keyword(for: p) { s.method = kw } else if let m = g.method, !m.isEmpty { s.method = m }
+            if let kw = be?.keyword(for: p) { s.basis = kw } else if let b = g.basis, !b.isEmpty { s.basis = b }
+        }
+        let route = ([g.route ?? ""] + g.keywords).joined(separator: " ")
+        func has(_ pattern: String) -> Bool { route.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"\b(GD3BJ|D3BJ|D3_BJ)\b"#) { s.dispersion = .d3bj }
+        else if has(#"\b(GD3|D3ZERO|D3_ZERO|D3)\b"#) { s.dispersion = .d3zero }
+        else if has(#"\bD4\b"#) { s.dispersion = .d4 }
+        else if me != nil || g.method != nil { s.dispersion = nil }
+        if s.dispersionIsBuiltin { s.dispersion = nil }   // "wB97X-D3" names its own dispersion
+        if let model = g.solvationModel, let name = g.solvent {
+            let n = name.lowercased()
+            let title = CalcSetup.solventTable.first { r in
+                [r.title, r.gaussian, r.orca, r.qchem, r.xtb].contains { $0?.lowercased() == n }
+            }?.title ?? name
+            s.solvation = model == "SMD" && p != .xtb ? .smd(title) : .pcm(title)
+        }
+    }
+
+    /// The multiplicity nearest to the current one that fits the electron count (nil when it already fits).
+    private var multiplicityFix: Int? {
+        guard !molecule.atoms.isEmpty, setup.multiplicity >= 1 else { return nil }
+        let e = molecule.atoms.reduce(0) { $0 + $1.atomicNumber } - setup.charge
+        guard e >= 0, (e + setup.multiplicity - 1) % 2 != 0 else { return nil }
+        return setup.multiplicity > 1 ? setup.multiplicity - 1 : 2
     }
 
     // MARK: Derived
@@ -178,6 +226,9 @@ final class CalcSetupSheet {
         W(paned).vexpand()
 
         Gtk.append(sheet.content, switcher)
+        sourceBar = Gtk.hbox(8)
+        Gtk.append(sheet.content, sourceBar)
+        showSource()
         Gtk.append(sheet.content, Gtk.separator())
         Gtk.append(sheet.content, paned)
 
@@ -490,20 +541,21 @@ final class CalcSetupSheet {
 
     // MARK: Program switch
 
+    private func applyProgram(_ p: QCProgram) {
+        draft.revert()
+        var s = setup
+        let oldJob = s.jobType
+        s.setProgram(p)
+        Self.applyStored(&s, defaults: .standard)
+        if s.jobType != oldJob, !s.supportedJobTypes.contains(s.jobType) { s.jobType = .optimize }
+        if !s.supportedJobTypes.contains(s.jobType) { s.jobType = .optimize }
+        setup = s
+        UserDefaults.standard.set(p.rawValue, forKey: AppSettings.lastProgramKey)
+        changed()
+    }
+
     private func switchProgram(_ p: QCProgram) {
-        let apply = { [weak self] in
-            guard let self else { return }
-            self.draft.revert()
-            var s = self.setup
-            let oldJob = s.jobType
-            s.setProgram(p)
-            Self.applyStored(&s, defaults: .standard)
-            if s.jobType != oldJob, !s.supportedJobTypes.contains(s.jobType) { s.jobType = .optimize }
-            if !s.supportedJobTypes.contains(s.jobType) { s.jobType = .optimize }
-            self.setup = s
-            UserDefaults.standard.set(p.rawValue, forKey: AppSettings.lastProgramKey)
-            self.changed()
-        }
+        let apply = { [weak self] in self?.applyProgram(p) }
         if draft.isEdited {
             let old = setup.program
             Dialogs.alert(window: sheet.window, "Discard your edits to the input?",
@@ -512,6 +564,52 @@ final class CalcSetupSheet {
                 guard let self else { return }
                 if i == 1 { apply() } else if let b = self.programSwitch[old] { Gtk.setToggle(b, true) }
             }
+        } else {
+            apply()
+        }
+    }
+
+    // MARK: Source input file
+
+    private func showSource() {
+        Gtk.clear(sourceBar)
+        guard let g = source, let p = g.program.flatMap(QCProgram.init(rawValue:)) else { W(sourceBar).visible(false); return }
+        W(sourceBar).visible(true)
+        let name = g.sourceName.map { "<b>\(esc($0))</b> (\(esc(g.formatLabel)))" } ?? "<b>Pasted \(esc(g.formatLabel))</b>"
+        let route = (g.route?.isEmpty == false) ? " \u{00B7} " + esc(g.route!) : ""
+        let l = Gtk.markup(name + route + " \u{00B7} the setup was filled in from it.", wrap: true)
+        W(l).hexpand()
+        let use = Gtk.button("Edit This File as the Input") { [weak self] in self?.useSourceAsInput() }
+        W(use).tooltip("Put this \(p.title) input into the preview as it is, to edit and run or save it")
+        let dismiss = Gtk.button("", icon: "window-close-symbolic", flat: true) { [weak self] in self?.source = nil; self?.showSource() }
+        W(dismiss).tooltip("Dismiss")
+        for w in [l, use, dismiss] { Gtk.append(sourceBar, w) }
+    }
+
+    /// Self-test hook: "Edit This File as the Input" on the newest sheet.
+    static func testUseSource() { open.last?.useSourceAsInput() }
+
+    /// The pasted or imported input file goes into the preview verbatim, as hand edits.
+    private func useSourceAsInput() {
+        guard let g = source, let text = g.sourceText, let p = g.program.flatMap(QCProgram.init(rawValue:)) else { return }
+        let apply = { [weak self] in
+            guard let self else { return }
+            if p != self.setup.program {
+                self.applyProgram(p)
+                if let b = self.programSwitch[p] { Gtk.setToggle(b, true) }
+            }
+            self.draft.updateGenerated(self.preview)
+            self.draft.setText(text)
+            let buf = raw(Gtk.buffer(self.previewView))!
+            Signal.block(buf, self.previewHandler)
+            Gtk.setTextViewText(self.previewView, self.draft.text)
+            Signal.unblock(buf, self.previewHandler)
+            self.refreshStatus()
+            self.setMessage("The input is the \(g.sourceName ?? "pasted") file as it is")
+        }
+        if draft.isEdited, draft.text != text {
+            Dialogs.alert(window: sheet.window, "Replace your edits to the input with this file?",
+                          buttons: ["Cancel", "Replace"], cancel: 0, defaultButton: 1) { i in if i == 1 { apply() } }
         } else {
             apply()
         }
@@ -593,6 +691,16 @@ final class CalcSetupSheet {
         if setup.program == .gaussian { addGaussianIssues() }
         for a in setup.catalogAdvisories(molecule: molecule) { Gtk.append(notices, CalcUI.notice(a, color: "#e66100", symbol: "\u{24D8}")) }
         for p in problems { Gtk.append(notices, CalcUI.notice(p, color: draft.isEdited ? "#e66100" : "#e01b24")) }
+        if !draft.isEdited, let fit = multiplicityFix {
+            let b = Gtk.button("Use multiplicity \(fit)") { [weak self] in
+                guard let self else { return }
+                self.setup.multiplicity = fit
+                self.formSignature = ""   // rebuild the form so the spin button shows it
+                self.changed()
+            }
+            W(b).halign(GTK_ALIGN_START).tooltip("The nearest multiplicity that fits the electron count")
+            Gtk.append(notices, b)
+        }
         if programMissing {
             Gtk.append(notices, CalcUI.notice(ProgramLocator.notFoundMessage(setup.program) + " (Preferences \u{25B8} Programs)", color: "#e66100", symbol: "\u{2753}"))
         }
