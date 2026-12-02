@@ -258,16 +258,14 @@ import MolAnalysis
             c.color(fg.alpha(0.85)); c.text(txt, bx, f.plotY + f.plotH - 15, ax: 0, ay: 0.5)
         }
         c.restore()
-        // legend
+        // legend (top left; HOMO / LUMO labels sit at the top of their markers)
         c.font(10)
-        var lx = f.plotX + f.plotW - 8
-        for (name, col) in [("virtual", virt.alpha(0.5)), ("occupied", accent.alpha(0.6))] {
-            let tw = c.textWidth(name)
-            lx -= tw
-            c.color(fg.alpha(0.7)); c.text(name, lx, f.plotY + 10, ax: 0, ay: 0.5)
-            lx -= 14
+        var lx = f.plotX + (mirrored ? 26 : 8)
+        for (name, col) in [("occupied", accent.alpha(0.6)), ("virtual", virt.alpha(0.5))] {
             c.color(col); c.rect(lx, f.plotY + 5, 10, 10)
-            lx -= 10
+            lx += 14
+            c.color(fg.alpha(0.7)); c.text(name, lx, f.plotY + 10, ax: 0, ay: 0.5)
+            lx += c.textWidth(name) + 10
         }
     }
 }
