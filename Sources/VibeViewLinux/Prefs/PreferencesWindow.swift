@@ -54,29 +54,38 @@ enum PreferencesWindow {
         W(style).halign(GTK_ALIGN_START)
         f.add("Render style", style)
 
-        let hex = d.string(forKey: AppSettings.backgroundColorKey) ?? "#1E1F24"
+        // Empty = follow the light/dark theme (as on macOS and Windows).
+        let hex = d.string(forKey: AppSettings.backgroundColorKey) ?? ""
         let dialog = gtk_color_dialog_new()
         gtk_color_dialog_set_with_alpha(dialog, 0)
         let colorButton = raw(gtk_color_dialog_button_new(dialog))!
-        var rgba = rgbaFromHex(hex)
+        var rgba = rgbaFromHex(hex.isEmpty ? "#1E2126" : hex)
         gtk_color_dialog_button_set_rgba(cast(colorButton), &rgba)
-        let hexEntry = Gtk.entry(hex, placeholder: "#1E1F24")
-        gtk_editable_set_width_chars(cast(hexEntry), 9)
+        let hexEntry = Gtk.entry(hex, placeholder: "follows light/dark")
+        gtk_editable_set_width_chars(cast(hexEntry), 14)
         var syncing = false
+        var themeButton: Ptr!
         Signal.pointer(colorButton, "notify::rgba") { _ in
             guard !syncing, let c = gtk_color_dialog_button_get_rgba(cast(colorButton)) else { return }
             let h = String(format: "#%02X%02X%02X", Int((c.pointee.red * 255).rounded()), Int((c.pointee.green * 255).rounded()), Int((c.pointee.blue * 255).rounded()))
             d.set(h, forKey: AppSettings.backgroundColorKey)
             syncing = true; Gtk.setText(hexEntry, h); syncing = false
+            W(themeButton).sensitive(true)
         }
         Gtk.onChanged(hexEntry) { t in
-            guard !syncing, parseHex(t) != nil else { return }
-            d.set(t.trimmingCharacters(in: .whitespaces), forKey: AppSettings.backgroundColorKey)
-            var c = rgbaFromHex(t)
+            guard !syncing else { return }
+            let tt = t.trimmingCharacters(in: .whitespaces)
+            if tt.isEmpty { d.set("", forKey: AppSettings.backgroundColorKey); W(themeButton).sensitive(false); return }
+            guard parseHex(tt) != nil else { return }
+            d.set(tt, forKey: AppSettings.backgroundColorKey)
+            W(themeButton).sensitive(true)
+            var c = rgbaFromHex(tt)
             syncing = true; gtk_color_dialog_button_set_rgba(cast(colorButton), &c); syncing = false
         }
-        let reset = Gtk.button("Reset Background") { Gtk.setText(hexEntry, "#1E1F24") }
-        f.add("Background", Gtk.hbox(8, [colorButton, hexEntry, reset]))
+        themeButton = Gtk.button("Use Theme Colour") { Gtk.setText(hexEntry, "") }
+        W(themeButton).sensitive(!hex.isEmpty)
+        f.add("Background for new windows", Gtk.hbox(8, [colorButton, hexEntry, themeButton]))
+        f.add(nil, Gtk.label("Each window can also have its own background: Inspector ▸ Display ▸ Background.", xalign: 0, css: "vv-caption"))
         f.add(nil, Gtk.check("Show atom labels", active: d.bool(forKey: AppSettings.showLabelsKey)) { on in d.set(on, forKey: AppSettings.showLabelsKey) })
         return page(f.widget)
     }
