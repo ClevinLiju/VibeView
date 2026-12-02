@@ -87,7 +87,8 @@ final class MainWindow: EditorWindowActions {
         let tools = Gtk.hbox(0)
         W(tools).css("linked")
         var group: Ptr? = nil
-        for t in EditorTool.allCases {
+        // Gauge (measure / modify) lives in the viewport's right-click menu (and Ctrl+6, Tools menu), like GaussView.
+        for t in EditorTool.allCases where t != .measure {
             let b = Gtk.toggle("", icon: t.icon, active: t == editor.tool) { [weak self] on in if on { self?.editor.tool = t } }
             W(b).tooltip("\(t.title) (Ctrl+\(t.shortcutDigit))")
             if let g = group { gtk_toggle_button_set_group(cast(b), cast(g)) } else { group = b }
@@ -267,7 +268,7 @@ final class MainWindow: EditorWindowActions {
     func showFromZMatrix() { FromZMatrixSheet.present(editor: editor, parent: window) }
     func showJobQueue() { JobQueueWindow.shared.present() }
     func showPalette() { CommandPalette.present(window: self) }
-    func showPeriodicTable() { PeriodicTablePopover.present(editor: editor, anchor: elementButton) }
+    @discardableResult func showPeriodicTable() -> Ptr { PeriodicTablePopover.present(editor: editor, anchor: elementButton) }
 
     private func showContextMenu(at p: CGPoint, hit: PickTarget) {
         let e = editor

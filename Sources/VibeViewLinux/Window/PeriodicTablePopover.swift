@@ -9,7 +9,8 @@ import MolBuild
 enum PeriodicTablePopover {
     static let cell: Int32 = 34
 
-    static func present(editor: EditorModel, anchor: Ptr, position: GtkPositionType = GTK_POS_BOTTOM, initialElement: Int? = nil) {
+    @discardableResult
+    static func present(editor: EditorModel, anchor: Ptr, position: GtkPositionType = GTK_POS_BOTTOM, initialElement: Int? = nil) -> Ptr {
         let box = Gtk.vbox(8)
         W(box).margin(12)
         let status = Gtk.label("Click an element to sketch with it", css: "vv-caption")
@@ -39,13 +40,12 @@ enum PeriodicTablePopover {
 
         for z in 1...118 {
             guard let p = ElementInfo.gridPosition(z) else { continue }
-            let c = ElementInfo.rgb(z)
-            let light = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55
-            let v = Gtk.vbox(0, [Gtk.label("\(z)", xalign: 0.5, css: "z"), Gtk.label(ElementInfo.symbol(z), xalign: 0.5, css: "sym")])
+            // Pastel category tiles (as in the Windows and macOS apps): dark symbol, atomic number in the corner.
+            let v = Gtk.vbox(0, [Gtk.label("\(z)", xalign: 0.08, css: "z"), Gtk.label(ElementInfo.symbol(z), xalign: 0.5, css: "sym")])
             W(v).valign(GTK_ALIGN_CENTER)
             let b = raw(gtk_button_new())!
             gtk_button_set_child(cast(b), cast(v))
-            W(b).css("vv-ptable-cell").css("vv-elfull-\(z)").css(light ? "light-bg" : "dark-bg")
+            W(b).css("vv-ptable-cell").css("vv-cat-\(ElementInfo.category(z).rawValue)").css("light-bg")
                 .size(cell - 2, cell - 2).tooltip("\(ElementInfo.name(z)) (\(ElementInfo.symbol(z)), Z = \(z))")
                 .css("selected", editor.payload == .element(z) || chosen == z)
             Signal.void(b, "clicked") {
@@ -69,5 +69,6 @@ enum PeriodicTablePopover {
         }
         if let z = chosen, ElementGroupPicker.hasGroups(z) { showGroups(z) }
         pop = Gtk.transientPopover(box, parent: anchor, position: position)
+        return pop
     }
 }

@@ -442,7 +442,9 @@ extension AppTheme {
         .vv-ptable-cell.selected { border-color: @accent_color; }
         .vv-ptable-cell label.z { font-size: 7px; }
         .vv-ptable-cell label.sym { font-size: 12px; font-weight: 600; }
-        .vv-ptable-cell.light-bg label { color: #111; }
+        .vv-ptable-cell.light-bg label { color: #121212; }
+        .vv-ptable-cell.light-bg label.z { color: rgba(0,0,0,0.7); }
+        .vv-ptable-cell.light-bg { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.22); }
         .vv-ptable-cell.dark-bg label { color: #fff; }
         .vv-card { background-color: alpha(@window_bg_color, 0.90); border-radius: 10px; padding: 6px 10px;
                    border: 1px solid alpha(currentColor, 0.12); box-shadow: 0 2px 8px alpha(black, 0.18); }
@@ -473,6 +475,10 @@ extension AppTheme {
         .vv-hint-section { padding: 8px 10px; border-top: 1px solid alpha(currentColor, 0.12); }
 
         """
+        for cat in ElementInfo.Category.allCases {
+            css += ".vv-cat-\(cat.rawValue) { background-image: none; background-color: \(cat.hex); }\n"
+            css += ".vv-cat-\(cat.rawValue):hover { background-color: shade(\(cat.hex), 1.08); }\n"
+        }
         for z in 1...118 {
             let c = ElementInfo.rgb(z)
             let r = Int(c.r * 255), g = Int(c.g * 255), b = Int(c.b * 255)

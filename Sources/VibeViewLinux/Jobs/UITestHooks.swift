@@ -20,6 +20,7 @@ import MolRender
 @MainActor
 enum UITestHooks {
     private static var started = false
+    private static var lastPopover: Ptr?
 
     static func scheduleIfRequested() {
         guard !started, let spec = AppEnv.value("UITEST") else { return }
@@ -90,6 +91,21 @@ enum UITestHooks {
             catch { FileHandle.standardError.write(Data("UITEST export: \(error)\n".utf8)) }
         case "ao": ed.renderOptions.ambientOcclusion = arg == "on"
         case "labels": ed.renderOptions.labelMode = arg == "off" ? .none : .element
+        case "ptable":
+            // Autohide popovers close at once when the test window has no focus; keep this one open.
+            // Popovers don't map reliably in a test session: show the same content in a plain window instead.
+            let p = w.showPeriodicTable()
+            if let child = gtk_popover_get_child(cast(p)) {
+                g_object_ref(raw(child))
+                gtk_popover_set_child(cast(p), nil)
+                let win = gtk_window_new()!
+                gtk_window_set_child(cast(raw(win)), child)
+                g_object_unref(raw(child))
+                gtk_window_present(cast(raw(win)))
+                lastPopover = raw(win)
+            }
+        case "shot-popover":
+            if let p = lastPopover { saveScreenshot(p, to: arg) }
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))

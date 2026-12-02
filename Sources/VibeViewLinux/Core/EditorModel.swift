@@ -291,6 +291,34 @@ enum ElementInfo {
         let c = Elements.element(z).color
         return (c.x, c.y, c.z)
     }
+    /// Periodic-table category, used to tint the table (same groups and colours as the Windows and macOS apps).
+    enum Category: String, CaseIterable {
+        case nonmetal, halogen, noble, alkali, alkaline, metalloid, transition, post, lanthanide, actinide
+        /// Soft pastel tile colour.
+        var hex: String {
+            switch self {
+            case .nonmetal: "#6fdc5a"; case .halogen: "#ffd83d"; case .noble: "#b79bff"; case .alkali: "#ff7b6e"
+            case .alkaline: "#ffad4d"; case .metalloid: "#4fd6c8"; case .transition: "#79a7ff"; case .post: "#b5bdc9"
+            case .lanthanide: "#ff8fd2"; case .actinide: "#e08ae8"
+            }
+        }
+    }
+
+    static func category(_ z: Int) -> Category {
+        switch z {
+        case 1, 6, 7, 8, 15, 16, 34: return .nonmetal
+        case 9, 17, 35, 53, 85, 117: return .halogen
+        case 2, 10, 18, 36, 54, 86, 118: return .noble
+        case 3, 11, 19, 37, 55, 87: return .alkali
+        case 4, 12, 20, 38, 56, 88: return .alkaline
+        case 5, 14, 32, 33, 51, 52: return .metalloid
+        case 57...71: return .lanthanide
+        case 89...103: return .actinide
+        case 21...30, 39...48, 72...80, 104...112: return .transition
+        default: return .post
+        }
+    }
+
     static func gridPosition(_ z: Int) -> (row: Int, col: Int)? {
         switch z {
         case 1: return (0, 0)
