@@ -97,8 +97,10 @@ import MolIO
         var detail = x.reason
         if !x.steps.isEmpty { detail += "\n\nWhat you can do:\n" + x.steps.map { "• " + $0 }.joined(separator: "\n") }
         detail += "\n\nThe level diagram, energies and occupations stay available. This message is shown once for this file."
-        Dialogs.alert(window: window, "Orbital surfaces unavailable", detail: detail, buttons: ["Open File…", "OK"], cancel: 1, defaultButton: 1) { i in
+        detail += "\n\nCompute with xtb runs a fast GFN2-xTB single point (semi-empirical, minimal basis) on this geometry and shows its orbitals."
+        Dialogs.alert(window: window, "Orbital surfaces unavailable", detail: detail, buttons: ["Open File…", "Compute with xtb", "OK"], cancel: 2, defaultButton: 2) { i in
             if i == 0 { MainWindow.focused?.openDialog() }
+            if i == 1 { e.computeWavefunctionXTB() }
         }
     }
 }
