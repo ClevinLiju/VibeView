@@ -299,7 +299,17 @@ final class MainWindow: EditorWindowActions {
         CalcSetupSheet.present(editor: editor, parent: window)
     }
     func showNameLookup() { NameLookupSheet.present(editor: editor, parent: window) }
-    func showXTBSettings() { XTBSettingsSheet.present(editor: editor, parent: window) }
+    func showXTBSettings() {
+        // No molecule: the Calculation Setup (xtb) takes a pasted, typed or imported geometry (Windows 0.5.1 runXTB).
+        guard !editor.molecule.atoms.isEmpty else {
+            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] g in
+                guard let self else { return }
+                CalcSetupSheet.present(editor: self.editor, parent: self.window, from: g, program: .xtb)
+            }
+            return
+        }
+        XTBSettingsSheet.present(editor: editor, parent: window)
+    }
     func showFromZMatrix() { FromZMatrixSheet.present(editor: editor, parent: window) }
     func showJobQueue() { JobQueueWindow.shared.present() }
     func showPalette() { CommandPalette.present(window: self) }

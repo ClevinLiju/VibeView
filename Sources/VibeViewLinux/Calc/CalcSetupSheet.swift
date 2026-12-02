@@ -12,8 +12,9 @@ import MolIO
 final class CalcSetupSheet {
     /// `source`: the geometry typed, pasted or imported when there was no molecule; a whole input file fills in the
     /// setup from it (Windows 0.5.1 applyHints) and can be used verbatim.
-    static func present(editor: EditorModel, parent: Ptr, from source: CalcGeometryText? = nil) {
-        let s = CalcSetupSheet(editor: editor, parent: parent, source: source?.program != nil ? source : nil)
+    /// `program`: preselected program (otherwise the last one used).
+    static func present(editor: EditorModel, parent: Ptr, from source: CalcGeometryText? = nil, program: QCProgram? = nil) {
+        let s = CalcSetupSheet(editor: editor, parent: parent, source: source?.program != nil ? source : nil, program: program)
         s.sheet.present()
         open.append(s)
     }
@@ -50,12 +51,12 @@ final class CalcSetupSheet {
     private var source: CalcGeometryText?
     private var sourceBar: Ptr!
 
-    private init(editor: EditorModel, parent: Ptr, source: CalcGeometryText? = nil) {
+    private init(editor: EditorModel, parent: Ptr, source: CalcGeometryText? = nil, program preset: QCProgram? = nil) {
         self.editor = editor
         let initialEdit = Self.nextInitialEdit
         Self.nextInitialEdit = nil
         let d = UserDefaults.standard
-        let program = source?.program.flatMap(QCProgram.init(rawValue:))
+        let program = source?.program.flatMap(QCProgram.init(rawValue:)) ?? preset
             ?? d.string(forKey: AppSettings.lastProgramKey).flatMap(QCProgram.init(rawValue:)) ?? .gaussian
         var s = CalcSetup(molecule: editor.molecule, program: program)
         Self.applyStored(&s, defaults: d)
