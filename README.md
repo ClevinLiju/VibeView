@@ -18,16 +18,35 @@ Licensed under the MIT License (see `LICENSE`).
 - **Link tool:** bond any two atoms, even across fragments, as single, double or triple. ⌥-click a bond to delete it.
 - **Modify bonds, angles and dihedrals:** right-click the structure and choose Modify Bond, Modify Angle or Modify Dihedral. The picked atoms are numbered in the view; drag the slider or type a value to see the change live, choose which end moves (the atoms that will move are highlighted), and OK it as one undo step. Dihedrals are drawn as two planes hinged on the middle bond.
 - **Gauge tool (⌘6):** distance, angle and dihedral monitors that stay on screen. Type a new value and the smaller side of the structure moves.
+- **Viewport controls:** the window has no toolbar; two pills sit over the 3D view. The **edit pill** (top left) holds the tools (Orbit, Pick, Shift, Sketch, Link), the element chip, **Compute** (hydrogens, xtb, calculation setup, jobs) and ⌘K. The **display pill** (top right) holds the style (Auto picks cartoon for proteins), hydrogens, labels, the illustrative look, every display setting (⋯), and the 2D, Layers and Inspector panels. A rail below it has fit, image, reset and pick, and an XYZ axis gizmo always sits in the bottom-right corner.
+- **Interface style:** Settings ▸ General ▸ Interface switches between Classic (follows macOS) and Graphite: a flat, near-black workspace with card panels, a dark 3D background and 2D drawings on white paper.
 - **Colours:** give any atom, the selection, or every atom of an element its own colour (right-click ▸ Colour, or the inspector), and set the viewer background per window (Inspector ▸ Display) or for new windows (Settings).
 - **Selection:** Pick (lasso) and Shift tools. Shift drags the selected atoms, and ⌥-drag rotates them. All edits are undoable.
 - **Deleting atoms:** Delete/Backspace, ⌘⌫, the right-click menu, or `delete` in the console.
 - **Find a Structure:** search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem's cross-references) or NCI CACTUS by name, CAS number, SMILES or ID; Auto picks the database from what you type. Candidates come with a picture and details; sketch with a small molecule, insert it, or open it. PDB entries download and open as their own document. SciFinder has no public API, so it isn't searched.
+- **2D drawing and SMILES (⌥⌘D):** a side panel draws the structure as a ChemDraw-style skeletal formula and shows its SMILES.
+  - Type or paste a SMILES to draw it, then **Build 3D**: replace the structure, open it in a new window, or add it as a layer. This works offline, with a UFF cleanup.
+  - **Edit** is a 2D molecular editor. Draw atoms, bonds, chains and rings, change elements, add charges, and tidy it with Clean. Then press **Render 3D**, or start from the 3D structure's own drawing.
+  - Convert any structure to SMILES, ChemDraw (.cdxml), a 2D molfile, SVG, PNG or PDF.
+  - **Tilt 3D** shows the flat drawing as sticks you can turn, for a quick 3D look without a real geometry.
+  - Atom numbers, element colours and explicit hydrogens can be turned on. Copy the drawing as PDF, PNG or SVG, or export it, ready for a paper or slides.
+  - From the command line: `smiles`, `smiles 'CCO'`, `draw fig.svg`.
+- **Layers (⇧⌘L):** overlay other structures on this one, such as conformers, optimisation frames or poses from another program.
+  - Each layer has its own opacity and either a tint or element colours, and the structure's own opacity can be lowered too.
+  - **Align** superposes every layer on heavy atoms or on all atoms, and shows the RMSD.
+  - Atoms are matched by file order, or through the bonds when the order differs. Symmetric groups are paired the way that fits best.
+  - Add layers by dropping files on the panel (or ⌥-dropping them on the view), with File ▸ Add Layer… (⇧⌘A), or from a snapshot of the structure. XYZ or SDF ensembles become one layer per structure.
+  - From the command line: `layer add`, `layer align`, `rmsd`.
+- **AI agents (MCP):** let Claude, Gemini CLI, Codex, LM Studio or any other MCP client drive VibeView. Turn on Settings ▸ Agents and point the client at the bundled `vibeview-mcp`.
+  - Agents can build molecules from SMILES, open files, run any command, compare structures and take screenshots. What they do shows up in the command line.
+  - Setup is in [AGENTS.md](AGENTS.md).
 - **Command line:** a built-in console (⌘⇧C) with history, Tab completion, colored output, and `open`/`cd`/`ls` relative to the document's folder.
   - `export image fig.png` saves the current view; the extension picks PNG, JPEG, TIFF or HEIC. Options include `width`/`height`, `scale`, `dpi`, `transparent`, `fit`, `look whitepaper`, `quality`, and the `4k` and `publication` presets.
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem.
   - The generated input file is editable before you save or run it, and "Revert to Generated" undoes your edits.
   - An xtb settings sheet covers GFN level, optimization level, max cycles, solvent, charge/UHF, electronic temperature, threads and extra arguments, with a command preview.
   - Max-iteration fields for ORCA and Gaussian.
+  - xtb runs are saved where you choose (xtb settings ▸ Output). By default they go next to the document, or in ~/Documents/VibeView Calculations for unsaved structures. You can also have the .log files deleted after a successful run.
   - A live log viewer with search, follow mode, Reveal in Finder and Open in Console. Every job's input and output files open in a viewer, and the output opens in VibeView.
   - After an ORCA job, the orbitals are converted to Molden format automatically (`orca_2mkl`), so they show up straight away.
   - Before a job runs, VibeView warns about atoms that have drifted away from the rest of the structure.
@@ -37,11 +56,55 @@ Licensed under the MIT License (see `LICENSE`).
 - **Spectra:** IR and Raman (IR as %transmittance or absorbance) and UV-Vis, with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes, or sticks only.
 - **Optimizations:** play the steps once, looped or back and forth, with smooth animation between frames, per-step forces and convergence, and the converged step marked on the energy chart.
 - **Proteins:** cartoon style (helices, strands, loops) from the file's records or a simplified DSSP; ligand bond orders are worked out.
+  - Chains get their own colours (Auto colouring), and ligand carbons take their chain's colour. Waters are small blue spheres.
+  - Hovering names the residue ("Water · HOH 301 · A", "GLU 43 · A · OE1").
+  - Click a water, ligand, residue or any part of the ribbon to **focus** it. The view zooms in, the residues around it are drawn as atoms, and polar contacts appear as dashed lines. Click empty space to leave.
+  - **Depth clipping** (Inspector) shows just a slice around the centre of rotation, so you can see into a pocket.
+- **Symmetry:** the inspector lists the point group's elements (Cn axes, mirror planes, Sn axes, inversion centre). Tick any combination to draw them (axes as rods, mirror planes as discs), or use All and None. From the command line: `symmetry show 2 9 10` or `symmetry hide`.
 - **Analysis:** vibrations, point group detection and Symmetrize, hydrogen bonds, a clipping slab and a scale bar in Å, nm, pm or bohr.
 - **Sessions:** save and restore sessions (`.vibeview` JSON). Recent files are under File ▸ Open Recent.
 - **Quick Look:** previews in Finder.
 
 ## Screenshots
+
+### 2D drawing and SMILES
+
+The 2D panel (⌥⌘D) draws the structure as a skeletal formula and shows its SMILES. Paste a SMILES to draw it, then **Build 3D**. Copy or export the drawing as PDF, PNG, SVG, ChemDraw (.cdxml) or a 2D molfile.
+
+![Ibuprofen in 3D next to its 2D drawing and SMILES](docs/screenshots/drawing-smiles.png)
+
+<p align="center">
+  <img src="docs/screenshots/sketch-editor.png" width="49%" alt="2D editor with paracetamol, tool palette and Render 3D">
+  <img src="docs/screenshots/drawing-tilt.png" width="49%" alt="Caffeine's 2D drawing shown as sticks and tilted in 3D">
+</p>
+<p align="center"><sub><b>Edit</b>: a 2D molecular editor (atoms, bonds, chains, rings, charges) with <b>Render 3D</b>. <b>Tilt 3D</b>: the flat drawing as sticks you can turn.</sub></p>
+
+### Layers and RMSD
+
+Overlay conformers, optimisation frames or poses from another program as layers. Each layer has its own opacity and tint. **Align** superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs.
+
+![Ibuprofen with two overlaid conformers and their RMSD in the Layers panel](docs/screenshots/layers-rmsd.png)
+
+### Protein focus
+
+Chains get their own colours, and waters are small spheres. Click a water, ligand, residue or any part of the ribbon to zoom in. The residues around it are drawn as atoms, and polar contacts appear as dashed lines.
+
+![A water in hemoglobin focused, with the residues it contacts and dashed hydrogen-bond lines](docs/screenshots/protein-focus.png)
+
+### Symmetry elements
+
+The inspector lists the point group's elements. Tick any combination to draw them: rotation axes as rods, mirror planes as discs. Each element is least-squares fitted to the atoms, so near-symmetric structures line up too.
+
+![Benzene (D6h) with the C6 axis, σh and a σv plane drawn](docs/screenshots/symmetry-elements.png)
+
+### AI agents and the Graphite look
+
+Turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex or LM Studio at the bundled `vibeview-mcp` (see [AGENTS.md](AGENTS.md)). Settings ▸ General ▸ Interface ▸ **Graphite** gives a flat, near-black workspace with 2D drawings on white paper.
+
+<p align="center">
+  <img src="docs/screenshots/settings-agents.png" width="44%" alt="Settings window, AI Agents section">
+  <img src="docs/screenshots/graphite.png" width="54%" alt="Graphite interface with caffeine and its 2D drawing on white paper">
+</p>
 
 ### Modify bonds, angles and dihedrals
 
@@ -78,9 +141,9 @@ Pick a mode in the table, or click its peak, and the molecule vibrates. The anim
 
 ### Proteins and large structures
 
-PDB and mmCIF files open with full connectivity, residue and ligand bond orders, and a cartoon view. Merged geometry keeps structures with thousands of atoms responsive. This is hemoglobin (4HHB, 4,779 atoms) as a cartoon, with the hemes in ball and stick.
+PDB and mmCIF files open with full connectivity, residue and ligand bond orders, and a cartoon view (Style: Auto picks it for proteins). Merged geometry keeps structures with thousands of atoms responsive. This is chains A and B of hemoglobin (4HHB, 2,392 atoms), coloured by chain, with the hemes in ball and stick and the waters as spheres.
 
-![Hemoglobin 4HHB as a cartoon with the hemes in ball and stick](docs/screenshots/window-protein.png)
+![Hemoglobin 4HHB chains A and B as a cartoon coloured by chain, hemes in ball and stick, waters as spheres](docs/screenshots/window-protein.png)
 
 ### Building, command line and xtb
 

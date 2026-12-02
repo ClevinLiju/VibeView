@@ -29,6 +29,7 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { PerfProbe.log("didFinishLaunching") }
         if IconRenderer.runIfRequested() { return }
         NSApp.activate(ignoringOtherApps: true)
+        AgentServer.shared.sync()
         Task { @MainActor in
             GalleryJobs.registerGallery()
             WindowSnapshots.scheduleIfRequested()
@@ -62,6 +63,8 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         }
         sweep(0.1, elapsed: 0)
     }
+
+    func applicationWillTerminate(_ notification: Notification) { AgentServer.shared.stop() }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !receivedFileRequest }
 
@@ -125,7 +128,9 @@ struct VibeViewMain: App {
 }
 
 struct VibeViewCommands: Commands {
-    @FocusedValue(\.editor) private var editor: EditorModel?
+    // FocusedObject (not FocusedValue): the menus must re-evaluate when the editor changes (undo state, atoms…),
+    // not only when another window gains focus — otherwise Edit ▸ Undo stays disabled after the first edit.
+    @FocusedObject private var editor: EditorModel?
     @AppStorage("viewport.calcInfo.visible") private var showCalcInfo = true
     @Environment(\.openWindow) private var openWindow
 
@@ -142,6 +147,9 @@ struct VibeViewCommands: Commands {
         }
         CommandGroup(after: .saveItem) {
             Divider()
+            Button("Add Layer…") { editor?.chooseLayerFiles() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(editor == nil)
             Button("Save Session…") { if let e = editor { SessionStore.save(e) } }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(editor == nil)
@@ -193,8 +201,12 @@ struct VibeViewCommands: Commands {
                         .keyboardShortcut(s.shortcut, modifiers: [.command, .control])
                 }
                 Divider()
-                Toggle("Cartoon Colored by Chain", isOn: Binding(get: { editor?.renderOptions.cartoonColoring == .chain },
-                                                                 set: { on in editor?.renderOptions.cartoonColoring = on ? .chain : .secondaryStructure }))
+                Picker("Cartoon Colours", selection: Binding(get: { editor?.renderOptions.cartoonColoring ?? .auto },
+                                                             set: { editor?.renderOptions.cartoonColoring = $0 })) {
+                    Text("Auto (by chain for 2+ chains)").tag(CartoonColoring.auto)
+                    Text("By Chain").tag(CartoonColoring.chain)
+                    Text("By Secondary Structure").tag(CartoonColoring.secondaryStructure)
+                }
                 Toggle("Cartoon Hides Water", isOn: Binding(get: { editor?.renderOptions.cartoonHidesWater ?? true },
                                                             set: { on in editor?.renderOptions.cartoonHidesWater = on }))
             }
@@ -245,6 +257,12 @@ struct VibeViewCommands: Commands {
             Button("Show Z-Matrix") { editor?.resultsTab = .zmatrix; editor?.showResults = true }
                 .keyboardShortcut("z", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
+            Button((editor?.showDrawing ?? false) ? "Hide 2D Drawing" : "Show 2D Drawing & SMILES") { editor?.showDrawing.toggle() }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(editor == nil)
+            Button((editor?.showLayers ?? false) ? "Hide Layers" : "Show Layers") { editor?.showLayers.toggle() }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .disabled(editor == nil)
             Divider()
         }
         CommandMenu("Structure") {

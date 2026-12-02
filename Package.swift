@@ -91,6 +91,7 @@ let package = Package(
     products: [
         .executable(name: "VibeView", targets: ["VibeViewApp"]),
         .executable(name: "vibeview-check", targets: ["MolChecks"]),
+        .executable(name: "vibeview-mcp", targets: ["VibeViewMCP"]),
         .library(name: "MolCore", targets: ["MolCore"]),
         .library(name: "MolIO", targets: ["MolIO"]),
     ],
@@ -108,6 +109,8 @@ let package = Package(
             name: "VibeViewApp",
             dependencies: ["MolCore", "MolIO", "MolBuild", "MolAnalysis", "MolRender", "MolCompute", "MolCommand"]
         ),
+        // MCP server (stdio) that AI agents launch; forwards tool calls to the running app's agent socket.
+        .executableTarget(name: "VibeViewMCP"),
         // XCTest/Swift Testing are unavailable without full Xcode; checks run as an executable:
         //   swift run vibeview-check [filter]
         .executableTarget(

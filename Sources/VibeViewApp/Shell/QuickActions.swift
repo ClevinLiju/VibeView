@@ -33,24 +33,13 @@ extension EditorModel {
             return
         }
         guard GeometryPreflightPrompt.confirm(molecule, program: "xtb") else { return }
-        let start = molecule
-        busyMessage = "Optimizing with GFN2-xTB…"
-        let threads = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
-        Task { @MainActor in
-            defer { busyMessage = nil }
-            do {
-                let r = try await XTBRunner(executable: exe).run(start, task: .optimize, method: MolCompute.XTBMethod.gfn2, threads: threads)
-                guard molecule == start else { statusMessage = "xtb finished, but the structure changed meanwhile — result discarded"; return }
-                var m = start
-                if r.molecule.atoms.count == m.atoms.count {
-                    for i in m.atoms.indices { m.atoms[i].position = r.molecule.atoms[i].position }
-                }
-                replaceMolecule(m, actionName: "Optimize with xtb")
-                statusMessage = String(format: "xtb: E = %.6f Eh", r.energy) + (r.homoLumoGap.map { String(format: ", gap %.2f eV", $0) } ?? "")
-            } catch {
-                statusMessage = "xtb failed: \(error.localizedDescription)"
-            }
-        }
+        // Same path as the xtb sheet (remembered method/solvent, output folder and log clean-up), as an optimization,
+        // listed in the Job Queue without popping up the log.
+        var settings = XTBSettingsStore.load()
+        settings.task = .optimize
+        busyMessage = "Optimizing with \(settings.method.title)…"
+        let id = XTBJobRunner.run(editor: self, settings: settings, showLog: false) { [weak self] _ in self?.busyMessage = nil }
+        if id == nil { busyMessage = nil }   // couldn't start; statusMessage says why
     }
 }
 

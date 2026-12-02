@@ -8,11 +8,12 @@ struct MainWindowView: View {
     @Binding var document: MoleculeDocument
     let fileURL: URL?
     @StateObject private var editor: EditorModel
-    @State private var showElements = false
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var dropTargeted = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.classic.rawValue
+    private var interface: InterfaceStyle { InterfaceStyle(rawValue: interfaceStyle) ?? .classic }
 
     init(document: Binding<MoleculeDocument>, fileURL: URL?) {
         _document = document
@@ -28,10 +29,15 @@ struct MainWindowView: View {
         } detail: {
             VStack(spacing: 0) {
                 VSplitView {
-                    MoleculeViewport(editor: editor)
-                        .frame(minWidth: 360, minHeight: 260)
-                        .overlay { if dropTargeted { DropHighlight() } }
-                        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+                    HSplitView {
+                        MoleculeViewport(editor: editor)
+                            .frame(minWidth: 360, minHeight: 260)
+                            .overlay { if dropTargeted { DropHighlight() } }
+                            .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+                        if editor.showDrawing {
+                            DrawingPanel(editor: editor).frame(minWidth: 300, idealWidth: 380)
+                        }
+                    }
                     // Without a result the panel holds only the Z-Matrix tab, shown on request (View ▸ Show Z-Matrix).
                     if editor.showResults && (editor.result != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
                         ResultsPanel(editor: editor).frame(minHeight: 220, idealHeight: 300)
@@ -46,8 +52,9 @@ struct MainWindowView: View {
         .inspector(isPresented: $editor.showInspector) {
             InspectorView(editor: editor).inspectorColumnWidth(min: 230, ideal: 260, max: 360)
         }
-        .toolbar { toolbarContent }
-        .focusedSceneValue(\.editor, editor)
+        .preferredColorScheme(interface.colorScheme)
+        .tint(interface.tint)
+        .focusedSceneObject(editor)
         .sheet(isPresented: $editor.showCalcSetup) { CalcSetupSheet(editor: editor) }
         .onReceive(NotificationCenter.default.publisher(for: .vibeviewShowJobQueue)) { _ in openWindow(id: "job-queue") }
         .sheet(isPresented: $editor.showPubChem) { NameLookupSheet(editor: editor) }
@@ -72,7 +79,9 @@ struct MainWindowView: View {
             syncTheme()
         }
         .onChange(of: fileURL) { _, u in editor.fileURL = u }
+
         .onChange(of: colorScheme) { _, _ in syncTheme() }
+        .onChange(of: interfaceStyle) { _, _ in syncTheme() }
         .onChange(of: columns) { _, c in editor.showLibrary = c != .detailOnly }
         .onChange(of: editor.showLibrary) { _, s in columns = s ? .all : .detailOnly }
     }
@@ -84,63 +93,32 @@ struct MainWindowView: View {
     }
 
     private func syncTheme() {
-        let want: RenderThemeChoice = colorScheme == .dark ? .dark : .light
+        let want: RenderThemeChoice = (interface == .graphite || colorScheme == .dark) ? .dark : .light
         want.apply(to: editor)
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Picker("Tool", selection: $editor.tool) {
-                // Gauge (measure / modify) lives in the viewport's right-click menu, like GaussView.
-                ForEach(EditorTool.allCases.filter { $0 != .measure }) { t in
-                    Label(t.title, systemImage: t.symbol).tag(t).help("\(t.title) (⌘\(t.shortcutDigit))")
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelStyle(.iconOnly)
-            .help("Orbit, Pick (lasso), Shift (move selection), Sketch or Link (bonds). Right-click the structure to modify bonds, angles and dihedrals.")
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { showElements.toggle() } label: {
-                Text(currentElementLabel)
-                    .font(.system(.body, design: .rounded).weight(.bold))
-                    .frame(minWidth: 30)
-            }
-            .help("Element or fragment to sketch with")
-            .popover(isPresented: $showElements, arrowEdge: .bottom) { PeriodicTablePopover(editor: editor, isPresented: $showElements) }
-
-            Button { editor.addHydrogens() } label: { Label("Add Hydrogens", systemImage: "h.circle") }
-                .help("Fill open valences with hydrogens (⌘⇧H)")
-            Button { editor.optimizeWithXTB() } label: { Label("Optimize with xtb", systemImage: "bolt.badge.automatic") }
-                .help(XTBAvailability.helpText)
-                .disabled(editor.molecule.atoms.isEmpty || editor.busyMessage != nil)
-            Button { editor.showCalcSetup = true } label: { Label("Calculation", systemImage: "function") }
-                .help("Set up a Gaussian, ORCA, Q-Chem or xtb calculation (⌥⌘C)")
-            Button { openWindow(id: "job-queue") } label: { Label("Jobs", systemImage: "tray.full") }
-                .help("Show the job queue (⌥⌘J)")
-            Button { editor.showCommandPalette.toggle() } label: { Label("Commands", systemImage: "command") }
-                .help("Search every command, element and fragment (⌘K)")
-            Button { editor.showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
-                .help("Show or hide the inspector (⌥⌘I)")
-        }
-    }
-
-    private var currentElementLabel: String {
-        switch editor.payload {
-        case .element(let z): return ElementInfo.symbol(z)
-        case .fragment(let id): return FragmentNames.short(id)
-        case .group(let id): return BuildOps.groupLabel(id)
+        // Graphite's near-black 3D background, unless the window has a background of its own.
+        let g = InterfaceStyle.graphiteBackground
+        if interface == .graphite, editor.renderOptions.backgroundColor == nil {
+            editor.renderOptions.backgroundColor = g
+        } else if interface == .classic, editor.renderOptions.backgroundColor == g {
+            editor.renderOptions.backgroundColor = nil
         }
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         var accepted = false
+        // ⌥-drop (or dropping while the layers panel is open) overlays the files as layers instead of opening them.
+        let asLayers = NSEvent.modifierFlags.contains(.option) || (editor.showLayers && !editor.molecule.atoms.isEmpty)
         for p in providers where p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             accepted = true
             _ = p.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                Task { @MainActor in DocumentOpener.open(url) }
+                Task { @MainActor in
+                    if asLayers {
+                        do { try editor.addLayers(from: [url]) } catch { editor.statusMessage = error.localizedDescription }
+                    } else {
+                        DocumentOpener.open(url)
+                    }
+                }
             }
         }
         return accepted

@@ -28,7 +28,7 @@ enum Checks {}
 
 let allChecks: [Check] = ([
     // TEAM REGISTRATION — add one line each, e.g.  Checks.core,
-    Checks.core,
+    Checks.core + Checks.depiction + Checks.smiles3D + Checks.symmetryDisplay,
     Checks.io,
     Checks.command + Checks.commandExport,
     Checks.analysis,

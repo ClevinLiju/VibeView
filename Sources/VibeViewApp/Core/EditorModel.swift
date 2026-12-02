@@ -83,11 +83,29 @@ public final class EditorModel: ObservableObject {
     @Published public var showFromZMatrix = false
     /// Same-named files found next to the document (Molden, fchk, hess…) and merged into the result.
     @Published public var companions: [CompanionFile] = []
-    @Published public var showInspector = true
-    @Published public var showLibrary = true
+    @Published public var showInspector = true { willSet { if newValue != showInspector { refitOnResize = true } } }
+    @Published public var showLibrary = true { willSet { if newValue != showLibrary { refitOnResize = true } } }
     @Published public var showResults = true
     /// Selected tab of the results panel (kept here so commands and scripts can switch it).
     @Published var resultsTab: ResultsTab = .trajectory
+
+    /// Molecules overlaid on the structure as layers (display only; see LayerActions).
+    @Published var layers: [MoleculeLayer] = []
+    /// Opacity of the document's own structure while layers are shown.
+    @Published var referenceOpacity: Double = 1
+    /// Atoms used to align layers onto the structure.
+    @Published var layerAlignAtoms: AlignmentAtoms = .heavy
+    @Published var showLayers = false
+    /// Focused residue in the 3D view ("Water · HOH 301 · A"); nil when nothing is focused.
+    @Published var focusLabel: String?
+    /// Inspector ▸ Symmetry: which detected point-group elements are drawn (indices into the detected elements).
+    @Published var symmetrySelection: Set<Int> = []
+    /// Style follows the structure (cartoon for proteins, the default style otherwise) until the user picks one.
+    @Published var styleIsAuto = true
+    /// Set when a side panel opens or closes; the 3D view refits once its width has changed.
+    var refitOnResize = false
+    /// The 2D drawing / SMILES panel beside the 3D view.
+    @Published var showDrawing = false { willSet { if newValue != showDrawing { refitOnResize = true } } }
 
     /// The 3-D view for this window (one renderer per document window).
     private(set) lazy var viewport: ViewportSync = ViewportSync(editor: self)
@@ -113,10 +131,13 @@ public final class EditorModel: ObservableObject {
     static func defaultRenderOptions() -> RenderOptions {
         var o = RenderOptions()
         let d = UserDefaults.standard
-        if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s) { o.style = st }
+        if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s), st != .cartoon { o.style = st }
         if let m = d.string(forKey: ViewKeys.material), let mt = MaterialPreset(rawValue: m) { o.material = mt }
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? false
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
+        if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }
+        if let c = d.string(forKey: ViewKeys.cartoonColoring), let cc = CartoonColoring(rawValue: c) { o.cartoonColoring = cc }
+        o.cartoonHidesWater = d.bool(forKey: ViewKeys.cartoonHidesWater)
         o.theme = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
         // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
         if var h = d.string(forKey: AppSettings.backgroundColorKey)?.trimmingCharacters(in: .whitespaces), !h.isEmpty {
@@ -228,6 +249,9 @@ enum ViewKeys {
     static let material = "vibeview.view.material"
     static let ambientOcclusion = "vibeview.view.ambientOcclusion"
     static let depthCue = "vibeview.view.depthCue"
+    static let cartoonColoring = "vibeview.view.cartoonColoring"
+    static let cartoonHidesWater = "vibeview.view.cartoonHidesWater"
+    static let clickToFocus = "vibeview.view.clickToFocus"
 }
 
 extension EditorTool {

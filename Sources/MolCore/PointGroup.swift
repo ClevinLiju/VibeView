@@ -528,3 +528,58 @@ private func orientationFrame(_ a: SymAnalysis) -> Frame {
     }
     return finish(pd, offAxisHint(pd))
 }
+
+// MARK: - Display refinement
+
+extension Symmetry {
+    /// The element re-fitted to the actual atoms by least squares (for drawing on a nearly symmetric structure):
+    /// the atom pairing comes from applying `e` about `center`, then the axis or plane normal is the direction that
+    /// best explains how the paired atoms move. Inversion and identity are returned unchanged.
+    public static func refined(_ e: SymmetryElement, molecule m: Molecule, center c: Vec3) -> SymmetryElement {
+        let p = m.atoms.map { $0.position - c }
+        // pairing: each atom → nearest same-element atom after the operation
+        func partner(_ i: Int) -> Int {
+            let q = apply(e, to: p[i])
+            var best = i, bd = Double.infinity
+            for j in p.indices where m.atoms[j].atomicNumber == m.atoms[i].atomicNumber {
+                let d = simd_distance_squared(p[j], q)
+                if d < bd { bd = d; best = j }
+            }
+            return best
+        }
+        func scatter(_ vs: [Vec3]) -> simd_double3x3 {
+            var s = simd_double3x3()
+            for v in vs { s += simd_double3x3(columns: (v * v.x, v * v.y, v * v.z)) }
+            return s
+        }
+        func eig(_ s: simd_double3x3) -> (values: Vec3, vectors: simd_double3x3) { VecMath.symmetricEigen(s) }
+        func aligned(_ v: Vec3, like ref: Vec3) -> Vec3 { simd_dot(v, ref) < 0 ? -v : v }
+        switch e {
+        case .identity, .inversion: return e
+        case .reflection(let n):
+            // pair differences p_i − p_π(i) lie along the normal
+            let d = p.indices.map { p[$0] - p[partner($0)] }.filter { simd_length($0) > 1e-3 }
+            guard d.count >= 1 else { return e }
+            let r = eig(scatter(d))
+            let k = r.values.x >= r.values.y ? (r.values.x >= r.values.z ? 0 : 2) : (r.values.y >= r.values.z ? 1 : 2)
+            return .reflection(normal: aligned(simd_normalize(r.vectors[k]), like: n))
+        case .rotation(let axis, let order) where order == 2:
+            // C2: p_i + p_π(i) lies along the axis
+            let s = p.indices.map { p[$0] + p[partner($0)] }.filter { simd_length($0) > 1e-3 }
+            guard !s.isEmpty else { return e }
+            let r = eig(scatter(s))
+            let k = r.values.x >= r.values.y ? (r.values.x >= r.values.z ? 0 : 2) : (r.values.y >= r.values.z ? 1 : 2)
+            return .rotation(axis: aligned(simd_normalize(r.vectors[k]), like: axis), order: order)
+        case .rotation(let axis, let order), .improperRotation(let axis, let order):
+            // Cn/Sn (n > 2): displacements p_π(i) − p_i (in-plane part) are perpendicular to the axis
+            guard order > 2 else { return e }
+            let d = p.indices.map { p[partner($0)] - p[$0] }.filter { simd_length($0) > 1e-3 }
+            guard d.count >= 2 else { return e }
+            let r = eig(scatter(d))
+            let k = r.values.x <= r.values.y ? (r.values.x <= r.values.z ? 0 : 2) : (r.values.y <= r.values.z ? 1 : 2)
+            let u = aligned(simd_normalize(r.vectors[k]), like: axis)
+            if case .improperRotation = e { return .improperRotation(axis: u, order: order) }
+            return .rotation(axis: u, order: order)
+        }
+    }
+}

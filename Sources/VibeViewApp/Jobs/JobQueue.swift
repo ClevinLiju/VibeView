@@ -128,7 +128,9 @@ final class JobQueue: ObservableObject {
         let folder = "\(safe)-\(program.rawValue)-\(stamp)"
         let fm = FileManager.default
         let base: URL
-        if let d = documentURL {
+        if program == .xtb {
+            base = XTBOutputOptions.folder(documentURL: documentURL)   // xtb sheet ▸ Output
+        } else if let d = documentURL {
             base = d.deletingLastPathComponent()
         } else {
             base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -368,7 +370,9 @@ final class JobQueue: ObservableObject {
             jobs[i].energies = snap.energies
             jobs[i].endDate = Date()
             switch outcome {
-            case .finished(let n): jobs[i].status = .finished(normal: n)
+            case .finished(let n):
+                jobs[i].status = .finished(normal: n)
+                if n, jobs[i].program == .xtb, XTBOutputOptions.deleteLogs { XTBOutputOptions.removeLogs(in: jobs[i].directory) }
             case .failed(let m): jobs[i].status = .failed(m)
             case .cancelled: jobs[i].status = .cancelled
             }

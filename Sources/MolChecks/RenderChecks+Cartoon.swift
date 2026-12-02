@@ -21,9 +21,18 @@ extension Checks {
                 try expect(mask.state.count == m.atoms.count, "no mask in cartoon style")
                 let p = r.protein!
                 try expect(p.residueCount == 287 && p.ssSource == .file)
-                // Visible: the two hemes and the phosphate P (water hidden), drawn as atoms; CAs are pickable stand-ins.
+                // Visible: the two hemes and the phosphate P, plus one oxygen sphere per water (water H hidden).
+                let waterO = m.atoms.indices.filter { p.waterAtoms[$0] && m.atoms[$0].atomicNumber == 8 }
                 let shown = AtomLayerBuilder.displayedAtoms(molecule: m, options: r.options)
-                try expect(shown.count == 87, "atoms drawn \(shown.count)")
+                try expect(shown.count == 87 + waterO.count, "atoms drawn \(shown.count), water O \(waterO.count)")
+                try expect(!waterO.isEmpty && waterO.allSatisfy { r.currentColors[$0] == CartoonLayerBuilder.waterColor }, "water colour")
+                // Two chains: Auto colours by chain, and heme carbons take their chain's colour.
+                try expect(CartoonLayerBuilder.effectiveColoring(p, options: r.options) == .chain)
+                let hemeC = m.atoms.indices.filter { !p.polymerAtoms[$0] && !p.waterAtoms[$0] && m.atoms[$0].atomicNumber == 6 }
+                try expect(!hemeC.isEmpty && hemeC.allSatisfy { CartoonLayerBuilder.chainColors.prefix(2).contains(r.currentColors[$0]) }, "ligand carbons by chain")
+                // Hiding water restores the old view.
+                var hw = r.options; hw.cartoonHidesWater = true; r.options = hw
+                try expect(AtomLayerBuilder.displayedAtoms(molecule: m, options: r.options).count == 87)
                 try expect(p.residues.allSatisfy { mask.isStandIn($0.ca) })
                 try expect(r.geometryNodeCount(layer: MoleculeRenderer.layerNames.cartoon) == 2, "one mesh per chain")
                 let st = r.cartoonStats
@@ -122,7 +131,8 @@ extension Checks {
             var p = ProteinAnalysis.analyze(m, records: PDBProteinRecords.parse(ProteinFixture.text))
             for k in 10...19 { p.ss[k] = .strand }
             let seg = p.segments[0]
-            let colors = CartoonLayerBuilder.residueColors(p, options: RenderOptions())
+            var ssOptions = RenderOptions(); ssOptions.cartoonColoring = .secondaryStructure
+            let colors = CartoonLayerBuilder.residueColors(p, options: ssOptions)
             var cosA = [Double](), sinA = [Double]()
             for k in 0..<16 { cosA.append(cos(Double(k) / 16 * 2 * .pi)); sinA.append(sin(Double(k) / 16 * 2 * .pi)) }
             let mesh = CartoonLayerBuilder.segmentMesh(p, seg: seg, positions: m.atoms.map(\.position), colors: colors, S: 10, cosA: cosA, sinA: sinA)

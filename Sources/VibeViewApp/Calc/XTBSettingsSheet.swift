@@ -91,7 +91,7 @@ enum XTBJobRunner {
         }
         let baseName = editor.fileURL?.deletingPathExtension().lastPathComponent
             ?? (molecule.title.isEmpty ? "molecule" : molecule.title)
-        let dir = JobQueue.newJobDirectory(name: baseName, program: .xtb, documentURL: editor.fileURL)
+        let dir = XTBOutputOptions.jobDirectory(name: baseName, documentURL: editor.fileURL)
         let handle = XTBRunner(executable: exe).stream(molecule, settings: settings, runDirectory: dir)
 
         let log = LogModel(title: "\(JobQueue.safeName(baseName)) \u{2014} xtb", fileURL: dir.appendingPathComponent("xtb.out"))
@@ -145,8 +145,14 @@ enum XTBJobRunner {
                 case .none: conv = ""
                 }
                 let verb = isOptimizing ? (replaced ? "optimized geometry loaded" : "geometry not loaded (molecule changed)") : "single point"
-                editor.statusMessage = "xtb \(settings.method.title): E = \(e)\(conv); \(verb)"
                 let normal = result.exitCode == 0 && result.converged != false
+                // Optional clean-up, only after a successful run (failed runs keep their logs for diagnosis).
+                var cleaned = ""
+                if normal && XTBOutputOptions.deleteLogs {
+                    let gone = XTBOutputOptions.removeLogs(in: result.workingDirectory)
+                    if !gone.isEmpty { cleaned = "; deleted " + gone.joined(separator: ", ") }
+                }
+                editor.statusMessage = "xtb \(settings.method.title): E = \(e)\(conv); \(verb)\(cleaned)"
                 queue.finishExternal(id, status: .finished(normal: normal), message: normal ? nil : "The optimization stopped before converging.")
                 completion?(.success(Outcome(energy: result.energy, converged: result.converged, cycles: result.optimizationCycles,
                                              atoms: result.molecule.atoms.count, logLines: log.totalLines, geometryReplaced: replaced,
@@ -176,6 +182,8 @@ enum XTBJobRunner {
 
 /// "Run xtb": every xtb option in one sheet, with a live command-line preview.
 struct XTBSettingsSheet: View {
+    @AppStorage(XTBOutputOptions.folderKey) private var outputFolder = ""
+    @AppStorage(XTBOutputOptions.deleteLogsKey) private var deleteLogs = false
     @ObservedObject var editor: EditorModel
     @Binding var isPresented: Bool
     @State private var settings: XTBSettings
@@ -215,6 +223,7 @@ struct XTBSettingsSheet: View {
                 methodSection
                 solventSection
                 stateSection
+                outputSection
                 advancedSection
             }
             .formStyle(.grouped)
@@ -288,6 +297,37 @@ struct XTBSettingsSheet: View {
                 }
             }
         }
+    }
+
+    private var outputSection: some View {
+        Section("Output") {
+            LabeledContent("Save runs in") {
+                HStack(spacing: 6) {
+                    Text(XTBOutputOptions.folder(documentURL: editor.fileURL).path)
+                        .lineLimit(1).truncationMode(.head).foregroundStyle(outputFolder.isEmpty ? .secondary : .primary)
+                        .help(XTBOutputOptions.folder(documentURL: editor.fileURL).path)
+                    Button("Choose…") { chooseOutputFolder() }
+                    if !outputFolder.isEmpty { Button("Use Default") { outputFolder = "" } }
+                }
+            }
+            Text(outputFolder.isEmpty
+                 ? "Default: next to the document, or ~/Documents/VibeView Calculations for unsaved structures. Each run gets its own folder."
+                 : "Each run gets its own folder inside this one.")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("Delete .log files after a successful run", isOn: $deleteLogs)
+                .help("Removes xtbopt.log and other .log files once the run finishes normally. xtb.out and the optimized geometry are kept; failed runs keep everything.")
+        }
+    }
+
+    private func chooseOutputFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use Folder"
+        panel.message = "Choose where xtb runs are saved"
+        panel.directoryURL = XTBOutputOptions.folder(documentURL: editor.fileURL)
+        if panel.runModal() == .OK, let u = panel.url { outputFolder = u.path }
     }
 
     private var advancedSection: some View {

@@ -27,7 +27,8 @@ import MolCore
     public var onChange: (() -> Void)?
     /// View aspect ratio (width / height) used by `fit`. Set this from the view's bounds.
     public var aspectProvider: (() -> Double)?
-    public var fitMargin: Double = 1.12
+    /// Bounding sphere radius × margin fits the view (room around the structure for the floating controls).
+    public var fitMargin: Double = 1.4
     public var orbitSensitivity: Double = 0.01
     public var animationDuration: TimeInterval = 0.3
 

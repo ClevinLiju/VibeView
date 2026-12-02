@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 import MolCore
 import MolRender
@@ -25,8 +26,7 @@ struct InspectorView: View {
                     Divider().padding(.vertical, 4)
                     SymmetrySection(editor: editor)
                 }
-                Divider().padding(.vertical, 4)
-                DisplaySection(editor: editor)
+
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,6 +59,9 @@ private struct AtomSection: View {
         let m = editor.molecule
         let a = m.atoms[index]
         Text("Atom \(index + 1)").font(.headline)
+        if let tag = editor.viewport.renderer.residueTag(of: index) {
+            LabeledContent("Residue", value: (tag.isWater ? "Water · " : "") + tag.label + (tag.atomName.isEmpty ? "" : " · \(tag.atomName)"))
+        }
         Picker("Element", selection: Binding(get: { a.atomicNumber }, set: { z in
             editor.apply("Change Element") { BuildOps.setElement(&$0, atom: index, to: z) }
         })) {
@@ -135,98 +138,111 @@ private struct SummarySection: View {
     }
 }
 
-private struct DisplaySection: View {
-    @ObservedObject var editor: EditorModel
-    var body: some View {
-        Text("Display").font(.headline)
-        BackgroundColorRow(editor: editor)
-        Picker("Style", selection: Binding(get: { editor.renderOptions.style }, set: { editor.setStyle($0) })) {
-            ForEach(RenderStyle.allCases, id: \.self) { s in Image(systemName: s.symbol).help(s.title).tag(s) }
-        }
-        .pickerStyle(.segmented)
-        if editor.renderOptions.style == .cartoon {
-            Picker("Cartoon", selection: $editor.renderOptions.cartoonColoring) {
-                Text("Secondary structure").tag(CartoonColoring.secondaryStructure)
-                Text("Chain").tag(CartoonColoring.chain)
-            }
-            Toggle("Hide water", isOn: $editor.renderOptions.cartoonHidesWater)
-        }
-        Picker("Labels", selection: Binding(get: { editor.renderOptions.labelMode }, set: { editor.setLabels($0) })) {
-            ForEach(LabelMode.menuCases, id: \.self) { Text($0.title).tag($0) }
-        }
-        Picker("Material", selection: Binding(get: { editor.renderOptions.material }, set: { editor.setMaterial($0) })) {
-            ForEach(MaterialPreset.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-        }
-        Toggle("Hydrogens", isOn: Binding(get: { editor.renderOptions.showHydrogens }, set: { _ in editor.toggleHydrogens() }))
-        Toggle("Bond orders", isOn: $editor.renderOptions.showBondOrders)
-        Toggle("Ambient occlusion", isOn: Binding(get: { editor.renderOptions.ambientOcclusion }, set: { _ in editor.toggleAmbientOcclusion() }))
-        Toggle("Depth cueing", isOn: Binding(get: { editor.renderOptions.depthCueing }, set: { _ in editor.toggleDepthCue() }))
-        Toggle("Orthographic", isOn: Binding(get: { editor.renderOptions.projection == .orthographic }, set: { _ in editor.toggleProjection() }))
-        LabeledContent("Atom size") {
-            Slider(value: $editor.renderOptions.atomScale, in: 0.12...0.5)
-        }
-        Picker("Aromatic", selection: $editor.renderOptions.aromaticStyle) {
-            Text("Kekulé").tag(AromaticBondStyle.kekule)
-            Text("Dashed").tag(AromaticBondStyle.dashed)
-            Text("Ring").tag(AromaticBondStyle.circle)
-        }
-        .help("How aromatic bonds are drawn")
-        Toggle("Axes", isOn: $editor.renderOptions.showAxes)
-        Toggle("Scale bar", isOn: $editor.renderOptions.showScaleBar)
-        if editor.renderOptions.showScaleBar {
-            Picker("Scale bar unit", selection: $editor.renderOptions.scaleBarUnit) {
-                ForEach(ScaleBarUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
-            }
-            .pickerStyle(.segmented)
-        }
-        Toggle("Hydrogen bonds", isOn: $editor.renderOptions.showHydrogenBonds)
-            .help("Dashed lines for X–H···Y contacts (H···Y up to \(String(format: "%.1f", editor.renderOptions.hydrogenBondMaxDistance)) Å)")
-        Toggle("Clipping slab", isOn: Binding(get: { editor.renderOptions.slabNear != nil },
-                                              set: { on in
-                                                  let r = max(editor.viewport.renderer.boundingSphere().radius, 2)
-                                                  editor.renderOptions.slabNear = on ? r * 0.5 : nil
-                                                  editor.renderOptions.slabFar = on ? r * 0.5 : nil }))
-            .help("Hide everything outside a slab around the view center")
-        if let near = editor.renderOptions.slabNear {
-            let r = max(editor.viewport.renderer.boundingSphere().radius, 2) * 1.2
-            LabeledContent("Slab") {
-                Slider(value: Binding(get: { near }, set: { editor.renderOptions.slabNear = $0; editor.renderOptions.slabFar = $0 }),
-                       in: 0.3...max(r, 0.6))
-            }
-            .help(String(format: "Half-thickness %.1f Å in front of and behind the view center", near))
-        }
-    }
-}
 
 /// Point group of the current structure, with a one-click symmetrize.
 private struct SymmetrySection: View {
     @ObservedObject var editor: EditorModel
-    @StateObject private var state = StateBox<(group: String, order: Int, atoms: Int)?>(nil)
+    @StateObject private var state = StateBox<PointGroupResult?>(nil)
     @AppStorage("vibeview.symmetry.tolerance") private var tolerance = 0.1
+
+    /// Elements worth listing (identity left out).
+    private var elements: [(Int, SymmetryElement)] {
+        (state.value?.elements ?? []).enumerated().filter { if case .identity = $0.element { return false }; return true }.map { ($0.offset, $0.element) }
+    }
 
     var body: some View {
         Text("Symmetry").font(.headline)
         LabeledContent("Point group") {
-            if let g = state.value { Text(g.group).font(.body.weight(.semibold)) + Text("  order \(g.order)").foregroundStyle(.secondary) }
+            if let g = state.value { Text(g.schoenflies).font(.body.weight(.semibold)) + Text("  order \(g.order)").foregroundStyle(.secondary) }
             else { Text(editor.molecule.atoms.count > 400 ? "large structure" : "…").foregroundStyle(.secondary) }
         }
         Picker("Tolerance", selection: $tolerance) {
             Text("Tight 0.01 Å").tag(0.01); Text("Normal 0.1 Å").tag(0.1); Text("Loose 0.3 Å").tag(0.3)
         }
-        Button("Symmetrize") {
-            let t = tolerance
-            editor.apply("Symmetrize") { $0 = Symmetry.symmetrize($0, tolerance: t) }
-            editor.statusMessage = "Symmetrized to \(Symmetry.detect(editor.molecule, tolerance: 0.01).schoenflies)"
+        HStack {
+            Button("Symmetrize") {
+                let t = tolerance
+                editor.apply("Symmetrize") { $0 = Symmetry.symmetrize($0, tolerance: t) }
+                editor.statusMessage = "Symmetrized to \(Symmetry.detect(editor.molecule, tolerance: 0.01).schoenflies)"
+            }
+            .help("Snap the coordinates to the exact point group found at this tolerance")
+            Spacer()
         }
-        .help("Snap the coordinates to the exact point group found at this tolerance")
-        .task(id: TaskKey(molecule: editor.molecule, tolerance: tolerance)) {
-            let m = editor.molecule, t = tolerance
-            guard m.atoms.count <= 400 else { state.value = nil; return }
-            try? await Task.sleep(for: .milliseconds(150))
-            if Task.isCancelled { return }
-            let r = await Task.detached(priority: .utility) { Symmetry.detect(m, tolerance: t) }.value
-            state.value = (r.schoenflies, r.order, m.atoms.count)
+        if !elements.isEmpty {
+            HStack {
+                Text("Elements").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("All") { editor.symmetrySelection = Set(elements.map(\.0)) }
+                    .help("Draw every symmetry element")
+                Button("None") { editor.symmetrySelection = [] }
+                    .disabled(editor.symmetrySelection.isEmpty)
+            }
+            .buttonStyle(.borderless).controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(elements, id: \.0) { (k, e) in
+                    let on = editor.symmetrySelection.contains(k)
+                    Button {
+                        if on { editor.symmetrySelection.remove(k) } else { editor.symmetrySelection.insert(k) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: on ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(on ? Color.accentColor : Color.secondary).frame(width: 14)
+                            Image(systemName: symbol(e)).foregroundStyle(color(e)).frame(width: 16)
+                            Text(e.title(principal: state.value?.principalAxis)).font(.callout)
+                            Spacer()
+                        }
+                        .padding(.vertical, 3).padding(.horizontal, 6)
+                        .background(on ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(on ? "Hide this element" : "Show this element in the view (tick several to compare)")
+                }
+            }
         }
+        Color.clear.frame(height: 0)
+            .task(id: TaskKey(molecule: editor.molecule, tolerance: tolerance)) {
+                let m = editor.molecule, t = tolerance
+                guard m.atoms.count <= 400 else { state.value = nil; push(); return }
+                try? await Task.sleep(for: .milliseconds(150))
+                if Task.isCancelled { return }
+                let r = await Task.detached(priority: .utility) { Symmetry.detect(m, tolerance: t) }.value
+                // A different structure/point group: the old ticks no longer mean anything (first detection keeps them).
+                if let old = state.value, old.elements != r.elements { editor.symmetrySelection = [] }
+                state.value = r
+                push()
+            }
+            .onChange(of: editor.symmetrySelection) { _, _ in push() }
+            .onDisappear { editor.viewport.renderer.symmetryOverlay = nil }
+    }
+
+    /// Send the elements to the 3D view (or clear them).
+    private func push() {
+        guard !editor.symmetrySelection.isEmpty, let r = state.value, !editor.molecule.atoms.isEmpty else {
+            editor.viewport.renderer.symmetryOverlay = nil; return
+        }
+        let m = editor.molecule
+        let pos = m.atoms.map(\.position)
+        let c = Geometry.centerOfMass(pos, masses: m.atoms.map { Elements.element($0.atomicNumber).mass })
+        let radius = (pos.map { simd_distance($0, c) }.max() ?? 1) + 0.8
+        editor.viewport.renderer.symmetryOverlay = SymmetryOverlay(center: c, radius: radius, elements: r.elements.map { Symmetry.refined($0, molecule: m, center: c) },
+                                                                    shown: editor.symmetrySelection)
+    }
+
+    private func symbol(_ e: SymmetryElement) -> String {
+        switch e {
+        case .rotation: "arrow.triangle.2.circlepath"; case .reflection: "square.split.diagonal"
+        case .improperRotation: "arrow.uturn.down.circle"; case .inversion: "smallcircle.filled.circle"; case .identity: "circle"
+        }
+    }
+
+    private func color(_ e: SymmetryElement) -> Color {
+        let c: RGBA
+        switch e {
+        case .rotation: c = SymmetryOverlay.axisColor; case .reflection: c = SymmetryOverlay.planeColor
+        case .improperRotation: c = SymmetryOverlay.improperColor; case .inversion, .identity: c = SymmetryOverlay.inversionColor
+        }
+        return Color(red: c.r, green: c.g, blue: c.b)
     }
 
     private struct TaskKey: Equatable { let molecule: Molecule; let tolerance: Double }

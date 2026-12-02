@@ -25,6 +25,8 @@ public enum RenderStyle: String, Sendable, Codable, CaseIterable {
 
 /// Cartoon coloring (style `.cartoon`).
 public enum CartoonColoring: String, Sendable, Codable, CaseIterable {
+    /// One colour per chain when there are two or more chains, else by secondary structure.
+    case auto
     /// Helix pink, strand yellow, loop grey.
     case secondaryStructure
     /// One color per chain.
@@ -231,9 +233,9 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var scaleBarUnit: ScaleBarUnit = .angstrom
 
     // Cartoon style
-    public var cartoonColoring: CartoonColoring = .secondaryStructure
-    /// Hide water molecules (HOH, WAT…) while the cartoon is shown.
-    public var cartoonHidesWater: Bool = true
+    public var cartoonColoring: CartoonColoring = .auto
+    /// Hide water molecules (HOH, WAT…) while the cartoon is shown; otherwise each water is a small oxygen sphere.
+    public var cartoonHidesWater: Bool = false
     /// Set by the renderer (see `AtomVisibilityMask`); leave empty.
     public var atomMask: AtomVisibilityMask = .none
 
