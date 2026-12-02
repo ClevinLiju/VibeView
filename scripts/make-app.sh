@@ -10,11 +10,18 @@ FILE_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)"
 VERSION="${VIBEVIEW_VERSION:-${FILE_VERSION:-0.4.0}}"
 APP="$OUT/VibeView.app"
 
-echo "==> Building release (scratch: $SCRATCH)"
-swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH"
-BIN="$(swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH" --show-bin-path)/VibeView"
+# Record the macOS 14 SDK in the binary whatever Xcode builds it. AppKit/SwiftUI switch on newer behaviours for
+# apps linked against newer SDKs (macOS 26: an Open panel at launch instead of an untitled document, floating
+# sidebars drawn over the content). 0.5.2 was built by CI with the 26.5 SDK and got both. Adopting the macOS 26
+# design is a separate job; until then pin it. Override with VIBEVIEW_SDK_VERSION (e.g. 26.5) to test.
+SDK_PIN="${VIBEVIEW_SDK_VERSION:-14.0}"
+PIN=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_PIN")
+
+echo "==> Building release (scratch: $SCRATCH, recorded SDK $SDK_PIN)"
+swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH" "${PIN[@]}"
+BIN="$(swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH" "${PIN[@]}" --show-bin-path)/VibeView"
 # MCP server for AI agents (Settings ▸ Agents); shipped next to the app binary.
-swift build -c release --product vibeview-mcp --package-path "$ROOT" --scratch-path "$SCRATCH"
+swift build -c release --product vibeview-mcp --package-path "$ROOT" --scratch-path "$SCRATCH" "${PIN[@]}"
 
 echo "==> Assembling $APP"
 # remove stale pre-rename artifacts
