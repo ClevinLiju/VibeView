@@ -111,3 +111,16 @@ private func onLayerEditor(_ inv: CommandInvocation, _ body: @MainActor (EditorM
         throw CommandError("unknown layer command '\(sub)'. Try: list, add, snapshot, align, opacity, show, hide, tint, remove")
     }
 }
+
+/// UI test hook `layercmd:<command>` ("+" for spaces, e.g. layercmd:layer+add+/tmp/b.xyz, layercmd:rmsd+all):
+/// runs a console command on the window's editor and prints its output to stderr.
+@MainActor enum LayerTestHook {
+    static func run(_ editor: EditorModel, _ arg: String) {
+        let line = arg.replacingOccurrences(of: "+", with: " ")
+        let ex = CommandExecutor(context: AppCommandContext(editor: editor), registry: .app())
+        for r in ex.execute(line) {
+            for m in r.messages { FileHandle.standardError.write(Data("UITEST layercmd \(line): \(m.text)\n".utf8)) }
+        }
+        FileHandle.standardError.write(Data("UITEST layers now:\n\(layerSummaryTable(editor))\n".utf8))
+    }
+}

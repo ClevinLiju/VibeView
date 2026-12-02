@@ -62,7 +62,7 @@ final class LayersPanel {
         footer = Gtk.vbox(6, [Gtk.separator(), Gtk.hbox(8, [alignOn.root, alignAll])])
 
         root = Gtk.vbox(8, [head, reference, hint, scroller, footer])
-        W(root).css("vv-card").size(330, -1).halign(GTK_ALIGN_END).valign(GTK_ALIGN_END).margin(10)
+        W(root).css("vv-card").css("vv-layers-card").size(330, -1).halign(GTK_ALIGN_END).valign(GTK_ALIGN_END).margin(10)
 
         Signal.void(addButton, "clicked") { [weak self] in
             guard let self, let e = self.editor else { return }
@@ -86,6 +86,10 @@ final class LayersPanel {
         alignOn.select(e.layerAlignAtoms == .heavy ? 0 : 1)
         let ids = e.layers.map(\.id)
         if ids != rowOrder {
+            // Keep the rows that stay alive while the box is emptied (removing a child drops the box's reference).
+            let old = Array(rows.values)
+            for r in old { g_object_ref(UnsafeMutableRawPointer(r.root)) }
+            defer { for r in old { g_object_unref(UnsafeMutableRawPointer(r.root)) } }
             Gtk.clear(list)
             var kept: [UUID: LayerRow] = [:]
             for l in e.layers {
@@ -209,7 +213,8 @@ final class LayerRow {
         W(swatch).size(14, 14)
         swatchButton = Gtk.menuButton(nil)
         gtk_menu_button_set_child(cast(swatchButton), cast(swatch))
-        W(swatchButton).css("flat").tooltip("Layer colour: a single tint or element colours")
+        gtk_menu_button_set_has_frame(cast(swatchButton), 0)
+        W(swatchButton).tooltip("Layer colour: a single tint or element colours")
         name = Gtk.label("")
         Gtk.ellipsize(name, PANGO_ELLIPSIZE_MIDDLE)
         W(name).hexpand()
@@ -218,7 +223,8 @@ final class LayerRow {
             e.layers[i].visible.toggle()
         }
         let more = Gtk.menuButton(nil, icon: "view-more-symbolic")
-        W(more).css("flat").tooltip("Align, reset, use as structure, remove")
+        gtk_menu_button_set_has_frame(cast(more), 0)
+        W(more).tooltip("Align, reset, use as structure, remove")
         opacity = OpacityRow(value: 0.55) { v in
             guard let me, let e = me.editor, let i = e.layerIndex(me.id) else { return }
             e.layers[i].opacity = v
