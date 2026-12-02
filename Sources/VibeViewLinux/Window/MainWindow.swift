@@ -149,6 +149,26 @@ final class MainWindow: EditorWindowActions {
         gtk_window_set_child(cast(window), cast(outer))
         rightPaned = right
         outerPaned = outer
+        OrbitalsView.onWide = { [weak self] on in self?.setOrbitalsWide(on) }
+    }
+
+    /// Orbitals ▸ Wide: hides the library and inspector and gives the Results panel most of the height;
+    /// turning it off (or leaving the tab) restores the previous layout.
+    private var wideSaved: (library: Bool, inspector: Bool, split: Int32)?
+    private func setOrbitalsWide(_ on: Bool) {
+        if on {
+            guard wideSaved == nil else { return }
+            wideSaved = (editor.showLibrary, editor.showInspector, gtk_paned_get_position(cast(bottomPaned)))
+            editor.showLibrary = false
+            editor.showInspector = false
+            let h = gtk_widget_get_height(cast(bottomPaned))
+            gtk_paned_set_position(cast(bottomPaned), max(160, Int32(Double(h) * 0.38)))
+        } else if let s = wideSaved {
+            wideSaved = nil
+            editor.showLibrary = s.library
+            editor.showInspector = s.inspector
+            gtk_paned_set_position(cast(bottomPaned), s.split)
+        }
     }
     private var xtbButton: Ptr?
     private var rightPaned: Ptr!

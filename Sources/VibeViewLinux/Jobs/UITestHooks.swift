@@ -1,4 +1,5 @@
 import Foundation
+import MolAnalysis
 import CGtk
 import MolCore
 import MolBuild
@@ -21,6 +22,7 @@ import MolRender
 enum UITestHooks {
     private static var started = false
     private static var lastPopover: Ptr?
+    private static var testRetained: [AnyObject] = []
 
     static func scheduleIfRequested() {
         guard !started, let spec = AppEnv.value("UITEST") else { return }
@@ -106,6 +108,21 @@ enum UITestHooks {
             }
         case "shot-popover":
             if let p = lastPopover { saveScreenshot(p, to: arg) }
+        case "tab": if let t = ResultsTab(rawValue: arg) { ed.resultsTab = t }
+        case "orbital": ed.activeOrbitalIndex = Int(arg)
+        case "wide": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.wideKey)
+        case "diagram":
+            // The level diagram alone in a window (the Results panel itself can't be captured by shot).
+            if let r = ed.result {
+                let d = OrbitalLevelDiagramWidget(diagram: OrbitalLevelDiagram(orbitals: r.orbitals)) { _, _ in }
+                d.selected = Int(arg)
+                let win = gtk_window_new()!
+                gtk_window_set_default_size(cast(raw(win)), 560, 440)
+                gtk_window_set_child(cast(raw(win)), cast(d.root))
+                gtk_window_present(cast(raw(win)))
+                lastPopover = raw(win)
+                testRetained.append(d)
+            }
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))

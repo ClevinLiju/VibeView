@@ -55,6 +55,12 @@ import MolCore
             let spacer = Gtk.vbox(0); W(spacer).vexpand()
             Gtk.append(root, spacer)
         }
+        // Optimizer convergence for the shown step, on its own line (it can be long).
+        W(convergenceLabel).css("vv-res-caption").css("vv-res-num").css("vv-res-dim")
+        gtk_label_set_xalign(cast(convergenceLabel), 0)
+        gtk_label_set_wrap(cast(convergenceLabel), 1)
+        W(convergenceLabel).tooltip("Optimizer convergence for this step (forces in Hartree/Bohr, as printed by the program)")
+        Gtk.append(root, convergenceLabel)
         Gtk.append(root, footer())
         observer = editor.observe([.frame]) { [weak self] _ in self?.sync() }
         sync()
@@ -281,11 +287,6 @@ import MolCore
         W(deltaLabel).css("vv-res-dim")
         Gtk.append(row, energyLabel)
         Gtk.append(row, deltaLabel)
-        W(convergenceLabel).css("vv-res-caption").css("vv-res-num").css("vv-res-dim")
-        Gtk.ellipsize(convergenceLabel)
-        gtk_label_set_width_chars(cast(convergenceLabel), 8)
-        W(convergenceLabel).tooltip("Optimizer convergence for this step (forces in Hartree/Bohr, as printed by the program)")
-        Gtk.append(row, convergenceLabel)
         Gtk.append(row, ResL.terminationBadge(result.normalTermination))
         let spacer = Gtk.hbox(0); W(spacer).hexpand()
         Gtk.append(row, spacer)
