@@ -42,6 +42,9 @@ enum UITestHooks {
         let q = JobQueue.shared
         switch name {
         case "calc": CalcSetupSheet.present(editor: ed, parent: w.window)
+        case "calc-any": w.showCalcSetup()
+        case "clear": ed.replaceMolecule(Molecule(title: "Untitled"), actionName: "Clear")
+        case "geomtext": GeometryEntrySheet.lastText = arg.replacingOccurrences(of: ";", with: "\n")
         case "xtb": XTBSettingsSheet.present(editor: ed, parent: w.window)
         case "lookup":
             NameLookupSheet.present(editor: ed, parent: w.window)

@@ -99,7 +99,8 @@ public final class EditorModel {
     var showInspector = true { didSet { if showInspector != oldValue { emit(.panels) } } }
     var showLibrary = true { didSet { if showLibrary != oldValue { emit(.panels) } } }
     var showResults = true { didSet { if showResults != oldValue { emit(.panels) } } }
-    var resultsTab: ResultsTab = .trajectory { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
+    /// An opened calculation output shows its Summary first (Windows 0.5.1).
+    var resultsTab: ResultsTab = .summary { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
 
     /// The 3-D view of this window.
     private(set) lazy var viewport: ViewportSync = ViewportSync(editor: self)

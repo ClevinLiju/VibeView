@@ -278,7 +278,7 @@ final class MainWindow: EditorWindowActions {
         a.add("rebuild-bonds", enabled: has) { e.rebuildBonds() }
         a.add("from-zmatrix") { [weak self] in self?.showFromZMatrix() }
         // Calculate
-        a.add("new-calculation", enabled: has) { [weak self] in self?.showCalcSetup() }
+        a.add("new-calculation") { [weak self] in self?.showCalcSetup() }
         a.add("xtb-settings") { [weak self] in self?.showXTBSettings() }
         a.add("job-queue") { [weak self] in self?.showJobQueue() }
         a.refresh()
@@ -286,7 +286,17 @@ final class MainWindow: EditorWindowActions {
 
     // MARK: EditorWindowActions
 
-    func showCalcSetup() { guard !editor.molecule.atoms.isEmpty else { return }; CalcSetupSheet.present(editor: editor, parent: window) }
+    func showCalcSetup() {
+        // No molecule: take a pasted, typed or imported geometry first (Windows 0.5.1).
+        guard !editor.molecule.atoms.isEmpty else {
+            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] in
+                guard let self else { return }
+                CalcSetupSheet.present(editor: self.editor, parent: self.window)
+            }
+            return
+        }
+        CalcSetupSheet.present(editor: editor, parent: window)
+    }
     func showNameLookup() { NameLookupSheet.present(editor: editor, parent: window) }
     func showXTBSettings() { XTBSettingsSheet.present(editor: editor, parent: window) }
     func showFromZMatrix() { FromZMatrixSheet.present(editor: editor, parent: window) }

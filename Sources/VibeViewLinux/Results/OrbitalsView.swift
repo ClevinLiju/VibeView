@@ -192,6 +192,14 @@ import CCairo
         Gtk.setLabel(isoLabel, String(format: "%.3f", editor.orbitalIsovalue))
         W(hideButton).sensitive(a != nil)
         diagram.selected = a
+        // No wavefunction: explain once per file why surfaces cannot be drawn and what to do.
+        if a != nil, editor.wavefunction == nil {
+            let rootWin = gtk_widget_get_root(cast(root)).map { UnsafeMutableRawPointer($0) }
+            MainLoop.idle { [weak self] in
+                guard let self else { return }
+                OrbitalDiagnostics.presentIfNeeded(self.editor, window: rootWin.map { Ptr($0) })
+            }
+        }
         diagram.selectedSpin = unrestricted ? (spin == .beta ? .beta : .alpha) : nil
         look.sync()
     }
