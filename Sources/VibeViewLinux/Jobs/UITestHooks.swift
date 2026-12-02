@@ -69,6 +69,9 @@ enum UITestHooks {
             if arg == "edit" { ed.replaceMolecule({ var m = ed.molecule; m.atoms.removeLast(); m.bonds.removeAll { $0.a >= m.atoms.count || $0.b >= m.atoms.count }; return m }(), actionName: "Test Edit") }
             else { g_action_group_activate_action(cast(w.window), "undo", nil) }
             FileHandle.standardError.write(Data("UITEST undotest:\(arg) atoms=\(ed.molecule.atoms.count) canUndo=\(ed.canUndo) style=\(ed.renderOptions.style.rawValue) auto=\(ed.styleIsAuto)\n".utf8))
+        case "xtbout":   // xtbout:<folder> sets xtb ▸ Output folder and turns on "Delete .log files"
+            UserDefaults.standard.set(arg, forKey: XTBOutputOptions.folderKey)
+            UserDefaults.standard.set(true, forKey: XTBOutputOptions.deleteLogsKey)
         case "iface": UserDefaults.standard.set(arg, forKey: InterfaceStyle.key); InterfaceStyle.apply()   // iface:graphite | iface:classic
         case "agents": UserDefaults.standard.set(arg != "off", forKey: AgentSettings.enabledKey); AgentServer.shared.sync()   // agents:on|off
         case "run-xtb":

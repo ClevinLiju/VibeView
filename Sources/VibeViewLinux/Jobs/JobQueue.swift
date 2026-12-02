@@ -244,7 +244,9 @@ final class JobQueue {
     static func defaultJobBase(_ documentURL: URL?) -> URL { jobBase(documentURL) }
 
     static func newJobDirectory(name: String, program: QCProgram, documentURL: URL? = nil) -> URL {
-        (program == .xtb ? XTBOutputOptions.folder(documentURL: documentURL) : jobBase(documentURL))   // xtb ▸ Output.appendingPathComponent("\(safeName(name))-\(program.rawValue)-\(stamp())", isDirectory: true)
+        // xtb ▸ Output chooses the folder for xtb jobs.
+        let base = program == .xtb ? XTBOutputOptions.folder(documentURL: documentURL) : jobBase(documentURL)
+        return base.appendingPathComponent("\(safeName(name))-\(program.rawValue)-\(stamp())", isDirectory: true)
     }
 
     // MARK: Submit
