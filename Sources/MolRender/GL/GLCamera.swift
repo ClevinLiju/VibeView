@@ -24,7 +24,8 @@ import MolCore
     /// Called when an animation or inertia starts and needs per-frame `advanceAnimation(by:)` calls.
     public var onNeedsFrames: (() -> Void)?
     public var aspectProvider: (() -> Double)?
-    public var fitMargin: Double = 1.12
+    /// Bounding sphere radius × margin fits the view (room around the structure for the floating controls; 0.5.2).
+    public var fitMargin: Double = 1.4
     public var orbitSensitivity: Double = 0.01
     public var animationDuration: TimeInterval = 0.3
     /// Vertical field of view in degrees (SceneKit's default).

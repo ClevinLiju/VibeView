@@ -268,6 +268,6 @@ extension MoleculeRenderer {
         guard hovered != .none else { return nil }
         let t = HoverTooltip.make(HoverInfo.make(hovered, molecule: molecule, location: lastHoverLocation), molecule: molecule,
                                   measurements: options.measurements)
-        return t.isEmpty ? nil : t
+        return t.isEmpty ? nil : residueNamedTooltip(t)
     }
 }
