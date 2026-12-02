@@ -380,9 +380,13 @@ public enum MMCIFFormat {
     /// 3x4 row-major [r11 r12 r13 t1 r21 ... t3]: a after b.
     public static func compose(_ a: [Double], _ b: [Double]) -> [Double] {
         var o = [Double](repeating: 0, count: 12)
+        // Plain loops: the reduce-closure form times out the type checker on some Swift versions (CI).
         for i in 0..<3 {
-            for j in 0..<3 { o[i * 4 + j] = (0..<3).reduce(0) { $0 + a[i * 4 + $1] * b[$1 * 4 + j] } }
-            o[i * 4 + 3] = (0..<3).reduce(0) { $0 + a[i * 4 + $1] * b[$1 * 4 + 3] } + a[i * 4 + 3]
+            for j in 0..<4 {
+                var s: Double = j == 3 ? a[i * 4 + 3] : 0
+                for k in 0..<3 { s += a[i * 4 + k] * b[k * 4 + j] }
+                o[i * 4 + j] = s
+            }
         }
         return o
     }
