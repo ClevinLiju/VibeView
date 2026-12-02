@@ -435,7 +435,8 @@ extension Checks {
             var p = ProteinAnalysis.analyze(m, records: PDBProteinRecords.parse(ProteinFixture.text))
             for k in 10...19 { p.ss[k] = .strand }
             let seg = p.segments[0]
-            let colors = CartoonLayerBuilder.residueColors(p, options: RenderOptions())
+            var ssOptions = RenderOptions(); ssOptions.cartoonColoring = .secondaryStructure   // Auto is by chain since 0.5.2
+            let colors = CartoonLayerBuilder.residueColors(p, options: ssOptions)
             var cosA = [Double](), sinA = [Double]()
             for k in 0..<16 { cosA.append(cos(Double(k) / 16 * 2 * .pi)); sinA.append(sin(Double(k) / 16 * 2 * .pi)) }
             let mesh = CartoonLayerBuilder.segmentMesh(p, seg: seg, positions: m.atoms.map(\.position), colors: colors, S: 10, cosA: cosA, sinA: sinA)

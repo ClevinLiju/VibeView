@@ -77,8 +77,13 @@ extension Checks {
         Check("depict.cdxml and 2D molfile") {
             let d = try Depictor.depict(smiles: "[NH3+]CC(=O)[O-]")
             let x = d.cdxml()
+            #if os(Linux)
+            // No XMLDocument on Linux (FoundationXML is not linked): count the fragment's <n> and <b> elements.
+            let nodes = x.components(separatedBy: "<n ").dropFirst(), bonds = x.components(separatedBy: "<b ").dropFirst()
+            #else
             let doc = try XMLDocument(xmlString: x, options: [])
             let nodes = try doc.nodes(forXPath: "//fragment/n"), bonds = try doc.nodes(forXPath: "//fragment/b")
+            #endif
             try expect(nodes.count == d.molecule.atoms.count && bonds.count == d.molecule.bonds.count, "\(nodes.count) nodes, \(bonds.count) bonds")
             try expect(x.contains("Charge=\"1\"") && x.contains("Charge=\"-1\"") && x.contains(">H3N<") || x.contains(">NH3<"))
             let mol = d.molfile2D()

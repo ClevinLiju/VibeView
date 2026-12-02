@@ -24,6 +24,7 @@ let sceneKitRenderFiles = [
     "MoleculeRenderer.swift", "MoleculeSceneView.swift", "OutlineTechnique.swift", "PickingController.swift",
     "RendererFeatures.swift", "TrajectoryPlayer.swift", "UnitCellLayer.swift", "VibrationAnimator.swift",
     "CameraController.swift", "CartoonNode.swift", "RenderMetrics+SceneKit.swift",
+    "AxisGizmo.swift", "ResidueFocus.swift", "SymmetryLayer.swift", "OverlayLayers.swift",   // 0.5.2 (SceneKit / SwiftUI)
 ]
 
 /// MolChecks files that drive the SceneKit renderer directly (macOS only).
