@@ -31,6 +31,7 @@ final class MainWindow: EditorWindowActions {
     private(set) var bottomPaned: Ptr!
     private(set) var notificationButton: NotificationButton!
     private var consoleHolder: Ptr!
+    private(set) var drawingHolder: Ptr!
     private var refreshPending = false
 
     /// The document's source format (writable formats save in place).
@@ -140,7 +141,11 @@ final class MainWindow: EditorWindowActions {
         consoleHolder = Gtk.vbox(0)
         W(consoleHolder).visible(false)
 
-        bottomPaned = Gtk.paned(true, viewportStack, results.root, position: 520, resizeStart: true, resizeEnd: false)
+        // 2D drawing panel to the right of the 3D view (shown with View ▸ 2D Drawing & SMILES).
+        drawingHolder = Gtk.vbox(0)
+        W(drawingHolder).visible(false).size(380, -1)
+        let viewRow = Gtk.paned(false, viewportStack, drawingHolder, position: 10_000, resizeStart: true, resizeEnd: false)
+        bottomPaned = Gtk.paned(true, viewRow, results.root, position: 520, resizeStart: true, resizeEnd: false)
         centerColumn = Gtk.vbox(0, [bottomPaned, consoleHolder])
         W(bottomPaned).vexpand()
         statusBar = StatusBar(editor: editor)
@@ -206,6 +211,7 @@ final class MainWindow: EditorWindowActions {
             Gtk.append(consoleHolder, console!.root)
         }
         W(consoleHolder).visible(e.showConsole)
+        syncDrawingPanel()
         if let x = xtbButton { W(x).sensitive(!e.molecule.atoms.isEmpty && e.busyMessage == nil) }
         if e.showCommandPalette { e.showCommandPalette = false; showPalette() }
         actions.refresh()
@@ -269,6 +275,7 @@ final class MainWindow: EditorWindowActions {
         a.toggle("show-console", get: { e.showConsole }) { on in e.showConsole = on }
         a.toggle("show-results", get: { e.showResults }, enabled: { e.result != nil }) { on in e.showResults = on }
         a.add("show-zmatrix", enabled: has) { e.resultsTab = .zmatrix; e.showResults = true }
+        installDrawingActions(a)
         // Structure
         a.radio("tool", get: { e.tool.rawValue }) { v in if let t = EditorTool(rawValue: v) { e.tool = t } }
         a.add("add-hydrogens", enabled: has) { e.addHydrogens() }

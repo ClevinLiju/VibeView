@@ -216,6 +216,7 @@ import MolCompute
                 s.item("Command Line", "win.show-console")
                 s.item("Results", "win.show-results")
                 s.item("Show Z-Matrix", "win.show-zmatrix")
+                s.item("2D Drawing & SMILES", "win.show-drawing")
             }
         }
         m.submenu("_Structure") { st in
@@ -232,7 +233,11 @@ import MolCompute
                 s.item("Center at Origin", "win.center")
                 s.item("Rebuild Bonds", "win.rebuild-bonds")
             }
-            st.section { s in s.item("From Z-Matrix…", "win.from-zmatrix") }
+            st.section { s in
+                s.item("From Z-Matrix…", "win.from-zmatrix")
+                s.item("Edit in 2D Editor", "win.draw-edit")
+                s.item("Structure from SMILES…", "win.smiles-entry")
+            }
         }
         m.submenu("_Calculate") { c in
             c.section { s in
@@ -305,7 +310,7 @@ import MolCompute
         ("win.hydrogens", "<Control><Alt>h"),
         ("win.show-library", "<Control><Alt>l"), ("win.show-inspector", "<Control><Alt>i"),
         ("win.show-console", "<Control><Shift>c"), ("win.show-results", "<Control><Alt>r"),
-        ("win.show-zmatrix", "<Control><Alt>z"),
+        ("win.show-zmatrix", "<Control><Alt>z"), ("win.show-drawing", "<Control><Alt>d"),
         ("win.add-hydrogens", "<Control><Shift>h"), ("win.remove-hydrogens", "<Control><Shift><Alt>h"),
         ("win.optimize-xtb", "<Control><Alt>k"), ("win.clean-up", "<Control><Shift>k"),
         ("win.new-calculation", "<Control><Alt>c"), ("win.xtb-settings", "<Control><Alt>x"), ("win.job-queue", "<Control><Alt>j"),
@@ -373,6 +378,7 @@ extension RenderLook {
         line("Styles", "Ctrl+Alt+1 … 5"); line("Show hydrogens", L("win.hydrogens"))
         line("Library", L("win.show-library")); line("Inspector", L("win.show-inspector"))
         line("Command line", L("win.show-console")); line("Results", L("win.show-results"))
+        line("2D drawing & SMILES", L("win.show-drawing"))
         header("Calculate")
         line("New calculation", L("win.new-calculation")); line("xtb settings", L("win.xtb-settings")); line("Job queue", L("win.job-queue"))
         header("3-D view")

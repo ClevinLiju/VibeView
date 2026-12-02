@@ -265,6 +265,7 @@ enum GeometryPreflightPrompt {
 extension CommandRegistry {
     static func app() -> CommandRegistry {
         var r = CommandRegistry.standard
+        r.registerDrawingCommands()
         if r.lookup("delete") == nil {
             r.register(CommandDefinition(name: "delete", aliases: ["del"], usage: "delete [atoms]",
                                          summary: "Delete atoms (default: the selection). Undo with “undo”.") { inv in

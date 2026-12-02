@@ -132,6 +132,8 @@ public final class EditorModel {
     var showXTBSettings = false { didSet { if showXTBSettings { showXTBSettings = false; actions?.showXTBSettings() } } }
     var showNameLookup = false { didSet { if showNameLookup { showNameLookup = false; actions?.showNameLookup() } } }
     var showConsole = false { didSet { if showConsole != oldValue { emit(.panels) } } }
+    /// The 2D drawing / SMILES / 2D editor panel beside the 3D view (Drawing/DrawingPanel.swift).
+    var showDrawing = false { didSet { if showDrawing != oldValue { emit(.panels) } } }
     var showFromZMatrix = false { didSet { if showFromZMatrix { showFromZMatrix = false; actions?.showFromZMatrix() } } }
     var companions: [CompanionFile] = [] { didSet { emit(.companions) } }
     var showInspector = true { didSet { if showInspector != oldValue { emit(.panels) } } }

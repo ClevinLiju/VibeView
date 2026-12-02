@@ -84,6 +84,7 @@ enum AppCommandCatalog {
             c("shortcuts", "Keyboard Shortcuts", "input-keyboard-symbolic", "App", "app.shortcuts") { ShortcutsWindow.present(parent: w.window) },
             c("about", "About \(AppInfo.name)", "help-about-symbolic", "App") { AboutDialog.present(parent: w.window) },
         ]
+        out += DrawingPanel.paletteCommands(window: w)
         for t in EditorTool.allCases {
             out.append(c("tool." + t.rawValue, t.title + " Tool", t.icon, "Tools", "win.tool::\(t.rawValue)") { e.tool = t })
         }
