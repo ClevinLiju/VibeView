@@ -37,6 +37,14 @@ final class OrbitalSurfaceCache {
 
     static func size(_ g: VolumeGrid) -> Int { g.values.count * MemoryLayout<Float>.size }
 
+    /// Drops one editor's grids and on-screen record (its wavefunction was replaced, e.g. by Compute Wavefunction).
+    func forget(_ owner: ObjectIdentifier) {
+        let prefix = "\(owner.hashValue)-"
+        for k in order where k.hasPrefix(prefix) { if let old = grids.removeValue(forKey: k) { bytes -= Self.size(old) } }
+        order.removeAll { $0.hasPrefix(prefix) }
+        shown[owner] = nil
+    }
+
     func grid(_ key: String) -> VolumeGrid? {
         guard let g = grids[key] else { return nil }
         if order.last != key, let i = order.firstIndex(of: key) { order.remove(at: i); order.append(key) }

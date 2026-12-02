@@ -136,6 +136,7 @@ extension EditorModel {
             ex.messages += notes
             r.extras = ex
         }
+        OrbitalSurfaceCache.shared.forget(ObjectIdentifier(self))
         wavefunction = x.wavefunction
         result = r
         showResults = true
@@ -206,6 +207,7 @@ extension EditorModel {
                     if res.steps.isEmpty { res.steps = [self.molecule] }
                     self.result = res
                 }
+                OrbitalSurfaceCache.shared.forget(ObjectIdentifier(self))
                 self.wavefunction = wf
                 self.showResults = true
                 self.resultsTab = .orbitals
