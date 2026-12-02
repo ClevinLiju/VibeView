@@ -271,6 +271,7 @@ final class MainWindow: EditorWindowActions {
         a.radio("tool", get: { e.tool.rawValue }) { v in if let t = EditorTool(rawValue: v) { e.tool = t } }
         a.add("add-hydrogens", enabled: has) { e.addHydrogens() }
         a.add("remove-hydrogens", enabled: has) { e.removeHydrogens() }
+        a.add("clean-up", enabled: has) { e.cleanUpGeometry() }
         a.add("optimize-xtb", enabled: has) { e.optimizeWithXTB() }
         a.add("invert", enabled: has) { e.invertStructure() }
         a.add("mirror", enabled: has) { e.mirrorStructure() }
@@ -331,6 +332,7 @@ final class MainWindow: EditorWindowActions {
         item("Deselect", n > 0) { e.selection = []; e.selectedBond = nil }
         Gtk.append(box, Gtk.separator())
         item("Add Hydrogens") { e.addHydrogens() }
+        item("Clean Up Geometry", e.molecule.atoms.count > 1 && e.frameIndex == nil) { e.cleanUpGeometry() }
         item("Fit to Window") { e.fitView() }
         if !e.monitors.isEmpty { item("Clear Monitors") { e.monitors = []; e.measurePicks = [] } }
         pop = Gtk.popover(box, parent: viewport.area)

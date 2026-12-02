@@ -152,6 +152,25 @@ extension EditorModel {
     func rebuildBonds() {
         apply("Rebuild Bonds") { m in m.bonds = []; m.perceiveBonds(); m.perceiveBondOrders() }
     }
+    /// Force-field clean-up of the whole structure (MolBuild Cleanup, 200 steps; Windows build.cleanUp, Ctrl+Shift+K).
+    /// Undoable; the selection is kept. Large structures relax off the main thread behind a busy message.
+    func cleanUpGeometry() {
+        guard molecule.atoms.count > 1, frameIndex == nil, busyMessage == nil else { return }
+        let start = molecule
+        func finish(_ r: Molecule) {
+            guard r.atoms.count == start.atoms.count else { return }
+            apply("Clean Up Geometry") { m in for i in m.atoms.indices { m.atoms[i].position = r.atoms[i].position } }
+            statusMessage = "Geometry cleaned up"
+        }
+        if start.atoms.count <= 150 { finish(Cleanup.minimize(start, maxSteps: 200).molecule); return }
+        busyMessage = "Cleaning up the geometry\u{2026}"
+        Task { @MainActor in
+            let r = await Task.detached(priority: .userInitiated) { Cleanup.minimize(start, maxSteps: 200).molecule }.value
+            self.busyMessage = nil
+            guard self.molecule == start else { self.statusMessage = "Clean-up finished, but the structure changed meanwhile \u{2014} result discarded"; return }
+            finish(r)
+        }
+    }
     func invertStructure() { apply("Invert") { BuildOps.invert(&$0) } }
     func mirrorStructure() { apply("Mirror") { BuildOps.mirror(&$0) } }
 

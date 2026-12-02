@@ -49,6 +49,8 @@ enum AppCommandCatalog {
             c("delete", "Delete Selected Atoms", "user-trash-symbolic", "Edit", enabled: !e.selection.isEmpty) { e.deleteSelection() },
             c("addh", "Add Hydrogens", "list-add-symbolic", "Structure", "win.add-hydrogens", kw: ["valence", "protonate"], enabled: has) { e.addHydrogens() },
             c("removeh", "Remove Hydrogens", "list-remove-symbolic", "Structure", "win.remove-hydrogens", enabled: has) { e.removeHydrogens() },
+            c("cleanup", "Clean Up Geometry (Force Field)", "edit-clear-all-symbolic", "Structure", "win.clean-up",
+              kw: ["uff", "relax", "minimize", "tidy"], enabled: has) { e.cleanUpGeometry() },
             c("xtb", "Optimize with xtb", "media-playback-start-symbolic", "Structure", "win.optimize-xtb",
               kw: ["gfn2", "semiempirical", "tight binding"], enabled: has) { e.optimizeWithXTB() },
             c("invert", "Invert Through Center", "object-flip-horizontal-symbolic", "Structure", enabled: has) { e.invertStructure() },
