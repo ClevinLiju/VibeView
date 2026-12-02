@@ -122,6 +122,7 @@ enum GLShaders {
     uniform float uPixelScale;   // device pixels per unit at distance 1 (perspective) or per unit (ortho)
     uniform int uHalo;           // translucent rim-lit halo (selection / hover)
     uniform int uDepthOnly;
+    uniform float uAlpha;        // < 1: translucent (overlay layers, translucent structure), premultiplied
     layout(location = 0) out vec4 oColor;
     layout(location = 1) out vec4 oNormal;
     void main() {
@@ -155,6 +156,12 @@ enum GLShaders {
         }
         float fog;
         vec3 c = fogged(shade(vColor.rgb, N, hit), hit, fog);
+        if (uAlpha < 0.999) {
+            float a = uAlpha * coverage;
+            oColor = vec4(c * a, a * (1.0 - fog));
+            oNormal = vec4(0.0);
+            return;
+        }
         oColor = vec4(c, (1.0 - fog) * coverage);
         oNormal = vec4(N * 0.5 + 0.5, 1.0);
     }

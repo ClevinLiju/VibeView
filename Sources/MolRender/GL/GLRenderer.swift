@@ -80,6 +80,14 @@ public struct PickEvent: Sendable {
     public var viewSize = CGSize(width: 800, height: 600) { didSet { if viewSize != oldValue { requestDisplay() } } }
     public var scaleFactor: Double = 1 { didSet { if scaleFactor != oldValue { requestDisplay() } } }
 
+    /// Extra molecules drawn over the main one (see `OverlayLayer`, GL/GLLayers.swift). Display only: not picked.
+    public var overlayLayers: [OverlayLayer] = [] { didSet { if overlayLayers != oldValue { rebuildLayerData() } } }
+    /// Opacity (0…1) of the main structure, so overlays underneath can show through.
+    public var primaryOpacity: Double = 1 { didSet { if primaryOpacity != oldValue { requestDisplay() } } }
+    /// Instance data of the drawn overlay layers and its revision (globally unique, see GLLayers.swift).
+    var layerData: [GLLayerData] = []
+    var layerRevision = 0
+
     public private(set) var isosurfaces: [String: Isosurface] = [:]
     /// Multiplies the opacity of every isosurface (1 = as each surface asks; below 1 solid surfaces turn translucent).
     public var isoOpacityScale: Double = 1 {
@@ -96,7 +104,7 @@ public struct PickEvent: Sendable {
 
     /// Seconds the last full scene rebuild took.
     public private(set) var lastRebuildSeconds = 0.0
-    private(set) var cachedBounds: (center: Vec3, radius: Double) = (.zero, 5)
+    var cachedBounds: (center: Vec3, radius: Double) = (.zero, 5)
 
     // Scene data (CPU) and revision counters; GL resources upload when their copy is older.
     var geometry = SceneData()
@@ -184,7 +192,8 @@ public struct PickEvent: Sendable {
 
     public func boundingSphere() -> (center: Vec3, radius: Double) {
         let atoms = molecule.atoms.indices.filter { RenderMetrics.isAtomVisible($0, in: molecule, options: options) }.map { molecule.atoms[$0] }
-        var pts = atoms.map(\.position)
+        let overlay = overlayPositions
+        var pts = atoms.map(\.position) + overlay
         if let cell = options.unitCell, options.showUnitCell { pts += cell.corners }
         var surf: [Vec3] = []
         for (id, b) in surfaceBounds where isosurfaces[id]?.visible == true {
@@ -198,6 +207,7 @@ public struct PickEvent: Sendable {
         var r = 0.0
         for a in atoms { r = max(r, simd_distance(a.position, c) + RenderMetrics.atomRadius(atomicNumber: a.atomicNumber, options: options)) }
         if let cell = options.unitCell, options.showUnitCell { for p in cell.corners { r = max(r, simd_distance(p, c)) } }
+        for p in overlay { r = max(r, simd_distance(p, c) + 1.0) }
         for p in surf { r = max(r, 0.85 * simd_distance(p, c)) }
         return (c, max(r, 1))
     }
@@ -248,6 +258,7 @@ public struct PickEvent: Sendable {
         rebuildGeometry()
         rebuildCartoon()
         rebuildOverlays()
+        if !overlayLayers.isEmpty || !layerData.isEmpty { rebuildLayerData(updateBounds: false) }
         vibration?.layersRebuilt()
     }
 

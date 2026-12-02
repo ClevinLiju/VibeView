@@ -21,6 +21,9 @@ import MolAnalysis
     var shadow: GLColorTarget?
     var output: GLColorTarget?
     var uploaded = (geometry: -1, highlight: -1, lines: -1, arrows: -1, cartoon: -1, iso: -1)
+    /// Overlay layers (GLLayers.swift) and the layer revision they hold.
+    var layerGroups: [GLLayerGroup] = []
+    var uploadedLayers = -1
     /// Renderer whose data the buffers hold (a shared offscreen context serves several renderers).
     private weak var owner: MoleculeRenderer?
     let kernel: [SIMD3<Float>]
@@ -70,6 +73,7 @@ import MolAnalysis
         for l in iso { l.tri?.release(); l.edges?.release(); l.points?.release() }
         iso = []
         planes?.release(); planes = nil
+        releaseLayers()
         if emptyVAO != 0 { glDeleteVertexArrays(1, &emptyVAO); emptyVAO = 0 }
         if overlayTex != 0 { glDeleteTextures(1, &overlayTex); overlayTex = 0 }
         target?.release(); ao?.release(); aoBlur?.release(); shadow?.release(); output?.release()
@@ -158,6 +162,7 @@ import MolAnalysis
             }
             uploaded.iso = r.isoRevision
         }
+        uploadLayers(r)
     }
 
     // MARK: Render
@@ -304,6 +309,7 @@ import MolAnalysis
         if samples > 1 { glEnable(E(GL_MULTISAMPLE)) }
         drawOpaque(r, view: view, proj: proj, ortho: ortho, o: o, L: L, fog: fog, shadowMat: shadowMat, vib: vib,
                    pixelScale: pixelScale, depthOnly: false, samples: samples)
+        drawTranslucentLayers(r, view: view, proj: proj, ortho: ortho, o: o, L: L, fog: fog, shadowMat: shadowMat, vib: vib, pixelScale: pixelScale)
         drawTransparent(r, view: view, proj: proj, ortho: ortho, o: o, L: L, fog: fog, shadowMat: shadowMat, vib: vib, pixelScale: pixelScale)
         tgt.resolve()
 
@@ -373,8 +379,10 @@ import MolAnalysis
                             fog: (on: Bool, start: Float, end: Float, color: SIMD3<Float>), shadowMat: Mat4?, vib: Float,
                             pixelScale: Float, depthOnly: Bool, samples: Int = 1) {
         glDisable(E(GL_CULL_FACE))
+        // A translucent main structure draws later (GLLayers.swift); it still casts shadows.
+        let mainOpaque = depthOnly || r.drawnPrimaryOpacity >= 0.999
         // Atoms (sphere impostors; analytic anti-aliasing through alpha-to-coverage when multisampled)
-        if atoms.count > 0 {
+        if atoms.count > 0 && mainOpaque {
             setCommon(sphereProg, view: view, proj: proj, ortho: ortho, o: o, lights: L, fog: fog, shadowMat: shadowMat, vib: vib)
             sphereProg.set("uPixelScale", pixelScale)
             sphereProg.set("uDepthOnly", depthOnly)
@@ -384,7 +392,7 @@ import MolAnalysis
         }
         setCommon(cylProg, view: view, proj: proj, ortho: ortho, o: o, lights: L, fog: fog, shadowMat: shadowMat, vib: vib)
         cylProg.set("uDepthOnly", depthOnly)
-        bonds.draw()
+        if mainOpaque { bonds.draw() }
         shafts.draw()
         heads.draw()
         if !depthOnly && lines.count > 0 {
@@ -395,7 +403,7 @@ import MolAnalysis
         if cartoon != nil || iso.contains(where: { $0.tri != nil || $0.edges != nil || $0.points != nil }) {
             setCommon(meshProg, view: view, proj: proj, ortho: ortho, o: o, lights: L, fog: fog, shadowMat: shadowMat, vib: 0)
             meshProg.set("uDepthOnly", depthOnly)
-            cartoon?.draw()
+            if mainOpaque { cartoon?.draw() }
             for l in iso {
                 let s = l.surface
                 if let t = l.tri, s.mode == .solid, r.effectiveOpacity(s) >= 0.999 { t.draw() }
@@ -418,6 +426,8 @@ import MolAnalysis
                 }
             }
         }
+        drawOpaqueLayers(view: view, proj: proj, ortho: ortho, o: o, L: L, fog: fog, shadowMat: shadowMat,
+                         pixelScale: pixelScale, depthOnly: depthOnly, samples: samples)
     }
 
     private func drawTransparent(_ r: MoleculeRenderer, view: Mat4, proj: Mat4, ortho: Bool, o: RenderOptions, L: Lights,

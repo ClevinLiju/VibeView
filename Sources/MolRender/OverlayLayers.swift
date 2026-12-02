@@ -2,20 +2,7 @@ import Foundation
 import SceneKit
 import MolCore
 
-/// An extra molecule drawn over the main one (conformers, optimisation frames, docking poses…), with its own
-/// opacity and an optional single tint colour. Overlays are display-only: they are not picked or edited.
-public struct OverlayLayer: Sendable, Equatable, Identifiable {
-    public var id: UUID
-    public var molecule: Molecule
-    /// 0…1.
-    public var opacity: Double
-    /// Draw every atom and bond in this colour (nil: element colours).
-    public var tint: RGBA?
-    public var visible: Bool
-    public init(id: UUID = UUID(), molecule: Molecule, opacity: Double = 0.6, tint: RGBA? = nil, visible: Bool = true) {
-        self.id = id; self.molecule = molecule; self.opacity = opacity; self.tint = tint; self.visible = visible
-    }
-}
+// `OverlayLayer` (the platform-neutral description of a layer) lives in OverlayLayer.swift.
 
 extension MoleculeRenderer {
     static let overlayRootName = "overlays"
@@ -25,19 +12,15 @@ extension MoleculeRenderer {
         overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
         overlayRoot.name = Self.overlayRootName
         if overlayRoot.parent == nil { root.addChildNode(overlayRoot) }
-        var o = options
-        if o.style == .cartoon { o.style = .ballAndStick }
-        o.atomMask = .none
+        let o = OverlayLayer.baseOptions(options)
         for (k, layer) in overlayLayers.enumerated() where layer.visible && !layer.molecule.atoms.isEmpty {
-            let colors = layer.tint.map { [RGBA](repeating: $0, count: layer.molecule.atoms.count) }
-                ?? RenderMetrics.atomColors(for: layer.molecule, options: o)
-            var lo = o
-            if layer.tint != nil { lo.splitBondColors = true }
+            let colors = layer.atomColors(options: o)
+            let lo = layer.renderOptions(base: o)
             let node = SCNNode()
             node.name = "overlay:\(layer.id.uuidString)"
             node.addChildNode(AtomLayerBuilder.build(molecule: layer.molecule, options: lo, colors: colors, materials: overlayMaterials))
             node.addChildNode(BondLayerBuilder.build(molecule: layer.molecule, options: lo, colors: colors, materials: overlayMaterials))
-            node.opacity = CGFloat(max(0, min(1, layer.opacity)))
+            node.opacity = CGFloat(layer.clampedOpacity)
             // Translucent layers draw after the opaque main structure so blending sees it.
             node.renderingOrder = 10 + k
             node.enumerateHierarchy { n, _ in n.renderingOrder = 10 + k }
@@ -54,6 +37,6 @@ extension MoleculeRenderer {
 
     /// Positions of every visible overlay atom (for framing the view).
     var overlayPositions: [Vec3] {
-        overlayLayers.filter(\.visible).flatMap { $0.molecule.atoms.map(\.position) }
+        OverlayLayer.positions(overlayLayers)
     }
 }
