@@ -39,7 +39,7 @@ public enum BuildPayload: Equatable, Sendable {
 /// What changed in an editor (views refresh the parts that depend on it).
 enum EditorChange: Hashable {
     case molecule, result, selection, tool, payload, measure, monitors, bondPick, frame, vibration, orbital, status, busy
-    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify, identity
+    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify, identity, surfaces
 }
 
 /// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
@@ -64,10 +64,42 @@ public final class EditorModel {
     var frameIndex: Int? = nil { didSet { if frameIndex != oldValue { emit(.frame) } } }
     var activeModeIndex: Int? = nil { didSet { if activeModeIndex != oldValue { emit(.vibration) } } }
     var vibrationAmplitude: Double = 0.5 { didSet { if vibrationAmplitude != oldValue { emit(.vibration) } } }
-    var activeOrbitalIndex: Int? = nil { didSet { if activeOrbitalIndex != oldValue { emit(.orbital) } } }
+    var activeOrbitalIndex: Int? = nil {
+        didSet {
+            guard activeOrbitalIndex != oldValue else { return }
+            // One kind of surface at a time: picking an orbital replaces a density surface.
+            if activeOrbitalIndex != nil, densitySurface != nil || densityPending != nil { clearDensitySurface() }
+            emit(.orbital)
+        }
+    }
+    /// Density surface on screen (Orbitals tab ▸ Total / ESP-mapped / Spin density), the one being computed and its
+    /// status line, the density isovalue (e/Bohr³). Results/DensitySurfaceController.swift.
+    var densitySurface: DensitySurfaceShown? = nil { didSet { emit(.surfaces) } }
+    var densityPending: DensitySurface.Kind? = nil { didSet { if densityPending != oldValue { emit(.surfaces) } } }
+    var densityStatus: String = "" { didSet { if densityStatus != oldValue { emit(.surfaces) } } }
+    var densityIsovalue: Double = DensitySurface.defaultIsovalue { didSet { if densityIsovalue != oldValue { emit(.surfaces) } } }
+    var densityGeneration = 0
+    /// Opacity factor of every surface in the 3-D view (remembered app-wide).
+    var surfaceOpacity: Double = EditorModel.loadSurfaceOpacity() {
+        didSet {
+            guard surfaceOpacity != oldValue else { return }
+            UserDefaults.standard.set(surfaceOpacity, forKey: Self.surfaceOpacityKey)
+            viewport.renderer.isoOpacityScale = surfaceOpacity
+            emit(.surfaces)
+        }
+    }
     var orbitalIsovalue: Double = 0.03 { didSet { if orbitalIsovalue != oldValue { emit(.orbital) } } }
     var orbitalStatus: String = "" { didSet { if orbitalStatus != oldValue { emit(.status) } } }
-    var orbitalLook: OrbitalLook = .load() { didSet { if orbitalLook != oldValue { orbitalLook.save(); emit(.orbital) } } }
+    var orbitalLook: OrbitalLook = .load() {
+        didSet {
+            guard orbitalLook != oldValue else { return }
+            orbitalLook.save()
+            if densitySurface != nil || densityPending != nil {
+                if orbitalLook.quality != oldValue.quality { refreshDensitySurface() } else { restyleDensitySurface() }
+            }
+            emit(.orbital)
+        }
+    }
     var showDisplacementArrows: Bool = false { didSet { if showDisplacementArrows != oldValue { emit(.vibration) } } }
     var isPlayingFrames: Bool = false { didSet { if isPlayingFrames != oldValue { emit(.frame) } } }
     var statusMessage: String = "" {
@@ -86,7 +118,13 @@ public final class EditorModel {
     }
     var fileURL: URL? = nil { didSet { if fileURL != oldValue { emit(.fileURL) } } }
     var renderOptions: RenderOptions = EditorModel.defaultRenderOptions() { didSet { if renderOptions != oldValue { emit(.renderOptions) } } }
-    var wavefunction: Wavefunction? = nil { didSet { emit(.wavefunction) } }
+    var wavefunction: Wavefunction? = nil {
+        didSet {
+            if densitySurface != nil || densityPending != nil { clearDensitySurface() }
+            DensityGridCache.shared.forget(self)
+            emit(.wavefunction)
+        }
+    }
     var busyMessage: String? = nil { didSet { if busyMessage != oldValue { emit(.busy) } } }
     var showCommandPalette = false { didSet { if showCommandPalette != oldValue { emit(.panels) } } }
     var showCalcSetup = false { didSet { if showCalcSetup { showCalcSetup = false; actions?.showCalcSetup() } } }

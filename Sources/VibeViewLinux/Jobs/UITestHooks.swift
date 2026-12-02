@@ -122,6 +122,11 @@ enum UITestHooks {
         case "tab": if let t = ResultsTab(rawValue: arg) { ed.resultsTab = t }
         case "orbital": ed.activeOrbitalIndex = Int(arg)
         case "wide": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.wideKey)
+        case "dos": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.dosKey)   // before tab:orbitals
+        case "density":
+            if arg == "clear" { ed.clearAllSurfaces() } else if let k = DensitySurface.Kind(rawValue: arg) { ed.showDensitySurface(k) }
+        case "densityiso": if let v = Double(arg) { ed.densityIsovalue = v }
+        case "opacity": if let v = Double(arg) { ed.surfaceOpacity = v }
         case "diagram":
             // The level diagram alone in a window (the Results panel itself can't be captured by shot).
             if let r = ed.result {
@@ -134,6 +139,18 @@ enum UITestHooks {
                 lastPopover = raw(win)
                 testRetained.append(d)
             }
+        case "surfacepanel":
+            // The Densities section alone in a window (the Results panel is too short to show all of it).
+            let sec = DensitySurfaceSection(editor: ed)
+            let tok = ed.observe([.surfaces, .wavefunction]) { _ in sec.sync() }
+            _ = tok
+            let win = gtk_window_new()!
+            gtk_window_set_title(cast(raw(win)), "VibeView densities")
+            gtk_window_set_default_size(cast(raw(win)), 300, 300)
+            gtk_window_set_child(cast(raw(win)), cast(sec.root))
+            gtk_window_present(cast(raw(win)))
+            lastPopover = raw(win)
+            testRetained.append(sec)
         case "status": ed.statusMessage = arg
         case "identify": ed.identifyStructure(force: true)
         case "byname": ed.openByName(arg)
