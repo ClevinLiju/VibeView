@@ -255,7 +255,9 @@ final class MainWindow: EditorWindowActions {
         a.add("delete-selection", enabled: { !e.selection.isEmpty }) { e.deleteSelection() }
         // View
         a.add("palette") { [weak self] in self?.showPalette() }
-        a.radio("style", get: { e.renderOptions.style.rawValue }) { v in if let s = RenderStyle(rawValue: v) { e.setStyle(s) } }
+        a.radio("style", get: { e.styleIsAuto ? "auto" : e.renderOptions.style.rawValue }) { v in
+            if v == "auto" { e.setAutoStyle() } else if let s = RenderStyle(rawValue: v) { e.setStyle(s) }
+        }
         a.toggle("cartoon-chain", get: { e.renderOptions.cartoonColoring == .chain }) { on in e.renderOptions.cartoonColoring = on ? .chain : .secondaryStructure }
         a.toggle("cartoon-water", get: { e.renderOptions.cartoonHidesWater }) { on in e.renderOptions.cartoonHidesWater = on }
         a.radio("labels", get: { e.renderOptions.labelMode.rawValue }) { v in if let l = LabelMode(rawValue: v) { e.setLabels(l) } }

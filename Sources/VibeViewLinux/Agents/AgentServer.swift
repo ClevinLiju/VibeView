@@ -38,6 +38,8 @@ enum AgentSettings {
     }
 }
 
+nonisolated(unsafe) private var agentSocketPathForExit: String?
+
 @MainActor
 final class AgentServer {
     static let shared = AgentServer()
@@ -60,6 +62,12 @@ final class AgentServer {
             try s.start()
             server = s
             lastError = nil
+            // Remove the socket file on exit() too (GApplication's shutdown signal covers the normal quit).
+            agentSocketPathForExit = s.path
+            if !Self.atexitInstalled {
+                Self.atexitInstalled = true
+                atexit { if let p = agentSocketPathForExit { unlink(p) } }
+            }
         } catch {
             lastError = "\(error)"
             server = nil
@@ -69,7 +77,9 @@ final class AgentServer {
     func stop() {
         server?.stop()
         server = nil
+        agentSocketPathForExit = nil
     }
+    private static var atexitInstalled = false
 }
 
 // MARK: - Features ported by other work (wired after merge)

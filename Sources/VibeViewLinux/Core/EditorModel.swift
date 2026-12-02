@@ -139,6 +139,9 @@ public final class EditorModel {
     var showResults = true { didSet { if showResults != oldValue { emit(.panels) } } }
     /// An opened calculation output shows its Summary first (Windows 0.5.1).
     var resultsTab: ResultsTab = .summary { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
+    /// Style: Auto: the style follows the structure (cartoon for proteins, the default style otherwise) until the
+    /// user picks one (Core/AutoStyle.swift).
+    var styleIsAuto = true { didSet { if styleIsAuto != oldValue { emit(.renderOptions) } } }
 
     /// The 3-D view of this window.
     private(set) lazy var viewport: ViewportSync = ViewportSync(editor: self)
@@ -185,10 +188,12 @@ public final class EditorModel {
     static func defaultRenderOptions() -> RenderOptions {
         var o = RenderOptions()
         let d = UserDefaults.standard
-        if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s) { o.style = st }
+        // Cartoon only suits proteins: never a default (Style: Auto picks it for proteins).
+        if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s), st != .cartoon { o.style = st }
         if let m = d.string(forKey: ViewKeys.material), let mt = MaterialPreset(rawValue: m) { o.material = mt }
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? true
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
+        if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }   // Preferences ▸ Viewer ▸ Atom labels
         o.theme = AppTheme.prefersDark ? .dark : .light
         // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
         if var h = d.string(forKey: AppSettings.backgroundColorKey)?.trimmingCharacters(in: .whitespaces), !h.isEmpty {
@@ -197,6 +202,7 @@ public final class EditorModel {
                 o.backgroundColor = RGBA(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
             }
         }
+        if o.backgroundColor == nil && InterfaceStyle.current == .graphite { o.backgroundColor = InterfaceStyle.graphiteBackground }
         return o
     }
 

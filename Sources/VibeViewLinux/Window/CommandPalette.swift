@@ -87,6 +87,7 @@ enum AppCommandCatalog {
         for t in EditorTool.allCases {
             out.append(c("tool." + t.rawValue, t.title + " Tool", t.icon, "Tools", "win.tool::\(t.rawValue)") { e.tool = t })
         }
+        out.append(c("style.auto", "Style: Auto", "applications-graphics-symbolic", "View", kw: ["render", "display", "cartoon", "protein"]) { e.setAutoStyle() })
         for s in RenderStyle.allCases {
             var cmd = c("style." + s.rawValue, "Style: " + s.title, "applications-graphics-symbolic", "View", kw: ["render", "display"]) { e.setStyle(s) }
             cmd.shortcut = "Ctrl+Alt+\(s.shortcut)"

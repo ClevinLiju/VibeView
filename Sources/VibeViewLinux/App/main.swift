@@ -55,6 +55,7 @@ import MolCompute
         vv_install_main_queue_bridge()
         AppTheme.detect()
         AppStyle.load()
+        InterfaceStyle.apply()   // Preferences ▸ General ▸ Interface (Classic / Graphite)
         installAppActions()
         AppMenus.shared.build()
         gtk_application_set_menubar(app, AppMenus.shared.menubar.model)
@@ -177,6 +178,7 @@ import MolCompute
             v.section { s in s.item("Command Palette…", "win.palette") }
             v.section { s in
                 s.submenu("Style") { st in
+                    st.section { x in x.item("Auto (Cartoon for Proteins)", "win.style::auto") }
                     st.section { x in for r in RenderStyle.allCases { x.item(r.title, "win.style::\(r.rawValue)") } }
                     st.section { x in
                         x.item("Cartoon Colored by Chain", "win.cartoon-chain")
@@ -407,20 +409,22 @@ extension AppTheme {
                 return
             }
         }
-        if let t = ProcessInfo.processInfo.environment["GTK_THEME"], t.lowercased().contains("dark") { prefersDark = true; return }
+        if let t = ProcessInfo.processInfo.environment["GTK_THEME"], t.lowercased().contains("dark") { systemDark = true; applyInterfaceStyle(); return }
         if let gs = gtk_settings_get_default() {
             var v = GValue()
             g_value_init(&v, GType(5 << 2))   // G_TYPE_BOOLEAN
             g_object_get_property(cast(raw(gs)), "gtk-application-prefer-dark-theme", &v)
-            prefersDark = g_value_get_boolean(&v) != 0
+            systemDark = g_value_get_boolean(&v) != 0
             g_value_unset(&v)
         }
+        applyInterfaceStyle()
     }
 
-    @MainActor private static func readGSettings() {
-        guard let s = settings, let c = g_settings_get_string(s, "color-scheme") else { return }
-        prefersDark = String(cString: c) == "prefer-dark"
-        g_free(c)
+    nonisolated(unsafe) private static var systemDark = false
+
+    /// Preferences ▸ General ▸ Interface: Graphite keeps the dark theme whatever the system says; Classic follows it.
+    @MainActor static func applyInterfaceStyle() {
+        prefersDark = systemDark || InterfaceStyle.current == .graphite
         if let gs = gtk_settings_get_default() {
             var v = GValue()
             g_value_init(&v, GType(5 << 2))
@@ -428,6 +432,13 @@ extension AppTheme {
             g_object_set_property(cast(raw(gs)), "gtk-application-prefer-dark-theme", &v)
             g_value_unset(&v)
         }
+    }
+
+    @MainActor private static func readGSettings() {
+        guard let s = settings, let c = g_settings_get_string(s, "color-scheme") else { return }
+        systemDark = String(cString: c) == "prefer-dark"
+        g_free(c)
+        applyInterfaceStyle()
     }
 
     /// Follow a light/dark switch in every open viewport (custom black/white backgrounds stay).

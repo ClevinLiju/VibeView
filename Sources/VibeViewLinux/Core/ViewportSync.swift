@@ -95,6 +95,7 @@ final class ViewportSync {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {
             let fit = !didFit || shownMolecule.atoms.isEmpty
+            if !browsing { ed.applyAutoStyle() }   // Style: Auto (cartoon for proteins)
             renderer.setMolecule(m, fitCamera: false)
             let sphere = renderer.boundingSphere()
             let target = m.atoms.count <= 5 ? max(sphere.radius, 3.5) : sphere.radius
