@@ -344,7 +344,7 @@ import MolAnalysis
     // MARK: Table
 
     private static let cols: [(String, Int32, Float)] = [("Atom", 50, 0), ("σ (ppm)", 70, 1), ("Δσ", 56, 1), ("δ (ppm)", 64, 1),
-                                                          ("Signal δ", 64, 1), ("nH", 30, 1), ("Equivalent atoms", 130, 0)]
+                                                          ("Signal δ", 64, 1), ("n", 30, 1), ("Equivalent atoms", 130, 0)]
 
     private func rebuildTable() {
         rowTable.clear()
