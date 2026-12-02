@@ -1,5 +1,6 @@
 import Foundation
 import CGtk
+import CCairo
 import MolCore
 
 /// Trajectory tab: transport controls, energy-vs-step chart (click / drag to scrub), "Use This Geometry".
@@ -11,9 +12,20 @@ import MolCore
     private var observer: Int?
 
     private var playing = false
-    private var loop = true
+    private var mode: PlayMode = .loop
+    private var smooth = true
     private var speed = 4.0
     private var generation = 0
+    /// Playback position in frames (fractional while interpolating) and direction (Bounce).
+    private var playT = 0.0
+    private var playDir = 1.0
+    private let convergenceLabel = Gtk.label("")
+
+    /// What happens at the last frame.
+    enum PlayMode: Int, CaseIterable {
+        case once, loop, bounce
+        var title: String { switch self { case .once: "Play Once"; case .loop: "Loop"; case .bounce: "Bounce" } }
+    }
 
     private var slider: Ptr?
     private var counter: Ptr?
@@ -83,10 +95,21 @@ import MolCore
         W(c).size(64, -1).css("vv-res-num")
         counter = c
         Gtk.append(row, c)
-        let loopB = Gtk.toggle("", icon: "media-playlist-repeat-symbolic", active: loop) { [weak self] on in self?.loop = on }
-        W(loopB).tooltip("Loop")
-        gtk_button_set_has_frame(cast(loopB), 0)
-        Gtk.append(row, loopB)
+        // At the end: play once, loop or bounce; smooth playback interpolates between frames.
+        let modeDD = Gtk.dropdown(PlayMode.allCases.map(\.title), selected: mode.rawValue) { [weak self] i in
+            guard let self, let m = PlayMode(rawValue: i) else { return }
+            self.mode = m
+            if self.playing { self.startTimer() }
+        }
+        W(modeDD).tooltip("At the last frame: stop, start again, or play backwards")
+        Gtk.append(row, modeDD)
+        let smoothB = Gtk.check("Smooth", active: smooth) { [weak self] on in
+            guard let self else { return }
+            self.smooth = on
+            if self.playing { self.startTimer() }
+        }
+        W(smoothB).tooltip("Interpolate atom positions between frames")
+        Gtk.append(row, smoothB)
         let speeds = [1.0, 2.0, 4.0, 8.0, 16.0]
         let dd = Gtk.dropdown(speeds.map { "\(Int($0)) frames/s" }, selected: speeds.firstIndex(of: speed) ?? 2) { [weak self] i in
             guard let self, speeds.indices.contains(i) else { return }
@@ -110,20 +133,69 @@ import MolCore
             gtk_button_set_icon_name(cast(b), p ? "media-playback-pause-symbolic" : "media-playback-start-symbolic")
             W(b).tooltip(p ? "Pause" : "Play")
         }
-        if p { startTimer() } else { generation += 1 }
+        if p { startTimer() } else {
+            generation += 1
+            // Stopping mid-interpolation: snap the view to the frame shown in the chart.
+            if result.steps.indices.contains(current) { editor.viewport.renderer.updatePositions(result.steps[current].positions) }
+        }
     }
 
+    /// Steps forward (or back in Bounce) at `speed` frames/s. Smooth playback interpolates atom positions between
+    /// frames at display rate; the frame index (chart, labels) follows the nearest frame.
     private func startTimer() {
         generation += 1
         let gen = generation
-        MainLoop.every(1 / max(speed, 0.5)) { [weak self] in
+        guard count > 1 else { return }
+        let steps = result.steps
+        let canInterpolate = smooth && steps.count == count && Set(steps.map(\.atoms.count)).count == 1
+        let tick = canInterpolate ? 1.0 / 60 : 1.0 / max(speed, 0.5)
+        playT = Double(current)
+        MainLoop.every(tick) { [weak self] in
             guard let self, self.playing, self.generation == gen else { return false }
-            let next = self.current + 1
-            if next >= self.count {
-                if self.loop { self.go(0) } else { self.setPlaying(false); return false }
-            } else { self.go(next) }
+            self.playT += self.playDir * (canInterpolate ? self.speed * tick : 1)
+            let last = Double(self.count - 1)
+            if self.playT > last || self.playT < 0 {
+                switch self.mode {
+                case .once:
+                    self.go(self.playT > last ? self.count - 1 : 0)
+                    self.setPlaying(false)
+                    return false
+                case .loop: self.playT = self.playT > last ? 0 : last
+                case .bounce: self.playDir = -self.playDir; self.playT = min(max(self.playT, 0), last)
+                }
+            }
+            let i = Int(self.playT.rounded(.down)), f = self.playT - Double(i)
+            if canInterpolate {
+                let j = min(i + 1, self.count - 1)
+                let nearest = f < 0.5 ? i : j
+                if self.editor.frameIndex != nearest { self.go(nearest) }
+                let a = steps[i].atoms, b = steps[j].atoms
+                self.editor.viewport.renderer.updatePositions(a.indices.map { a[$0].position + (b[$0].position - a[$0].position) * f })
+            } else {
+                self.go(i)
+            }
             return true
         }
+    }
+
+    // MARK: Optimizer data
+
+    private func stepInfo(_ i: Int) -> OptimizationStepInfo? {
+        guard let info = result.extras?.stepInfo, info.indices.contains(i) else { return nil }
+        return info[i]
+    }
+
+    /// First step the optimizer reported as converged.
+    private var convergedStep: Int? { result.extras?.stepInfo?.firstIndex { $0.converged == true } }
+
+    private func convergenceText(_ s: OptimizationStepInfo) -> String {
+        var parts: [String] = []
+        if let f = s.maxForce { parts.append(String(format: "max F %.2e", f)) }
+        if let f = s.rmsForce { parts.append(String(format: "rms F %.2e", f)) }
+        if let d = s.maxStep { parts.append(String(format: "max step %.2e", d)) }
+        if let d = s.energyChange { parts.append(String(format: "ΔE %.2e", d)) }
+        if let g = s.gradientNorm { parts.append(String(format: "|g| %.2e", g)) }
+        return (s.converged == true ? "\u{2714} " : "") + parts.joined(separator: " · ")
     }
 
     private func go(_ i: Int) {
@@ -184,11 +256,21 @@ import MolCore
         c.color(accent)
         let r = pts.count > 200 ? 1.2 : 2.4
         for p in pts where p.0 != cur { c.circle(f.x.map(Double(p.0)), f.y.map(p.1), r) }
+        c.restore()
+        // Converged marker: a green diamond with a label.
+        if let cs = convergedStep, let p = pts.first(where: { $0.0 == cs }) {
+            let x = f.x.map(Double(p.0)), y = f.y.map(p.1), r = 6.0
+            let green = ChartRGB(r: 0.18, g: 0.66, b: 0.32)
+            c.color(green)
+            cairo_move_to(c.cr, x, y - r); cairo_line_to(c.cr, x + r, y); cairo_line_to(c.cr, x, y + r); cairo_line_to(c.cr, x - r, y)
+            cairo_close_path(c.cr); cairo_fill(c.cr)
+            c.font(10)
+            c.text("converged", min(max(x, f.plotX + 28), f.plotX + f.plotW - 28), max(y - r - 8, f.plotY + 6), ax: 0.5)
+        }
         if let p = pts.first(where: { $0.0 == cur }) {
             c.color(ChartColors.orange)
             c.circle(f.x.map(Double(p.0)), f.y.map(p.1), 4.5)
         }
-        c.restore()
     }
 
     // MARK: Footer
@@ -199,6 +281,11 @@ import MolCore
         W(deltaLabel).css("vv-res-dim")
         Gtk.append(row, energyLabel)
         Gtk.append(row, deltaLabel)
+        W(convergenceLabel).css("vv-res-caption").css("vv-res-num").css("vv-res-dim")
+        Gtk.ellipsize(convergenceLabel)
+        gtk_label_set_width_chars(cast(convergenceLabel), 8)
+        W(convergenceLabel).tooltip("Optimizer convergence for this step (forces in Hartree/Bohr, as printed by the program)")
+        Gtk.append(row, convergenceLabel)
         Gtk.append(row, ResL.terminationBadge(result.normalTermination))
         let spacer = Gtk.hbox(0); W(spacer).hexpand()
         Gtk.append(row, spacer)
@@ -230,6 +317,9 @@ import MolCore
         } else {
             Gtk.setLabel(energyLabel, ""); Gtk.setLabel(deltaLabel, "")
         }
+        let info = stepInfo(cur).map(convergenceText) ?? ""
+        Gtk.setLabel(convergenceLabel, info)
+        W(convergenceLabel).visible(!info.isEmpty)
         if let a = chart { W(a).queueDraw() }
         if !editor.isPlayingFrames && playing { setPlaying(false) }
     }
