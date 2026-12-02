@@ -28,7 +28,7 @@ final class MainWindow: EditorWindowActions {
     private var toolButtons: [EditorTool: Ptr] = [:]
     private var elementButton: Ptr!
     private var centerColumn: Ptr!
-    private var bottomPaned: Ptr!
+    private(set) var bottomPaned: Ptr!
     private(set) var notificationButton: NotificationButton!
     private var consoleHolder: Ptr!
     private var refreshPending = false

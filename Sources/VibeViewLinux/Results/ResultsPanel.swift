@@ -112,7 +112,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
             case .vibrations: v = VibrationsView(editor: editor, result: r)
             case .orbitals: v = OrbitalsView(editor: editor, result: r)
             case .uvvis: v = UVVisView(result: r)
-            case .zmatrix, .summary: v = SummaryView(result: r)
+            case .zmatrix, .summary: v = SummaryView(result: r, editor: editor)
             }
         } else { v = nil }
         view = v
@@ -125,8 +125,9 @@ enum ResultsTab: String, CaseIterable, Identifiable {
 /// Always-present overview of a result.
 @MainActor final class SummaryView: ResultsTabContent {
     let root: Ptr
+    private var wavefunction: WavefunctionSection?
 
-    init(result: CalculationResult) {
+    init(result: CalculationResult, editor: EditorModel? = nil) {
         let g = Gtk.grid(rowSpacing: 6, columnSpacing: 14)
         W(g).margin(12)
         var row: Int32 = 0
@@ -161,10 +162,24 @@ enum ResultsTab: String, CaseIterable, Identifiable {
         add("Normal modes", "\(result.normalModes.count)")
         add("Orbitals", "\(result.orbitals.count)")
         add("Excited states", "\(result.excitedStates.count)")
-        root = Gtk.scrolled(g)
+        // Wavefunction analysis beside the overview (the panel is wide and short).
+        let col = Gtk.hbox(0, [g])
+        W(g).valign(GTK_ALIGN_START)
+        if let editor {
+            let w = WavefunctionSection(editor: editor, result: result)
+            wavefunction = w
+            let sep = Gtk.separator(true)
+            W(sep).margins(top: 12, bottom: 12)
+            Gtk.append(col, sep)
+            W(w.root).valign(GTK_ALIGN_START).margins(top: 12, bottom: 12, start: 12, end: 12)
+            Gtk.append(col, w.root)
+            W(sep).visible(editor.wavefunction != nil)
+        }
+        // No horizontal scrolling, so the wavefunction tables wrap below each other in a narrow panel.
+        root = editor == nil ? Gtk.scrolled(col) : Gtk.scrolled(col, hpolicy: GTK_POLICY_NEVER)
     }
 
-    func teardown() {}
+    func teardown() { wavefunction?.teardown() }
 }
 
 // MARK: - Calculation setup rows
