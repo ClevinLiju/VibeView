@@ -13,6 +13,8 @@ APP="$OUT/VibeView.app"
 echo "==> Building release (scratch: $SCRATCH)"
 swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH"
 BIN="$(swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH" --show-bin-path)/VibeView"
+# MCP server for AI agents (Settings ▸ Agents); shipped next to the app binary.
+swift build -c release --product vibeview-mcp --package-path "$ROOT" --scratch-path "$SCRATCH"
 
 echo "==> Assembling $APP"
 # remove stale pre-rename artifacts
@@ -20,6 +22,7 @@ rm -rf "$OUT/VibeView.app" "$OUT"/VibeView*.dmg
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/VibeView"
+cp "$(dirname "$BIN")/vibeview-mcp" "$APP/Contents/MacOS/vibeview-mcp"
 # SwiftPM resource bundles (if any target ships resources)
 BINDIR="$(dirname "$BIN")"
 for b in "$BINDIR"/*.bundle; do
@@ -138,6 +141,7 @@ plutil -lint "$APPEX/Contents/Info.plist"
 
 echo "==> Ad-hoc signing"
 codesign --force --sign - --timestamp=none --entitlements "$ROOT/Extensions/QuickLook/QuickLook.entitlements" "$APPEX"
+codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/vibeview-mcp"
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --verbose=2 "$APP"
 echo "==> Done: $APP"

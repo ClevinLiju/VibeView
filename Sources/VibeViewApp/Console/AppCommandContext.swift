@@ -19,6 +19,9 @@ final class AppCommandContext: @preconcurrency CommandContext {
         currentDirectory = editor.fileURL?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
+    /// The window's editor (nil once the window is closed).
+    var editorRef: EditorModel? { editor }
+
     private var ed: EditorModel {
         get throws {
             guard let e = editor else { throw CommandError("the window is closed") }

@@ -1,0 +1,161 @@
+# AGENTS.md
+
+A guide for AI agents (and people) who **work on** VibeView's code or **drive** the running app.
+
+VibeView is a native macOS molecular builder and viewer (Swift 6 toolchain, Swift 5 language mode, SwiftUI +
+SceneKit, SwiftPM). Apple Silicon, macOS 14+. MIT licensed.
+
+---
+
+## Part 1: Driving VibeView from an AI agent (MCP)
+
+VibeView ships an MCP server, `vibeview-mcp` (stdio). Any MCP client can use it: Claude Code, Claude Desktop,
+Gemini CLI, Codex CLI, Cursor, LM Studio (local open-weight models), and others. The server forwards tool calls
+to the running app.
+
+### Setup
+
+1. In VibeView, open **Settings ▸ Agents** and turn on **Allow AI agents to control VibeView**. That pane also
+   shows the server path and has copy buttons for the configs below.
+2. Point your client at the server. For an installed app the path is
+   `/Applications/VibeView.app/Contents/MacOS/vibeview-mcp`; for a dev build it is `.build/debug/vibeview-mcp`.
+
+| Client | How |
+|---|---|
+| Claude Code | `claude mcp add vibeview -- /Applications/VibeView.app/Contents/MacOS/vibeview-mcp` |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` → `{"mcpServers": {"vibeview": {"command": "/Applications/VibeView.app/Contents/MacOS/vibeview-mcp"}}}` |
+| Gemini CLI | `~/.gemini/settings.json` → same `mcpServers` block |
+| Codex CLI | `~/.codex/config.toml` → `[mcp_servers.vibeview]` then `command = "/Applications/VibeView.app/Contents/MacOS/vibeview-mcp"` |
+| LM Studio / Cursor | `mcp.json` → same `mcpServers` block |
+| ChatGPT (web/desktop) | Only connects to *remote* MCP servers. `vibeview-mcp` is local by design; use Codex CLI or another local client instead. |
+
+If VibeView isn't running, the server launches it and waits up to 10 s for the agent socket.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `vibeview_status` | Open windows and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results. **Call this first.** |
+| `vibeview_run_command` | Runs any command-line command (see the reference below). Separate several commands with `;`. |
+| `vibeview_help` | Lists every command with its usage. |
+| `vibeview_load_smiles` | Builds 3D from SMILES (offline, UFF-cleaned). `target`: `replace`, `new` or `layer`. |
+| `vibeview_open_file` | Opens a file in a new window, or `as_layer: true` to overlay it on the front window. |
+| `vibeview_screenshot` | PNG of the 3D view. |
+| `vibeview_draw_2d` | 2D skeletal drawing (PNG + SVG) of the structure, or of a given SMILES. |
+| `vibeview_get_structure` | The structure as text: `xyz`, `mol`, `sdf`, `pdb`, `cml` or `gjf` (3D), or `smiles`, `cdxml` (ChemDraw) or `mol2d`. |
+| `vibeview_compare_structures` | Adds files as layers, aligns them (`heavy`/`all`) and reports each RMSD. |
+
+Every tool takes an optional `window` (an index from `vibeview_status`); the default is the front window.
+Whatever an agent runs is echoed in that window's command line as `agent › …` and in the status bar, so the
+user can see what happened.
+
+### Command reference (most useful)
+
+Atom numbers in commands are **1-based** (`3`, `1-5`, `C`, `H`, `all`). Quote any SMILES that contains `\` or spaces.
+
+```
+open <files>            save <file>             undo / redo
+smiles                  print the structure's SMILES
+smiles 'CCO' [replace|new|layer]               build 3D from SMILES
+draw                    show the 2D panel;  draw flat | draw tilt
+draw 'c1ccccc1'         preview a SMILES in the 2D panel
+draw fig.svg|png|pdf|cdxml|mol ['SMILES'] [numbers] [mono]   save a 2D drawing (cdxml = ChemDraw, mol = 2D molfile)
+focus <atom> | focus off   zoom to a residue/ligand/water, show neighbours and polar contacts
+layer add <files>       overlay structures (XYZ/SDF ensembles add one layer per frame)
+layer snapshot          copy the current structure into a layer
+layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
+layer list | show N | hide N | opacity N|all|0 0.5 | tint N red|element | remove N|all
+rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
+select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
+labels atoms|charges|off  measure 1 2 [3] [4]   addh    xtb (optimise)
+orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
+help [command]
+```
+
+Layer 0 in `layer opacity` is the document's own structure. Atoms are matched by file order when the element
+sequences agree. Otherwise they're matched through the bond graph, which handles symmetry (flipped rings,
+swapped methyls), and hydrogens are then paired by position.
+
+### Security model
+
+- The app listens on a Unix-domain socket, `~/Library/Application Support/VibeView/agent.sock`, with mode `0600`
+  inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
+- The socket exists only while the setting is on.
+- Commands can write files (`save`, `export`, `draw`) and start calculations (`xtb`). Only turn the setting on
+  for agents you trust with those actions.
+
+### Wire protocol (if you build your own client)
+
+One JSON object per line over the socket.
+
+- Request: `{"id": 1, "method": "<m>", "params": {...}}`
+- Reply: `{"id": 1, "result": {...}}` or `{"id": 1, "error": {"code": "...", "message": "..."}}`
+
+Methods:
+
+- `ping`, `state`, `commands`
+- `run {command, window?}`
+- `load_smiles {smiles, target?, window?}`
+- `open {path, as_layer?, window?}`
+- `screenshot {width?, height?, window?}` → `png_base64`
+- `draw {smiles?, atom_numbers?, window?}` → `svg`, `png_base64`, `smiles`
+- `structure {format?, window?}` → `text`
+
+The code is in `Sources/VibeViewApp/Agents/AgentServer.swift` (app side) and `Sources/VibeViewMCP/main.swift`
+(MCP side).
+
+---
+
+## Part 2: Working on the code
+
+### Build and test
+
+Use full Xcode's toolchain. The Command Line Tools lack SwiftUI's macro plugins, so the app target fails without it.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build                          # app, checks and MCP server
+swift run vibeview-check             # all checks (~750); pass a substring to filter: swift run vibeview-check depict
+swift run vibeview-check live        # network checks (PubChem etc.), only when asked for by name
+scripts/make-app.sh [out-dir]        # release VibeView.app (bundles vibeview-mcp, Quick Look), ad-hoc signed
+```
+
+XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swift`, registered in
+`Sources/MolChecks/Harness.swift`. Add a check for every new behaviour. Test files go under
+`Sources/MolChecks/TestData/`.
+
+### Running the app headless or under test
+
+| Variable | Effect |
+|---|---|
+| `VIBEVIEW_AGENTS=1` | Enables the agent socket regardless of the setting. |
+| `VIBEVIEW_SOCKET=/short/path.sock` | Overrides the socket path. Keep it under 104 bytes. Set the same variable for `vibeview-mcp`. |
+| `VIBEVIEW_SNAPSHOT_DIR=dir` | Writes every window to `dir/window-N.png` after `VIBEVIEW_SNAPSHOT_DELAY` seconds (default 6). Good for checking UI changes. |
+| `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
+
+To check UI work end to end: launch `.build/debug/VibeView` with the agent and snapshot variables, drive it
+through `vibeview-mcp`, then look at the snapshot PNG.
+
+### Module map
+
+| Module | Contents |
+|---|---|
+| `MolCore` | Molecule model, SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`). Foundation + simd only: it is also compiled into the Quick Look extension. |
+| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, MOL/SDF, CML). |
+| `MolBuild` | Editing operations, fragments, UFF cleanup, calculation setup, **SMILES → 3D** (`SMILES3D.swift`). |
+| `MolAnalysis` | Orbitals, surfaces, spectra, thermochemistry, protein analysis. |
+| `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`). |
+| `MolCompute` | xtb runner, database lookups (PubChem, RCSB, ChEMBL…). |
+| `MolCommand` | Command-line language: tokenizer, registry, standard commands. |
+| `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |
+| `VibeViewMCP` | `vibeview-mcp`. Foundation only. |
+
+### Conventions
+
+- `EditorModel` is the per-window state. Mutate the molecule only through `apply(_:_:)` or `replaceMolecule`,
+  so undo works.
+- Atom indices are 0-based in code and 1-based in commands and UI.
+- Positions are in Å. Depiction coordinates are in bond lengths (1.0 = one bond).
+- Clean-room rule: never inspect or copy GaussView (see `docs/CONTRACTS.md`). Use original names and wording.
+- Write user-facing text in plain British-leaning English ("colour"), matching the existing UI.
+- When a task changes the UI or adds features, update `README.md` too.

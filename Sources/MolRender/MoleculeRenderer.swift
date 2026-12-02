@@ -27,6 +27,8 @@ public struct PickEvent: Sendable {
     public let scene = SCNScene()
     public let view: MoleculeSCNView
     public let cameraNode = SCNNode()
+    /// Corner XYZ triad state (follows the camera).
+    public let axisGizmo = AxisGizmoModel()
     public private(set) var camera: CameraController!
     public let materials = MaterialLibrary()
 
@@ -43,6 +45,19 @@ public struct PickEvent: Sendable {
     /// Size and build time of the last cartoon mesh.
     public private(set) var cartoonStats = CartoonLayerBuilder.Stats()
     var cartoonLayer = SCNNode()
+
+    /// Extra molecules drawn over the main one (see `OverlayLayer`).
+    public var overlayLayers: [OverlayLayer] = [] { didSet { if overlayLayers != oldValue { rebuildOverlayLayers() } } }
+    /// Opacity (0…1) of the main structure, so overlays underneath can show through.
+    public var primaryOpacity: Double = 1 { didSet { if primaryOpacity != oldValue { applyPrimaryOpacity() } } }
+    let overlayRoot = SCNNode()
+    /// Focused residue (click a water, ligand or residue): neighbours drawn explicitly, contacts dashed.
+    public var focus: ResidueFocus? { didSet { if focus != oldValue { refreshAtomMask(); rebuildAll() } } }
+    var focusLayer = SCNNode()
+    /// Point-group elements drawn over the structure (inspector ▸ Symmetry).
+    public var symmetryOverlay: SymmetryOverlay? { didSet { if symmetryOverlay != oldValue { rebuildSymmetryLayer() } } }
+    var symmetryLayer = SCNNode()
+    let overlayMaterials = MaterialLibrary()
 
     /// Selected atom indices. Highlighted; set by built-in click/box handling when `autoSelect`.
     public var selection: Set<Int> = [] { didSet { if selection != oldValue { rebuildHighlight(); onSelectionChange?(selection) } } }
@@ -82,7 +97,14 @@ public struct PickEvent: Sendable {
     /// Push the current hover target into `hoverTooltipModel`.
     func pushHoverTooltip() {
         let info = HoverInfo.make(hovered, molecule: molecule, location: lastHoverLocation)
-        hoverTooltipModel.update(HoverTooltip.make(info, molecule: molecule, measurements: options.measurements), at: lastHoverLocation)
+        var t = HoverTooltip.make(info, molecule: molecule, measurements: options.measurements)
+        // Proteins: name the residue ("Water · HOH 301 · A", "GLU 43 · A" with the atom name).
+        if case .atom(let i) = hovered, let tag = residueTag(of: i), !t.isEmpty {
+            let element = Elements.element(molecule.atoms[i].atomicNumber).name
+            if tag.isWater { t.title = "Water"; t.subtitle = tag.label }
+            else { t.title = tag.label; t.subtitle = tag.atomName.isEmpty ? element : "\(tag.atomName) · \(element)" }
+        }
+        hoverTooltipModel.update(t, at: lastHoverLocation)
     }
 
     /// Built-in selection semantics: click = select atom, shift = add, cmd = toggle,
@@ -133,6 +155,7 @@ public struct PickEvent: Sendable {
             self.lighting.updateFocus(distance: self.camera.distance)
             self.hoverRevision &+= 1
             self.applySlab()
+            self.axisGizmo.update(cameraOrientation: self.cameraNode.simdWorldOrientation)
             if self.options.showAxes || self.options.showScaleBar || self.annotationsShown { self.refreshAnnotations(); self.annotationsShown = self.options.showAxes || self.options.showScaleBar }
         }
         picking = PickingController(renderer: self)
@@ -153,6 +176,7 @@ public struct PickEvent: Sendable {
     /// Replace the molecule and rebuild every layer. Selection indices beyond the new atom count are dropped.
     public func setMolecule(_ m: Molecule, fitCamera: Bool = false) {
         molecule = m
+        if focus != nil { focus = nil }
         protein = nil
         selection = selection.filter { $0 < m.atoms.count }
         if case .atom(let i) = hovered, i >= m.atoms.count { hovered = .none }
@@ -190,12 +214,18 @@ public struct PickEvent: Sendable {
     }
 
     /// Display colors per atom for the current options.
-    public var currentColors: [RGBA] { RenderMetrics.atomColors(for: molecule, options: options) }
+    public var currentColors: [RGBA] {
+        var c = RenderMetrics.atomColors(for: molecule, options: options)
+        if options.style == .cartoon, let p = protein, p.atomCount == molecule.atoms.count {
+            CartoonLayerBuilder.recolorAtoms(&c, protein: p, molecule: molecule, records: proteinRecords, options: options)
+        }
+        return c
+    }
 
     /// Bounding sphere of visible atoms (center, radius incl. display radii); radius >= 1.
     public func boundingSphere() -> (center: Vec3, radius: Double) {
         let atoms = molecule.atoms.indices.filter { RenderMetrics.isAtomVisible($0, in: molecule, options: options) }.map { molecule.atoms[$0] }
-        var pts = atoms.map(\.position)
+        var pts = atoms.map(\.position) + overlayPositions
         if let cell = options.unitCell, options.showUnitCell { pts += cell.corners }
         // Visible isosurfaces (orbital lobes extend well past the atoms): their bounding-box corners.
         var surf: [Vec3] = []
@@ -209,6 +239,7 @@ public struct PickEvent: Sendable {
         let c = (lo + hi) / 2
         var r = 0.0
         for a in atoms { r = max(r, simd_distance(a.position, c) + RenderMetrics.atomRadius(atomicNumber: a.atomicNumber, options: options)) }
+        for p in overlayPositions { r = max(r, simd_distance(p, c) + 1.0) }
         if let cell = options.unitCell, options.showUnitCell { for p in cell.corners { r = max(r, simd_distance(p, c)) } }
         // Box corners overestimate a lobe's extent; use 85 % of the corner distance.
         for p in surf { r = max(r, 0.85 * simd_distance(p, c)) }
@@ -269,6 +300,8 @@ public struct PickEvent: Sendable {
         rebuildCartoon()
         rebuildCell()
         rebuildOverlays()
+        overlayMaterials.preset = options.material
+        if !overlayLayers.isEmpty || !overlayRoot.childNodes.isEmpty { rebuildOverlayLayers() }
         if surfaceLayer.parent == nil { root.addChildNode(surfaceLayer) }
         if vectorLayer.parent == nil { vectorLayer.name = NodeName.vectors; root.addChildNode(vectorLayer) }
         vibration?.layersRebuilt()
@@ -276,6 +309,7 @@ public struct PickEvent: Sendable {
 
     func rebuildOverlays() {
         rebuildHighlight()
+        if focus != nil || !focusLayer.childNodes.isEmpty { rebuildFocusLayer() }
         replace(&labelLayer, with: LabelLayerBuilder.build(molecule: molecule, options: options))
         replace(&measurementLayer, with: MeasurementLayerBuilder.build(molecule: molecule, options: options))
         if options.showHydrogenBonds || hbondLayer.childNodes.count > 0 {
@@ -352,7 +386,17 @@ public struct PickEvent: Sendable {
             return
         }
         let p = proteinStructure()
-        let mask = CartoonLayerBuilder.mask(p, atomCount: molecule.atoms.count, hideWater: options.cartoonHidesWater)
+        var mask = CartoonLayerBuilder.mask(p, atomCount: molecule.atoms.count, hideWater: options.cartoonHidesWater,
+                                            atomicNumbers: molecule.atoms.map(\.atomicNumber))
+        // Focus: the residue and its neighbours drawn as atoms (heavy atoms; H too when hydrogens are shown, not for water).
+        if let f = focus, mask.state.count == molecule.atoms.count {
+            var st = mask.state
+            for i in f.shown where i < st.count {
+                let isH = molecule.atoms[i].atomicNumber == 1
+                if !isH || (options.showHydrogens && !p.waterAtoms[i]) { st[i] = 0 }
+            }
+            mask = AtomVisibilityMask(state: st)
+        }
         if options.atomMask.state != mask.state { options.atomMask = mask }
     }
 
@@ -384,6 +428,9 @@ public struct PickEvent: Sendable {
         if vibration?.isGPUActive == true, new.name == NodeName.atoms || new.name == NodeName.bonds { new.isHidden = true }
         layer.removeFromParentNode()
         layer = new
+        if primaryOpacity < 1, new.name == NodeName.atoms || new.name == NodeName.bonds || new.name == NodeName.cartoon {
+            new.opacity = CGFloat(max(0.02, primaryOpacity))
+        }
         root.addChildNode(new)
     }
 

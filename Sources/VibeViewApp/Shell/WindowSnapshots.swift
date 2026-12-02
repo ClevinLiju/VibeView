@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import SceneKit
 import MolCore
@@ -6,6 +7,8 @@ import MolRender
 
 /// Developer aid for headless UI review: with `VIBEVIEW_SNAPSHOT_DIR` set, every window is written to
 /// `<dir>/window-<n>.png` a few seconds after launch (SceneKit views are composited via `snapshot()`).
+@MainActor private var settingsDemoWindow: NSWindow?
+
 @MainActor
 enum WindowSnapshots {
     static func scheduleIfRequested() {
@@ -33,6 +36,41 @@ enum WindowSnapshots {
                     if let o = ed.atomsOfElement(8).first { ed.setAtomColor([o], SIMD3(0.20, 0.45, 0.95)) }
                     ed.renderOptions.backgroundColor = RGBA(0.93, 0.94, 0.97)
                     if let c = carbons.min() { ed.selection = [c] }
+                }
+            }
+            if AppEnv.isSet("SETTINGS_DEMO") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
+                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 540), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                    w.title = "Settings"
+                    w.contentView = NSHostingView(rootView: PreferencesView())
+                    w.makeKeyAndOrderFront(nil)
+                    settingsDemoWindow = w
+                }
+            }
+            if AppEnv.isSet("SKETCH_DEMO") {
+                // The 2D editor: benzene, a grown side chain ending in a C=O, and an NH3+ group.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
+                    guard let ed = EditorRegistry.live.last else { return }
+                    ed.showDrawing = true
+                    let m = ed.drawingModel
+                    m.mode = .edit
+                    let k = m.sketch
+                    k.tool = .ring(6, aromatic: true); k.click(at: Vec2(-1.5, 0))
+                    k.tool = .draw
+                    let east = k.points.indices.max { k.points[$0].x < k.points[$1].x }!
+                    k.click(at: k.points[east])                  // grow
+                    k.click(at: k.points.last!)                  // grow again
+                    let tip = k.points.count - 1
+                    k.click(at: k.points[tip])                   // third chain atom
+                    k.tool = .element(8); k.click(at: k.points.last!)   // → O
+                    // C=O: click the last bond with the double-bond tool
+                    k.tool = .bond(.double)
+                    let b = k.molecule.bonds.last!
+                    k.click(at: (k.points[b.a] + k.points[b.b]) / 2)
+                    k.tool = .element(7); k.click(at: k.points[tip])     // middle carbon → N
+                    k.tool = .charge(1); k.click(at: k.points[tip])
+                    k.tool = .draw
+                    FileHandle.standardError.write(Data("sketch SMILES: \(k.smiles ?? "nil")\n".utf8))
                 }
             }
             if AppEnv.isSet("MODIFY_DEMO") {

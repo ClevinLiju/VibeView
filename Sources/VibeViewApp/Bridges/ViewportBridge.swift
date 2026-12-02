@@ -71,6 +71,11 @@ final class ViewportSync {
             .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.editor?.refreshOrbitalSurface() }
             .store(in: &bag)
+        // Overlaid layers and the structure's own opacity.
+        editor.$layers.map { $0.map(\.overlay) }.removeDuplicates()
+            .sink { [weak self] o in self?.renderer.overlayLayers = o }.store(in: &bag)
+        Publishers.CombineLatest(editor.$referenceOpacity, editor.$layers.map(\.isEmpty))
+            .sink { [weak self] a, empty in self?.renderer.primaryOpacity = empty ? 1 : a }.store(in: &bag)
         // PDB documents: residue names, chains and HELIX/SHEET records for the cartoon style.
         editor.$fileURL.removeDuplicates().sink { [weak self] url in self?.loadProteinRecords(url) }.store(in: &bag)
     }
@@ -97,7 +102,9 @@ final class ViewportSync {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {
             let fit = !didFit || shownMolecule.atoms.isEmpty
+            if !browsing { ed.applyAutoStyle() }
             renderer.setMolecule(m, fitCamera: false)
+            ed.focusLabel = nil
             PerfProbe.structureShown(renderer, atoms: m.atoms.count)
             let sphere = renderer.boundingSphere()
             // Leave room to sketch around small structures; refit once the structure outgrows the view.
@@ -157,9 +164,51 @@ final class ViewportSync {
         if ed.tool == .select || ed.tool == .rotate || ed.tool == .move {
             if case .bond(let a, let b) = target { ed.selectedBond = ed.displayedMolecule.bond(between: a, and: b) }
             else if case .empty = target { ed.selectedBond = nil }
+            // Proteins (cartoon): a click focuses the residue under the pointer; a click on empty space clears it.
+            let clickToFocus = UserDefaults.standard.object(forKey: ViewKeys.clickToFocus) as? Bool ?? true
+            if clickToFocus, ed.renderOptions.style == .cartoon, ev.clickCount == 1, ev.modifiers.intersection([.shift, .command, .option]).isEmpty {
+                switch target {
+                case .atom(let i): focus(atom: i)
+                case .empty:
+                    // A click on the ribbon between atoms: the residue whose CA is nearest on screen.
+                    if let ca = ribbonResidue(at: ev.location) { focus(atom: ca) } else { clearFocus() }
+                default: break
+                }
+            }
             return   // the renderer's auto-select handles atom selection
         }
         ViewportInteraction(editor: ed).handle(target, modifiers: ev.modifiers)
+    }
+
+    /// Focus the residue containing atom `i` (see `MoleculeRenderer.focus(onAtom:)`).
+    func focus(atom i: Int) {
+        guard let f = renderer.focus(onAtom: i) else { return }
+        // Highlight the focused residue (heavy atoms) with the selection ring.
+        editor?.selection = Set(f.center.filter { renderer.molecule.atoms[$0].atomicNumber != 1 })
+        editor?.focusLabel = (f.tag.isWater ? "Water · " : "") + f.tag.label
+            + (f.contacts.isEmpty ? "" : " · \(f.contacts.count) contact\(f.contacts.count == 1 ? "" : "s")")
+    }
+
+    /// CA atom of the cartoon residue drawn under a view point (within ~22 pt of its CA, front-most first).
+    func ribbonResidue(at p: CGPoint) -> Int? {
+        guard let prot = renderer.protein, prot.atomCount == renderer.molecule.atoms.count else { return nil }
+        let atoms = renderer.molecule.atoms
+        var best: (Int, CGFloat, CGFloat)?   // atom, screen distance, depth
+        for r in prot.residues where r.ca >= 0 {
+            let q = atoms[r.ca].position
+            let v = renderer.view.projectPoint(SCNVector3(q.x, q.y, q.z))
+            guard v.z > 0, v.z < 1 else { continue }
+            let d = hypot(v.x - p.x, v.y - p.y)
+            guard d < 22 else { continue }
+            // prefer the nearest to the camera among close hits, then the closest on screen
+            if best == nil || v.z < best!.2 - 0.002 || (abs(v.z - best!.2) <= 0.002 && d < best!.1) { best = (r.ca, d, v.z) }
+        }
+        return best?.0
+    }
+
+    func clearFocus() {
+        renderer.clearFocus()
+        editor?.focusLabel = nil
     }
 
     /// The point under the cursor at the depth of the molecule's center (or the camera target).
@@ -188,12 +237,26 @@ struct MoleculeViewport: View {
             HoverTooltipOverlay(renderer: editor.viewport.renderer)
         }
             .overlay(alignment: .topTrailing) {
-                if editor.modify != nil { ModifyPanel(editor: editor) }
-                else if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
-                else if editor.tool == .bond { LinkPanel(editor: editor) }
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Group {
+                            if editor.modify != nil { ModifyPanel(editor: editor) }
+                            else if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
+                            else if editor.tool == .bond { LinkPanel(editor: editor) }
+                        }
+                        if !editor.molecule.atoms.isEmpty {
+                            VStack(alignment: .trailing, spacing: 8) {
+                                ViewportPill(editor: editor)
+                                ViewportRail(editor: editor)
+                            }
+                            .padding(10)
+                        }
+                    }
+                }
             }
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 8) {
+                    EditPill(editor: editor)
                     if let r = editor.result { CalculationInfoCard(result: r, companions: editor.companionSummary) }
                     if let f = editor.frameIndex, let n = editor.result?.steps.count, n > 1 {
                         Label("Frame \(f + 1) of \(n)", systemImage: "film.stack")
@@ -204,8 +267,27 @@ struct MoleculeViewport: View {
                 }
                 .padding(10)
             }
+            .overlay(alignment: .bottomTrailing) {
+                VStack(alignment: .trailing, spacing: 0) {
+                    if editor.showLayers { LayersPanel(editor: editor) }
+                    if !editor.molecule.atoms.isEmpty { AxisGizmoView(model: editor.viewport.renderer.axisGizmo).padding(10) }
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let f = editor.focusLabel {
+                    HStack(spacing: 6) {
+                        Image(systemName: "scope").font(.caption)
+                        Text(f).font(.callout.monospacedDigit())
+                        Button { editor.viewport.clearFocus(); editor.fitView() } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                            .buttonStyle(.plain).help("Leave focus (or click empty space)")
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .panelCard(radius: 14)
+                    .padding(12)
+                }
+            }
             .overlay {
-                if editor.molecule.atoms.isEmpty && editor.result == nil { EmptyCanvasHint(editor: editor) }
+                if editor.molecule.atoms.isEmpty && editor.result == nil && editor.layers.isEmpty { EmptyCanvasHint(editor: editor) }
             }
     }
 }

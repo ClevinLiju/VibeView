@@ -22,10 +22,43 @@ public enum CartoonLayerBuilder {
     public static let helixColor = RGBA(0.88, 0.27, 0.48)
     public static let strandColor = RGBA(0.95, 0.76, 0.19)
     public static let loopColor = RGBA(0.78, 0.80, 0.82)
+    /// Chain palette: deep teal-green, burnt orange, violet, raspberry, olive green, mustard, steel blue, brown…
     public static let chainColors: [RGBA] = [
-        RGBA(0.31, 0.56, 0.85), RGBA(0.36, 0.75, 0.45), RGBA(0.89, 0.54, 0.23), RGBA(0.69, 0.44, 0.82), RGBA(0.25, 0.72, 0.69),
-        RGBA(0.85, 0.35, 0.35), RGBA(0.79, 0.70, 0.24), RGBA(0.48, 0.56, 0.88), RGBA(0.88, 0.48, 0.72), RGBA(0.54, 0.72, 0.31),
+        RGBA(0.24, 0.62, 0.50), RGBA(0.87, 0.42, 0.13), RGBA(0.47, 0.44, 0.72), RGBA(0.86, 0.22, 0.52), RGBA(0.42, 0.65, 0.17),
+        RGBA(0.89, 0.67, 0.10), RGBA(0.27, 0.51, 0.80), RGBA(0.62, 0.45, 0.20), RGBA(0.20, 0.64, 0.72), RGBA(0.80, 0.33, 0.30),
     ]
+    /// Water oxygens shown with the cartoon.
+    public static let waterColor = RGBA(0.30, 0.52, 0.80)
+
+    /// The colouring actually used: `.auto` is by chain for two or more chains.
+    public static func effectiveColoring(_ p: ProteinStructure, options: RenderOptions) -> CartoonColoring {
+        guard options.cartoonColoring == .auto else { return options.cartoonColoring }
+        return p.chains.count >= 2 ? .chain : .secondaryStructure
+    }
+
+    /// Per-atom colours with the cartoon: water oxygens blue; with chain colouring, ligand carbons take their
+    /// chain's colour (heteroatoms keep element colours). Atoms with a user colour are left alone.
+    public static func recolorAtoms(_ colors: inout [RGBA], protein p: ProteinStructure, molecule m: Molecule,
+                                    records: PDBProteinRecords?, options: RenderOptions) {
+        guard p.atomCount == m.atoms.count, colors.count == m.atoms.count, case .element = options.colorScheme else { return }
+        for i in 0..<m.atoms.count where p.waterAtoms[i] && m.atoms[i].customColor == nil { colors[i] = waterColor }
+        guard effectiveColoring(p, options: options) == .chain else { return }
+        let chains = p.chains
+        let idx = Dictionary(uniqueKeysWithValues: chains.enumerated().map { ($0.element, $0.offset) })
+        let rec = records?.models.first.flatMap { $0.count == m.atoms.count ? $0 : nil }
+        // Side-chain carbons (shown when a residue is focused) take their residue's chain colour.
+        for r in p.residues { if let k = idx[r.chain] { for a in r.atoms where a < m.atoms.count && m.atoms[a].atomicNumber == 6 && m.atoms[a].customColor == nil { colors[a] = chainColors[k % chainColors.count] } } }
+        // Fallback when records don't line up: the chain of the nearest residue (by CA).
+        let cas = p.residues.compactMap { r -> (Vec3, String)? in r.ca >= 0 ? (m.atoms[r.ca].position, r.chain) : nil }
+        for i in 0..<m.atoms.count where m.atoms[i].atomicNumber == 6 && !p.polymerAtoms[i] && !p.waterAtoms[i] && m.atoms[i].customColor == nil {
+            var chain = rec?[i].chainID
+            if chain == nil || idx[chain!] == nil {
+                let pos = m.atoms[i].position
+                chain = cas.min { simd_distance_squared($0.0, pos) < simd_distance_squared($1.0, pos) }?.1
+            }
+            if let c = chain, let k = idx[c] { colors[i] = chainColors[k % chainColors.count] }
+        }
+    }
 
     /// Size of the last build (checks and the status bar).
     public struct Stats: Sendable, Equatable {
@@ -44,7 +77,8 @@ public enum CartoonLayerBuilder {
 
     /// Mask for `RenderOptions.atomMask`: polymer atoms hidden (CA of each drawn residue = pickable stand-in),
     /// backbone atoms of lone residues stay visible, water hidden when `hideWater`.
-    public static func mask(_ p: ProteinStructure, atomCount n: Int, hideWater: Bool) -> AtomVisibilityMask {
+    public static func mask(_ p: ProteinStructure, atomCount n: Int, hideWater: Bool, atomicNumbers: [Int] = []) -> AtomVisibilityMask {
+        func m(_ i: Int) -> Int { i < atomicNumbers.count ? atomicNumbers[i] : 1 }
         var st = [UInt8](repeating: 0, count: n)
         guard p.atomCount == n else { return AtomVisibilityMask(state: st) }
         for i in 0..<n where p.polymerAtoms[i] { st[i] = 1 }
@@ -52,7 +86,8 @@ public enum CartoonLayerBuilder {
         for (k, r) in p.residues.enumerated() {
             if drawn[k] { if r.ca >= 0 { st[r.ca] = 2 } } else { for a in [r.n, r.ca, r.c, r.o] where a >= 0 { st[a] = 0 } }
         }
-        if hideWater { for i in 0..<n where p.waterAtoms[i] { st[i] = 1 } }
+        // Water: hidden, or just the oxygen as a small sphere (hydrogens hidden).
+        for i in 0..<n where p.waterAtoms[i] && (hideWater || m(i) == 1) { st[i] = 1 }
         return AtomVisibilityMask(state: st)
     }
 
@@ -94,8 +129,8 @@ public enum CartoonLayerBuilder {
     }
 
     public static func residueColors(_ p: ProteinStructure, options: RenderOptions) -> [RGBA] {
-        switch options.cartoonColoring {
-        case .chain:
+        switch effectiveColoring(p, options: options) {
+        case .chain, .auto:
             let chains = p.chains
             let idx = Dictionary(uniqueKeysWithValues: chains.enumerated().map { ($0.element, $0.offset) })
             return p.residues.map { chainColors[(idx[$0.chain] ?? 0) % chainColors.count] }

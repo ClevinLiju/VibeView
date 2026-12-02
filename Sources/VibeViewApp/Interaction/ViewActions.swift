@@ -3,15 +3,37 @@ import AppKit
 import UniformTypeIdentifiers
 import MolCore
 import MolRender
+import MolAnalysis
 
 /// View-related actions shared by the menu bar, toolbar and command palette.
 extension EditorModel {
     var renderer: MoleculeRenderer { viewport.renderer }
 
     func setStyle(_ s: RenderStyle) {
+        styleIsAuto = false
         renderOptions.style = s
-        UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style)
+        // Cartoon only suits proteins, so it isn't remembered as the default for new windows.
+        if s != .cartoon { UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style) }
     }
+    /// Style: Auto: cartoon for proteins, the default style for everything else.
+    func setAutoStyle() {
+        styleIsAuto = true
+        applyAutoStyle()
+    }
+
+    /// The style Auto picks for the current structure.
+    var autoStyle: RenderStyle {
+        if molecule.atoms.count >= 60, ProteinAnalysis.looksLikeProtein(molecule) { return .cartoon }
+        let d = EditorModel.defaultRenderOptions().style
+        return d == .cartoon ? .ballAndStick : d
+    }
+
+    func applyAutoStyle() {
+        guard styleIsAuto else { return }
+        let want = autoStyle
+        if renderOptions.style != want { renderOptions.style = want }
+    }
+
     func setLabels(_ l: LabelMode) { renderOptions.labelMode = l }
     func setMaterial(_ m: MaterialPreset) {
         renderOptions.material = m
