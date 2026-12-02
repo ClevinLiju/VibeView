@@ -177,8 +177,10 @@ extension EditorModel {
     // MARK: View
 
     func setStyle(_ s: RenderStyle) {
+        styleIsAuto = false
         renderOptions.style = s
-        UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style)
+        // Cartoon only suits proteins, so it isn't remembered as the default for new windows.
+        if s != .cartoon { UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style) }
     }
     func setLabels(_ l: LabelMode) { renderOptions.labelMode = l }
     func setMaterial(_ m: MaterialPreset) {

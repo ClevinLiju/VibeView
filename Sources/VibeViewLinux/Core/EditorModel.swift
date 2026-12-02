@@ -142,6 +142,8 @@ public final class EditorModel {
     var focusLabel: String? = nil { didSet { if focusLabel != oldValue { emit(.focus) } } }
     /// Indices into the detected point group's elements drawn in the 3-D view (inspector ▸ Symmetry, 0.5.2).
     var symmetrySelection: Set<Int> = [] { didSet { if symmetrySelection != oldValue { emit(.symmetryElements) } } }
+    /// Style follows the structure (cartoon for proteins, the default style otherwise) until the user picks one (0.5.2).
+    var styleIsAuto = true
     /// An opened calculation output shows its Summary first (Windows 0.5.1).
     var resultsTab: ResultsTab = .summary { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
 

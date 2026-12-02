@@ -97,6 +97,7 @@ final class ViewportSync {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {
             let fit = !didFit || shownMolecule.atoms.isEmpty
+            if !browsing { applyAutoStyle(m) }
             renderer.setMolecule(m, fitCamera: false)
             ed.focusLabel = nil
             let sphere = renderer.boundingSphere()
@@ -173,6 +174,18 @@ final class ViewportSync {
             return
         }
         ViewportInteraction(editor: ed).handle(target, modifiers: ev.modifiers)
+    }
+
+    /// Style Auto (0.5.2): cartoon for proteins, the default style for everything else, until the user picks a style.
+    private func applyAutoStyle(_ m: Molecule) {
+        guard let ed = editor, ed.styleIsAuto, !m.atoms.isEmpty else { return }
+        let want: RenderStyle
+        if m.atoms.count >= 60, ProteinAnalysis.looksLikeProtein(m) { want = .cartoon }
+        else {
+            let d = (UserDefaults.standard.string(forKey: ViewKeys.style)).flatMap(RenderStyle.init(rawValue:)) ?? .ballAndStick
+            want = d == .cartoon ? .ballAndStick : d
+        }
+        if ed.renderOptions.style != want { ed.renderOptions.style = want }
     }
 
     static let clickToFocusKey = "vibeview.view.clickToFocus"
