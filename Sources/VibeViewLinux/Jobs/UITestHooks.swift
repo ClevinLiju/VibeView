@@ -17,6 +17,7 @@ import MolRender
 ///   VIBEVIEW_UITEST=modify:dihedral start Modify Bond / Angle / Dihedral on the first bonded chain (preview:<value> moves it)
 ///   VIBEVIEW_UITEST=bg:#203040      viewer background; scale:nm shows the scale bar in that unit
 ///   VIBEVIEW_UITEST=shot:/tmp/a.png save the window as PNG
+///   VIBEVIEW_UITEST=tab:summary,wfn:lowdin,wfn:colour   Summary ▸ Wavefunction: charge scheme / labels / colours / copy
 /// Steps run 1.5 s apart. Inactive unless the variable is set.
 @MainActor
 enum UITestHooks {
@@ -126,6 +127,8 @@ enum UITestHooks {
                 lastPopover = raw(win)
                 testRetained.append(d)
             }
+        case "split": if let v = Int32(arg) { gtk_paned_set_position(cast(w.bottomPaned), v) }   // viewport / results divider
+        case "wfn": WavefunctionSection.current?.testAction(arg)   // wfn:mulliken|lowdin|becke|labels|colour|copy
         case "status": ed.statusMessage = arg
         case "identify": ed.identifyStructure(force: true)
         case "byname": ed.openByName(arg)

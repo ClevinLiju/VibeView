@@ -112,7 +112,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
             case .vibrations: v = VibrationsView(editor: editor, result: r)
             case .orbitals: v = OrbitalsView(editor: editor, result: r)
             case .uvvis: v = UVVisView(result: r)
-            case .zmatrix, .summary: v = SummaryView(result: r)
+            case .zmatrix, .summary: v = SummaryView(result: r, editor: editor)
             }
         } else { v = nil }
         view = v
@@ -125,8 +125,9 @@ enum ResultsTab: String, CaseIterable, Identifiable {
 /// Always-present overview of a result.
 @MainActor final class SummaryView: ResultsTabContent {
     let root: Ptr
+    private var wavefunction: WavefunctionSection?
 
-    init(result: CalculationResult) {
+    init(result: CalculationResult, editor: EditorModel? = nil) {
         let g = Gtk.grid(rowSpacing: 6, columnSpacing: 14)
         W(g).margin(12)
         var row: Int32 = 0
@@ -161,10 +162,16 @@ enum ResultsTab: String, CaseIterable, Identifiable {
         add("Normal modes", "\(result.normalModes.count)")
         add("Orbitals", "\(result.orbitals.count)")
         add("Excited states", "\(result.excitedStates.count)")
-        root = Gtk.scrolled(g)
+        let col = Gtk.vbox(0, [g])
+        if let editor {
+            let w = WavefunctionSection(editor: editor, result: result)
+            wavefunction = w
+            Gtk.append(col, w.root)
+        }
+        root = Gtk.scrolled(col)
     }
 
-    func teardown() {}
+    func teardown() { wavefunction?.teardown() }
 }
 
 // MARK: - Calculation setup rows
