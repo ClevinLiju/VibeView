@@ -80,6 +80,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public var errorTermination = false
     /// Calculation setup (method, basis, solvation, resources); see OrcaRunInfo.swift.
     public var info: CalculationInfo?
+    /// NMR shieldings / couplings (see NMROutputParsing.swift).
+    public var nmr: NMRData?
 
     public static let debyePerAU = 2.541746
 
@@ -147,6 +149,10 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             else if let ga = gap(a), let gb = gap(b) { x.homoLumoGapEV = min(ga, gb) }
         }
         r.extras = x
+        if var n = nmr {
+            if n.levelOfTheory == nil { n.levelOfTheory = info?.levelOfTheory }
+            r.nmr = n
+        }
         r.dropRepeatedSteps()
         return r
     }
@@ -547,6 +553,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             throw MolIOError.parse(format: "orca", line: nil, message: "no recognizable ORCA content")
         }
         out.info = runInfo(text: text, inputLines: out.inputLines, keywordLines: out.keywordLines)
+        out.nmr = NMROutputParser.orca(text)
         return out
     }
 }

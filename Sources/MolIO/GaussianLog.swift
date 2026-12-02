@@ -237,6 +237,10 @@ public struct GaussianLog: Sendable, Codable, Equatable {
             x.info = runInfo(text: text)
             log.result.extras = x
         }
+        if var n = NMROutputParser.gaussian(text) {
+            n.levelOfTheory = log.result.extras?.info?.levelOfTheory
+            log.result.nmr = n
+        }
         return log
     }
 
