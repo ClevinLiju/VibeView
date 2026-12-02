@@ -310,6 +310,7 @@ final class JobQueue {
         jobs[i].status = status
         jobs[i].endDate = Date()
         if let message { jobs[i].message = message }
+        notify(jobs[i])
     }
 
     static func safeName(_ s: String) -> String {
@@ -502,7 +503,25 @@ final class JobQueue {
         jobs[i].isPostProcessing = false
         let job = jobs[i]
         if job.autoOpen, case .finished = job.status { open(job.result) }
+        notify(job)
         complete(job)
+    }
+
+    /// Records the job's outcome in the notification centre, with "Open Result" for jobs that produced output.
+    private func notify(_ job: JobRun) {
+        let id = job.id
+        let open: (label: String, run: () -> Void) = ("Open Result", { [weak self] in self?.openResult(id) })
+        switch job.status {
+        case .finished(let normal):
+            if normal { AppNotifications.shared.record("\(job.name) finished", kind: .ok, action: open) }
+            else {
+                let why = job.failureReason.map { ": \($0)" } ?? ""
+                AppNotifications.shared.record("\(job.name) ended abnormally\(why)", kind: .warn, action: open)
+            }
+        case .failed(let m): AppNotifications.shared.record("\(job.name) failed: \(m)", kind: .error)
+        case .cancelled: AppNotifications.shared.record("\(job.name) cancelled", kind: .info)
+        default: break
+        }
     }
 
     // MARK: ORCA orbitals → Molden

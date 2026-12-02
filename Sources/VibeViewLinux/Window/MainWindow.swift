@@ -29,6 +29,7 @@ final class MainWindow: EditorWindowActions {
     private var elementButton: Ptr!
     private var centerColumn: Ptr!
     private var bottomPaned: Ptr!
+    private(set) var notificationButton: NotificationButton!
     private var consoleHolder: Ptr!
     private var refreshPending = false
 
@@ -100,6 +101,8 @@ final class MainWindow: EditorWindowActions {
         let menuButton = Gtk.menuButton(nil, icon: "open-menu-symbolic", menu: AppMenus.shared.menubar.menu)
         W(menuButton).tooltip("Menu")
         gtk_header_bar_pack_end(cast(header), cast(menuButton))
+        notificationButton = NotificationButton()
+        gtk_header_bar_pack_end(cast(header), cast(notificationButton.root))
         let inspectorBtn = Gtk.button("", icon: "sidebar-show-right-symbolic") { [weak self] in self?.editor.showInspector.toggle() }
         W(inspectorBtn).tooltip("Show or hide the inspector (Ctrl+Alt+I)")
         gtk_header_bar_pack_end(cast(header), cast(inspectorBtn))

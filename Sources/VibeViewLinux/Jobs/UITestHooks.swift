@@ -123,6 +123,8 @@ enum UITestHooks {
                 lastPopover = raw(win)
                 testRetained.append(d)
             }
+        case "status": ed.statusMessage = arg
+        case "bell": w.notificationButton.toggle()
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))

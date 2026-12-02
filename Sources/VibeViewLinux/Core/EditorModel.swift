@@ -67,7 +67,20 @@ public final class EditorModel {
     var orbitalLook: OrbitalLook = .load() { didSet { if orbitalLook != oldValue { orbitalLook.save(); emit(.orbital) } } }
     var showDisplacementArrows: Bool = false { didSet { if showDisplacementArrows != oldValue { emit(.vibration) } } }
     var isPlayingFrames: Bool = false { didSet { if isPlayingFrames != oldValue { emit(.frame) } } }
-    var statusMessage: String = "" { didSet { if statusMessage != oldValue { emit(.status) } } }
+    var statusMessage: String = "" {
+        didSet {
+            guard statusMessage != oldValue else { return }
+            emit(.status)
+            AppNotifications.shared.record(statusMessage, kind: Self.notificationKind(statusMessage))
+        }
+    }
+    /// Rough kind of a status message for the notification centre.
+    static func notificationKind(_ m: String) -> AppNotifications.Kind {
+        let l = m.lowercased()
+        if ["failed", "could not", "couldn't", "cannot", "can't", "error", "invalid", "not found"].contains(where: l.contains) { return .error }
+        if ["must be", "leave ", "no ", "nothing"].contains(where: l.hasPrefix) || l.contains("must be") { return .warn }
+        return .info
+    }
     var fileURL: URL? = nil { didSet { if fileURL != oldValue { emit(.fileURL) } } }
     var renderOptions: RenderOptions = EditorModel.defaultRenderOptions() { didSet { if renderOptions != oldValue { emit(.renderOptions) } } }
     var wavefunction: Wavefunction? = nil { didSet { emit(.wavefunction) } }

@@ -438,6 +438,14 @@ extension AppTheme {
         .element-button { font-weight: bold; min-width: 34px; }
         .vv-tile { padding: 0; min-height: 30px; border-radius: 7px; font-weight: 600; border: 1px solid alpha(currentColor, 0.18); }
         .vv-tile.selected { border: 2px solid @accent_color; }
+        .vv-notif-badge { background: #3584e4; color: #ffffff; border-radius: 8px; font-size: 9px;
+            font-weight: 700; min-width: 14px; min-height: 14px; padding: 0 3px; margin: 2px; }
+        .vv-notif-badge.error { background: #e01b24; color: #ffffff; }
+        .vv-notif-row { padding: 6px 4px; border-radius: 6px; }
+        .vv-notif-row.unread { background: alpha(#3584e4, 0.10); }
+        .vv-notif-row.ok .vv-notif-icon { color: #2ec27e; }
+        .vv-notif-row.warn .vv-notif-icon { color: #e5a50a; }
+        .vv-notif-row.error .vv-notif-icon { color: #e01b24; }
         .vv-ptable-cell { padding: 0; min-width: 32px; min-height: 32px; border-radius: 4px; border: 2px solid transparent; }
         .vv-ptable-cell.selected { border-color: @accent_color; }
         .vv-ptable-cell label.z { font-size: 7px; }
