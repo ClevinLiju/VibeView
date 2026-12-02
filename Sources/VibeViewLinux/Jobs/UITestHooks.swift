@@ -65,6 +65,10 @@ enum UITestHooks {
         case "queue": JobQueueWindow.shared.present()
         case "prefs": PreferencesWindow.present(parent: w.window, pageName: arg)
         case "about": AboutDialog.present(parent: w.window)
+        case "undotest":   // undotest:edit deletes the last atom; undotest:undo activates win.undo like Ctrl+Z
+            if arg == "edit" { ed.replaceMolecule({ var m = ed.molecule; m.atoms.removeLast(); m.bonds.removeAll { $0.a >= m.atoms.count || $0.b >= m.atoms.count }; return m }(), actionName: "Test Edit") }
+            else { g_action_group_activate_action(cast(w.window), "undo", nil) }
+            FileHandle.standardError.write(Data("UITEST undotest:\(arg) atoms=\(ed.molecule.atoms.count) canUndo=\(ed.canUndo) style=\(ed.renderOptions.style.rawValue) auto=\(ed.styleIsAuto)\n".utf8))
         case "iface": UserDefaults.standard.set(arg, forKey: InterfaceStyle.key); InterfaceStyle.apply()   // iface:graphite | iface:classic
         case "agents": UserDefaults.standard.set(arg != "off", forKey: AgentSettings.enabledKey); AgentServer.shared.sync()   // agents:on|off
         case "run-xtb":

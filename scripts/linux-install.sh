@@ -8,8 +8,9 @@
 # --from     a tree made by scripts/linux-build.sh (default: dist/VibeView-<version>-linux-<arch>, built if missing)
 # --rebuild  run scripts/linux-build.sh first even when a staged tree exists
 #
-# Layout: $PREFIX/lib/vibeview/{VibeView, VibeView_VibeViewLinux.resources, bundled libs}, $PREFIX/bin/vibeview
-# (symlink), the .desktop entry, shared-mime-info XML and hicolor icons under $PREFIX/share.
+# Layout: $PREFIX/lib/vibeview/{VibeView, vibeview-mcp, VibeView_VibeViewLinux.resources, bundled libs},
+# $PREFIX/bin/vibeview and $PREFIX/bin/vibeview-mcp (symlinks; vibeview-mcp is the MCP server for AI agents,
+# see Preferences > AI Agents), the .desktop entry, shared-mime-info XML and hicolor icons under $PREFIX/share.
 set -euo pipefail
 
 APP_ID=io.github.clevinliju.VibeView
@@ -101,6 +102,11 @@ rm -f "$LIBDIR/install-manifest.txt"
 chmod 755 "$LIBDIR/VibeView"
 ln -sfn "$LIBDIR/VibeView" "$PREFIX/bin/vibeview"
 installed+=("$PREFIX/bin/vibeview")
+if [ -f "$LIBDIR/vibeview-mcp" ]; then
+    chmod 755 "$LIBDIR/vibeview-mcp"
+    ln -sfn "$LIBDIR/vibeview-mcp" "$PREFIX/bin/vibeview-mcp"
+    installed+=("$PREFIX/bin/vibeview-mcp")
+fi
 
 # Desktop entry with an absolute Exec (works even when $PREFIX/bin is not on PATH).
 desktop="$PREFIX/share/applications/$APP_ID.desktop"
@@ -132,4 +138,7 @@ case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;
     *) echo "note: $PREFIX/bin is not on your PATH; add it, or start VibeView from the applications menu." ;;
 esac
+if [ -x "$PREFIX/bin/vibeview-mcp" ]; then
+    echo "AI agents (MCP): turn on Preferences > AI Agents, then e.g. claude mcp add vibeview -- $PREFIX/bin/vibeview-mcp"
+fi
 echo "Installed. Run 'vibeview', or uninstall with: $0 --uninstall --prefix $PREFIX"
