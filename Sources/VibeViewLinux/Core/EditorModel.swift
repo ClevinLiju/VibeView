@@ -39,7 +39,7 @@ public enum BuildPayload: Equatable, Sendable {
 /// What changed in an editor (views refresh the parts that depend on it).
 enum EditorChange: Hashable {
     case molecule, result, selection, tool, payload, measure, monitors, bondPick, frame, vibration, orbital, status, busy
-    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify
+    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify, identity
 }
 
 /// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
@@ -56,6 +56,9 @@ public final class EditorModel {
     var monitors: [Monitor] = [] { didSet { if monitors != oldValue { emit(.monitors) } } }
     /// Right-click Modify Bond / Angle / Dihedral session (Interaction/ModifyPanel.swift).
     var modify: ModifySession? = nil { didSet { emit(.modify) } }
+    /// Structure → name (Inspector ▸ Name): the last identification and the structure key it belongs to.
+    var identity: (key: String, result: StructureIdentity)? = nil { didSet { emit(.identity) } }
+    var identityPending = false { didSet { if identityPending != oldValue { emit(.identity) } } }
     var bondPick: Int? = nil { didSet { if bondPick != oldValue { emit(.bondPick) } } }
     var bondOrder: BondOrder = .single { didSet { if bondOrder != oldValue { emit(.bondPick) } } }
     var frameIndex: Int? = nil { didSet { if frameIndex != oldValue { emit(.frame) } } }

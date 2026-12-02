@@ -83,6 +83,7 @@ final class InspectorPanel {
     private var updateSelection: (() -> Void)?
     private var display: DisplaySection!
     private var symmetry: SymmetrySection!
+    private var naming: NamingSection!
 
     init(editor: EditorModel, window: MainWindow) {
         self.editor = editor
@@ -91,6 +92,9 @@ final class InspectorPanel {
         let content = Gtk.vbox(10)
         W(content).margin(12)
         Gtk.append(content, selectionHolder)
+        naming = NamingSection(editor: editor, window: window)
+        Gtk.append(content, Gtk.separator())
+        Gtk.append(content, naming.root)
         Gtk.append(content, symmetryHolder)
         display = DisplaySection(editor: editor)
         Gtk.append(content, Gtk.separator())

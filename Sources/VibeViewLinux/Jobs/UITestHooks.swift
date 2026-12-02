@@ -124,6 +124,8 @@ enum UITestHooks {
                 testRetained.append(d)
             }
         case "status": ed.statusMessage = arg
+        case "identify": ed.identifyStructure(force: true)
+        case "byname": ed.openByName(arg)
         case "bell": w.notificationButton.toggle()
         case "wait": break
         case "quit": exit(0)

@@ -229,6 +229,7 @@ final class MainWindow: EditorWindowActions {
         a.add("save-as") { [weak self] in self?.saveAs() }
         a.add("close") { [weak self] in gtk_window_close(cast(self?.window)) }
         a.add("find-by-name") { [weak self] in self?.showNameLookup() }
+        a.add("identify") { [weak self] in self?.editor.identifyStructure(force: true, announce: true) }
         a.add("save-session") { [weak self] in guard let self else { return }; SessionStore.save(self.editor, window: self.window) }
         a.add("export-structure", enabled: has) { [weak self] in self?.exportStructureDialog() }
         a.add("export-image") { [weak self] in self?.exportImageDialog() }

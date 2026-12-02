@@ -130,6 +130,7 @@ import MolRender
                 self.recentMenu = r
                 g_menu_append_submenu(s.menu, "Open Recent", r.model)
                 s.item("Find Molecule by Name…", "win.find-by-name")
+                s.item("Identify Structure (PubChem)", "win.identify")
             }
             f.section { s in
                 s.item("Save", "win.save")
@@ -285,7 +286,7 @@ import MolRender
 
     /// Accelerators: the macOS shortcuts with Ctrl in place of ⌘.
     static let accelerators: [(String, String)] = [
-        ("app.new", "<Control>n"), ("app.open", "<Control>o"), ("win.find-by-name", "<Control><Shift>o"),
+        ("app.new", "<Control>n"), ("app.open", "<Control>o"), ("win.find-by-name", "<Control>l"), ("win.identify", "<Control><Shift>l"),
         ("win.save", "<Control>s"), ("win.save-as", "<Control><Shift>s"),
         ("win.save-session", "<Control><Alt>s"), ("app.open-session", "<Control><Alt>o"),
         ("win.export-image", "<Control><Shift>e"), ("win.close", "<Control>w"), ("app.quit", "<Control>q"),
@@ -349,7 +350,7 @@ extension RenderLook {
         }
         let L = AppMenus.label
         header("Files")
-        line("New window", L("app.new")); line("Open", L("app.open")); line("Find molecule by name", L("win.find-by-name"))
+        line("New window", L("app.new")); line("Open", L("app.open")); line("Find molecule by name", L("win.find-by-name")); line("Identify structure", L("win.identify"))
         line("Save", L("win.save")); line("Save as", L("win.save-as")); line("Save session", L("win.save-session"))
         line("Open session", L("app.open-session")); line("Export image", L("win.export-image"))
         line("Close window", L("win.close")); line("Quit", L("app.quit")); line("Preferences", L("app.preferences"))
