@@ -237,6 +237,10 @@ import MolRender
                 s.item("Optimize with xtb", "win.optimize-xtb")
                 s.item("xtb Settings…", "win.xtb-settings")
             }
+            c.section { s in
+                s.item("Compute Wavefunction (xtb)", "win.wavefunction-xtb")
+                s.item("Compute Wavefunction (ORCA)…", "win.wavefunction-orca")
+            }
             c.section { s in s.item("Show Job Queue", "win.job-queue") }
         }
         m.submenu("_Help") { h in

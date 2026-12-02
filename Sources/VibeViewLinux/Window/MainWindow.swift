@@ -281,6 +281,8 @@ final class MainWindow: EditorWindowActions {
         a.add("new-calculation") { [weak self] in self?.showCalcSetup() }
         a.add("xtb-settings") { [weak self] in self?.showXTBSettings() }
         a.add("job-queue") { [weak self] in self?.showJobQueue() }
+        a.add("wavefunction-xtb", enabled: has) { e.computeWavefunctionXTB() }
+        a.add("wavefunction-orca", enabled: has) { e.computeWavefunctionORCA() }
         a.refresh()
     }
 

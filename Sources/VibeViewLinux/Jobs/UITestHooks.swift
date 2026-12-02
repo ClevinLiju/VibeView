@@ -13,6 +13,8 @@ import MolRender
 ///   VIBEVIEW_UITEST=run-xtb         submit an xtb job through the queue (needs xtb or a stand-in executable)
 ///   VIBEVIEW_UITEST=stream-xtb      run xtb from the settings path with a streaming log (XTBJobRunner)
 ///   VIBEVIEW_UITEST=queue,prefs,about,input,output,log
+///   VIBEVIEW_UITEST=wfn-xtb         Compute Wavefunction (xtb); wfn-orca[:go] the ORCA dialog (go = submit it)
+///   VIBEVIEW_UITEST=wfn-why         the "Orbital surfaces unavailable" dialog
 ///   VIBEVIEW_UITEST=color           colour the carbons orange and one oxygen blue
 ///   VIBEVIEW_UITEST=modify:dihedral start Modify Bond / Angle / Dihedral on the first bonded chain (preview:<value> moves it)
 ///   VIBEVIEW_UITEST=bg:#203040      viewer background; scale:nm shows the scale bar in that unit
@@ -130,6 +132,9 @@ enum UITestHooks {
         case "identify": ed.identifyStructure(force: true)
         case "byname": ed.openByName(arg)
         case "bell": w.notificationButton.toggle()
+        case "wfn-xtb": ed.computeWavefunctionXTB()
+        case "wfn-orca": OrcaWavefunctionSheet.autoSubmit = arg == "go"; ed.computeWavefunctionORCA()
+        case "wfn-why": OrbitalDiagnostics.presentIfNeeded(ed, window: w.window)
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))

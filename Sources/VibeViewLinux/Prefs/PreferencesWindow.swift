@@ -10,6 +10,15 @@ import MolBuild
 enum PreferencesWindow {
     private static var window: Ptr?
 
+    /// Index of the Programs page (for "set its path in Preferences ▸ Programs" links).
+    static let programsPage: Int32 = 2
+    private static var notebook: Ptr?
+
+    static func present(parent: Ptr?, page: Int32?) {
+        present(parent: parent)
+        if let page, let nb = notebook { gtk_notebook_set_current_page(cast(nb), page) }
+    }
+
     static func present(parent: Ptr?) {
         if let w = window { if let parent { gtk_window_set_transient_for(cast(w), cast(parent)) }; gtk_window_present(cast(w)); return }
         let w = raw(gtk_window_new())!
@@ -21,9 +30,10 @@ enum PreferencesWindow {
         Gtk.addPage(nb, general(), "General")
         Gtk.addPage(nb, calculation(), "Calculation")
         Gtk.addPage(nb, programs(), "Programs")
+        notebook = nb
         W(nb).margin(10)
         gtk_window_set_child(cast(w), cast(nb))
-        Signal.bool(w, "close-request") { window = nil; JobQueue.shared.refreshAvailability(); return false }
+        Signal.bool(w, "close-request") { window = nil; notebook = nil; JobQueue.shared.refreshAvailability(); return false }
         let key = raw(gtk_event_controller_key_new())!
         Signal.key(key, "key-pressed") { kv, _, _ in
             if kv == UInt32(GDK_KEY_Escape) { gtk_window_close(cast(w)); return true }
