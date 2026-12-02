@@ -54,6 +54,7 @@ final class JobQueueWindow {
 
     // Detail widgets
     private var dIcon: Ptr!, dTitle: Ptr!, dElapsed: Ptr!, dSubtitle: Ptr!, dEnergy: Ptr!, dInfo: Ptr!
+    private var dFailure: Ptr!
     private var dEdited: Ptr!, dCommand: Ptr!, dPost: Ptr!, dSteps: Ptr!, dFiles: Ptr!, dDir: Ptr!
     private var chart: Ptr!
     private var logView: Ptr!
@@ -126,6 +127,8 @@ final class JobQueueWindow {
         dSubtitle = Gtk.label("", css: "dim-label")
         dEnergy = Gtk.label("", selectable: true); W(dEnergy).css("monospace")
         dInfo = Gtk.label("", wrap: true, css: "dim-label")
+        dFailure = Gtk.markup("", wrap: true)
+        gtk_label_set_selectable(cast(dFailure), 1)
         dEdited = Gtk.markup("<span foreground='#e66100'>\u{270E} Input edited by hand in Calculation Setup</span>")
         dCommand = Gtk.label("", selectable: true, css: "dim-label"); W(dCommand).css("monospace").css("caption")
         Gtk.ellipsize(dCommand, PANGO_ELLIPSIZE_MIDDLE)
@@ -161,7 +164,7 @@ final class JobQueueWindow {
         let logFrame = Gtk.frame(nil, logScroll)
         W(logFrame).vexpand()
 
-        detailBox = Gtk.vbox(6, [titleRow, dSubtitle, dEnergy, dInfo, dEdited, dCommand, dPost, dSteps, dFiles, dDir, actions, chart, logFrame])
+        detailBox = Gtk.vbox(6, [titleRow, dSubtitle, dEnergy, dInfo, dFailure, dEdited, dCommand, dPost, dSteps, dFiles, dDir, actions, chart, logFrame])
         W(detailBox).margin(14)
 
         emptyDetail = Gtk.vbox(8, [Gtk.image("view-list-symbolic", pixelSize: 48),
@@ -280,6 +283,8 @@ final class JobQueueWindow {
         } else { W(dEnergy).visible(false) }
         Gtk.setLabel(dInfo, j.message.map { "\u{24D8} " + $0 } ?? ""); W(dInfo).visible(j.message != nil)
         W(dEdited).visible(j.inputEdited)
+        Gtk.setMarkup(dFailure, j.failureReason.map { "<span foreground='#e01b24'>\u{26A0} Gaussian stopped: \(esc($0))</span>" } ?? "")
+        W(dFailure).visible(j.failureReason != nil)
         Gtk.setLabel(dCommand, j.commandLine ?? ""); W(dCommand).visible(j.commandLine != nil)
         W(dPost).visible(j.isPostProcessing)
         Gtk.clear(dSteps)

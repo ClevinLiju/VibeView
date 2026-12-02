@@ -3,6 +3,7 @@ import CGtk
 import CGtkShim
 import MolCore
 import MolBuild
+import MolIO
 
 // Linux port of VibeViewApp/Calc/CalcSetupSheet.swift: one sheet for Gaussian, ORCA, Q-Chem and xtb with a live,
 // editable input preview; save, copy or run. Same UserDefaults keys as macOS.
@@ -545,6 +546,35 @@ final class CalcSetupSheet {
         refreshStatus()
     }
 
+    /// Live Gaussian input check (MolIO `GaussianInputCheck`): blank-line structure, route, charge/multiplicity,
+    /// %mem; fixable problems get a Repair button that edits the input.
+    private func addGaussianIssues() {
+        let text = draft.isEdited ? draft.text : preview
+        let issues = GaussianInputCheck.check(text)
+        guard !issues.isEmpty else { return }
+        for i in issues {
+            Gtk.append(notices, CalcUI.notice((i.line.map { "Line \($0): " } ?? "") + i.message,
+                                              color: i.severity == .error ? "#e01b24" : "#e66100",
+                                              symbol: i.severity == .error ? "\u{26D4}" : "\u{26A0}"))
+        }
+        if issues.contains(where: \.fixable) {
+            let b = Gtk.button("Repair Input") { [weak self] in
+                guard let self else { return }
+                let r = GaussianInputCheck.repair(text)
+                self.draft.updateGenerated(self.preview)
+                self.draft.setText(r.text)
+                let buf = raw(Gtk.buffer(self.previewView))!
+                Signal.block(buf, self.previewHandler)
+                Gtk.setTextViewText(self.previewView, r.text)
+                Signal.unblock(buf, self.previewHandler)
+                self.editor.statusMessage = r.fixes.joined(separator: "; ")
+                self.refreshStatus()
+            }
+            W(b).halign(GTK_ALIGN_START).tooltip("Fix the problems marked as repairable; the input becomes edited by hand")
+            Gtk.append(notices, b)
+        }
+    }
+
     private func refreshStatus() {
         Gtk.setMarkup(previewTitle, "<b>" + esc(setup.program == .xtb ? "Command Line + \(inputName)" : "Input: \(inputName)") + "</b>")
         W(editedBadge).visible(draft.isEdited)
@@ -560,6 +590,7 @@ final class CalcSetupSheet {
                                               symbol: draft.formChangedSinceEdit ? "\u{26A0}" : "\u{24D8}"))
         }
         if let e = editProblem { Gtk.append(notices, CalcUI.notice(e, color: "#e01b24")) }
+        if setup.program == .gaussian { addGaussianIssues() }
         for a in setup.catalogAdvisories(molecule: molecule) { Gtk.append(notices, CalcUI.notice(a, color: "#e66100", symbol: "\u{24D8}")) }
         for p in problems { Gtk.append(notices, CalcUI.notice(p, color: draft.isEdited ? "#e66100" : "#e01b24")) }
         if programMissing {

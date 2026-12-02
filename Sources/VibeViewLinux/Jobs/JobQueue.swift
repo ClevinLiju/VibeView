@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
 import MolBuild
+import MolIO
 import MolCompute
 
 // Linux port of VibeViewApp/Jobs/JobQueue.swift. Same queue semantics; @Published is replaced by explicit
@@ -35,6 +36,8 @@ struct JobRun: Identifiable, Equatable {
     var liveLog: String = ""
     var energies: [Double] = []
     var message: String? = nil
+    /// Why the program stopped, read from its output (Gaussian's own error message), when the job failed.
+    var failureReason: String? = nil
     var autoOpen = true
 
     var lastEnergy: Double? { energies.last }
@@ -468,6 +471,9 @@ final class JobQueue {
             case .failed(let m): jobs[i].status = .failed(m)
             case .cancelled: jobs[i].status = .cancelled
             }
+            if jobs[i].program == .gaussian, jobs[i].status != .cancelled, jobs[i].status != .finished(normal: true) {
+                jobs[i].failureReason = Self.gaussianFailureReason(jobs[i].outputURL)
+            }
             let job = jobs[i]
             if job.program == .orca, job.status != .cancelled, Self.orcaMoldenEnabled,
                OrcaMoldenConversion.hasWavefunction(baseName: job.inputURL.deletingPathExtension().lastPathComponent, in: job.directory) {
@@ -567,5 +573,22 @@ final class JobQueue {
         jobs[i].postSteps.append(line)
         jobs[i].liveLog += (jobs[i].liveLog.isEmpty ? "" : "\n") + "[VibeView] " + line
         JobLogCenter.shared.existing(for: id)?.enqueue("[VibeView] " + line)
+    }
+}
+
+extension JobQueue {
+    /// Gaussian's own explanation from the end of its output (MolIO `GaussianInputCheck.failureReason`), also
+    /// looking at `<base>.out`, which the Windows builds write.
+    static func gaussianFailureReason(_ output: URL) -> String? {
+        let alt = output.deletingPathExtension().appendingPathExtension(output.pathExtension == "log" ? "out" : "log")
+        for u in [output, alt] {
+            guard let h = try? FileHandle(forReadingFrom: u) else { continue }
+            defer { try? h.close() }
+            let size = (try? h.seekToEnd()) ?? 0
+            try? h.seek(toOffset: size > 65_536 ? size - 65_536 : 0)
+            let text = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
+            if let r = GaussianInputCheck.failureReason(output: text) { return r }
+        }
+        return nil
     }
 }
