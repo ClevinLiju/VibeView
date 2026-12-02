@@ -24,6 +24,10 @@ import CCairo
     private var statusLabel: Ptr!
     private var syncing = false
     private var shownCache: [OrbitalInfo] = []
+    private var densitySection: DensitySurfaceSection!
+    private var dos: DensityOfStatesWidget!
+    private var viewPicker: ResSegmented!
+    static let dosKey = "vibeview.orbitals.showDOS"
 
     private var unrestricted: Bool { result.orbitals.contains { $0.spin == .beta } }
 
@@ -90,6 +94,9 @@ import CCairo
         look = OrbitalLookControls(editor: editor)
         Gtk.append(left, look.root)
 
+        densitySection = DensitySurfaceSection(editor: editor)
+        Gtk.append(left, densitySection.root)
+
         statusLabel = ResL.caption("")
         gtk_label_set_wrap(cast(statusLabel), 1)
         Gtk.append(left, statusLabel)
@@ -100,7 +107,24 @@ import CCairo
             self.editor.activeOrbitalIndex = idx
         }
         W(diagram.root).vexpand().hexpand().size(220, 160)
+        // Levels | DOS: the energy-level diagram or the density of states in the same pane (remembered).
+        let switchRow = Gtk.hbox(6)
+        viewPicker = ResSegmented(["Levels", "DOS"], selected: UserDefaults.standard.bool(forKey: Self.dosKey) ? 1 : 0) { [weak self] i in
+            UserDefaults.standard.set(i == 1, forKey: Self.dosKey)
+            self?.applyPaneMode()
+        }
+        for b in viewPicker.buttons { W(b).css("vv-res-caption") }
+        W(viewPicker.root).tooltip("Energy-level diagram or density of states")
+        Gtk.append(switchRow, viewPicker.root)
+        let grow = Gtk.hbox(0); W(grow).hexpand()
+        Gtk.append(switchRow, grow)
+        Gtk.append(diagPane, switchRow)
         Gtk.append(diagPane, diagram.root)
+        dos = DensityOfStatesWidget(orbitals: result.orbitals) { [weak editor] in
+            (editor?.fileURL?.deletingLastPathComponent(), editor?.exportBaseName ?? "orbitals")
+        }
+        W(dos.root).vexpand().hexpand().size(220, 160)
+        Gtk.append(diagPane, dos.root)
         // Wide: hide the side panels and enlarge the Results panel while this tab is shown (remembered).
         wideButton = Gtk.button("Wide") { [weak self] in
             guard let self else { return }
@@ -108,7 +132,7 @@ import CCairo
         }
         gtk_button_set_has_frame(cast(wideButton), 0)
         W(wideButton).css("vv-res-caption")
-        Gtk.append(diagram.header, wideButton)
+        Gtk.append(switchRow, wideButton)
 
         table = ResRowTable(columns: Self.cols)
         table.onSelect = { [weak self] i in
@@ -119,15 +143,18 @@ import CCairo
         Gtk.append(tableBox, table.root)
 
         rebuildList()
+        applyPaneMode()
         MainLoop.idle { [weak self] in self?.applyWide() }
         observers.append(editor.observe([.orbital]) { [weak self] _ in self?.sync() })
         observers.append(editor.observe([.status]) { [weak self] _ in self?.syncStatus() })
+        observers.append(editor.observe([.surfaces, .wavefunction]) { [weak self] _ in self?.densitySection.sync() })
         sync()
         syncStatus()
         if let l = lumo, let k = shownCache.firstIndex(where: { $0.index == l.index }) { table.scrollTo(k, center: true) }
     }
 
     func teardown() {
+        densitySection.teardown()
         for o in observers { editor.removeObserver(o) }
         observers = []
         OrbitalsView.onWide?(false)
@@ -137,6 +164,16 @@ import CCairo
     /// Set by the main window: true hides the side panels and makes the Results panel taller, false restores them.
     static var onWide: ((Bool) -> Void)?
     private var wideButton: Ptr!
+
+    /// Shows the level diagram or the density of states.
+    func applyPaneMode() {
+        let showDOS = viewPicker.selected == 1
+        W(diagram.root).visible(!showDOS)
+        W(dos.root).visible(showDOS)
+    }
+
+    /// Selects Levels (false) or DOS (true); used by the UI test hooks.
+    func showDOS(_ on: Bool) { viewPicker.selected = on ? 1 : 0; UserDefaults.standard.set(on, forKey: Self.dosKey); applyPaneMode() }
 
     private func setWide(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: Self.wideKey)

@@ -398,7 +398,7 @@ import MolAnalysis
             cartoon?.draw()
             for l in iso {
                 let s = l.surface
-                if let t = l.tri, s.mode == .solid, s.opacity >= 0.999 { t.draw() }
+                if let t = l.tri, s.mode == .solid, r.effectiveOpacity(s) >= 0.999 { t.draw() }
                 if !depthOnly {
                     if let e = l.edges {
                         meshProg.set("uUnlit", true); meshProg.set("uWriteNormal", false)
@@ -422,7 +422,7 @@ import MolAnalysis
 
     private func drawTransparent(_ r: MoleculeRenderer, view: Mat4, proj: Mat4, ortho: Bool, o: RenderOptions, L: Lights,
                                  fog: (on: Bool, start: Float, end: Float, color: SIMD3<Float>), shadowMat: Mat4?, vib: Float, pixelScale: Float) {
-        let translucentIso = iso.filter { $0.tri != nil && ($0.surface.mode == .transparent || $0.surface.opacity < 0.999) }
+        let translucentIso = iso.filter { $0.tri != nil && ($0.surface.mode == .transparent || r.effectiveOpacity($0.surface) < 0.999) }
         let anyHalo = halos.count > 0 || haloCyl.count > 0
         guard !translucentIso.isEmpty || anyHalo || planes != nil else { return }
         glEnable(E(GL_BLEND))
@@ -437,7 +437,7 @@ import MolAnalysis
                 glCullFace(E(face))
                 for l in translucentIso {
                     let s = l.surface
-                    let a = s.mode == .transparent ? s.transparentOpacity : s.opacity
+                    let a = r.effectiveOpacity(s)
                     meshProg.set("uAlpha", Float(a))
                     meshProg.set("uFresnel", s.mode == .transparent)
                     l.tri?.draw()

@@ -19,6 +19,7 @@ final class ViewportSync {
     init(editor: EditorModel) {
         self.editor = editor
         renderer = MoleculeRenderer(molecule: Molecule(), options: editor.renderOptions)
+        renderer.isoOpacityScale = editor.surfaceOpacity
         renderer.onSelectionChange = { [weak self] sel in
             guard let self, let ed = self.editor, !self.pushingSelection, ed.selection != sel else { return }
             ed.selection = sel

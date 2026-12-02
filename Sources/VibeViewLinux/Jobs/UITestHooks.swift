@@ -114,6 +114,11 @@ enum UITestHooks {
         case "tab": if let t = ResultsTab(rawValue: arg) { ed.resultsTab = t }
         case "orbital": ed.activeOrbitalIndex = Int(arg)
         case "wide": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.wideKey)
+        case "dos": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.dosKey)   // before tab:orbitals
+        case "density":
+            if arg == "clear" { ed.clearAllSurfaces() } else if let k = DensitySurface.Kind(rawValue: arg) { ed.showDensitySurface(k) }
+        case "densityiso": if let v = Double(arg) { ed.densityIsovalue = v }
+        case "opacity": if let v = Double(arg) { ed.surfaceOpacity = v }
         case "diagram":
             // The level diagram alone in a window (the Results panel itself can't be captured by shot).
             if let r = ed.result {

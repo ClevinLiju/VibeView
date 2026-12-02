@@ -81,6 +81,14 @@ public struct PickEvent: Sendable {
     public var scaleFactor: Double = 1 { didSet { if scaleFactor != oldValue { requestDisplay() } } }
 
     public private(set) var isosurfaces: [String: Isosurface] = [:]
+    /// Multiplies the opacity of every isosurface (1 = as each surface asks; below 1 solid surfaces turn translucent).
+    public var isoOpacityScale: Double = 1 {
+        didSet { if isoOpacityScale != oldValue { requestDisplay() } }
+    }
+    /// Opacity an isosurface is drawn with (its mode's opacity times `isoOpacityScale`).
+    public func effectiveOpacity(_ s: Isosurface) -> Double {
+        max(0.02, min(1, (s.mode == .transparent ? s.transparentOpacity : s.opacity) * isoOpacityScale))
+    }
     var surfaceBounds: [String: (lo: Vec3, hi: Vec3)] = [:]
     public private(set) var vibration: VibrationAnimator!
     public private(set) var trajectory: TrajectoryPlayer!
