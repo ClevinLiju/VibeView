@@ -134,7 +134,8 @@ final class MainWindow: EditorWindowActions {
         viewport.onContextMenu = { [weak self] p, hit in self?.showContextMenu(at: p, hit: hit) }
         viewport.onFilesDropped = { urls in for u in urls { DocumentOpener.openOrSession(u) } }
         overlays = ViewportOverlays(editor: editor, window: self)
-        let viewportStack = Gtk.overlay(viewport.area, overlays.widgets)
+        viewportExtras = ViewportExtras(editor: editor)   // 0.5.2: focus pill, XYZ gizmo
+        let viewportStack = Gtk.overlay(viewport.area, overlays.widgets + viewportExtras.widgets)
 
         results = ResultsPanel(editor: editor, window: self)
         consoleHolder = Gtk.vbox(0)
@@ -176,6 +177,7 @@ final class MainWindow: EditorWindowActions {
         }
     }
     private var xtbButton: Ptr?
+    private var viewportExtras: ViewportExtras!
     private var rightPaned: Ptr!
     private var outerPaned: Ptr!
 
@@ -247,7 +249,7 @@ final class MainWindow: EditorWindowActions {
         // View
         a.add("palette") { [weak self] in self?.showPalette() }
         a.radio("style", get: { e.renderOptions.style.rawValue }) { v in if let s = RenderStyle(rawValue: v) { e.setStyle(s) } }
-        a.toggle("cartoon-chain", get: { e.renderOptions.cartoonColoring == .chain }) { on in e.renderOptions.cartoonColoring = on ? .chain : .secondaryStructure }
+        a.toggle("cartoon-chain", get: { e.renderOptions.cartoonColoring == .chain || (e.renderOptions.cartoonColoring == .auto && (e.viewport.renderer.protein?.chains.count ?? 0) >= 2) }) { on in e.renderOptions.cartoonColoring = on ? .chain : .secondaryStructure }
         a.toggle("cartoon-water", get: { e.renderOptions.cartoonHidesWater }) { on in e.renderOptions.cartoonHidesWater = on }
         a.radio("labels", get: { e.renderOptions.labelMode.rawValue }) { v in if let l = LabelMode(rawValue: v) { e.setLabels(l) } }
         a.radio("material", get: { e.renderOptions.material.rawValue }) { v in if let m = MaterialPreset(rawValue: v) { e.setMaterial(m) } }
