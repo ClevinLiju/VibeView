@@ -25,6 +25,7 @@ final class MainWindow: EditorWindowActions {
     private var console: ConsolePanel?
     private var statusBar: StatusBar!
     private var overlays: ViewportOverlays!
+    private(set) var layersPanel: LayersPanel!
     private var toolButtons: [EditorTool: Ptr] = [:]
     private var elementButton: Ptr!
     private var centerColumn: Ptr!
@@ -132,9 +133,14 @@ final class MainWindow: EditorWindowActions {
         // Panels
         viewport = ViewportWidget(editor: editor)
         viewport.onContextMenu = { [weak self] p, hit in self?.showContextMenu(at: p, hit: hit) }
-        viewport.onFilesDropped = { urls in for u in urls { DocumentOpener.openOrSession(u) } }
+        viewport.onFilesDropped = { [weak self] urls in
+            // Dropping while the Layers panel is open overlays the files as layers (macOS 0.5.2).
+            if let self, self.dropAsLayers(urls) { return }
+            for u in urls { DocumentOpener.openOrSession(u) }
+        }
         overlays = ViewportOverlays(editor: editor, window: self)
-        let viewportStack = Gtk.overlay(viewport.area, overlays.widgets)
+        layersPanel = LayersPanel(editor: editor, window: self)
+        let viewportStack = Gtk.overlay(viewport.area, overlays.widgets + [layersPanel.root])
 
         results = ResultsPanel(editor: editor, window: self)
         consoleHolder = Gtk.vbox(0)
@@ -269,6 +275,7 @@ final class MainWindow: EditorWindowActions {
         a.toggle("show-console", get: { e.showConsole }) { on in e.showConsole = on }
         a.toggle("show-results", get: { e.showResults }, enabled: { e.result != nil }) { on in e.showResults = on }
         a.add("show-zmatrix", enabled: has) { e.resultsTab = .zmatrix; e.showResults = true }
+        installLayerActions(a)
         // Structure
         a.radio("tool", get: { e.tool.rawValue }) { v in if let t = EditorTool(rawValue: v) { e.tool = t } }
         a.add("add-hydrogens", enabled: has) { e.addHydrogens() }

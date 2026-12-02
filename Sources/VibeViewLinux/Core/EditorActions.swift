@@ -278,6 +278,7 @@ extension CommandRegistry {
                 return CommandOutput("deleted \(n - m.atoms.count) atom\(n - m.atoms.count == 1 ? "" : "s")")
             })
         }
+        r.registerLayerCommands()
         return r
     }
 }

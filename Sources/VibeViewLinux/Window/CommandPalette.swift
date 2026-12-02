@@ -105,7 +105,7 @@ enum AppCommandCatalog {
             out.append(c("view." + v.rawValue, "Look Along " + v.rawValue.replacingOccurrences(of: "along", with: "").capitalized,
                          "camera-photo-symbolic", "View", kw: ["orient", "camera"]) { e.standardView(v) })
         }
-        return out + PaletteCatalog.elementAndFragmentCommands(editor: e)
+        return out + w.layerPaletteCommands() + PaletteCatalog.elementAndFragmentCommands(editor: e)
     }
 }
 

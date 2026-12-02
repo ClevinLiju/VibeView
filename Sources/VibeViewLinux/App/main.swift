@@ -139,6 +139,7 @@ import MolCompute
                 s.item("Save As…", "win.save-as")
             }
             f.section { s in
+                s.item("Add Layer…", "win.add-layer")
                 s.item("Save Session…", "win.save-session")
                 s.item("Open Session…", "app.open-session")
                 s.submenu("Export") { e in
@@ -216,6 +217,7 @@ import MolCompute
                 s.item("Command Line", "win.show-console")
                 s.item("Results", "win.show-results")
                 s.item("Show Z-Matrix", "win.show-zmatrix")
+                s.item("Layers", "win.show-layers")
             }
         }
         m.submenu("_Structure") { st in
@@ -306,6 +308,7 @@ import MolCompute
         ("win.show-library", "<Control><Alt>l"), ("win.show-inspector", "<Control><Alt>i"),
         ("win.show-console", "<Control><Shift>c"), ("win.show-results", "<Control><Alt>r"),
         ("win.show-zmatrix", "<Control><Alt>z"),
+        ("win.add-layer", "<Control><Shift>a"), ("win.show-layers", "<Control><Alt>y"),
         ("win.add-hydrogens", "<Control><Shift>h"), ("win.remove-hydrogens", "<Control><Shift><Alt>h"),
         ("win.optimize-xtb", "<Control><Alt>k"), ("win.clean-up", "<Control><Shift>k"),
         ("win.new-calculation", "<Control><Alt>c"), ("win.xtb-settings", "<Control><Alt>x"), ("win.job-queue", "<Control><Alt>j"),
@@ -373,6 +376,7 @@ extension RenderLook {
         line("Styles", "Ctrl+Alt+1 … 5"); line("Show hydrogens", L("win.hydrogens"))
         line("Library", L("win.show-library")); line("Inspector", L("win.show-inspector"))
         line("Command line", L("win.show-console")); line("Results", L("win.show-results"))
+        line("Layers", L("win.show-layers")); line("Add layer", L("win.add-layer"))
         header("Calculate")
         line("New calculation", L("win.new-calculation")); line("xtb settings", L("win.xtb-settings")); line("Job queue", L("win.job-queue"))
         header("3-D view")
@@ -462,6 +466,7 @@ extension AppTheme {
         .vv-ptable-cell.light-bg label.z { color: rgba(0,0,0,0.7); }
         .vv-ptable-cell.light-bg { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.22); }
         .vv-ptable-cell.dark-bg label { color: #fff; }
+        .vv-layer-row { background-color: alpha(currentColor, 0.04); border-radius: 8px; padding: 4px 6px; }
         .vv-card { background-color: alpha(@window_bg_color, 0.90); border-radius: 10px; padding: 6px 10px;
                    border: 1px solid alpha(currentColor, 0.12); box-shadow: 0 2px 8px alpha(black, 0.18); }
         .vv-pill { background-color: alpha(@window_bg_color, 0.90); border-radius: 999px; padding: 4px 12px;

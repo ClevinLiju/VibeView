@@ -40,6 +40,8 @@ public enum BuildPayload: Equatable, Sendable {
 enum EditorChange: Hashable {
     case molecule, result, selection, tool, payload, measure, monitors, bondPick, frame, vibration, orbital, status, busy
     case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify, identity, surfaces
+    /// Overlay layers, their opacity/alignment, the structure's opacity, the Layers panel (Layers/LayerActions.swift).
+    case layers
 }
 
 /// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
@@ -137,6 +139,13 @@ public final class EditorModel {
     var showInspector = true { didSet { if showInspector != oldValue { emit(.panels) } } }
     var showLibrary = true { didSet { if showLibrary != oldValue { emit(.panels) } } }
     var showResults = true { didSet { if showResults != oldValue { emit(.panels) } } }
+    /// Molecules overlaid on the structure as layers (display only; Layers/LayerActions.swift).
+    var layers: [MoleculeLayer] = [] { didSet { if layers != oldValue { layersChanged(); emit(.layers) } } }
+    /// Opacity of the document's own structure while layers are shown.
+    var referenceOpacity: Double = 1 { didSet { if referenceOpacity != oldValue { layersChanged(); emit(.layers) } } }
+    /// Atoms used to align layers onto the structure.
+    var layerAlignAtoms: AlignmentAtoms = .heavy { didSet { if layerAlignAtoms != oldValue { emit(.layers) } } }
+    var showLayers = false { didSet { if showLayers != oldValue { emit(.layers) } } }
     /// An opened calculation output shows its Summary first (Windows 0.5.1).
     var resultsTab: ResultsTab = .summary { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
 
