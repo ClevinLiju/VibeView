@@ -172,6 +172,11 @@ enum UITestHooks {
             for r in CommandExecutor(context: AppCommandContext(editor: ed), registry: .app()).execute(arg) {
                 FileHandle.standardError.write(Data("uitest console: \(r.success ? "ok" : "FAIL") \(r.messages.map(\.text).joined(separator: " | "))\n".utf8))
             }
+        case "camera":
+            let c = ed.viewport.renderer.camera, v = ed.viewport.renderer.viewSize
+            FileHandle.standardError.write(Data("uitest camera: distance \(c.distance) target \(c.target) view \(v.width)x\(v.height) animating \(c.needsFrames)\n".utf8))
+        case "symsel":
+            FileHandle.standardError.write(Data("uitest symsel: \(ed.symmetrySelection.sorted()) overlay \(ed.viewport.renderer.symmetryOverlay.map { "\($0.shown.count) of \($0.elements.count)" } ?? "none")\n".utf8))
         case "click", "hover":
             let xy = arg.split(separator: "/").compactMap { Double($0) }
             if xy.count == 2 {

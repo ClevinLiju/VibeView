@@ -87,6 +87,8 @@ extension Checks {
                 // Camera flew in: the view centres on the heme and is much closer than the whole-protein fit.
                 let fr = ResidueFocusMath.framing(f, molecule: m)
                 try expect(simd_distance(p.camera.target, fr.center) < 1e-6 && fr.radius <= 14, "framed on the focus")
+                let want = CameraMath.fitDistance(radius: fr.radius, verticalFOVDegrees: p.camera.fieldOfView, aspect: 800.0 / 600, margin: p.camera.fitMargin)
+                try expect(abs(p.camera.distance - want) < 1e-6 && fr.radius >= 4, "focus distance \(p.camera.distance) vs \(want), radius \(fr.radius)")
                 // Hover names the residue.
                 p.performHover(at: p.project(m.atoms[fe].position)?.point)
                 if case .atom(let h) = p.hovered, let t = p.hoverTooltip(), let tag = p.residueTag(of: h) {
