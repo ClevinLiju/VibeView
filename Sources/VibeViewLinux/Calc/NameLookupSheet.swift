@@ -5,8 +5,9 @@ import MolCore
 import MolBuild
 import MolCompute
 
-// Linux port of VibeViewApp/Lookup/NameLookupSheet.swift: name / CAS / SMILES / CID → PubChem candidates with
-// depictions, formula and synonyms; sketch with the pick, insert it, or open it in a new window.
+// Linux port of VibeViewApp/Lookup/NameLookupSheet.swift: find a structure by name, CAS number, SMILES or database
+// ID in PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS (MolCompute `StructureLookup`);
+// sketch with the pick, insert it, or open it in a new window. PDB entries open as their own PDB / mmCIF document.
 
 struct LookupFailure: LocalizedError { let message: String; init(_ m: String) { message = m }; var errorDescription: String? { message } }
 
@@ -38,6 +39,19 @@ struct LookupFailure: LocalizedError { let message: String; init(_ m: String) { 
         }
     }
 
+    static func image(_ data: Data, side: Int32) -> Ptr {
+        let img = raw(gtk_image_new())!
+        gtk_image_set_pixel_size(cast(img), side)
+        let bytes = data.withUnsafeBytes { g_bytes_new($0.baseAddress, gsize($0.count)) }
+        defer { g_bytes_unref(bytes) }
+        var err: UnsafeMutablePointer<GError>?
+        if let tex = gdk_texture_new_from_bytes(bytes, &err) {
+            gtk_image_set_from_paintable(cast(img), OpaquePointer(UnsafeMutableRawPointer(tex)))
+            g_object_unref(raw(tex))
+        } else if let err { g_error_free(err) }
+        return img
+    }
+
     /// Picture on a white rounded card (PubChem depictions are drawn on white); a placeholder icon when empty.
     static func card(_ data: Data?, side: Int32) -> Ptr {
         if data == nil || data!.isEmpty {
@@ -45,7 +59,9 @@ struct LookupFailure: LocalizedError { let message: String; init(_ m: String) { 
             W(i).size(side, side).css("dim-label")
             return i
         }
-        let p = picture(data, side: side)
+        // Small sides: a GtkImage scales its paintable to the pixel size (a GtkPicture asks for its natural size,
+        // which is large for RCSB images).
+        let p = side < 100 ? image(data!, side: side) : picture(data, side: side)
         let b = Gtk.vbox(0, [p])
         W(b).css("vv-thumb").size(side, side).valign(GTK_ALIGN_START)
         gtk_widget_set_overflow(cast(b), GTK_OVERFLOW_HIDDEN)
@@ -69,7 +85,16 @@ final class NameLookupSheet {
 
     let editor: EditorModel
     let sheet: SheetWindow
-    private let lookup = NameLookup()
+    private let lookup = StructureLookup()
+    private var source: LookupSource = LookupSource(rawValue: UserDefaults.standard.string(forKey: "vibeview.lookup.source") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(source.rawValue, forKey: "vibeview.lookup.source") }
+    }
+    private var notice: String?
+    private var sourcePicker: Segmented!
+    private var noticeLabel: Ptr!
+    private var creditLabel: Ptr!
+    private var busyLabel: Ptr!
+    private var openEntryButton: Ptr!
     private var searchTask: Task<Void, Never>?
     private var candidates: [LookupCandidate] = []
     private var selected: Int?
@@ -95,7 +120,7 @@ final class NameLookupSheet {
 
     private init(editor: EditorModel, parent: Ptr) {
         self.editor = editor
-        sheet = SheetWindow(parent: parent, title: "Find a Molecule", width: 760, height: 560)
+        sheet = SheetWindow(parent: parent, title: "Find a Structure", width: 780, height: 600)
         CalcUI.installCSS()
         build()
         sheet.onClose = { [weak self] in
@@ -109,9 +134,19 @@ final class NameLookupSheet {
 
     private func build() {
         let head = Gtk.hbox(10, [Gtk.image("system-search-symbolic", pixelSize: 32),
-                                 Gtk.vbox(2, [Gtk.markup("<b>Find a Molecule</b>"),
-                                              Gtk.label("Type a name, CAS number (e.g. 58-08-2), SMILES or PubChem CID.", css: "dim-label")])])
-        queryEntry = Gtk.entry(placeholder: "caffeine, 58-08-2, c1ccccc1O, 2244\u{2026}") { [weak self] _ in self?.search() }
+                                 Gtk.vbox(2, [Gtk.markup("<b>Find a Structure</b>"),
+                                              Gtk.label("Search PubChem, the RCSB PDB, ChEMBL, DrugBank or NCI CACTUS by name, CAS number, SMILES or ID.",
+                                                        wrap: true, css: "dim-label")])])
+        let sources = LookupSource.allCases
+        sourcePicker = Segmented(sources.map { $0 == .drugbank ? "DrugBank" : $0.displayName },
+                                 selected: sources.firstIndex(of: source) ?? 0) { [weak self] i in
+            guard let self else { return }
+            self.source = sources[i]
+            gtk_entry_set_placeholder_text(cast(self.queryEntry), Self.placeholder(self.source))
+            Gtk.setLabel(self.creditLabel, Self.footer(self.source))
+            if !Gtk.text(self.queryEntry).trimmingCharacters(in: .whitespaces).isEmpty { self.search() }
+        }
+        queryEntry = Gtk.entry(placeholder: Self.placeholder(source)) { [weak self] _ in self?.search() }
         W(queryEntry).hexpand()
         Gtk.onChanged(queryEntry) { [weak self] _ in self?.refreshButtons() }
         searchButton = Gtk.button("Search") { [weak self] in self?.search() }
@@ -130,7 +165,8 @@ final class NameLookupSheet {
         listPlaceholder = Gtk.label("Results appear here.", xalign: 0.5, wrap: true, css: "dim-label")
         W(listPlaceholder).valign(GTK_ALIGN_CENTER).vexpand().margin(12)
         let sp = Gtk.spinner(); Gtk.spin(sp, true)
-        busyBox = Gtk.vbox(8, [sp, Gtk.label("Searching PubChem\u{2026}", xalign: 0.5, css: "dim-label")])
+        busyLabel = Gtk.label("Searching\u{2026}", xalign: 0.5, css: "dim-label")
+        busyBox = Gtk.vbox(8, [sp, busyLabel])
         W(busyBox).valign(GTK_ALIGN_CENTER).vexpand()
         listStack = Gtk.vbox(0, [listScroll, listPlaceholder, busyBox])
         let listFrame = Gtk.frame(nil, listStack)
@@ -143,15 +179,18 @@ final class NameLookupSheet {
         W(body).vexpand()
 
         messageLabel = Gtk.label("", wrap: true, css: "dim-label"); W(messageLabel).css("caption")
+        noticeLabel = Gtk.label("", wrap: true, css: "dim-label"); W(noticeLabel).css("caption").visible(false)
         errorLabel = Gtk.markup("", wrap: true)
-        let credit = Gtk.label("Structures come from PubChem (NIH), which is free and public. SciFinder has no public interface, so it isn't searched.",
-                               wrap: true, css: "dim-label")
-        W(credit).css("caption")
+        creditLabel = Gtk.label(Self.footer(source), wrap: true, css: "dim-label")
+        W(creditLabel).css("caption")
+        let credit = creditLabel!
 
         Gtk.append(sheet.content, head)
+        Gtk.append(sheet.content, sourcePicker.root)
         Gtk.append(sheet.content, row)
         Gtk.append(sheet.content, body)
         Gtk.append(sheet.content, messageLabel)
+        Gtk.append(sheet.content, noticeLabel)
         Gtk.append(sheet.content, errorLabel)
         Gtk.append(sheet.content, credit)
 
@@ -161,6 +200,8 @@ final class NameLookupSheet {
         insertButton = sheet.addButton("Insert") { [weak self] in self?.use(.insert) }
         W(insertButton).tooltip("Insert into this window")
         newWindowButton = sheet.addButton("Open in New Window") { [weak self] in self?.use(.newWindow) }
+        openEntryButton = sheet.addButton("Open Entry", suggested: true) { [weak self] in self?.use(.openPDB) }
+        W(openEntryButton).tooltip("Download the PDB / mmCIF file and open it in a new window")
         sketchButton = sheet.addButton("Sketch With It", suggested: true) { [weak self] in self?.use(.fragment) }
         W(sketchButton).tooltip("Make it the current fragment: click a hydrogen to attach it, an atom to replace it, or empty space to place it")
         refreshList()
@@ -174,20 +215,24 @@ final class NameLookupSheet {
         let q = Gtk.text(queryEntry).trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, !busy else { return }
         searchTask?.cancel()
-        busy = true; message = nil; setError(nil)
+        busy = true; message = nil; notice = nil; setError(nil)
+        Gtk.setLabel(busyLabel, source == .auto ? "Searching\u{2026}" : "Searching \(source.displayName)\u{2026}")
         refreshList(); refreshButtons()
-        let lookup = self.lookup
+        let lookup = self.lookup, src = source
         searchTask = Task { @MainActor [weak self] in
-            let found = await lookup.suggest(q, limit: 8)
-            let err = await lookup.lastError
+            let r = await lookup.suggest(q, source: src, limit: 8)
             guard let self, !Task.isCancelled else { return }
+            let found = r.candidates
             self.candidates = found
             self.selected = found.isEmpty ? nil : 0
             self.busy = false
+            self.notice = r.notice
             if found.isEmpty {
-                self.message = err?.localizedDescription ?? "Nothing found for \u{201C}\(q)\u{201D}. Check the spelling, or try a CAS number or SMILES."
+                self.message = r.error?.localizedDescription ?? "Nothing found for \u{201C}\(q)\u{201D}. Check the spelling, or try another database."
             } else if let f = found.first, f.matchKind == .spellingSuggestion {
                 self.message = "Showing results for \u{201C}\(f.matchedQuery)\u{201D}."
+            } else if r.resolvedSource != src, src == .auto {
+                self.message = "Searched \(r.resolvedSource.displayName)."
             }
             self.refreshList(); self.refreshDetail(); self.refreshButtons()
         }
@@ -197,7 +242,10 @@ final class NameLookupSheet {
         rebuilding = true
         Gtk.listClear(list)
         for c in candidates {
-            let sub = [c.formula, c.casNumber.map { "CAS \($0)" }].compactMap { $0 }.joined(separator: " \u{00B7} ")
+            let parts: [String?] = c.source == .pubchem || c.source == .auto
+                ? [c.formula, c.casNumber.map { "CAS \($0)" }]
+                : [Self.badge(c.source) + " " + c.identifier, c.formula]
+            let sub = parts.compactMap { $0 }.joined(separator: " \u{00B7} ")
             let title = Gtk.label(c.title); Gtk.ellipsize(title)
             let subL = Gtk.label(sub, css: "dim-label"); W(subL).css("caption"); Gtk.ellipsize(subL)
             let r = Gtk.hbox(8, [PictureLoader.card(c.thumbnail, side: 44), Gtk.vbox(1, [title, subL])])
@@ -213,6 +261,8 @@ final class NameLookupSheet {
         Gtk.setLabel(listPlaceholder, message ?? "Results appear here.")
         Gtk.setLabel(messageLabel, !empty ? (message ?? "") : "")
         W(messageLabel).visible(!empty && message != nil)
+        Gtk.setLabel(noticeLabel, notice ?? "")
+        W(noticeLabel).visible(notice != nil)
     }
 
     private func refreshDetail() {
@@ -238,10 +288,21 @@ final class NameLookupSheet {
         if let f = c.formula { row("Formula", f) }
         if let w = c.molecularWeight { row("Mol. weight", String(format: "%.2f g/mol", w)) }
         if let cas = c.casNumber { row("CAS", cas) }
-        row("PubChem CID", "\(c.cid)")
-        if let n = c.iupacName { row("IUPAC", n) }
+        if c.source != .pubchem && c.source != .auto { row(Self.badge(c.source), c.identifier) }
+        if c.cid > 0 { row("PubChem CID", "\(c.cid)") }
+        for d in c.details { row("", d) }
+        if let n = c.iupacName, c.source != .pdb { row("IUPAC", n) }
         if let s = c.canonicalSMILES { row("SMILES", s) }
         Gtk.append(detail, grid)
+        if let note = c.sourceNote {
+            let l = Gtk.label(note, wrap: true, css: "dim-label"); W(l).css("caption")
+            Gtk.append(detail, l)
+        }
+        if let url = c.webURL {
+            let link = raw(gtk_link_button_new_with_label(url.absoluteString, "Open the \(Self.badge(c.source)) page"))!
+            W(link).halign(GTK_ALIGN_START)
+            Gtk.append(detail, link)
+        }
         if !c.synonyms.isEmpty {
             let h = Gtk.markup("<small><b>Also known as</b></small>")
             W(h).margins(top: 4, bottom: 0, start: 0, end: 0)
@@ -256,7 +317,12 @@ final class NameLookupSheet {
         let q = Gtk.text(queryEntry).trimmingCharacters(in: .whitespaces)
         W(searchButton).sensitive(!q.isEmpty && !busy)
         let can = selectedCandidate != nil && !working
-        for b in [insertButton!, newWindowButton!, sketchButton!] { W(b).sensitive(can) }
+        for b in [insertButton!, newWindowButton!, sketchButton!, openEntryButton!] { W(b).sensitive(can) }
+        // Proteins and nucleic acids open as their own document (cartoon, chains, assemblies).
+        let macro = selectedCandidate?.isMacromolecule == true
+        W(openEntryButton).visible(macro)
+        W(sketchButton).visible(!macro)
+        W(newWindowButton).visible(!macro)
         Gtk.spin(spinner, working)
         W(spinner).visible(working)
     }
@@ -268,7 +334,7 @@ final class NameLookupSheet {
 
     // MARK: Use
 
-    private enum Use { case fragment, insert, newWindow }
+    private enum Use { case fragment, insert, newWindow, openPDB }
 
     private func use(_ how: Use) {
         guard let c = selectedCandidate, !working else { return }
@@ -276,7 +342,16 @@ final class NameLookupSheet {
         let lookup = self.lookup
         Task { @MainActor [weak self] in
             do {
-                var m = try await lookup.structure(for: c)
+                if how == .openPDB {
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-Lookup", isDirectory: true)
+                    let f = try await lookup.downloadPDB(id: c.id, directory: dir)
+                    guard let self else { return }
+                    self.working = false; self.refreshButtons()
+                    DocumentOpener.open(f.url)
+                    self.sheet.close()
+                    return
+                }
+                var m = try await lookup.structure(id: c.id)
                 guard let self else { return }
                 defer { self.working = false; self.refreshButtons() }
                 m = IOBridge.prepared(m)
@@ -284,7 +359,7 @@ final class NameLookupSheet {
                 let editor = self.editor
                 switch how {
                 case .fragment:
-                    let id = "lookup:\(c.cid)"
+                    let id = "lookup:\(c.id)"
                     if let f = FragmentLibrary.makeFragment(id: id, name: c.title, molecule: m) {
                         FragmentLibrary.register(f)
                         editor.payload = .fragment(id)
@@ -308,6 +383,8 @@ final class NameLookupSheet {
                     editor.viewport.renderer.fitToView(animated: true)
                 case .newWindow:
                     _ = MainWindow.new(molecule: m, title: c.title)
+                case .openPDB:
+                    break
                 }
                 self.sheet.close()
             } catch {
@@ -315,6 +392,32 @@ final class NameLookupSheet {
                 self.working = false; self.refreshButtons()
                 self.setError(error.localizedDescription)
             }
+        }
+    }
+
+    static func badge(_ s: LookupSource) -> String {
+        switch s { case .pdb: "PDB"; case .chembl: "ChEMBL"; case .drugbank: "DrugBank"; case .cactus: "CACTUS"; case .pubchem, .auto: "PubChem" }
+    }
+
+    static func placeholder(_ s: LookupSource) -> String {
+        switch s {
+        case .auto: "caffeine, 50-78-2, 1CRN, CHEMBL25, DB00945\u{2026}"
+        case .pubchem: "caffeine, 50-78-2, c1ccccc1, 2244\u{2026}"
+        case .pdb: "1CRN, 4HHB, hemoglobin, lysozyme\u{2026}"
+        case .chembl: "CHEMBL25, imatinib\u{2026}"
+        case .drugbank: "DB00945, ibuprofen\u{2026}"
+        case .cactus: "name, CAS number or SMILES\u{2026}"
+        }
+    }
+
+    static func footer(_ s: LookupSource) -> String {
+        switch s {
+        case .auto: "Auto picks the database from what you type: PDB IDs go to the RCSB, CHEMBL\u{2026} IDs to ChEMBL, DB\u{2026} IDs to DrugBank; names search PubChem and the PDB. SciFinder has no public interface, so it isn't searched."
+        case .pubchem: "Structures come from PubChem (NIH) 3D conformers."
+        case .pdb: "Entries come from the RCSB Protein Data Bank and open as PDB / mmCIF documents."
+        case .chembl: "Records come from ChEMBL (EMBL-EBI); 3D coordinates from PubChem by InChIKey, or built from the ChEMBL 2D structure."
+        case .drugbank: StructureLookup.drugBankNote
+        case .cactus: StructureLookup.cactusNote
         }
     }
 }

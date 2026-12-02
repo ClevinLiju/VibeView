@@ -73,11 +73,24 @@ enum UITestHooks {
             ed.renderOptions.showScaleBar = true
             if let u = ScaleBarUnit.allCases.first(where: { $0.symbol == arg || $0.rawValue == arg }) { ed.renderOptions.scaleBarUnit = u }
         case "shot": saveScreenshot(w.window, to: arg)
+        case "shot-top":
+            // The newest toplevel (a sheet or dialog) instead of the main window.
+            var node = gtk_window_list_toplevels()
+            defer { g_list_free(node) }
+            var target: Ptr? = nil
+            while let n = node {
+                // The sheet: a visible window transient for this document window.
+                if let d = n.pointee.data, d != w.window, gtk_widget_get_visible(cast(d)) != 0,
+                   raw(gtk_window_get_transient_for(cast(d))) == w.window, target == nil { target = d }
+                node = n.pointee.next
+            }
+            if let target { saveScreenshot(target, to: arg) } else { FileHandle.standardError.write(Data("UITEST shot-top: no dialog\n".utf8)) }
         case "export":
             do { try ed.viewport.renderer.exportImage(to: URL(fileURLWithPath: arg), options: .pixels(width: 900, height: 700, dpi: 72)) }
             catch { FileHandle.standardError.write(Data("UITEST export: \(error)\n".utf8)) }
         case "ao": ed.renderOptions.ambientOcclusion = arg == "on"
         case "labels": ed.renderOptions.labelMode = arg == "off" ? .none : .element
+        case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))
         }
@@ -96,19 +109,30 @@ enum UITestHooks {
         return []
     }
 
-    /// Renders the window (including the GL view) into a PNG.
-    static func saveScreenshot(_ window: Ptr, to path: String) {
-        guard let wdg: UnsafeMutablePointer<GtkWidget> = cast(window) else { return }
+    /// Renders the window (including the GL view) into a PNG. The widget paintable can be empty until GTK has
+    /// drawn a frame, so it retries a few times.
+    static func saveScreenshot(_ window: Ptr, to path: String, attempts: Int = 8) {
+        if trySaveScreenshot(window, to: path) {
+            FileHandle.standardError.write(Data("UITEST shot \(path): saved\n".utf8)); return
+        }
+        guard attempts > 1 else { FileHandle.standardError.write(Data("UITEST shot \(path): failed\n".utf8)); return }
+        MainLoop.after(0.4) { saveScreenshot(window, to: path, attempts: attempts - 1) }
+    }
+
+    private static func dbg(_ m: String) { FileHandle.standardError.write(Data("UITEST shot: \(m)\n".utf8)) }
+
+    private static func trySaveScreenshot(_ window: Ptr, to path: String) -> Bool {
+        guard let wdg: UnsafeMutablePointer<GtkWidget> = cast(window) else { return false }
         let w = gtk_widget_get_width(wdg), h = gtk_widget_get_height(wdg)
-        guard w > 0, h > 0, let paintable = gtk_widget_paintable_new(wdg), let snap = gtk_snapshot_new() else { return }
-        gdk_paintable_snapshot(paintable, snap, Double(w), Double(h))
+        guard w > 0, h > 0, let paintable = gtk_widget_paintable_new(wdg), let snap = gtk_snapshot_new() else { dbg("size \(w)x\(h)"); return false }
         defer { g_object_unref(raw(paintable)) }
-        guard let node = gtk_snapshot_free_to_node(snap) else { return }
+        gdk_paintable_snapshot(paintable, snap, Double(w), Double(h))
+        guard let node = gtk_snapshot_free_to_node(snap) else { dbg("no node"); return false }
         defer { gsk_render_node_unref(node) }
         guard let native = gtk_widget_get_native(wdg), let renderer = gtk_native_get_renderer(native),
-              let tex = gsk_renderer_render_texture(renderer, node, nil) else { return }
+              let tex = gsk_renderer_render_texture(renderer, node, nil) else { dbg("no texture"); return false }
         defer { g_object_unref(raw(tex)) }
-        let ok = gdk_texture_save_to_png(tex, path) != 0
-        FileHandle.standardError.write(Data("UITEST shot \(path): \(ok ? "saved" : "failed")\n".utf8))
+        return gdk_texture_save_to_png(tex, path) != 0
     }
+
 }
