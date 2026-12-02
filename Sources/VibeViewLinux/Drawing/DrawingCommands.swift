@@ -22,8 +22,11 @@ extension MainWindow {
             Self.drawingPanels[ObjectIdentifier(self)] = p
             Gtk.append(drawingHolder, p.root)
         }
+        let changed = W(drawingHolder).isVisible != show
         W(drawingHolder).visible(show)
         drawingPanel?.isShown = show
+        // The 3D view changed width: frame the structure again once the layout settles (macOS refitOnResize).
+        if changed && !editor.molecule.atoms.isEmpty { MainLoop.after(0.15) { [weak self] in self?.editor.fitView() } }
     }
 
     func installDrawingActions(_ a: ActionSet) {

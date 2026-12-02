@@ -328,7 +328,8 @@ final class DrawingPanel {
         switch target {
         case .replace:
             editor.replaceMolecule(m, actionName: "Structure from SMILES")
-            editor.fitView()
+            // Fit once the renderer has the new structure.
+            MainLoop.idle { [weak editor] in editor?.fitView() }
             editor.statusMessage = "Built \(m.formula) (\(m.atoms.count) atoms, UFF geometry)"
         case .newWindow:
             let w = MainWindow.new(molecule: m, title: m.formula)
@@ -393,21 +394,25 @@ final class DrawingPanel {
     var entryWidget: Ptr? { entry }
 }
 
-/// The flat drawing as sticks in a small OpenGL view you can turn ("Tilt 3D"), with Flat On / Tilt / Rock.
+/// The flat drawing as sticks in a small 3D view you can turn ("Tilt 3D"), with Flat On / Tilt / Rock.
+/// Rendered offscreen with the GL renderer (its shared EGL context) and painted with Cairo: a second GtkGLArea in the
+/// window was not presented reliably by GTK (the panel kept showing a stale frame).
 @MainActor
 final class TiltGLView {
     private(set) var root: Ptr!
-    let area: Ptr
+    private(set) var area: Ptr!
     let renderer: MoleculeRenderer
     private var ticking = false
     private var lastTick = 0.0
-    private var glFailed = false
+    private var failed = false
     private var center = Vec3.zero
     private var radius = 3.0
     private(set) var wobble = false
     private var wobblePhase = 0.0
     private var rockButton: Ptr!
     private var pendingFit = false
+    private var frame: (surface: OpaquePointer, w: Int, h: Int)?
+    private var dirty = true
 
     init(panel: DrawingPanel) {
         var o = RenderOptions()
@@ -416,32 +421,15 @@ final class TiltGLView {
         renderer = MoleculeRenderer(molecule: Molecule(), options: o)
         renderer.autoSelect = false
         renderer.dragTool = .rotate
-        area = raw(vv_gl_area_new())!
+        area = Gtk.drawingArea { [weak self] cr, w, h in self?.draw(cr, Int(w), Int(h)) }
         W(area).hexpand().vexpand()
         renderer.onNeedsDisplay = { [weak self] in self?.queueRender() }
         renderer.onNeedsFrames = { [weak self] in self?.startTicking() }
-        renderer.makeContextCurrent = { [weak self] in
-            guard let self else { return false }
-            gtk_gl_area_make_current(cast(self.area))
-            return gtk_gl_area_get_error(cast(self.area)) == nil
-        }
-        Signal.void(area, "realize") { [weak self] in
-            guard let self else { return }
-            gtk_gl_area_make_current(cast(self.area))
-            if gtk_gl_area_get_error(cast(self.area)) != nil { self.glFailed = true }
-        }
-        Signal.void(area, "unrealize") { [weak self] in
-            guard let self else { return }
-            gtk_gl_area_make_current(cast(self.area))
-            if gtk_gl_area_get_error(cast(self.area)) == nil { self.renderer.releaseGL() }
-        }
-        Signal.pointerBool(area, "render") { [weak self] _ in self?.render(); return true }
         Signal.intInt(area, "resize") { [weak self] w, h in
             guard let self else { return }
-            let s = Double(W(self.area).scaleFactor)
-            self.renderer.scaleFactor = s
-            self.renderer.viewSize = CGSize(width: Double(w) / s, height: Double(h) / s)
+            self.renderer.viewSize = CGSize(width: Double(w), height: Double(h))
             if self.pendingFit { self.pendingFit = false; self.tiltToStart() }
+            self.queueRender()
         }
         // Drag turns the sticks; scroll zooms.
         let drag = raw(gtk_gesture_drag_new())!
@@ -478,7 +466,8 @@ final class TiltGLView {
         let s = renderer.boundingSphere()
         center = s.center; radius = s.radius
         // Fit once the view has its real size, then turn it so it reads as 3D.
-        if W(area).width > 1 { tiltToStart() } else { pendingFit = true }
+        if W(area).width > 1 { renderer.viewSize = CGSize(width: Double(W(area).width), height: Double(W(area).height)); tiltToStart() }
+        else { pendingFit = true }
     }
 
     func setTheme(_ t: RenderTheme) {
@@ -499,11 +488,11 @@ final class TiltGLView {
         wobble.toggle()
         Gtk.setButtonLabel(rockButton, wobble ? "Stop" : "Rock")
         guard wobble else { return }
-        MainLoop.every(1.0 / 60) { [weak self] in
+        MainLoop.every(1.0 / 30) { [weak self] in
             guard let self, self.wobble else { return false }
             guard gtk_widget_get_mapped(cast(self.area)) != 0 else { self.wobble = false; Gtk.setButtonLabel(self.rockButton, "Rock"); return false }
             let prev = sin(self.wobblePhase) * 0.6
-            self.wobblePhase += 0.03
+            self.wobblePhase += 0.06
             let now = sin(self.wobblePhase) * 0.6
             self.renderer.camera.orbit(dx: (now - prev) / self.renderer.camera.orbitSensitivity, dy: 0)
             self.queueRender()
@@ -511,18 +500,55 @@ final class TiltGLView {
         }
     }
 
-    func queueRender() { gtk_gl_area_queue_render(cast(area)) }
+    func queueRender() { dirty = true; W(area).queueDraw() }
 
-    private func render() {
-        guard !glFailed else { return }
-        let s = Double(W(area).scaleFactor)
-        let w = Int(W(area).width), h = Int(W(area).height)
-        renderer.scaleFactor = s
-        renderer.viewSize = CGSize(width: w, height: h)
-        var fbo: GLint = 0
-        glGetIntegerv(GLenum(GL_DRAW_FRAMEBUFFER_BINDING), &fbo)
-        do { try renderer.draw(framebuffer: GLuint(fbo), width: Int(Double(w) * s), height: Int(Double(h) * s)) }
-        catch { glFailed = true; FileHandle.standardError.write(Data("VibeView: tilt view rendering failed: \(error)\n".utf8)) }
+    /// Render the scene into a Cairo image (device pixels) when it changed, then paint it.
+    private func draw(_ cr: OpaquePointer, _ w: Int, _ h: Int) {
+        guard w > 1, h > 1, !failed else { return }
+        let scale = Int(W(area).scaleFactor)
+        let pw = w * scale, ph = h * scale
+        if dirty || frame?.w != pw || frame?.h != ph {
+            dirty = false
+            renderer.viewSize = CGSize(width: Double(w), height: Double(h))
+            var o = ImageExportOptions.pixels(width: pw, height: ph, dpi: 72 * Double(scale))
+            o.supersampling = 1
+            do {
+                let img = try renderer.renderImage(o)
+                if let f = frame { cairo_surface_destroy(f.surface) }
+                frame = (Self.surface(img), pw, ph)
+            } catch {
+                failed = true
+                FileHandle.standardError.write(Data("VibeView: tilt view rendering failed: \(error)\n".utf8))
+                return
+            }
+        }
+        guard let f = frame else { return }
+        cairo_save(cr)
+        cairo_scale(cr, 1 / Double(scale), 1 / Double(scale))
+        cairo_set_source_surface(cr, f.surface, 0, 0)
+        cairo_paint(cr)
+        cairo_restore(cr)
+    }
+
+    /// Straight RGBA (top row first) → premultiplied Cairo ARGB32.
+    private static func surface(_ img: RGBAImage) -> OpaquePointer {
+        let s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, Int32(img.width), Int32(img.height))!
+        cairo_surface_flush(s)
+        let stride = Int(cairo_image_surface_get_stride(s))
+        let data = cairo_image_surface_get_data(s)!
+        img.pixels.withUnsafeBufferPointer { src in
+            for y in 0..<img.height {
+                let row = data + y * stride
+                for x in 0..<img.width {
+                    let i = (y * img.width + x) * 4
+                    let a = UInt32(src[i + 3])
+                    let r = UInt32(src[i]) * a / 255, g = UInt32(src[i + 1]) * a / 255, b = UInt32(src[i + 2]) * a / 255
+                    row.advanced(by: x * 4).withMemoryRebound(to: UInt32.self, capacity: 1) { $0.pointee = (a << 24) | (r << 16) | (g << 8) | b }
+                }
+            }
+        }
+        cairo_surface_mark_dirty(s)
+        return s
     }
 
     private func startTicking() {
@@ -539,4 +565,6 @@ final class TiltGLView {
             return true
         }
     }
+
+    deinit { if let f = frame { cairo_surface_destroy(f.surface) } }
 }
