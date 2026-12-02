@@ -1,14 +1,25 @@
 import Foundation
+#if os(Linux)
+import AgentKit   // socket path and Unix-socket helpers shared with the Linux app (Preferences ▸ Agents)
+#endif
 
 // vibeview-mcp: a Model Context Protocol server (stdio, JSON-RPC 2.0) that lets AI agents drive the VibeView app.
 //
 // MCP clients (Claude Code / Desktop, Gemini CLI, Codex CLI, LM Studio, Cursor…) launch this program and talk to it
 // over stdin/stdout. Each tool call is forwarded to the running app through its local agent socket
-// (~/Library/Application Support/VibeView/agent.sock, created when Settings ▸ Agents is on).
+// (~/Library/Application Support/VibeView/agent.sock, created when Settings ▸ Agents is on; on Linux
+// $XDG_RUNTIME_DIR/VibeView/agent.sock or ~/.local/share/VibeView/agent.sock, created when Preferences ▸ Agents is on).
 // Logs go to stderr; stdout carries only protocol messages.
 
 let protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 let serverVersion = "0.6.0"
+#if os(Linux)
+let settingsPane = "Preferences ▸ Agents"
+let appDescription = "VibeView is a molecular viewer/builder (Linux, GTK)."
+#else
+let settingsPane = "Settings ▸ Agents"
+let appDescription = "VibeView is a macOS molecular viewer/builder."
+#endif
 
 func log(_ s: String) { FileHandle.standardError.write(Data("[vibeview-mcp] \(s)\n".utf8)) }
 
@@ -18,12 +29,19 @@ struct BridgeError: Error { let message: String }
 
 enum AppBridge {
     static var socketPath: String {
+        #if os(Linux)
+        return AgentSocketPath.resolve()
+        #else
         if let p = ProcessInfo.processInfo.environment["VIBEVIEW_SOCKET"], !p.isEmpty { return p }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return dir.appendingPathComponent("VibeView/agent.sock").path
+        #endif
     }
 
     static func connect() -> Int32? {
+        #if os(Linux)
+        return UnixSocket.connect(path: socketPath)
+        #else
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         var addr = sockaddr_un()
@@ -39,6 +57,7 @@ enum AppBridge {
         }
         if ok != 0 { close(fd); return nil }
         return fd
+        #endif
     }
 
     /// Connect, launching VibeView if it isn't running.
@@ -46,17 +65,21 @@ enum AppBridge {
         if let fd = connect() { return fd }
         if !NSRunningApplicationProbe.isRunning {
             log("launching VibeView")
+            #if os(Linux)
+            LinuxLauncher.launch()
+            #else
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             p.arguments = ["-g", "-a", "VibeView"]
             try? p.run(); p.waitUntilExit()
+            #endif
         }
         for _ in 0..<40 {
             usleep(250_000)
             if let fd = connect() { return fd }
         }
         throw BridgeError(message: """
-            Can't reach VibeView. Open VibeView and turn on Settings ▸ Agents ▸ "Allow AI agents to control VibeView". \
+            Can't reach VibeView. Open VibeView and turn on \(settingsPane) ▸ "Allow AI agents to control VibeView". \
             (Looked for \(socketPath).)
             """)
     }
@@ -97,6 +120,30 @@ enum AppBridge {
         return obj["result"] as? [String: Any] ?? [:]
     }
 }
+
+#if os(Linux)
+enum LinuxLauncher {
+    /// Start the GTK app: VIBEVIEW_APP, the `VibeView` binary next to this program (install layout
+    /// lib/vibeview/), or `vibeview` on PATH. Its output must not reach our stdout (the MCP channel).
+    static func launch() {
+        let env = ProcessInfo.processInfo.environment
+        let me = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+        var candidates: [String] = []
+        if let a = env["VIBEVIEW_APP"], !a.isEmpty { candidates.append(a) }
+        candidates.append(me.appendingPathComponent("VibeView").path)
+        for dir in (env["PATH"] ?? "/usr/local/bin:/usr/bin").split(separator: ":") { candidates.append("\(dir)/vibeview") }
+        guard let exe = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            log("VibeView not found (set VIBEVIEW_APP)"); return
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { log("could not start \(exe): \(error)") }
+    }
+}
+#endif
 
 enum NSRunningApplicationProbe {
     /// True when a VibeView process is running (pgrep; avoids linking AppKit).
@@ -233,7 +280,7 @@ func handle(_ msg: [String: Any]) {
             "capabilities": ["tools": ["listChanged": false]],
             "serverInfo": ["name": "vibeview", "title": "VibeView", "version": serverVersion],
             "instructions": """
-                VibeView is a macOS molecular viewer/builder. Start with vibeview_status. Build molecules with vibeview_load_smiles, \
+                \(appDescription) Start with vibeview_status. Build molecules with vibeview_load_smiles, \
                 look with vibeview_screenshot or vibeview_draw_2d, compare conformers with vibeview_compare_structures, and do anything \
                 else with vibeview_run_command (vibeview_help lists the commands). Atom numbers are 1-based.
                 """,
@@ -264,13 +311,16 @@ if CommandLine.arguments.contains("--version") { print("vibeview-mcp \(serverVer
 if CommandLine.arguments.contains("--help") {
     print("""
     vibeview-mcp \(serverVersion): MCP server (stdio) for the VibeView app.
-    Configure your MCP client to run this program; turn on VibeView ▸ Settings ▸ Agents.
+    Configure your MCP client to run this program; turn on VibeView ▸ \(settingsPane).
     Socket: \(AppBridge.socketPath) (override with VIBEVIEW_SOCKET).
     """)
     exit(0)
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
+#if os(Linux)
+signal(SIGPIPE, SIG_IGN)   // a closed agent socket is reported as an error, not a crash
+#endif
 log("ready (socket \(AppBridge.socketPath))")
 while let line = readLine(strippingNewline: true) {
     guard !line.isEmpty, let data = line.data(using: .utf8) else { continue }

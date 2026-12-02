@@ -61,6 +61,8 @@ import MolCompute
         AppMenus.shared.installAccelerators(app)
         RecentFiles.onChange = { AppMenus.shared.rebuildRecent() }
         MainLoop.every(0.5) { AppMenus.shared.syncFocusedState(); return true }
+        AgentServer.shared.sync()   // Preferences ▸ Agents (off by default)
+        Signal.void(raw(app)!, "shutdown") { AgentServer.shared.stop() }
     }
 
     private func activate() {

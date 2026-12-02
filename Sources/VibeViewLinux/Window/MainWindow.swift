@@ -74,6 +74,15 @@ final class MainWindow: EditorWindowActions {
 
     func present() { gtk_window_present(cast(window)) }
 
+    /// The window's console, created (hidden) on first use; AI agents' commands are echoed there.
+    func ensureConsole() -> ConsolePanel {
+        if let c = console { return c }
+        let c = ConsolePanel(editor: editor)
+        console = c
+        Gtk.append(consoleHolder, c.root)
+        return c
+    }
+
     // MARK: Layout
 
     private func build() {
