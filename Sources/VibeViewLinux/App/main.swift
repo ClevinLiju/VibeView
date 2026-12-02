@@ -46,6 +46,10 @@ import MolRender
     }
 
     private func startup() {
+        // GTK has called setlocale(LC_ALL, "") by now. Keep the user's language for GTK's own texts, but format and
+        // parse numbers the C way: on Linux String(format:) / strtod follow LC_NUMERIC, so a locale with a decimal
+        // comma (it_IT, de_DE, fr_FR…) would write "1,5" into Gaussian/ORCA/XYZ files and break them.
+        setlocale(LC_NUMERIC, "C")
         vv_install_main_queue_bridge()
         AppTheme.detect()
         AppStyle.load()
