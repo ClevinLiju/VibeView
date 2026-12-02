@@ -204,7 +204,13 @@ final class JobQueue {
 
     var hasActiveJobs: Bool { jobs.contains { $0.status.isActive } }
 
-    func resolveExecutable(_ p: QCProgram) -> URL? { executableOverride[p] ?? LinuxProgramLocations.locate(p) }
+    /// Test hook: treat these programs as not installed.
+    var hiddenPrograms: Set<QCProgram> = []
+
+    func resolveExecutable(_ p: QCProgram) -> URL? {
+        if hiddenPrograms.contains(p) { return nil }
+        return executableOverride[p] ?? LinuxProgramLocations.locate(p)
+    }
 
     func refreshAvailability() {
         var m: [QCProgram: URL] = [:]

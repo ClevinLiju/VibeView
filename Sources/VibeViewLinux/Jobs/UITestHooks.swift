@@ -134,6 +134,7 @@ enum UITestHooks {
         case "bell": w.notificationButton.toggle()
         case "wfn-xtb": ed.computeWavefunctionXTB()
         case "wfn-orca": OrcaWavefunctionSheet.autoSubmit = arg == "go"; ed.computeWavefunctionORCA()
+        case "hide": if let p = QCProgram(rawValue: arg) { q.hiddenPrograms.insert(p); q.refreshAvailability() }
         case "wfn-why": OrbitalDiagnostics.presentIfNeeded(ed, window: w.window)
         case "wait": break
         case "quit": exit(0)

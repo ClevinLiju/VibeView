@@ -43,7 +43,7 @@ extension EditorModel {
         queue.refreshAvailability()
         guard queue.resolveExecutable(.xtb) ?? XTBRunner.locate() != nil else {
             ProgramMissingPrompt.show(.xtb, window: actionsWindow, purpose: "Compute Wavefunction (xtb)",
-                                      hint: XTBAvailability.installHint, copyCommand: XTBAvailability.condaCommand)
+                                      hint: "VibeView computes a quick wavefunction with the free xtb program (GFN2-xTB). Install it with \u{201C}sudo apt install xtb\u{201D} (Ubuntu) or \u{201C}\(XTBAvailability.condaCommand)\u{201D}.", copyCommand: XTBAvailability.condaCommand)
             return
         }
         let threads = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))

@@ -120,6 +120,22 @@ extension Checks {
             let x = try XTBMoldenWavefunction.load(url: run.appendingPathComponent(WavefunctionCompute.xtbMoldenFileName), gapEV: r.homoLumoGap)
             try expect(!x.energiesConvertedFromEV && abs((x.integratedElectrons ?? 0) - 8) < 2e-3)
         },
+        Check("compute.wavefunction.externalMolden") {
+            // Integrates a Molden file from a real run: VIBEVIEW_CHECK_MOLDEN=<file> [VIBEVIEW_CHECK_ELECTRONS=<n>].
+            let env = ProcessInfo.processInfo.environment
+            guard let path = env["VIBEVIEW_CHECK_MOLDEN"], !path.isEmpty else { print("    SKIP (set VIBEVIEW_CHECK_MOLDEN)"); return }
+            guard let wf = try MoldenFile.read(url: URL(fileURLWithPath: path)).wavefunction else { throw CheckFailure(description: "no wavefunction") }
+            let n = WavefunctionSurfaces.electronCount(wf)
+            let ev = OrbitalEvaluator(wavefunction: wf)
+            let grid = WavefunctionSurfaces.defaultGrid(wf, padding: 5.0, spacing: 0.1, maxPoints: 4_000_000)
+            let g = WavefunctionSurfaces.orbitalGrid(wf, mo: wf.homoIndex!, grid: grid, evaluator: ev)
+            let sq = g.values.reduce(0.0) { $0 + Double($1) * Double($1) } * grid.voxelVolume * pow(PhysConst.angstromToBohr, 3)
+            print(String(format: "    %@: nbf=%d electrons %d/%d ∫ρ=%.5f ∫|HOMO|²=%.4f", (path as NSString).lastPathComponent,
+                         wf.basis.functionCount, wf.alphaElectrons, wf.betaElectrons, n, sq))
+            let expected = env["VIBEVIEW_CHECK_ELECTRONS"].flatMap(Double.init) ?? Double(wf.alphaElectrons + wf.betaElectrons)
+            try expect(abs(n - expected) < 2e-3, "∫ρ = \(n), expected \(expected)")
+            try expect(abs(sq - 1) < 1e-2, "∫|HOMO|² = \(sq)")
+        },
         Check("compute.wavefunction.orcaPreset") {
             let m = water()
             var p = OrcaWavefunctionPreset(molecule: m, cores: 2)
