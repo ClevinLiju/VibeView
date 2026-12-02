@@ -111,7 +111,6 @@ final class AnalysisCancelFlag: @unchecked Sendable {
         W(title).css("vv-res-bold")
         body = Gtk.vbox(8)
         root = Gtk.vbox(8, [title, body])
-        W(root).margins(top: 0, bottom: 12, start: 12, end: 12)
         listener = store.listen { [weak self] in self?.render() }
         observer = editor.observe([.wavefunction, .molecule]) { [weak self] c in
             guard let self else { return }
@@ -124,6 +123,11 @@ final class AnalysisCancelFlag: @unchecked Sendable {
     /// UI test hooks: "labels", "colour", "copy" or a scheme name.
     func testAction(_ name: String) {
         if let s = WavefunctionAnalysis.ChargeScheme(rawValue: name) { scheme = s; shownState = ""; render(); return }
+        if name == "scroll", let sw = gtk_widget_get_ancestor(cast(root), gtk_scrolled_window_get_type()) {
+            let adj = gtk_scrolled_window_get_vadjustment(OpaquePointer(sw))
+            gtk_adjustment_set_value(adj, gtk_adjustment_get_upper(adj))
+            return
+        }
         guard case .done(let a) = store.state else { return }
         switch name {
         case "labels": showLabels(a)
@@ -174,14 +178,24 @@ final class AnalysisCancelFlag: @unchecked Sendable {
     }
 
     private static func f(_ v: Double, _ d: Int = 4) -> String {
-        let s = String(format: "%.\(d)f", v)
+        var s = String(format: "%.\(d)f", v)
+        if s.hasPrefix("-"), Double(s) == 0 { s.removeFirst() }
         return s.hasPrefix("-") ? "−" + s.dropFirst() : s
     }
     private static func signed(_ v: Double, _ d: Int = 4) -> String {
-        let s = String(format: "%+.\(d)f", v)
+        var s = String(format: "%+.\(d)f", v)
+        if Double(s) == 0 { s = "+" + s.dropFirst() }
         return s.hasPrefix("-") ? "−" + s.dropFirst() : s
     }
     static let eVPerHartree = 27.211386245988
+
+    /// A small dim caption that wraps (so it never widens the panel).
+    static func note(_ s: String) -> Ptr {
+        let l = Gtk.label(s, xalign: 0, wrap: true)
+        W(l).classes(["vv-res-caption", "vv-res-dim"])
+        gtk_label_set_max_width_chars(cast(l), 44)
+        return l
+    }
 
     private func build(_ a: WavefunctionAnalysis) {
         let g = Gtk.grid(rowSpacing: 4, columnSpacing: 14)
@@ -224,10 +238,12 @@ final class AnalysisCancelFlag: @unchecked Sendable {
         }
         Gtk.append(body, g)
 
-        let tables = Gtk.hbox(24)
-        Gtk.append(tables, chargesBox(a))
-        Gtk.append(tables, bondsBox(a))
-        Gtk.append(body, tables)
+        // Charges, then bond orders (stacked: the panel is often narrow, and both tables are short and tall).
+        let charges = chargesBox(a), bonds = bondsBox(a)
+        W(charges).margins(top: 6)
+        W(bonds).margins(top: 10)
+        Gtk.append(body, charges)
+        Gtk.append(body, bonds)
         updateButtons()
     }
 
@@ -292,9 +308,9 @@ final class AnalysisCancelFlag: @unchecked Sendable {
         Gtk.append(holder, g)
         var notes: [String] = []
         if q.count > Self.maxRows { notes.append("First \(Self.maxRows) of \(q.count) atoms shown; Copy Table has all.") }
-        notes.append(String(format: "Σ = %+.4f", q.reduce(0, +)) + (spin.map { String(format: " · Σ spin = %+.4f", $0.reduce(0, +)) } ?? ""))
+        notes.append("Σ = \(Self.signed(q.reduce(0, +)))" + (spin.map { " · Σ spin = \(Self.signed($0.reduce(0, +)))" } ?? ""))
         if s == .becke { notes.append("Becke: fuzzy-cell partition of the numerical density (size-adjusted cells).") }
-        Gtk.append(holder, ResL.caption(notes.joined(separator: "  ")))
+        for n in notes { Gtk.append(holder, Self.note(n)) }
     }
 
     /// Molecule atom index for each wavefunction nucleus, nil when the structure does not correspond.
@@ -420,7 +436,7 @@ final class AnalysisCancelFlag: @unchecked Sendable {
             }
         }
         Gtk.append(box, g)
-        Gtk.append(box, ResL.caption(pairs.isEmpty ? "No bonds with Mayer order ≥ 0.1." : "Bonds of the structure and pairs with Mayer order ≥ 0.1."))
+        Gtk.append(box, Self.note(pairs.isEmpty ? "No bonds with Mayer order ≥ 0.1." : "Bonds of the structure and pairs with Mayer order ≥ 0.1."))
         return box
     }
 }
