@@ -31,6 +31,8 @@ enum AgentSettings {
 
     /// The bundled MCP program (next to the app binary), or the development build.
     static var mcpExecutablePath: String {
+        // Override (custom installs, documentation screenshots).
+        if let p = ProcessInfo.processInfo.environment["VIBEVIEW_MCP_PATH"], !p.isEmpty { return p }
         let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/vibeview-mcp").path
         if FileManager.default.isExecutableFile(atPath: bundled) { return bundled }
         let sibling = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("vibeview-mcp").path

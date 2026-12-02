@@ -5,6 +5,8 @@ import MolRender
 /// more) and a slim rail of view actions (fit, image, reset, pick). Thin monochrome symbols, quiet until hovered.
 struct ViewportPill: View {
     @ObservedObject var editor: EditorModel
+    /// Narrow view: the style menu shows just its symbol.
+    var compact = false
     @State private var showDisplay = false
 
     var body: some View {
@@ -21,7 +23,11 @@ struct ViewportPill: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(editor.styleIsAuto ? "Style: Auto" : "Style: \(editor.renderOptions.style.shortTitle)").font(.system(size: 12, weight: .medium))
+                    if compact {
+                        Image(systemName: editor.styleIsAuto ? "wand.and.stars" : editor.renderOptions.style.symbol).font(.system(size: 12))
+                    } else {
+                        Text(editor.styleIsAuto ? "Style: Auto" : "Style: \(editor.renderOptions.style.shortTitle)").font(.system(size: 12, weight: .medium))
+                    }
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 8).frame(height: 26)
@@ -143,6 +149,8 @@ extension EditorModel {
 /// Replaces the window toolbar.
 struct EditPill: View {
     @ObservedObject var editor: EditorModel
+    /// Narrow view: Compute shows just its symbol.
+    var compact = false
     @State private var showElements = false
 
     var body: some View {
@@ -177,7 +185,8 @@ struct EditPill: View {
                 Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
             } label: {
                 HStack(spacing: 4) {
-                    Text("Compute").font(.system(size: 12, weight: .medium))
+                    if compact { Image(systemName: "function").font(.system(size: 12)) }
+                    else { Text("Compute").font(.system(size: 12, weight: .medium)) }
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 8).frame(height: 26)

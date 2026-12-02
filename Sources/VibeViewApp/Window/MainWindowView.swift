@@ -79,10 +79,7 @@ struct MainWindowView: View {
             syncTheme()
         }
         .onChange(of: fileURL) { _, u in editor.fileURL = u }
-        .onChange(of: editor.showDrawing) { _, _ in
-            // The 3D view changes width; refit once the split view has settled.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { editor.fitView() }
-        }
+
         .onChange(of: colorScheme) { _, _ in syncTheme() }
         .onChange(of: interfaceStyle) { _, _ in syncTheme() }
         .onChange(of: columns) { _, c in editor.showLibrary = c != .detailOnly }

@@ -148,6 +148,11 @@ public struct PickEvent: Sendable {
         cameraNode.camera = SCNCamera()
         scene.rootNode.addChildNode(cameraNode)
         camera = CameraController(node: cameraNode)
+        // Fit to the view's real shape: without this every fit assumed a square view and narrow panes cropped.
+        camera.aspectProvider = { [weak self] in
+            guard let b = self?.view.bounds.size, b.width > 1, b.height > 1 else { return 1 }
+            return Double(b.width / b.height)
+        }
         lighting = LightingRig(scene: scene, cameraNode: cameraNode)
         camera.onChange = { [weak self] in
             guard let self else { return }

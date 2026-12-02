@@ -83,8 +83,8 @@ public final class EditorModel: ObservableObject {
     @Published public var showFromZMatrix = false
     /// Same-named files found next to the document (Molden, fchk, hess…) and merged into the result.
     @Published public var companions: [CompanionFile] = []
-    @Published public var showInspector = true
-    @Published public var showLibrary = true
+    @Published public var showInspector = true { willSet { if newValue != showInspector { refitOnResize = true } } }
+    @Published public var showLibrary = true { willSet { if newValue != showLibrary { refitOnResize = true } } }
     @Published public var showResults = true
     /// Selected tab of the results panel (kept here so commands and scripts can switch it).
     @Published var resultsTab: ResultsTab = .trajectory
@@ -102,8 +102,10 @@ public final class EditorModel: ObservableObject {
     @Published var symmetrySelection: Set<Int> = []
     /// Style follows the structure (cartoon for proteins, the default style otherwise) until the user picks one.
     @Published var styleIsAuto = true
+    /// Set when a side panel opens or closes; the 3D view refits once its width has changed.
+    var refitOnResize = false
     /// The 2D drawing / SMILES panel beside the 3D view.
-    @Published var showDrawing = false
+    @Published var showDrawing = false { willSet { if newValue != showDrawing { refitOnResize = true } } }
 
     /// The 3-D view for this window (one renderer per document window).
     private(set) lazy var viewport: ViewportSync = ViewportSync(editor: self)

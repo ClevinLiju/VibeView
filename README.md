@@ -67,6 +67,45 @@ Licensed under the MIT License (see `LICENSE`).
 
 ## Screenshots
 
+### 2D drawing and SMILES
+
+The 2D panel (⌥⌘D) draws the structure as a skeletal formula and shows its SMILES. Paste a SMILES to draw it, then **Build 3D**. Copy or export the drawing as PDF, PNG, SVG, ChemDraw (.cdxml) or a 2D molfile.
+
+![Ibuprofen in 3D next to its 2D drawing and SMILES](docs/screenshots/drawing-smiles.png)
+
+<p align="center">
+  <img src="docs/screenshots/sketch-editor.png" width="49%" alt="2D editor with paracetamol, tool palette and Render 3D">
+  <img src="docs/screenshots/drawing-tilt.png" width="49%" alt="Caffeine's 2D drawing shown as sticks and tilted in 3D">
+</p>
+<p align="center"><sub><b>Edit</b>: a 2D molecular editor (atoms, bonds, chains, rings, charges) with <b>Render 3D</b>. <b>Tilt 3D</b>: the flat drawing as sticks you can turn.</sub></p>
+
+### Layers and RMSD
+
+Overlay conformers, optimisation frames or poses from another program as layers. Each layer has its own opacity and tint. **Align** superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs.
+
+![Ibuprofen with two overlaid conformers and their RMSD in the Layers panel](docs/screenshots/layers-rmsd.png)
+
+### Protein focus
+
+Chains get their own colours, and waters are small spheres. Click a water, ligand, residue or any part of the ribbon to zoom in. The residues around it are drawn as atoms, and polar contacts appear as dashed lines.
+
+![A water in hemoglobin focused, with the residues it contacts and dashed hydrogen-bond lines](docs/screenshots/protein-focus.png)
+
+### Symmetry elements
+
+The inspector lists the point group's elements. Tick any combination to draw them: rotation axes as rods, mirror planes as discs. Each element is least-squares fitted to the atoms, so near-symmetric structures line up too.
+
+![Benzene (D6h) with the C6 axis, σh and a σv plane drawn](docs/screenshots/symmetry-elements.png)
+
+### AI agents and the Graphite look
+
+Turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex or LM Studio at the bundled `vibeview-mcp` (see [AGENTS.md](AGENTS.md)). Settings ▸ General ▸ Interface ▸ **Graphite** gives a flat, near-black workspace with 2D drawings on white paper.
+
+<p align="center">
+  <img src="docs/screenshots/settings-agents.png" width="44%" alt="Settings window, AI Agents section">
+  <img src="docs/screenshots/graphite.png" width="54%" alt="Graphite interface with caffeine and its 2D drawing on white paper">
+</p>
+
 ### Modify bonds, angles and dihedrals
 
 Right-click the structure for Modify Bond, Angle or Dihedral. The picked atoms are numbered, the highlighted atoms are the ones that move, and the dihedral is shown as two planes.
@@ -102,9 +141,9 @@ Pick a mode in the table, or click its peak, and the molecule vibrates. The anim
 
 ### Proteins and large structures
 
-PDB and mmCIF files open with full connectivity, residue and ligand bond orders, and a cartoon view. Merged geometry keeps structures with thousands of atoms responsive. This is hemoglobin (4HHB, 4,779 atoms) as a cartoon, with the hemes in ball and stick.
+PDB and mmCIF files open with full connectivity, residue and ligand bond orders, and a cartoon view (Style: Auto picks it for proteins). Merged geometry keeps structures with thousands of atoms responsive. This is chains A and B of hemoglobin (4HHB, 2,392 atoms), coloured by chain, with the hemes in ball and stick and the waters as spheres.
 
-![Hemoglobin 4HHB as a cartoon with the hemes in ball and stick](docs/screenshots/window-protein.png)
+![Hemoglobin 4HHB chains A and B as a cartoon coloured by chain, hemes in ball and stick, waters as spheres](docs/screenshots/window-protein.png)
 
 ### Building, command line and xtb
 

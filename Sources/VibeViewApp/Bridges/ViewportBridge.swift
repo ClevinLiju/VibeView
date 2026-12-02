@@ -108,7 +108,8 @@ final class ViewportSync {
             PerfProbe.structureShown(renderer, atoms: m.atoms.count)
             let sphere = renderer.boundingSphere()
             // Leave room to sketch around small structures; refit once the structure outgrows the view.
-            let target = m.atoms.count <= 5 ? max(sphere.radius, 3.5) : sphere.radius
+            // Room to sketch around a tiny structure being built (not around a loaded calculation's molecule).
+            let target = m.atoms.count <= 5 && ed.result == nil ? max(sphere.radius, 2.4) : sphere.radius
             if !m.atoms.isEmpty && ((fit) || sphere.radius > fittedRadius * 1.2) {
                 renderer.camera.fit(center: sphere.center, radius: target, animated: didFit)
                 didFit = true; fittedRadius = target
@@ -230,12 +231,32 @@ enum ViewportPick {
 /// STABLE WRAPPER: the main window only ever uses `MoleculeViewport(editor:)`.
 struct MoleculeViewport: View {
     @ObservedObject var editor: EditorModel
+    /// Width of the view, so the floating pills can go compact instead of overlapping.
+    @State private var width: CGFloat = 1200
+    @State private var refitToken = 0
+    private var compact: Bool { width < 1000 }
 
     var body: some View {
         ZStack {
             MoleculeSceneView(renderer: editor.viewport.renderer)
             HoverTooltipOverlay(renderer: editor.viewport.renderer)
         }
+            .background(GeometryReader { g in
+                Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in
+                    width = w
+                    // A side panel opened or closed: frame the structure once the width has settled (the split
+                    // view resizes in steps; fitting the first step would frame an in-between width).
+                    if editor.refitOnResize {
+                        refitToken += 1
+                        let token = refitToken
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            guard token == refitToken else { return }
+                            editor.refitOnResize = false
+                            editor.fitView()
+                        }
+                    }
+                }
+            })
             .overlay(alignment: .topTrailing) {
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
@@ -246,7 +267,7 @@ struct MoleculeViewport: View {
                         }
                         if !editor.molecule.atoms.isEmpty {
                             VStack(alignment: .trailing, spacing: 8) {
-                                ViewportPill(editor: editor)
+                                ViewportPill(editor: editor, compact: compact)
                                 ViewportRail(editor: editor)
                             }
                             .padding(10)
@@ -256,7 +277,7 @@ struct MoleculeViewport: View {
             }
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 8) {
-                    EditPill(editor: editor)
+                    EditPill(editor: editor, compact: compact)
                     if let r = editor.result { CalculationInfoCard(result: r, companions: editor.companionSummary) }
                     if let f = editor.frameIndex, let n = editor.result?.steps.count, n > 1 {
                         Label("Frame \(f + 1) of \(n)", systemImage: "film.stack")

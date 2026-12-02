@@ -31,7 +31,7 @@ extension CommandRegistry {
             }
         })
 
-        register(CommandDefinition(name: "draw", aliases: ["depict"], usage: "draw [flat|tilt | 'SMILES' | file.svg|png|pdf|cdxml|mol ['SMILES'] [numbers] [mono]]",
+        register(CommandDefinition(name: "draw", aliases: ["depict"], usage: "draw [flat|edit|tilt | 'SMILES' | file.svg|png|pdf|cdxml|mol ['SMILES'] [numbers] [mono]]",
                                    summary: "Show the 2D drawing panel, or save a 2D skeletal drawing of the structure (or of a SMILES).") { inv in
             try onEditor(inv) { e in
                 var args = inv.arguments
@@ -39,6 +39,12 @@ extension CommandRegistry {
                 let mono = args.contains("mono"); args.removeAll { $0 == "mono" }
                 guard let file = args.first else { e.showDrawing = true; return CommandOutput("2D panel shown") }
                 // draw flat | draw tilt | draw 'SMILES': drive the panel.
+                if file.lowercased() == "edit" {
+                    e.showDrawing = true
+                    e.drawingModel.mode = .edit
+                    if !e.molecule.atoms.isEmpty { e.drawingModel.sketch.load(Depictor.depict(e.molecule)) }
+                    return CommandOutput("2D editor open\(e.molecule.atoms.isEmpty ? "" : " with the structure")")
+                }
                 if ["flat", "tilt"].contains(file.lowercased()) {
                     e.showDrawing = true
                     e.drawingModel.mode = file.lowercased() == "tilt" ? .tilt : .flat

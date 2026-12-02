@@ -5,7 +5,7 @@ import MolRender
 
 /// Settings: a sidebar of sections with grouped rows, searchable.
 struct PreferencesView: View {
-    @State private var section: SettingsSection = .general
+    @State private var section: SettingsSection = SettingsSection(rawValue: AppEnv.value("SETTINGS_SECTION") ?? "") ?? .general
     @State private var query = ""
 
     private var visible: [SettingsSection] {
