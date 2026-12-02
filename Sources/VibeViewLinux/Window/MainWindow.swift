@@ -41,6 +41,8 @@ final class MainWindow: EditorWindowActions {
     static func new(molecule: Molecule = Molecule(title: "Untitled"), result: CalculationResult? = nil,
                     wavefunction: Wavefunction? = nil, fileURL: URL? = nil, title: String? = nil) -> MainWindow {
         let w = MainWindow(editor: EditorModel(molecule: molecule, result: result, wavefunction: wavefunction))
+        // An NMR job opens on its spectrum.
+        if result?.nmr?.shieldings.isEmpty == false { w.editor.resultsTab = .nmr }
         if let title, w.editor.molecule.title.isEmpty || w.editor.molecule.title == "Untitled" { w.editor.molecule.title = title }
         if let fileURL {
             w.editor.fileURL = fileURL

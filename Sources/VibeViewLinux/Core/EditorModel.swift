@@ -434,7 +434,7 @@ extension RenderStyle {
 }
 
 extension LabelMode {
-    static let menuCases: [LabelMode] = [.none, .element, .index, .elementIndex, .charge]
+    static let menuCases: [LabelMode] = [.none, .element, .index, .elementIndex, .charge, .custom]
     var title: String {
         switch self {
         case .none: "None"; case .element: "Element"; case .index: "Atom Number"; case .elementIndex: "Element + Number"
