@@ -271,6 +271,7 @@ final class MainWindow: EditorWindowActions {
         a.radio("tool", get: { e.tool.rawValue }) { v in if let t = EditorTool(rawValue: v) { e.tool = t } }
         a.add("add-hydrogens", enabled: has) { e.addHydrogens() }
         a.add("remove-hydrogens", enabled: has) { e.removeHydrogens() }
+        a.add("clean-up", enabled: has) { e.cleanUpGeometry() }
         a.add("optimize-xtb", enabled: has) { e.optimizeWithXTB() }
         a.add("invert", enabled: has) { e.invertStructure() }
         a.add("mirror", enabled: has) { e.mirrorStructure() }
@@ -289,16 +290,26 @@ final class MainWindow: EditorWindowActions {
     func showCalcSetup() {
         // No molecule: take a pasted, typed or imported geometry first (Windows 0.5.1).
         guard !editor.molecule.atoms.isEmpty else {
-            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] in
+            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] g in
                 guard let self else { return }
-                CalcSetupSheet.present(editor: self.editor, parent: self.window)
+                CalcSetupSheet.present(editor: self.editor, parent: self.window, from: g)
             }
             return
         }
         CalcSetupSheet.present(editor: editor, parent: window)
     }
     func showNameLookup() { NameLookupSheet.present(editor: editor, parent: window) }
-    func showXTBSettings() { XTBSettingsSheet.present(editor: editor, parent: window) }
+    func showXTBSettings() {
+        // No molecule: the Calculation Setup (xtb) takes a pasted, typed or imported geometry (Windows 0.5.1 runXTB).
+        guard !editor.molecule.atoms.isEmpty else {
+            GeometryEntrySheet.present(editor: editor, parent: window) { [weak self] g in
+                guard let self else { return }
+                CalcSetupSheet.present(editor: self.editor, parent: self.window, from: g, program: .xtb)
+            }
+            return
+        }
+        XTBSettingsSheet.present(editor: editor, parent: window)
+    }
     func showFromZMatrix() { FromZMatrixSheet.present(editor: editor, parent: window) }
     func showJobQueue() { JobQueueWindow.shared.present() }
     func showPalette() { CommandPalette.present(window: self) }
@@ -331,6 +342,7 @@ final class MainWindow: EditorWindowActions {
         item("Deselect", n > 0) { e.selection = []; e.selectedBond = nil }
         Gtk.append(box, Gtk.separator())
         item("Add Hydrogens") { e.addHydrogens() }
+        item("Clean Up Geometry", e.molecule.atoms.count > 1 && e.frameIndex == nil) { e.cleanUpGeometry() }
         item("Fit to Window") { e.fitView() }
         if !e.monitors.isEmpty { item("Clear Monitors") { e.monitors = []; e.measurePicks = [] } }
         pop = Gtk.popover(box, parent: viewport.area)

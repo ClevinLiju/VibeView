@@ -45,7 +45,15 @@ enum UITestHooks {
         case "calc-any": w.showCalcSetup()
         case "clear": ed.replaceMolecule(Molecule(title: "Untitled"), actionName: "Clear")
         case "geomtext": GeometryEntrySheet.lastText = arg.replacingOccurrences(of: ";", with: "\n")
+        case "geomfile": GeometryEntrySheet.lastText = (try? String(contentsOfFile: arg, encoding: .utf8)) ?? ""
+        case "geom-continue": GeometryEntrySheet.testContinue()
+        case "calc-source": CalcSetupSheet.testUseSource()
+        case "cleanup":
+            ed.cleanUpGeometry()
+            let d = ed.molecule.atoms.count > 1 ? { let v = ed.molecule.atoms[0].position - ed.molecule.atoms[1].position; return (v * v).sum().squareRoot() }() : 0
+            print("UITEST cleanup: \(ed.molecule.atoms.count) atoms, d01 = \(d), undo = \(ed.undoActionName ?? "-")")
         case "xtb": XTBSettingsSheet.present(editor: ed, parent: w.window)
+        case "xtb-any": w.showXTBSettings()
         case "lookup":
             NameLookupSheet.present(editor: ed, parent: w.window)
             if !arg.isEmpty { NameLookupSheet.testQuery = arg }

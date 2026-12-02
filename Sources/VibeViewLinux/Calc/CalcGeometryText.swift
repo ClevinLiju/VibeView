@@ -25,6 +25,15 @@ struct CalcGeometryText {
     var task: String?
     var route: String?
     var keywords: [String] = []
+    /// From an input file: the program as a QCProgram raw value ("gaussian", "orca", "qchem"; a string because MolIO
+    /// and MolBuild both declare QCProgram), the implicit solvent ("PCM" / "SMD" and the solvent name as written),
+    /// and the input text itself (it can be used verbatim as the input).
+    var program: String?
+    var solvationModel: String?
+    var solvent: String?
+    var sourceText: String?
+    /// The imported file's name (nil when pasted).
+    var sourceName: String?
 
     static func normalized(_ text: String) -> String {
         var t = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -182,6 +191,13 @@ struct CalcGeometryText {
         if file.molecules.count > 1 { r.warnings.append("\(file.molecules.count) geometries in the file: the last one is used") }
         r.title = m.title
         switch fmt {
+        case .gaussianInput: r.program = "gaussian"
+        case .orcaInput: r.program = "orca"
+        case .qchemInput: r.program = "qchem"
+        default: break
+        }
+        if r.program != nil { r.sourceText = text }
+        switch fmt {
         case .gaussianInput:
             if let jobs = try? GaussianInputReader.parse(text), let j = jobs.first {
                 r.title = j.title
@@ -234,6 +250,52 @@ struct CalcGeometryText {
         default:
             if fmt.isCalculationOutput { r.warnings.append("\(fmt.displayName): the last geometry is used") }
         }
+        if r.program != nil, let (model, solvent) = Self.solvation(text, fmt: fmt, route: r.route, keywords: r.keywords) {
+            r.solvationModel = model; r.solvent = solvent
+        }
         return r
+    }
+
+    /// Implicit solvation written in an input file: Gaussian SCRF=(SMD,Solvent=X), ORCA CPCM(X) / %cpcm SMD true,
+    /// Q-Chem SOLVENT_METHOD with a $solvent / $smx section. Returns ("PCM" or "SMD", solvent as written).
+    static func solvation(_ text: String, fmt: MoleculeFileFormat, route: String?, keywords: [String]) -> (String, String)? {
+        func first(_ pattern: String, in s: String) -> String? {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), m.numberOfRanges > 1,
+                  let r = Range(m.range(at: 1), in: s) else { return nil }
+            return String(s[r])
+        }
+        func clean(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t")) }
+        switch fmt {
+        case .gaussianInput:
+            let r = route ?? ""
+            guard r.range(of: #"\bSCRF\b"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+            let opts = first(#"\bSCRF\s*=?\s*\(([^)]*)\)"#, in: r) ?? first(#"\bSCRF\s*=\s*([^\s(]+)"#, in: r) ?? ""
+            let parts = opts.split(whereSeparator: { $0 == "," || $0 == " " }).map { String($0) }
+            let smd = parts.contains { $0.lowercased() == "smd" }
+            let name = parts.first { $0.lowercased().hasPrefix("solvent=") }.map { clean(String($0.dropFirst(8))) }
+                ?? first(#"\bsolvent\s*=\s*([^,)\s]+)"#, in: r).map(clean)
+            return (smd ? "SMD" : "PCM", name ?? "Water")
+        case .orcaInput:
+            let smdSolvent = first(#"SMDsolvent\s+"?([^"\n]+?)"?\s*(?:\n|$)"#, in: text).map(clean)
+            let smdOn = first(#"\bsmd\s+(true)\b"#, in: text) != nil
+            for k in keywords {
+                if let n = first(#"^C?PCM\((.+)\)$"#, in: k) { return (smdOn ? "SMD" : "PCM", smdSolvent ?? clean(n)) }
+                if let n = first(#"^SMD\((.+)\)$"#, in: k) { return ("SMD", clean(n)) }
+                if let n = first(#"^ALPB\((.+)\)$"#, in: k) { return ("PCM", clean(n)) }
+            }
+            if smdOn { return ("SMD", smdSolvent ?? "Water") }
+            return nil
+        case .qchemInput:
+            guard let method = first(#"\bSOLVENT_METHOD\s*=?\s*(\w+)"#, in: text) else { return nil }
+            let low = text.lowercased()
+            let section = low.components(separatedBy: "$solvent").dropFirst().first ?? low.components(separatedBy: "$smx").dropFirst().first ?? ""
+            let name = first(#"\bsolvent(?:name)?\s+(\S+)"#, in: section)
+            let m = method.lowercased()
+            guard m != "none", m != "false" else { return nil }
+            return (m.hasPrefix("sm") ? "SMD" : "PCM", name.map(clean) ?? "Water")
+        default:
+            return nil
+        }
     }
 }

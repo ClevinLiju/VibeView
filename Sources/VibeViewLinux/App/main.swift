@@ -223,6 +223,7 @@ import MolCompute
             st.section { s in
                 s.item("Add Hydrogens", "win.add-hydrogens")
                 s.item("Remove Hydrogens", "win.remove-hydrogens")
+                s.item("Clean Up Geometry", "win.clean-up")
                 s.item("Optimize with xtb", "win.optimize-xtb")
             }
             st.section { s in
@@ -302,7 +303,7 @@ import MolCompute
         ("win.show-console", "<Control><Shift>c"), ("win.show-results", "<Control><Alt>r"),
         ("win.show-zmatrix", "<Control><Alt>z"),
         ("win.add-hydrogens", "<Control><Shift>h"), ("win.remove-hydrogens", "<Control><Shift><Alt>h"),
-        ("win.optimize-xtb", "<Control><Alt>k"),
+        ("win.optimize-xtb", "<Control><Alt>k"), ("win.clean-up", "<Control><Shift>k"),
         ("win.new-calculation", "<Control><Alt>c"), ("win.xtb-settings", "<Control><Alt>x"), ("win.job-queue", "<Control><Alt>j"),
     ]
 
@@ -360,7 +361,7 @@ extension RenderLook {
         line("Undo", L("win.undo")); line("Redo", L("win.redo")); line("Select all atoms", L("win.select-all"))
         line("Invert selection", L("win.invert-selection")); line("Delete selection", "Delete / Backspace (in the 3-D view)")
         line("Add hydrogens", L("win.add-hydrogens")); line("Remove hydrogens", L("win.remove-hydrogens"))
-        line("Optimize with xtb", L("win.optimize-xtb"))
+        line("Clean up geometry (force field)", L("win.clean-up")); line("Optimize with xtb", L("win.optimize-xtb"))
         header("Tools")
         for t in EditorTool.allCases { line(t.title, L("win.tool::\(t.rawValue)")) }
         header("View")
