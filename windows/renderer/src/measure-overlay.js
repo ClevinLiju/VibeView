@@ -60,7 +60,7 @@ function dihedralArc(p0, p1, p2, p3) {
   // IUPAC torsion (same formula as App.measureValue): positive = clockwise looking from atom 2 to atom 3.
   const b1 = new THREE.Vector3().subVectors(p1, p0), b3 = new THREE.Vector3().subVectors(p3, p2);
   const n1 = b1.clone().cross(u), n2 = u.clone().cross(b3);
-  const value = Math.atan2(n1.clone().cross(u).dot(n2), n1.dot(n2)) * 180 / Math.PI;
+  const value = -Math.atan2(n1.clone().cross(u).dot(n2), n1.dot(n2)) * 180 / Math.PI;
   const center = p1.clone().lerp(p2, 0.5);
   if (l1 < 1e-6 || l2 < 1e-6) return { center, u, value, theta: 0, r: 0, L, degenerate: true };
   const e1 = v1.divideScalar(l1), w = v2.divideScalar(l2);

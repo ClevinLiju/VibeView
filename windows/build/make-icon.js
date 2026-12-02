@@ -181,10 +181,39 @@ function downscaleLinear({ W, rgba }, S) {
 
 const outDir = __dirname;
 const master = decodePNG(fs.readFileSync(path.join(outDir, 'icon-master.png')));
-const rgbaFor = (s) => (s === master.W ? master.rgba : s <= 64 ? renderSmall(s) : downscaleLinear(master, s));
-const sizes = [16, 24, 32, 48, 64, 128, 256];
-const images = sizes.map((s) => ({ size: s, data: png(s, rgbaFor(s)) }));
+
+// Windows icons fill their square (the shell adds no margin of its own): macOS's 9.8 % transparent margin and drop
+// shadow made the taskbar/desktop icon look small and muddy. Crop the master to its tile (IconRenderer.tile:
+// inset 0.098, corner radius 0.225 of the tile) and cut away the shadow with an exact rounded-rect mask.
+function tileOnly(m) {
+  const inset = m.W * 0.098, x0 = Math.floor(inset), x1 = Math.ceil(m.W - inset), C = x1 - x0;
+  const rw = m.W - 2 * inset, radius = rw * 0.225, mid = m.W / 2, rgba = Buffer.alloc(C * C * 4), N = 4;
+  const inside = (x, y) => { const qx = Math.abs(x - mid) - (rw / 2 - radius), qy = Math.abs(y - mid) - (rw / 2 - radius);
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius <= 0; };
+  for (let y = 0; y < C; y++) for (let x = 0; x < C; x++) {
+    let cov = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) cov += inside(x0 + x + (i + 0.5) / N, x0 + y + (j + 0.5) / N);
+    const so = ((x0 + y) * m.W + x0 + x) * 4, o = (y * C + x) * 4;
+    m.rgba.copy(rgba, o, so, so + 3); rgba[o + 3] = Math.round(m.rgba[so + 3] * cov / (N * N));
+  }
+  return { W: C, H: C, rgba };
+}
+const tile = tileOnly(master);
+// Size S: the tile at (S − 2·pad) px, centred; area-averaged in linear light and sharpened (linear downscale below).
+function windowsIcon(S) {
+  if (S <= 16) return renderSmall(S);                 // the shaded spheres turn to blobs at 16 px: flat W (as macOS)
+  const pad = S >= 48 ? Math.round(S * 0.03) : 0, inner = S - 2 * pad, img = downscaleLinear(tile, inner);
+  if (!pad) return img;
+  const out = Buffer.alloc(S * S * 4);
+  for (let y = 0; y < inner; y++) img.copy(out, ((y + pad) * S + pad) * 4, y * inner * 4, (y + 1) * inner * 4);
+  return out;
+}
+// Every size Windows asks for at 100–300 % scaling (taskbar 24/32/40/48, title bar 16/20/24, Explorer up to 256),
+// so the shell never has to resample a neighbouring size (its resampler is what blurs icons).
+const sizes = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
+const images = sizes.map((s) => ({ size: s, data: png(s, windowsIcon(s)) }));
 fs.writeFileSync(path.join(outDir, 'icon.ico'), ico(images));
-fs.writeFileSync(path.join(outDir, 'icon.png'), png(512, rgbaFor(512)));
-if (process.argv.includes('--preview')) for (const s of sizes) fs.writeFileSync(path.join(process.argv[process.argv.indexOf('--preview') + 1], `icon-${s}.png`), png(s, rgbaFor(s)));
-console.log('wrote build/icon.ico and build/icon.png');
+fs.writeFileSync(path.join(outDir, 'icon.png'), png(512, master.rgba));
+// In-app logo (About dialog): 192 px, drawn at 64 or 96 CSS px, so it is sharp at 100–300 % scaling.
+fs.writeFileSync(path.join(outDir, 'logo.png'), png(192, windowsIcon(192)));
+if (process.argv.includes('--preview')) for (const s of sizes) fs.writeFileSync(path.join(process.argv[process.argv.indexOf('--preview') + 1], `icon-${s}.png`), png(s, windowsIcon(s)));
+console.log('wrote build/icon.ico, build/icon.png and build/logo.png');

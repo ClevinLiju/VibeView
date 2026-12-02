@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const watch = process.argv.includes('--watch');
 
 async function main() {
-  if (!fs.existsSync(path.join(root, 'build', 'icon.ico'))) require(path.join(root, 'build', 'make-icon.js'));
+  if (!['icon.ico', 'logo.png'].every((f) => fs.existsSync(path.join(root, 'build', f)))) require(path.join(root, 'build', 'make-icon.js'));
   const opts = {
     entryPoints: [path.join(root, 'renderer', 'src', 'main.js')],
     bundle: true,
@@ -19,6 +19,7 @@ async function main() {
     minify: !watch && !process.argv.includes('--no-minify'),
     legalComments: 'linked',
     logLevel: 'info',
+    loader: { '.png': 'dataurl' },   // build/logo.png (About dialog)
   };
   if (watch) {
     const ctx = await esbuild.context(opts);

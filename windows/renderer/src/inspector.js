@@ -4,6 +4,7 @@ import { STYLE_ICONS } from './icons.js';
 import { request } from './api.js';
 import { CARTOON_STYLE, CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
 import { buildNamingSection } from './naming.js';
+import { buildAtomColorRow } from './atom-colors.js';
 
 const STYLES = [
   { value: 'ballAndStick', label: 'Ball & stick' }, { value: 'tube', label: 'Tube' },
@@ -40,7 +41,8 @@ export function buildInspector(app) {
   uniformRow.hidden = o().colorScheme !== 'uniform';
   const material = select([{ value: 'glossy', label: 'Glossy' }, { value: 'satin', label: 'Satin' }, { value: 'matte', label: 'Matte' }, { value: 'metallic', label: 'Metallic' }, { value: 'flat', label: 'Flat' }], o().material, (v) => set({ material: v }));
   const theme = segmented([{ value: 'auto', label: 'Auto', title: 'Follow the interface theme' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'black', label: 'Black' }, { value: 'white', label: 'White' }], o().theme, (v) => set({ theme: v, background: null }));
-  const bg = h('input', { type: 'color', value: '#eef0f4', title: 'Custom background', oninput: () => set({ background: bg.value }) });
+  const bg = h('input', { type: 'color', value: o().background || vp.backgroundHex?.() || '#eef0f4', title: 'Viewer background colour (kept for new windows; Theme goes back to the theme colour)', oninput: () => set({ background: bg.value }) });
+  const bgReset = h('button.btn.small', { title: 'Use the theme background colour', onclick: () => set({ background: null }) }, 'Theme');
   const uiTheme = segmented([{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], app.settings.uiTheme, (v) => { app.settings.uiTheme = v; app.applyUITheme(); app.saveSettingsSoon(); });
   const scaleUnit = select([{ value: 'Å', label: 'Å' }, { value: 'nm', label: 'nm' }, { value: 'pm', label: 'pm' }, { value: 'bohr', label: 'bohr' }], o().scaleBarUnit || 'Å', (v) => set({ scaleBarUnit: v }));
   scaleUnit.title = 'Scale bar unit'; scaleUnit.style.width = 'auto';
@@ -71,9 +73,10 @@ export function buildInspector(app) {
     h('div.section', {}, h('h3', {}, 'Labels and colours'),
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Labels'), h('div.grow', {}, labels)),
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Atoms'), h('div.grow', {}, colors)), uniformRow,
+      buildAtomColorRow(app),
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Material'), h('div.grow', {}, material))),
     h('div.section', {}, h('h3', {}, 'Scene'), theme,
-      h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Custom background'), bg),
+      h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Background'), bg, bgReset),
       proj,
       h('div', { style: { marginTop: '6px' } }, check('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)'), check('Axes', 'showAxes'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' }, title: 'Length bar at the bottom right of the view (at the depth of the rotation centre)' }, check('Scale bar', 'showScaleBar'), scaleUnit)),
@@ -97,6 +100,7 @@ export function buildInspector(app) {
     aromatic.value = o().aromaticStyle || 'kekule'; aromaticRow.hidden = !o().showBondOrders;
     labels.value = o().labelMode; colors.value = o().colorScheme; material.value = o().material;
     theme.setValue(o().theme); proj.setValue(o().projection);
+    if (document.activeElement !== bg) bg.value = o().background || vp.backgroundHex?.() || bg.value; bgReset.disabled = !o().background;
     scaleUnit.value = o().scaleBarUnit || 'Å'; scaleUnit.disabled = !o().showScaleBar; scaleUnit.style.opacity = o().showScaleBar ? '' : '0.5';
   };
   const refreshMol = () => {

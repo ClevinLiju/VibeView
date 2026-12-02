@@ -5,6 +5,44 @@ import { api, request } from './api.js';
 
 const COMMON = [1, 6, 7, 8, 9, 15, 16, 17, 35, 53, 5, 14, 3, 11, 12, 26];
 
+// ---------- collapsible sections: an arrow right of each heading; the state is remembered per section ----------
+const FOLD_KEY = 'vibeview.sidebar.collapsed';
+let foldState = null;
+function folded(key) {
+  if (!foldState) { try { foldState = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch { foldState = {}; } }
+  return !!foldState[key];
+}
+function setFolded(key, on) {
+  folded(key);
+  if (on) foldState[key] = true; else delete foldState[key];
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(foldState)); } catch { /* storage unavailable: session-only */ }
+}
+/** Disclosure arrow placed after `title` (a heading's children); clicking the heading folds `target`. */
+function makeFoldable(head, target, key, { onToggle } = {}) {
+  const arrow = h('button.fold-arrow', { type: 'button', 'aria-label': 'Show or hide this section' });
+  head.classList.add('foldable');
+  head.append(arrow);
+  const apply = () => {
+    const on = folded(key);
+    target.classList.toggle('folded', on);
+    arrow.setAttribute('aria-expanded', String(!on));
+    head.title = on ? 'Show' : 'Hide';
+  };
+  head.addEventListener('click', (ev) => {
+    if (ev.target.closest('button, input, select, a') && ev.target !== arrow) return;   // controls inside the heading
+    setFolded(key, !folded(key)); apply(); onToggle?.();
+  });
+  apply();
+  return apply;
+}
+/** A sidebar section with a foldable heading; `title` may be text or an element. */
+function foldSection(cls, key, title, ...body) {
+  const head = h('h3', {}, h('span.fold-title', {}, title));
+  const sec = h('div.section' + cls, { dataset: { fold: key } }, head, h('div.section-body', {}, ...body));
+  makeFoldable(head, sec, key);
+  return sec;
+}
+
 export function buildSidebar(app) {
   const root = $('#library');
   const tiles = h('div.tiles');
@@ -14,7 +52,7 @@ export function buildSidebar(app) {
   const recent = h('div.recent-files');
   const groupTitle = h('span', {}, 'Groups');
   const groupChips = h('div.grp-chips');
-  const groupSection = h('div.section', {}, h('h3', {}, groupTitle), groupChips);
+  const groupSection = foldSection('', 'groups', groupTitle, groupChips);
   // Elements drop-down: a button showing the current element; its menu holds the common tiles and "Periodic table…".
   const ddSwatch = h('span.el-dd-swatch');
   const ddName = h('span.el-dd-name');
@@ -58,11 +96,11 @@ export function buildSidebar(app) {
     ddBtn.title = isEl ? `Element: ${e.name} (${lastZ}). Click to choose another` : `Placing a fragment (${p.name || p.id}). Click to choose an element`;
   };
   root.append(
-    h('div.section.el-dd-section', {}, h('h3', {}, 'Element'), ddWrap),
+    foldSection('.el-dd-section', 'element', 'Element', ddWrap),
     groupSection,
-    h('div.section', {}, h('h3', {}, 'Recently used'), recentTiles),
-    h('div.section', {}, h('h3', {}, 'Fragments'), search, frags),
-    h('div.section', {}, h('h3', {}, 'Recent files'), recent),
+    foldSection('', 'recent-elements', 'Recently used', recentTiles),
+    foldSection('', 'fragments', 'Fragments', search, frags),
+    foldSection('', 'recent-files', 'Recent files', recent),
   );
   const tile = (z) => h('button.tile', {
     title: `${element(z).name} (${z})`, dataset: { z },
@@ -102,14 +140,16 @@ export function buildSidebar(app) {
     const byCat = new Map();
     for (const f of list) { const c = f.categoryTitle || f.category; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(f); }
     for (const [cat, items] of byCat) {
-      frags.append(h('div.frag-cat', {}, cat));
+      const head = h('div.frag-cat', {}, h('span.fold-title', {}, cat));
       const grid = h('div.frags');
+      const block = h('div.frag-block', {}, head, grid);
+      if (!q) makeFoldable(head, block, 'frag:' + cat);   // while filtering, matches stay open (fold state kept)
       for (const f of items) {
         const c = h('canvas', { width: 144, height: 112 });
         drawThumbnail(c, f.molecule);
         grid.append(h('button.frag', { dataset: { id: f.id }, title: `${f.name}: click to pick, then click in the view (or on an atom to attach)`, onclick: () => app.setPayload({ kind: 'fragment', id: f.id, name: f.name }) }, c, h('span', {}, f.name)));
       }
-      frags.append(grid);
+      frags.append(block);
     }
     mark();
   };
@@ -309,7 +349,7 @@ export function openPeriodicTable(app) {
  * Smoke test (VIBEVIEW_SMOKE_BUILD): steps separated by ';' go through the same Place-tool path as clicks.
  * `<groupId>` places it in empty space, `<groupId>@H` clicks the last hydrogen, `<groupId>@<n>` clicks atom n,
  * `periodic:<Symbol>` opens the periodic-table popover with that element picked (left open for the screenshot),
- * `elements:open` opens the sidebar's Elements drop-down.
+ * `elements:open` opens the sidebar's Elements drop-down, `fold:<key>` clicks a section heading (fold or unfold it).
  */
 export async function smokeBuild(app, spec, log) {
   let ok = true;
@@ -319,6 +359,15 @@ export async function smokeBuild(app, spec, log) {
         const b = document.querySelector('.el-dd-btn');
         if (b?.getAttribute('aria-expanded') !== 'true') b?.click();
         log(`build: elements drop-down ${b?.getAttribute('aria-expanded') === 'true' ? 'open' : 'NOT open'}`);
+        continue;
+      }
+      if (step.startsWith('command:')) { Promise.resolve(app.command(step.slice(8))).catch(() => {}); await new Promise((r) => setTimeout(r, 800)); log('build: ' + step); continue; }   // e.g. command:help.about
+      if (step.startsWith('fold:')) {   // clicks the heading of a sidebar section (fold:recent-elements, fold:frag:<Category>)
+        const key = step.slice(5), head = key.startsWith('frag:')
+          ? [...document.querySelectorAll('.frag-cat')].find((e) => 'frag:' + e.textContent === key)
+          : document.querySelector('.section[data-fold="' + key + '"] > h3');
+        head?.click();
+        log('build: fold ' + key + (head ? '' : ' (not found)'));
         continue;
       }
       if (step.startsWith('periodic:')) {

@@ -170,6 +170,7 @@ enum JSONShapes {
                 "pos": vec3(a.position),
                 "charge": .number(a.charge),
                 "label": a.label.map { .string($0) } ?? .null,
+                "color": a.customColor.map { .array([.number($0.x), .number($0.y), .number($0.z)]) } ?? .null,
             ]))
         }
         let bonds: [JSON] = m.bonds.map {
@@ -196,6 +197,7 @@ enum JSONShapes {
             var a = Atom(id: i, atomicNumber: zz, position: try vec3(pj, name: "atoms[\(i)].pos"))
             a.charge = ao["charge"]?.doubleValue ?? 0
             a.label = ao["label"]?.stringValue
+            a.customColor = try AtomColorOps.color(ao["color"])
             m.atoms.append(a)
         }
         for (k, bj) in (o["bonds"]?.arrayValue ?? []).enumerated() {

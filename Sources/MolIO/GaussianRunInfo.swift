@@ -120,7 +120,7 @@ extension GaussianLog {
 
         var scrfSeen = false
         var prefix = ""
-        for (idx, r) in routes.enumerated() {
+        for r in routes {
             let p = parseRoute(r, hasScanLine: hasScanLine)
             if info.method == nil, let m = p.method { info.method = m; info.basisSet = p.basis; prefix = p.prefix }
             if info.basisSet == nil { info.basisSet = p.basis }

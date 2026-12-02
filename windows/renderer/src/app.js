@@ -4,6 +4,7 @@ import { api, engine, request } from './api.js';
 import { Viewport, DEFAULT_OPTIONS } from './viewport.js';
 import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
+import { colorMenuItems } from './atom-colors.js';
 
 const BOND_NAMES = { 1: 'single', 1.5: 'aromatic', 2: 'double', 3: 'triple' };
 
@@ -373,7 +374,8 @@ export class App {
     const b1 = sub(P[1], P[0]), b2 = sub(P[2], P[1]), b3 = sub(P[3], P[2]);
     const n1 = cross(b1, b2), n2 = cross(b2, b3); const l2 = len(b2) || 1;
     const m1 = cross(n1, [b2[0] / l2, b2[1] / l2, b2[2] / l2]);
-    return { kind: 'dihedral', value: Math.atan2(dot(m1, n2), dot(n1, n2)) * 180 / Math.PI };
+    // IUPAC sign (same as the engine's analysis.measure and GeometryEdit): n1×b̂2 points the opposite way to b̂2×n1.
+    return { kind: 'dihedral', value: -Math.atan2(dot(m1, n2), dot(n1, n2)) * 180 / Math.PI };
   }
   recomputeMeasurements(d) {
     for (const m of d.measurements) Object.assign(m, this.measureValue(d.molecule, m.atoms));
@@ -450,6 +452,7 @@ export class App {
 
   async onClick(x, y, e, pick) {
     const d = this.active; if (!d) return;
+    if (this.modify?.onClick(pick)) return; // Modify Bond/Angle/Dihedral picking its atoms (modify.js)
     switch (this.tool) {
       case 'select': {
         if (pick?.kind === 'atom') {
@@ -648,6 +651,8 @@ export class App {
     if (e.ctrlKey || e.metaKey) return;
     const vp = this.viewport;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSelection(); return; }
+    if (e.key === 'Escape' && this.modify?.active) { this.modify.cancel(); return; }
+    if (e.key === 'Enter' && this.modify?.active && !this.modify.picking) { this.modify.commit(); return; }
     if (e.key === 'Escape') { this.pending = []; vp.setPendingPicks([]); if (this.tool !== 'select') this.setTool('select'); else this.selectNone(); return; }
     if (e.key === 'Enter' && this.tool === 'gauge') { this.finishGauge(); return; }
     if (e.key === 'f' || e.key === 'F') { vp.fit(); return; }
@@ -698,6 +703,8 @@ export class App {
       items.push({ label: `Delete ${d.selection.size} selected atoms`, run: () => this.deleteSelection() });
       if (d.selection.size >= 2 && d.selection.size <= 4) items.push({ label: 'Measure selected atoms', run: () => this.addMeasurement([...d.selection]) });
     }
+    if (pick?.kind === 'atom') items.push(...colorMenuItems(this, d, pick.index)); // atom-colors.js
+    if (this.modify) items.push(...this.modify.menuItems(pick)); // Modify Bond/Angle/Dihedral… (modify.js)
     showContextMenu(e.clientX, e.clientY, items);
   }
 
@@ -844,6 +851,7 @@ export function showContextMenu(x, y, items) {
   for (const it of items) {
     if (it.sep) menu.append(h('div.sep'));
     else if (it.header) menu.append(h('div.ctx-header', {}, it.label));
+    else if (it.el) menu.append(it.el(() => menu.remove())); // custom row (atom colour swatches)
     else menu.append(h('button', { role: 'menuitem', onclick: () => { menu.remove(); it.run(); } }, h('span.check', {}, it.checked ? '✓' : ''), it.label));
   }
   document.body.append(menu);

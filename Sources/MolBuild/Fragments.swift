@@ -388,7 +388,7 @@ enum FragmentFactory {
             out.append(frag)
         }
         aa("gly", "Glycine") { _ in }
-        aa("ala", "Alanine") { $0.cb() }
+        aa("ala", "Alanine") { _ = $0.cb() }
         aa("val", "Valine") { let cb = $0.cb(); $0.s(6, cb, $0.CA, $0.N, 180); $0.s(6, cb, $0.CA, $0.N, 60) }
         aa("leu", "Leucine") {
             let cb = $0.cb(); let cg = $0.s(6, cb, $0.CA, $0.N, 180)

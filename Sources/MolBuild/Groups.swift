@@ -316,7 +316,7 @@ enum GroupFactory {
         lib(6, "ethynyl", "Ethynyl", "–C≡CH")
         lib(6, "phenyl", "Phenyl", "–C₆H₅")
         ring(6, "benzyl", "Benzyl", "–CH₂C₆H₅", subZ: 6)
-        lib(6, "formyl", "Aldehyde (formyl)", "–CHO")
+        lib(6, "formyl", "Carbonyl: aldehyde (formyl)", "–CHO")
         lib(6, "acetyl", "Ketone (acetyl)", "–C(=O)CH₃")
         lib(6, "carboxyl", "Carboxylic acid", "–COOH")
         lib(6, "ester", "Methyl ester", "–COOCH₃")
@@ -339,6 +339,8 @@ enum GroupFactory {
             $0.add(6, c, b: n, c: o, angle: 115, dihedral: 180)
         }
         lib(7, "nitro", "Nitro", "–NO₂")
+        lib(7, "cyano", "Nitrile (cyano)", "–C≡N")
+        lib(7, "amide", "Amide (carboxamide)", "–C(=O)NH₂")
         grp(7, "azido", "Azide", "–N=N⁺=N⁻", noH: [1, 2]) {
             let n1 = $0.add(7); let n2 = $0.add(7, n1, .double, length: 1.24); $0.add(7, n2, .double, b: n1, angle: 180, length: 1.13)
         }
@@ -413,7 +415,10 @@ enum GroupFactory {
             $0.add(17, c, b: a, c: b, angle: 109.5, dihedral: 120)
         }
         grp(17, "acylchloride", "Acyl chloride", "–C(=O)Cl") { let c = $0.add(6); let o = $0.add(8, c, .double); $0.add(17, c, b: o, angle: 120) }
+        grp(9, "fluoromethyl", "Fluoromethyl", "–CH₂F") { let c = $0.add(6); $0.add(9, c) }
+        grp(17, "chloromethyl", "Chloromethyl", "–CH₂Cl") { let c = $0.add(6); $0.add(17, c) }
         grp(35, "bromomethyl", "Bromomethyl", "–CH₂Br") { let c = $0.add(6); $0.add(35, c) }
+        grp(53, "iodomethyl", "Iodomethyl", "–CH₂I") { let c = $0.add(6); $0.add(53, c) }
         return out
     }
 }

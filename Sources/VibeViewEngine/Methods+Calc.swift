@@ -343,6 +343,26 @@ extension Engine {
     }
 
 
+    /// A one-line reason from a failed program's stderr: a crash signal ("crashed: Segmentation fault - invalid memory
+    /// reference"), an error line, or nil when stderr says nothing useful (backtrace addresses, blank lines).
+    static func stderrFailureReason(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if let sig = lines.first(where: { $0.hasPrefix("Program received signal") }) {
+            // gfortran: "Program received signal SIGSEGV: Segmentation fault - invalid memory reference."
+            let detail = sig.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? sig
+            return "crashed (\(detail.hasSuffix(".") ? String(detail.dropLast()) : detail))"
+        }
+        let useful = lines.filter { l in
+            !l.hasPrefix("#") && !l.hasPrefix("Backtrace") && !l.hasPrefix("Note: The following floating-point exceptions")
+                && !l.hasPrefix("VibeView:")
+        }
+        if let e = useful.last(where: { $0.range(of: "error", options: .caseInsensitive) != nil || $0.contains("abnormal") }) {
+            return String(e.prefix(200))
+        }
+        return nil
+    }
+
     /// Default job folder: ~/VibeView Jobs/<prefix>-<timestamp>.
     static func defaultJobDirectory(prefix: String) -> URL {
         let f = DateFormatter()
@@ -431,7 +451,8 @@ extension Engine {
         // A hand-edited Gaussian input may name another checkpoint: run formchk on that one.
         let chkOverride = spec.program == .gaussian ? editedText.flatMap { Engine.gaussianCheckpoint(in: $0, directory: dir) } : nil
         var env = ProcessInfo.processInfo.environment
-        for (k, v) in plan.environment { env[k] = v }
+        // Case-insensitive on Windows: an inherited "Omp_Num_Threads" is replaced, not left beside the plan's value.
+        for (k, v) in plan.environment { ProgramLocator.setEnvironmentValue(v, forKey: k, in: &env) }
         if spec.program == .xtb, let share = XTBRunner.parameterDirectory(for: exe), ProgramLocator.environmentValue("XTBPATH", in: env) == nil {
             env["XTBPATH"] = ProgramPaths.nativePath(share)   // release-layout xtb: <prefix>\bin\xtb.exe + <prefix>\share\xtb
         }
@@ -478,6 +499,16 @@ extension Engine {
             if let errText {
                 try? errText.write(to: dir.appendingPathComponent(errName), atomically: true, encoding: .utf8)
                 await self.jobs.update(jobId) { $0.errorFile = errName }
+            }
+            // xtb prints its "normal termination of xtb" line (and any error) on stderr, so the captured stdout alone
+            // always read as unfinished. Append stderr, as `xtb … > job.out 2>&1` would, before the output is parsed.
+            if spec.program == .xtb, plan.captureStdout, let errText {
+                let outURL = dir.appendingPathComponent(plan.outputFileName)
+                if let h = try? FileHandle(forWritingTo: outURL) {
+                    _ = try? h.seekToEnd()
+                    try? h.write(contentsOf: Data(("\n" + errText).utf8))
+                    try? h.close()
+                }
             }
             if let out = CalcJobResults.resolvedOutputFileName(plan, directory: dir) { await self.jobs.update(jobId) { $0.outputFile = out } }
             // ORCA: <base>.gbw -> <base>.molden.input, which CalcJobResults.collect then loads as the wavefunction.
@@ -528,6 +559,10 @@ extension Engine {
             }
             await self.jobs.setStatus(jobId, cancelled ? "cancelled" : (ok ? "finished" : "failed"))
             if !ok, errorText == nil { errorText = exitCode == 0 ? "the program did not terminate normally" : "exit code \(exitCode)" }
+            // A crash or error the program printed on stderr says more than "exit code 3".
+            if !ok, !cancelled, let reason = Engine.stderrFailureReason(errText) {
+                errorText = "\(spec.program.displayName): \(reason)" + (errorText.map { " (\($0); see \(errName))" } ?? "")
+            }
             self.notify("job.finished", obj([
                 "jobId": jobId, "exitCode": exitCode, "ok": ok, "error": errorText, "cancelled": cancelled,
                 "docId": newDoc?.id, "summary": newDoc?.summary() ?? JSON.null, "directory": dir.path,
@@ -565,9 +600,14 @@ extension Engine {
         let task = Task.detached { [self] in
             await gate?.wait()
             let handle = XTBRunner(executable: exe).stream(mol, settings: settings, runDirectory: dir)
+            let stderrLines = LineCollector()
             await withTaskCancellationHandler {
-                for await ev in handle.events { await self.forward(jobId, ev) }
+                for await ev in handle.events {
+                    if case .stderr(let l) = ev { stderrLines.append(l) }
+                    await self.forward(jobId, ev)
+                }
             } onCancel: { handle.cancel() }
+            let crash = Engine.stderrFailureReason(stderrLines.text())
             var payload: [String: JSON] = ["jobId": .string(jobId), "docId": .string(docId), "directory": .string(dir.path),
                                            "cancelled": false, "error": .null]
             do {
@@ -584,7 +624,8 @@ extension Engine {
                     }
                 }
                 let ok = r.exitCode == 0 && r.converged != false
-                let err: String? = ok ? nil : (r.converged == false ? "optimization did not converge" : "xtb exit code \(r.exitCode)")
+                let err: String? = ok ? nil : (r.converged == false && r.exitCode == 0 ? "optimization did not converge"
+                    : crash.map { "xtb: \($0) (exit code \(r.exitCode))" } ?? "xtb exit code \(r.exitCode)")
                 payload["exitCode"] = Int(r.exitCode).json
                 payload["ok"] = .bool(ok)
                 payload["error"] = err.json
@@ -600,7 +641,7 @@ extension Engine {
                 let e = Task.isCancelled ? RPCError.cancelled : RPCError.from(error)
                 payload["exitCode"] = -1
                 payload["ok"] = false
-                payload["error"] = .string(e.message)
+                payload["error"] = .string(crash.map { e.code == "cancelled" ? e.message : "xtb: \($0) — \(e.message)" } ?? e.message)
                 payload["errorCode"] = .string(e.code)
                 payload["cancelled"] = .bool(e.code == "cancelled")
                 payload["summary"] = (try? await self.store.summary(docId)) ?? .null

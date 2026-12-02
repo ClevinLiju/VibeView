@@ -121,6 +121,12 @@ public struct XTBRunner: Sendable {
             timeout: settings.timeout, throwOnFailure: false,
             tailFiles: settings.task == .singlePoint ? [] : ["xtbopt.log"], stdoutFile: "xtb.out", onEvent: sink)
         let log = out.stdout
+        // xtb's "normal termination of xtb" goes to stderr: keep it in xtb.out so the saved output reopens as finished.
+        if !out.stderr.isEmpty, let h = try? FileHandle(forWritingTo: dir.appendingPathComponent("xtb.out")) {
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: Data(("\n" + out.stderr).utf8))
+            try? h.close()
+        }
         guard let energy = Self.parseEnergy(log) else {
             if out.exitCode != 0 {
                 throw ComputeError.processFailed(code: out.exitCode, stderr: out.stderr.isEmpty ? String(log.suffix(1500)) : out.stderr)

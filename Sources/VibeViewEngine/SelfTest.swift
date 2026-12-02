@@ -208,6 +208,8 @@ enum SelfTest {
         await runJobs(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Jobs.swift
         await runCalcText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+CalcText.swift
         await runNaming(call: call, check: check, err: err)     // SelfTest+Naming.swift
+        await runModify(call: call, check: check, err: err)     // SelfTest+Modify.swift
+        await runAtomColors(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+AtomColors.swift
         await runWavefunction(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Wavefunction.swift
 
         // errors

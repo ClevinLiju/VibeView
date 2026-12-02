@@ -199,6 +199,8 @@ final class Engine: @unchecked Sendable {
         case "doc.setSelection": return try await docSetSelection(p)
         // editing / building
         case "edit.apply": return try await editApply(p)
+        case "geometry.modifyPreview": return try await geometryModifyPreview(p)   // Methods+Modify.swift
+        case "geometry.chain": return try await geometryChain(p)
         case "build.fragments": return buildFragments()
         case "build.groups": return buildGroups(p)            // Methods+Groups.swift
         case "zmatrix.get": return try await zmatrixGet(p)              // Methods+ZMatrix.swift

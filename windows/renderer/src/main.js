@@ -13,7 +13,9 @@ import { installCartoon } from './cartoon.js';
 import { smokeCalcDialog } from './calc-setup.js';
 import { smokeLookup } from './dialogs.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
+import { buildModify, smokeModify } from './modify.js';
 import { smokeZMatrix } from './zmatrix.js';
+import { smokeColors } from './atom-colors.js';
 
 // Numbers always use a decimal point: a ',' typed or pasted into a number field becomes '.'.
 const isNumberInput = (t) => t instanceof HTMLInputElement && (t.type === 'number' || t.dataset.decimal === '1');
@@ -37,6 +39,7 @@ async function start() {
   buildResults(app);
   buildConsole(app);
   buildMeasurePanel(app);
+  buildModify(app); // right-click Modify Bond/Angle/Dihedral
   buildStatusBar(app);
   installSplitters(app);
   installDragDrop(app);
@@ -91,7 +94,9 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (dialog) { const r = await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
     if (zmatrix) { const r = await smokeZMatrix(app, zmatrix, log); ok = ok && r.ok; message += `zmatrix ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); }
     if (build) { const r = await smokeBuild(app, build, log); ok = ok && r.ok; message += `build ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); }
-    if (measure) { const r = smokeMeasure(app, measure, log); ok = ok && r.ok; message += `measure ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
+    if (measure?.startsWith('colour')) { const r = await smokeColors(app, measure, log); ok = ok && r.ok; message += `colour ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // atom-colors.js
+    if (measure?.startsWith('modify')) { const r = await smokeModify(app, measure, log); ok = ok && r.ok; message += `modify ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
+    else if (measure) { const r = smokeMeasure(app, measure, log); ok = ok && r.ok; message += `measure ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
     if (lookup) { const r = await smokeLookup(app, lookup, log); ok = ok && r.ok; message += `lookup ${r.ok ? 'ok' : 'FAILED'}; `; await wait(1500); }
     if (exportSpec) { const r = await runSmokeExports(app, exportSpec, log); ok = ok && r.ok; message += `exports ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; }
     app.viewport.dirty = true;

@@ -797,6 +797,8 @@ export class Viewport {
   backgroundColor() {
     return this.options.background ? new THREE.Color(this.options.background) : new THREE.Color(THEMES[this.resolvedTheme()].bg);
   }
+  /** "#rrggbb" of the background on screen (inspector colour well). */
+  backgroundHex() { return '#' + this.backgroundColor().getHexString(THREE.SRGBColorSpace); }
   foreground() {
     const bg = this.backgroundColor();
     return isDarkBackground(bg) ? '#f2f2f2' : '#1a1a1f';
@@ -872,7 +874,7 @@ export class Viewport {
     if (this.cartoon.active()) {
       const atoms = this.molecule.atoms;
       for (let i = 0; i < atoms.length; i++) {
-        if (atoms[i].z !== 6 || !base[i]) continue;
+        if (atoms[i].z !== 6 || !base[i] || atoms[i].color) continue; // a user colour wins over the tint
         const t = this.cartoon.ligandCarbonColor(i, base[i]);
         if (t) base[i] = t;
       }
@@ -884,13 +886,15 @@ export class Viewport {
   schemeColors() {
     const atoms = this.molecule?.atoms || [];
     const o = this.options;
-    if (o.colorScheme === 'uniform') return atoms.map(() => new THREE.Color(o.uniformColor));
+    // A colour the user gave an atom (atom.color, engine Atom.customColor) wins over the element and uniform schemes.
+    const custom = (a) => (Array.isArray(a.color) ? new THREE.Color().setRGB(a.color[0], a.color[1], a.color[2], THREE.SRGBColorSpace) : null);
+    if (o.colorScheme === 'uniform') return atoms.map((a) => custom(a) || new THREE.Color(o.uniformColor));
     if (o.colorScheme === 'charge') {
       const range = Math.max(1e-9, ...atoms.map((a) => Math.abs(a.charge || 0)));
       const neg = new THREE.Color(0.84, 0.1, 0.11), pos = new THREE.Color(0.13, 0.3, 0.86), white = new THREE.Color(1, 1, 1);
       return atoms.map((a) => { const t = Math.max(-1, Math.min(1, (a.charge || 0) / range)); return white.clone().lerp(t < 0 ? neg : pos, Math.abs(t)); });
     }
-    return atoms.map((a) => new THREE.Color(element(a.z).color));
+    return atoms.map((a) => custom(a) || new THREE.Color(element(a.z).color));
   }
 
   /** Rebuild instanced meshes from the molecule and current displayed positions. */
@@ -1431,6 +1435,7 @@ export class Viewport {
       }
     }
     if (mol) this.measureOverlay.draw2D(ctx); // distance lines, angle/dihedral arcs and values
+    if (mol) for (const f of this.overlayDrawers || []) f(ctx, w, h); // extra 2D layers (modify.js badges)
     if (this.options.showAxes) this.drawAxes(ctx, 44, h - 44, 26);
     if (this.options.showScaleBar) this.drawScaleBar(ctx, w, h, fg);
     if (this.boxRect) {

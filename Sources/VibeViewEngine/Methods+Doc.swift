@@ -374,6 +374,7 @@ enum EditOps {
                 throw RPCError.badRequest("cannot grow a new atom from atom \(from) (no free valence)")
             }
             return ("Grow Atom", r)
+        case "modifyGeometry": return try ModifyOps.apply(op, to: m)   // Methods+Modify.swift
         case "setDistance":
             let a = try op.ints("atoms"), v = try op.double("value")
             guard a.count == 2 else { throw RPCError.badRequest("setDistance needs 2 atoms") }
@@ -450,6 +451,7 @@ enum EditOps {
             return (op.optString("name") ?? "Replace Structure", r)
         default:
             if let r = try applyGroupOp(type, op, to: m) { return r }   // Methods+Groups.swift
+            if let r = try applyColorOp(type, op, to: m) { return r }   // Methods+AtomColors.swift
             throw RPCError.badRequest("unknown edit op '\(type)'")
         }
     }

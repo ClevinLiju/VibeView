@@ -1,10 +1,10 @@
 // Dialogs: name lookup, calculation setup, xtb settings, image export, job log, about, shortcuts.
 import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api } from './api.js';
-import { drawThumbnail } from './sidebar.js';
 import { escapeHTML } from './app.js';
 import { identifyActive, openByName } from './naming.js';
 import { openCalcSetup as openCalcSetupForXtb } from './calc-setup.js';
+import logoURL from '../../build/logo.png';   // 192 px app logo (build/make-icon.js)
 
 // ---------- Structure lookup (PubChem, RCSB PDB, ChEMBL, DrugBank via PubChem, NCI CACTUS; engine lookup.*) ----------
 const LOOKUP_SOURCES = [
@@ -581,11 +581,10 @@ export function openChargeDialog(app) {
 export async function openAbout(app) {
   const info = await api.appInfo();
   const e = app.engineInfo;
-  const c = h('canvas', { width: 160, height: 120, style: { width: '80px', height: '60px' } });
-  drawThumbnail(c, { atoms: [{ z: 8, pos: [0, 0, 0] }, { z: 1, pos: [0.76, 0.59, 0] }, { z: 1, pos: [-0.76, 0.59, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }] });
+  const c = h('img.about-logo', { src: logoURL, alt: 'VibeView', width: 64, height: 64 });
   const progs = e?.programs ? Object.entries(e.programs).map(([k, v]) => `${k}: ${v || 'not found'}`).join('\n') : '';
   modal('About VibeView', h('div', { style: { display: 'flex', gap: '14px' } }, c,
-    h('div.selectable', {}, h('div', { style: { fontSize: '16px', fontWeight: 600 } }, 'VibeView'),
+    h('div.selectable', { style: { minWidth: 0, flex: 1 } }, h('div', { style: { fontSize: '16px', fontWeight: 600 } }, 'VibeView'),
       h('div', {}, `Version ${info.version} for Windows`),
       h('div', {}, e ? `Engine ${e.version} · protocol ${e.protocol} · ${e.platform}` : 'Engine not connected'),
       h('pre.preview', {}, progs || '–'),

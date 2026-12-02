@@ -35,7 +35,7 @@ extension Checks {
             print("    \(cl)")
             try expect(args.first == "input.xyz")
             for frag in ["--gfn 2", "--opt tight", "--cycles 3", "--alpb water", "--etemp 500", "--acc 0.5", "-P 2",
-                         "--chrg 0", "--uhf 0", "--verbose", "OMP_NUM_THREADS=2,1"] {
+                         "--chrg 0", "--uhf 0", "--verbose", "OMP_NUM_THREADS=2"] {
                 try expect(cl.contains(frag), "missing \(frag) in \(cl)")
             }
             s.solvationModel = .gbsa; s.solvent = "chcl3"; s.method = .gfnff; s.task = .singlePoint

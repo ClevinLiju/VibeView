@@ -197,7 +197,7 @@ function measure(P, m) {
   const b1 = sub(a[1], a[0]), b2 = sub(a[2], a[1]), b3 = sub(a[3], a[2]);
   const n1 = cross(b1, b2), n2 = cross(b2, b3);
   const m1 = cross(n1, b2.map((x) => x / (len(b2) || 1)));
-  return (Math.atan2(dot(m1, n2), dot(n1, n2)) * 180) / Math.PI;
+  return (-Math.atan2(dot(m1, n2), dot(n1, n2)) * 180) / Math.PI; // IUPAC sign, as the engine
 }
 
 /** What can be animated for this document. */

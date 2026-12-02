@@ -96,11 +96,12 @@ public final class PubChemThrottle: @unchecked Sendable {
     public let minInterval: TimeInterval
     public init(minInterval: TimeInterval = 0.2) { self.minInterval = minInterval }
     public func wait() async {
-        lock.lock()
-        let now = Date()
-        let slot = max(now, next)
-        next = slot.addingTimeInterval(minInterval)
-        lock.unlock()
+        let (now, slot) = lock.withLock { () -> (Date, Date) in
+            let now = Date()
+            let slot = max(now, next)
+            next = slot.addingTimeInterval(minInterval)
+            return (now, slot)
+        }
         let d = slot.timeIntervalSince(now)
         if d > 0 { try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000)) }
     }

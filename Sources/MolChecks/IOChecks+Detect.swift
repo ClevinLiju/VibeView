@@ -109,7 +109,7 @@ extension Checks {
             s.program = .xtb; s.method = "GFN2-xTB"; s.basis = ""; s.frozenAtoms = [0]
             p = try CalcJobPlanner.plan(s, baseName: "water")
             try expect(p.arguments.first == "water.xyz" && p.arguments.contains("--ohess") && p.arguments.contains("xcontrol.inp"), "xtb args \(p.arguments)")
-            try expect(p.files.map(\.name) == ["water.xyz", "xcontrol.inp"] && p.environment["OMP_NUM_THREADS"] == "4,1", "xtb files/env")
+            try expect(p.files.map(\.name) == ["water.xyz", "xcontrol.inp"] && p.environment["OMP_NUM_THREADS"] == "4", "xtb files/env")
             // invalid specs and unsafe names are refused
             s.excitedStates = ExcitedStatesSpec(roots: 3)
             try expect((try? CalcJobPlanner.plan(s)) == nil, "xtb has no excited states")

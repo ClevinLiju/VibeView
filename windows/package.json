@@ -32,6 +32,7 @@
     "directories": { "output": "dist", "buildResources": "build" },
     "files": [
       "main/**",
+      "build/icon.ico",
       "renderer/index.html",
       "renderer/styles.css",
       "renderer/dist/**",

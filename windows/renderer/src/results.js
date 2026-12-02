@@ -65,12 +65,19 @@ export function buildResults(app) {
     clear(body);
     builtFor = key;
     current = visible.find((t) => t.id === state.tab).build(app, d, body) || null;
+    // Draggable dividers between the tab's panes (widths remembered per tab; Orbitals wide/normal apart).
+    installPaneSplitters(body, () => state.tab + (state.tab === 'orbitals' && app.settings.orbitalLook?.wide ? ':wide' : ''));
   };
   app.on('doc', () => render());
   app.on('engine-restarted', () => { builtFor = null; render(); });
   app.on('results-tab', (req) => {
     // "trajectory:play" (Play button, smoke tests via VIBEVIEW_SMOKE_TAB) opens the Trajectory tab and starts playback.
-    const [id, arg] = String(req).split(':');
+    // Smoke tests: "orbitals>summary" switches to the second tab once the first orbital surface is drawn;
+    // "vibrations:3" animates mode 3 (0-based).
+    const [first, next] = String(req).split('>');
+    if (next) app.smokeNextTab = next;
+    const [id, arg] = first.split(':');
+    if (id === 'vibrations' && arg != null && /^\d+$/.test(arg)) app.pendingMode = Number(arg);
     if (id === 'zmatrix') app.zmatrixOpen = true;
     if (id === 'trajectory' && arg === 'play' && app.active) (app.active.cache.traj || (app.active.cache.traj = {})).autoplay = true;
     if (id === 'orbitals' && (arg === 'wide' || arg === 'normal')) app.settings.orbitalLook.wide = arg === 'wide'; // smoke: orbitals:wide
@@ -79,6 +86,67 @@ export function buildResults(app) {
   app.on('molecule', () => current?.onMolecule?.());
   installFormchkStatus(app, () => { builtFor = null; render(); });
   render();
+}
+
+// ---------- Resizable panes ----------
+// Every tab lays its panes out side by side in .tab-body. A divider between two panes sizes one of them: the
+// fixed-width pane of the pair, otherwise the left one; the other pane takes the rest. Double-click resets.
+const PANE_SIZES_KEY = 'vibeview.results.paneWidths';
+const PANE_MIN = 140;
+function loadPaneSizes() {
+  try { const s = JSON.parse(localStorage.getItem(PANE_SIZES_KEY) || '{}'); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
+}
+function savePaneSizes(s) { try { localStorage.setItem(PANE_SIZES_KEY, JSON.stringify(s)); } catch { /* storage off */ } }
+function installPaneSplitters(body, keyFn) {
+  const panes = [...body.children].filter((c) => c.classList.contains('pane'));
+  if (panes.length < 2) { body.reapplyPanes = null; return; }
+  const pairs = [];
+  for (let i = 0; i < panes.length - 1; i++) {
+    const a = panes[i], b = panes[i + 1];
+    const sizeLeft = a.classList.contains('fixed') || !b.classList.contains('fixed');
+    pairs.push({ target: sizeLeft ? a : b, partner: sizeLeft ? b : a, sign: sizeLeft ? 1 : -1, after: a });
+  }
+  const defaults = new Map(pairs.map((p) => [p.target, { flex: p.target.style.flex, width: p.target.style.width, minWidth: p.target.style.minWidth }]));
+  const setWidth = (el, w) => {
+    if (w == null) { Object.assign(el.style, defaults.get(el)); return; }
+    el.style.flex = `0 1 ${w}px`; el.style.width = `${w}px`; el.style.minWidth = `${Math.min(w, PANE_MIN)}px`;
+  };
+  const apply = () => {
+    const saved = loadPaneSizes()[keyFn()] || [];
+    pairs.forEach((p, i) => setWidth(p.target, Number.isFinite(saved[i]) ? saved[i] : null));
+  };
+  const store = (i, w) => {
+    const all = loadPaneSizes(); const k = keyFn();
+    const arr = Array.isArray(all[k]) ? all[k] : [];
+    arr[i] = w; while (arr.length && arr[arr.length - 1] == null) arr.pop();
+    if (arr.length) all[k] = arr; else delete all[k];
+    savePaneSizes(all);
+  };
+  pairs.forEach((p, i) => {
+    const sp = h('div.pane-split', { title: 'Drag to resize · double-click to reset' });
+    p.after.after(sp);
+    sp.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { sp.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+      sp.classList.add('dragging'); document.body.classList.add('pane-resizing');
+      const start = p.target.getBoundingClientRect().width, room = start + p.partner.getBoundingClientRect().width;
+      const x0 = e.clientX; let w = start;
+      const move = (ev) => {
+        w = Math.round(Math.max(PANE_MIN, Math.min(room - PANE_MIN, start + p.sign * (ev.clientX - x0))));
+        setWidth(p.target, w);
+      };
+      const up = () => {
+        sp.classList.remove('dragging'); document.body.classList.remove('pane-resizing');
+        sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up);
+        if (w !== start) store(i, w);
+      };
+      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up); sp.addEventListener('pointercancel', up);
+    });
+    sp.addEventListener('dblclick', () => { setWidth(p.target, null); store(i, null); });
+  });
+  body.reapplyPanes = apply;
+  apply();
 }
 
 // ---------- Gaussian checkpoints: automatic formchk (engine Formchk.swift) ----------
@@ -194,6 +262,14 @@ function buildSummary(app, d, body) {
 function buildOrbitals(app, d, body) {
   const look = app.settings.orbitalLook;
   body.classList.add('orb-tab');
+  // Surfaces put away when the user last left this tab (dispose below) come back with it.
+  if (d.cache.hiddenSurfaces) {
+    if (!d.surfaces.length) {
+      d.surfaces = d.cache.hiddenSurfaces;
+      if (app.active === d) for (const s of d.surfaces) app.viewport.addSurfaces(s.meshes, s.look, s.tag);
+    }
+    delete d.cache.hiddenSurfaces;
+  }
   // --- diagram pane: toolbar + canvas ---
   const canvas = h('canvas.levels.orb-canvas', { tabIndex: 0, title: '' });
   const wideBtn = h('button.btn.small.orb-wide-btn', { onclick: () => setWide(!look.wide) });
@@ -260,6 +336,7 @@ function buildOrbitals(app, d, body) {
       const want = Math.round((center?.clientHeight || 800) * 0.55);
       if (resultsEl.offsetHeight < want) resultsEl.style.height = want + 'px';
     } else restoreHeight();
+    body.reapplyPanes?.(); // pane widths are remembered separately for the wide and normal layouts
   }
   function restoreHeight() {
     if (resultsEl.dataset.orbPrevHeight != null) { resultsEl.style.height = resultsEl.dataset.orbPrevHeight; delete resultsEl.dataset.orbPrevHeight; }
@@ -390,6 +467,13 @@ function buildOrbitals(app, d, body) {
       app.viewport.clearSurfaces();
       d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied }];
       app.viewport.addSurfaces(res.meshes, lk, label);
+      if (app.smokeNextTab) {
+        const t = app.smokeNextTab; app.smokeNextTab = null;
+        setTimeout(() => {
+          app.emit('results-tab', t);
+          try { api.smokeLog?.(`left orbitals for ${t}: viewport surfaces ${app.viewport.surfaces.children.length}, kept ${d.cache.hiddenSurfaces?.length || 0}`); } catch { /* not in smoke mode */ }
+        }, 300);
+      }
       return res;
     } catch (e) {
       if (my !== seq) return null;
@@ -488,8 +572,15 @@ function buildOrbitals(app, d, body) {
   const off = app.on('show-orbital', (o) => { if (d.cache.orbitals) { app.pendingOrbital = null; showIndex(o); } });
   return {
     dispose() {
-      disposed = true; clearTimeout(showTimer);
+      if (running) cancelPending(); else clearTimeout(showTimer);
+      disposed = true;
       diagram.dispose(); off();
+      // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
+      // leave the 3D view and are kept on the document until the tab is shown again.
+      if (d.surfaces.length) {
+        d.cache.hiddenSurfaces = d.surfaces; d.surfaces = [];
+        if (app.active === d) app.viewport.clearSurfaces();
+      }
       document.body.classList.remove('orb-wide'); body.classList.remove('orb-tab', 'wide'); restoreHeight();
     },
   };
@@ -646,7 +737,7 @@ function buildVibrations(app, d, body) {
   const left = h('div.pane.fixed', { style: { width: '330px', padding: 0 } });
   const right = h('div.pane.chart');
   body.append(left, right);
-  const table = h('table.list');
+  const table = h('table.list.vib-table');
   left.append(table);
   const vp = app.viewport;
   const st = d.cache.vib || (d.cache.vib = { mode: null, amplitude: 0.5, speed: 1, arrows: false, kind: 'ir', scale: 1, playing: false });
@@ -679,13 +770,21 @@ function buildVibrations(app, d, body) {
 
   function selectMode(idx) {
     st.mode = idx; st.playing = true; applyMode();
-    for (const tr of table.querySelectorAll('tr[data-i]')) tr.classList.toggle('on', Number(tr.dataset.i) === idx);
     table.querySelector(`tr[data-i="${idx}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  /** The selected mode's row stands out (accent bar); while it is being animated it is filled with the accent colour. */
+  function markRows() {
+    for (const tr of table.querySelectorAll('tr[data-i]')) {
+      const on = st.mode != null && Number(tr.dataset.i) === st.mode;
+      tr.classList.toggle('on', on);
+      tr.classList.toggle('playing', on && st.playing);
+    }
   }
   function applyMode() {
     const m = modes.find((x) => x.index === st.mode);
     playBtn.innerHTML = st.playing ? 'Stop' : 'Animate';
     chart.select(st.mode);
+    markRows();
     if (!m) { vp.stopVibration(); vp.showArrows(null); return; }
     const base = geometry && geometry.atoms.length === m.displacements.length ? geometry.atoms.map((a) => a.pos) : null;
     if (st.playing) vp.startVibration(m.displacements, { amplitude: st.amplitude, speed: st.speed, base }); else vp.stopVibration();
@@ -725,12 +824,12 @@ function buildVibrations(app, d, body) {
     table.append(h('tr', {}, h('th', {}, '#'), h('th.num', {}, 'cm⁻¹'), h('th.num', {}, 'IR'), hasRaman ? h('th.num', {}, 'Raman') : null, h('th', {}, 'Sym'), hasLabel ? h('th', {}, 'Character') : null));
     for (const m of modes) {
       table.append(h('tr', { dataset: { i: m.index }, onclick: () => selectMode(m.index) },
-        h('td', {}, m.index + 1), h('td.num' + (m.frequency < 0 ? '.imag' : ''), {}, m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)),
+        h('td.vib-idx', {}, m.index + 1), h('td.num' + (m.frequency < 0 ? '.imag' : ''), {}, m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)),
         h('td.num', {}, fmt(m.irIntensity, 1)), hasRaman ? h('td.num', {}, fmt(m.ramanActivity, 1)) : null, h('td', {}, m.symmetry || ''),
         hasLabel ? h('td', { title: m.label }, m.label) : null));
     }
     if (app.pendingMode !== undefined) { const pm = app.pendingMode; app.pendingMode = undefined; if (pm == null) { st.playing = false; applyMode(); } else selectMode(pm); }
-    else applyMode();
+    else { applyMode(); if (st.mode != null) table.querySelector(`tr[data-i="${st.mode}"]`)?.scrollIntoView({ block: 'nearest' }); }
     loadSpectrum();
   })();
   const off = app.on('show-mode', (idx) => {
@@ -876,7 +975,7 @@ async function loadFrameData(d, n, onProgress) {
 }
 
 function buildTrajectory(app, d, body) {
-  const left = h('div.pane.fixed', { style: { width: '340px' } });
+  const left = h('div.pane.fixed.traj-controls', { style: { width: '360px' } });
   const right = h('div.pane.chart');
   body.append(left, right);
   const n = d.summary.frameCount;
@@ -909,7 +1008,7 @@ function buildTrajectory(app, d, body) {
   const energyInfo = h('div.selectable', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '6px', lineHeight: '1.5', fontVariantNumeric: 'tabular-nums' } });
   const status = h('div', { style: { fontSize: '11.5px', color: 'var(--text-3)', marginTop: '4px' } });
   left.append(
-    h('div.row', { style: { gap: '2px' } },
+    h('div.row.traj-wrap', { style: { gap: '2px' } },
       iconBtn('First step (Home)', ICONS.prev, () => { pause(); go(0); }),
       iconBtn('Previous step', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-8 7 8 7z"/></svg>', () => { pause(); go(Math.ceil(st.frame - 1e-6) - 1); }),
       play,
@@ -917,8 +1016,9 @@ function buildTrajectory(app, d, body) {
       iconBtn('Last step (End)', ICONS.next, () => { pause(); go(n - 1); }),
       h('span.grow'), label),
     h('div.row', {}, slider),
-    h('div.row', {}, h('label', { title: fps.title }, 'Steps/s'), fps, smoothLabel, h('div.grow', {}, mode)),
-    h('div.row', {}, h('span.grow'),
+    // Speed / Smooth / Once-Loop-Bounce wrap onto two lines in a narrow pane instead of running out of it.
+    h('div.row.traj-wrap', {}, h('span.traj-speed', {}, h('label', { title: fps.title }, 'Steps/s'), fps, smoothLabel), h('div.traj-mode', {}, mode)),
+    h('div.row.traj-wrap', {}, h('span.grow'),
       h('button.btn.small', { title: 'Make this step the document geometry (undoable)', onclick: () => adopt() }, 'Use this geometry'),
       h('button.btn.small', { title: 'Export the trajectory as an animated GIF or video', onclick: () => { pause(); app.command('file.exportAnimation', { source: 'trajectory' }); } }, 'GIF…')),
     energyInfo, status);
