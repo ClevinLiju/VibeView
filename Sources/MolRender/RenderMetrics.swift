@@ -45,8 +45,9 @@ public enum RenderMetrics {
     /// Per-atom display colors for the current color scheme.
     public static func atomColors(for molecule: Molecule, options: RenderOptions) -> [RGBA] {
         switch options.colorScheme {
-        case .element: return molecule.atoms.map { ElementPalette.color($0.atomicNumber) }
-        case .uniform(let c): return Array(repeating: c, count: molecule.atoms.count)
+        // A colour the user gave an atom (Atom.customColor) wins over the element and uniform schemes.
+        case .element: return molecule.atoms.map { a in a.customColor.map { RGBA($0.x, $0.y, $0.z) } ?? ElementPalette.color(a.atomicNumber) }
+        case .uniform(let c): return molecule.atoms.map { a in a.customColor.map { RGBA($0.x, $0.y, $0.z) } ?? c }
         case .charge(let range):
             let r = range ?? (molecule.atoms.map { abs($0.charge) }.max() ?? 0)
             return molecule.atoms.map { ColorMap.charge($0.charge, range: r) }

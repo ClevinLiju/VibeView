@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import MolCore
 import MolBuild
+import MolIO
 
 /// "Calculation Setup": one sheet for Gaussian, ORCA, Q-Chem and xtb. Live input preview, save, or run.
 struct CalcSetupSheet: View {
@@ -295,6 +296,33 @@ struct CalcSetupSheet: View {
 
     // MARK: Preview + footer
 
+    /// Live Gaussian input check (MolIO `GaussianInputCheck`): blank-line structure, route, charge/multiplicity,
+    /// %mem; fixable problems get a Repair button that edits the input.
+    @ViewBuilder private var gaussianIssues: some View {
+        let text = draft.isEdited ? draft.text : preview
+        let issues = GaussianInputCheck.check(text)
+        if !issues.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(issues.enumerated()), id: \.offset) { _, i in
+                    Label((i.line.map { "Line \($0): " } ?? "") + i.message,
+                          systemImage: i.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(i.severity == .error ? Color.red : Color.orange).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if issues.contains(where: \.fixable) {
+                    Button("Repair Input") {
+                        let r = GaussianInputCheck.repair(text)
+                        draft.updateGenerated(preview)
+                        draft.setText(r.text)
+                        editor.statusMessage = r.fixes.joined(separator: "; ")
+                    }
+                    .controlSize(.small)
+                    .help("Fix the problems marked as repairable; the input becomes edited by hand")
+                }
+            }
+        }
+    }
+
     private var previewText: Binding<String> {
         Binding(get: { draft.isEdited ? draft.text : preview },
                 set: { t in draft.updateGenerated(preview); draft.setText(t) })
@@ -330,6 +358,7 @@ struct CalcSetupSheet: View {
             if let e = editProblem {
                 Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
             }
+            if setup.program == .gaussian { gaussianIssues }
             let advice = setup.catalogAdvisories(molecule: editor.molecule)
             if !advice.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {

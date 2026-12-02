@@ -14,7 +14,7 @@ extension OrcaOutput {
         let tokens: [String] = keywordLines.flatMap { line in
             line.dropFirst().split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
         }
-        var blocks = OrcaInputBlocks(lines: inputLines)
+        let blocks = OrcaInputBlocks(lines: inputLines)
 
         // Method: first token that names a known method; composite "-3c" methods carry their basis.
         for t in tokens {

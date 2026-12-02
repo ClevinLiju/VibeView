@@ -270,7 +270,7 @@ public enum SMILES {
         // Spanning-tree DFS to find ring closures.
         var visited = [Bool](repeating: false, count: n)
         var children = [[Int]](repeating: [], count: n)
-        var closures = [[(partner: Int, digit: Int)]](repeating: [], count: n)
+        let closures = [[(partner: Int, digit: Int)]](repeating: [], count: n)
         var treeEdge = Set<Int64>()
         var roots: [Int] = []
         var backEdges: [(Int, Int)] = []

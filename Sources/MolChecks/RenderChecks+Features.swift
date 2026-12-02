@@ -196,6 +196,12 @@ extension Checks {
             let b = ScaleBarMath.niceLength(worldPerPoint: 0.031, targetPoints: 100)  // want 3.1 -> 2 or 5
             try expect([2.0, 5.0].contains(b.angstrom), "nice \(b)")
             try expect(ScaleBarMath.label(0.5) == "0.5 Å" && ScaleBarMath.label(10) == "10 Å", "labels")
+            // Units: 0.05 Å/pt = 0.005 nm/pt (bar 0.5 nm over 100 pt), 5 pm/pt (500 pm).
+            let nm = ScaleBarMath.niceLength(worldPerPoint: 0.05, targetPoints: 100, unit: .nanometer)
+            try expect(abs(nm.value - 0.5) < 1e-12 && abs(nm.points - 100) < 1e-9, "nm \(nm)")
+            let pm = ScaleBarMath.niceLength(worldPerPoint: 0.05, targetPoints: 100, unit: .picometer)
+            try expect(abs(pm.value - 500) < 1e-9 && abs(pm.points - 100) < 1e-9, "pm \(pm)")
+            try expect(ScaleBarMath.label(0.5, unit: .nanometer) == "0.5 nm" && ScaleBarMath.label(2, unit: .bohr) == "2 bohr")
             try MainActor.assumeIsolated {
                 let r = MoleculeRenderer(molecule: RenderFixtures.benzene)
                 var o = r.options; o.showAxes = true; o.showScaleBar = true; r.options = o

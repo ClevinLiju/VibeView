@@ -13,6 +13,7 @@ public extension UTType {
     static let cubeFile = UTType(exportedAs: "io.github.clevinliju.vibeview.cube", conformingTo: .plainText)
     static let xyzFile = UTType(exportedAs: "io.github.clevinliju.vibeview.xyz", conformingTo: .plainText)
     static let pdbFile = UTType(exportedAs: "io.github.clevinliju.vibeview.pdb", conformingTo: .plainText)
+    static let mmcifFile = UTType(exportedAs: "io.github.clevinliju.vibeview.mmcif", conformingTo: .plainText)
     static let mdlMolFile = UTType(exportedAs: "io.github.clevinliju.vibeview.mol", conformingTo: .plainText)
     static let sdfFile = UTType(exportedAs: "io.github.clevinliju.vibeview.sdf", conformingTo: .plainText)
     static let cmlFile = UTType(exportedAs: "io.github.clevinliju.vibeview.cml", conformingTo: .xml)
@@ -36,6 +37,7 @@ public struct MolFormat: Sendable, Hashable {
         MolFormat(name: "Cube", type: .cubeFile, extensions: ["cube", "cub"], canWrite: false),
         MolFormat(name: "XYZ", type: .xyzFile, extensions: ["xyz"], canWrite: true),
         MolFormat(name: "PDB", type: .pdbFile, extensions: ["pdb", "ent"], canWrite: true),
+        MolFormat(name: "PDBx/mmCIF", type: .mmcifFile, extensions: ["cif", "mmcif"], canWrite: false),
         MolFormat(name: "MDL Molfile", type: .mdlMolFile, extensions: ["mol"], canWrite: true),
         MolFormat(name: "SD File", type: .sdfFile, extensions: ["sdf", "sd"], canWrite: true),
         MolFormat(name: "CML", type: .cmlFile, extensions: ["cml"], canWrite: true),

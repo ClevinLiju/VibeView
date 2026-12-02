@@ -92,8 +92,9 @@ public enum IOBridge {
             if m.title.isEmpty { m.title = c.title }
             return LoadedFile(molecule: m, result: r)
         case .pdb:
-            let p = try PDBFormat.parse(text)
-            return multiFrame(p.models)
+            // PDBx/mmCIF (.cif) is read into the same PDBFile model; ligand bond orders are perceived.
+            let p = MMCIFFormat.looksLikeMMCIF(text) ? try MMCIFFormat.parse(text).pdb : try PDBFormat.parse(text)
+            return multiFrame(p.withPerceivedBondOrders().models)
         case .mol, .sdf:
             let recs = try MDLMolFormat.parse(text)
             return multiFrame(recs.map(\.molecule))

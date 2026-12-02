@@ -3,3 +3,10 @@
 *.app
 dist/
 .DS_Store
+
+# Stray build leftovers at the repository root (a SwiftPM resource-bundle plist, an empty viewport.js).
+/Info.plist
+/viewport.js
+
+# local scratch output
+.scratch/

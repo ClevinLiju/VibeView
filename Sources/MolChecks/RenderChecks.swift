@@ -38,6 +38,13 @@ extension Checks {
             try expectClose(q[1].b, ColorMap.charge(0.4, range: 0.8).b)
             o.colorScheme = .uniform(.yellow)
             try expect(RenderMetrics.atomColors(for: w, options: o).allSatisfy { $0 == .yellow })
+            // A custom atom colour overrides the element and uniform schemes (not the charge map).
+            var cw = w
+            cw.atoms[1].customColor = SIMD3(0, 1, 0)
+            try expect(RenderMetrics.atomColors(for: cw, options: o)[1] == RGBA(0, 1, 0))
+            o.colorScheme = .element
+            let ce = RenderMetrics.atomColors(for: cw, options: o)
+            try expect(ce[1] == RGBA(0, 1, 0) && ce[2] == ElementPalette.color(1))
         },
         Check("render.core.elementPalette") {
             try expect(ElementPalette.symbol(6) == "C" && ElementPalette.symbol(8) == "O")

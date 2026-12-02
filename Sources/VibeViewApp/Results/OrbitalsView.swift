@@ -30,7 +30,18 @@ struct OrbitalsView: View {
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 8) {
+            // When the panel is short, the controls scroll instead of pushing the tab bar out of view.
+            ViewThatFits(in: .vertical) {
+                controls(fill: true)
+                ScrollView(.vertical) { controls(fill: false) }
+            }
+            .padding(10).frame(minWidth: 240, maxWidth: 340)
+            orbitalList.frame(minWidth: 260)
+        }
+    }
+
+    @ViewBuilder private func controls(fill: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
                 if unrestricted {
                     Picker("", selection: $spin) {
                         Text("Alpha").tag(OrbitalInfo.Spin.alpha); Text("Beta").tag(OrbitalInfo.Spin.beta)
@@ -62,10 +73,7 @@ struct OrbitalsView: View {
                     if colSpin == .beta { spin = .beta } else if colSpin == .alpha { spin = .alpha }
                     editor.activeOrbitalIndex = idx
                 }
-                .frame(minHeight: 180, maxHeight: .infinity)
-            }
-            .padding(10).frame(minWidth: 240, maxWidth: 340)
-            orbitalList.frame(minWidth: 260)
+                .frame(minHeight: 180, maxHeight: fill ? .infinity : 180)
         }
     }
 

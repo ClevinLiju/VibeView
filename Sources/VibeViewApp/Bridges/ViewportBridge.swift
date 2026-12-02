@@ -76,13 +76,13 @@ final class ViewportSync {
     }
 
     private func loadProteinRecords(_ url: URL?) {
-        guard let url, ["pdb", "ent"].contains(url.pathExtension.lowercased()) else {
+        guard let url, ["pdb", "ent", "cif", "mmcif"].contains(url.pathExtension.lowercased()) else {
             if renderer.proteinRecords != nil { renderer.proteinRecords = nil }
             return
         }
         Task.detached(priority: .userInitiated) {
             guard let data = try? Data(contentsOf: url) else { return }
-            let rec = PDBProteinRecords.parse(String(decoding: data, as: UTF8.self))
+            let rec = PDBProteinRecords.parseAny(String(decoding: data, as: UTF8.self))
             await MainActor.run { [weak self] in self?.renderer.proteinRecords = rec }
         }
     }
@@ -92,7 +92,7 @@ final class ViewportSync {
     private func refreshStructure(_ m: Molecule, browsing: Bool) {
         guard let ed = editor else { return }
         let sameTopology = m.atoms.count == shownMolecule.atoms.count && m.bonds == shownMolecule.bonds
-            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge }
+            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor }
         if sameTopology && !m.atoms.isEmpty {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {
@@ -124,6 +124,8 @@ final class ViewportSync {
         }
         if let current, !list.contains(current) { list.append(current) }
         o.measurements = list
+        // Numbered badges on the atoms of a Modify Bond / Angle / Dihedral session.
+        o.pickNumbers = editor?.modify != nil ? p : []
         if renderer.options != o { renderer.options = o }
     }
 
@@ -186,7 +188,8 @@ struct MoleculeViewport: View {
             HoverTooltipOverlay(renderer: editor.viewport.renderer)
         }
             .overlay(alignment: .topTrailing) {
-                if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
+                if editor.modify != nil { ModifyPanel(editor: editor) }
+                else if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
                 else if editor.tool == .bond { LinkPanel(editor: editor) }
             }
             .overlay(alignment: .topLeading) {

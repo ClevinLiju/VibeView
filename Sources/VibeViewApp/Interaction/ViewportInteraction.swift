@@ -82,6 +82,7 @@ struct ViewportInteraction {
     /// Gauge: collect as many atoms as the mode needs; the finished measurement becomes a monitor.
     private func measure(_ pick: ViewportPick) {
         guard case .atom(let i) = pick else { return }
+        if editor.modify != nil { editor.modifyPick(i); return }
         let need = editor.measureMode.atomCount
         if editor.measurePicks.count >= need { editor.measurePicks = [] }
         if editor.measurePicks.contains(i) { return }

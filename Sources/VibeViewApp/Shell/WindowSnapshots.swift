@@ -24,6 +24,37 @@ enum WindowSnapshots {
         if AppEnv.isSet("SELFTEST") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { SelfTest.run(dir: url) }
         } else {
+            if AppEnv.isSet("COLOR_DEMO") {
+                // Custom atom colours and a custom background, with one coloured atom selected (inspector row).
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                    guard let ed = EditorRegistry.live.last, ed.molecule.atoms.count > 2 else { return }
+                    let carbons = ed.atomsOfElement(6)
+                    ed.setAtomColor(carbons, SIMD3(1.0, 0.55, 0.10))
+                    if let o = ed.atomsOfElement(8).first { ed.setAtomColor([o], SIMD3(0.20, 0.45, 0.95)) }
+                    ed.renderOptions.backgroundColor = RGBA(0.93, 0.94, 0.97)
+                    if let c = carbons.min() { ed.selection = [c] }
+                }
+            }
+            if AppEnv.isSet("MODIFY_DEMO") {
+                // Open the right-click Modify Angle (or, with MODIFY_DEMO=dihedral, Dihedral) panel and preview a change.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                    guard let ed = EditorRegistry.live.last, let b = ed.molecule.bonds.first,
+                          let c = ed.molecule.neighbors(of: b.b).first(where: { $0 != b.a }) else { return }
+                    // MODIFY_DEMO=dihedral extends the chain by one atom.
+                    let m = ed.molecule
+                    let quad: [Int]? = m.bonds.lazy.compactMap { bc -> [Int]? in
+                        guard let a = m.neighbors(of: bc.a).first(where: { $0 != bc.b }),
+                              let d = m.neighbors(of: bc.b).first(where: { $0 != bc.a && $0 != a }) else { return nil }
+                        return [a, bc.a, bc.b, d]
+                    }.first
+                    if AppEnv.value("MODIFY_DEMO") == "dihedral", let q = quad {
+                        ed.beginModify(.dihedral, atoms: q)
+                    } else {
+                        ed.beginModify(.angle, atoms: [b.a, b.b, c])
+                    }
+                    ed.previewModify(ed.modify.map { $0.value + 15 } ?? 0)
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { capture(to: url) }
         }
     }

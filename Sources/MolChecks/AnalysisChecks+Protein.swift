@@ -22,6 +22,17 @@ enum ProteinFixture {
 
 extension Checks {
     static let analysisProtein: [Check] = [
+        Check("analysis.protein.mmcifRecords") {
+            // 1CRN as PDBx/mmCIF: residues from atom_site, helices and strands from struct_conf / struct_sheet_range.
+            let text = try String(contentsOf: testDataURL("io/mmcif_1crn.cif"), encoding: .utf8)
+            let rec = PDBProteinRecords.parseAny(text)
+            try expect(!rec.ranges.isEmpty, "no secondary-structure ranges")
+            let m = try MolecularFileLoader.load(text: text, format: .pdb, fileName: "1crn.cif").molecules[0]
+            let p = ProteinAnalysis.analyze(m, records: rec)
+            try expect(p.residueSource == .file && p.ssSource == .file, "\(p.residueSource) \(p.ssSource)")
+            try expect(p.residues.count == 46, "residues \(p.residues.count)")   // crambin has 46 residues
+            try expect(p.ss.contains { $0.kind == .helix } && p.ss.contains { $0.kind == .strand })
+        },
         Check("analysis.protein.4hhb.fromRecords") {
             let m = try ProteinFixture.molecule()
             let rec = PDBProteinRecords.parse(ProteinFixture.text)

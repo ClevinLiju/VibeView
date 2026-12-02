@@ -307,6 +307,7 @@ public struct PickEvent: Sendable {
         } else {
             if old.unitCell != options.unitCell || old.showUnitCell != options.showUnitCell { rebuildCell() }
             if old.labelMode != options.labelMode || old.labelSize != options.labelSize || old.measurements != options.measurements
+                || old.pickNumbers != options.pickNumbers
                 || old.showHydrogenBonds != options.showHydrogenBonds || old.hydrogenBondMaxDistance != options.hydrogenBondMaxDistance
                 || old.hydrogenBondMinAngle != options.hydrogenBondMinAngle || old.hydrogenBondColor != options.hydrogenBondColor
                 || old.selectionColor != options.selectionColor || old.hoverColor != options.hoverColor || old.theme != options.theme {
@@ -315,7 +316,7 @@ public struct PickEvent: Sendable {
         }
         if old.projection != options.projection { camera.projection = options.projection }
         if old.slabNear != options.slabNear || old.slabFar != options.slabFar { applySlab() }
-        if old.showAxes != options.showAxes || old.showScaleBar != options.showScaleBar || (annotationsShown && old.theme != options.theme) {
+        if old.showAxes != options.showAxes || old.showScaleBar != options.showScaleBar || old.scaleBarUnit != options.scaleBarUnit || (annotationsShown && old.theme != options.theme) {
             refreshAnnotations(); annotationsShown = options.showAxes || options.showScaleBar
         }
         applyEnvironment()

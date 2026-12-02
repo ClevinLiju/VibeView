@@ -183,6 +183,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var labelMode: LabelMode = .none
     public var labelSize: Double = 0.35            // Å height of label text
     public var measurements: [Measurement] = []
+    /// Atoms shown with order badges "1", "2", … while picking (e.g. Modify Bond / Angle / Dihedral).
+    public var pickNumbers: [Int] = []
 
     public var unitCell: UnitCell? = nil
     public var showUnitCell: Bool = true
@@ -225,6 +227,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     /// Scale bar in Å (length chosen automatically) at the bottom of the view; valid in both projections
     /// at the camera-target depth.
     public var showScaleBar: Bool = false
+    /// Unit of the scale bar label.
+    public var scaleBarUnit: ScaleBarUnit = .angstrom
 
     // Cartoon style
     public var cartoonColoring: CartoonColoring = .secondaryStructure
@@ -300,7 +304,7 @@ extension RenderOptions {
         d(.hydrogenBondMinAngle, &hydrogenBondMinAngle); d(.hydrogenBondColor, &hydrogenBondColor)
         if c.contains(.slabNear) { slabNear = try? c.decodeIfPresent(Double.self, forKey: .slabNear) }
         if c.contains(.slabFar) { slabFar = try? c.decodeIfPresent(Double.self, forKey: .slabFar) }
-        d(.showAxes, &showAxes); d(.showScaleBar, &showScaleBar)
+        d(.showAxes, &showAxes); d(.showScaleBar, &showScaleBar); d(.scaleBarUnit, &scaleBarUnit)
         d(.cartoonColoring, &cartoonColoring); d(.cartoonHidesWater, &cartoonHidesWater)
     }
 }

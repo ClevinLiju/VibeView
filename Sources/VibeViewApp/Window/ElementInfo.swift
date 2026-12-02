@@ -11,6 +11,42 @@ enum ElementInfo {
     }
     static func color(_ z: Int) -> Color { let c = rgb(z); return Color(red: c.r, green: c.g, blue: c.b) }
 
+    /// Periodic-table category, used to tint the table (same groups and colours as the Windows port).
+    enum Category: CaseIterable {
+        case nonmetal, halogen, noble, alkali, alkaline, metalloid, transition, post, lanthanide, actinide
+        /// Soft pastel tile colour.
+        var color: Color {
+            func hex(_ v: Int) -> Color { Color(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255) }
+            switch self {
+            case .nonmetal: return hex(0x6fdc5a)
+            case .halogen: return hex(0xffd83d)
+            case .noble: return hex(0xb79bff)
+            case .alkali: return hex(0xff7b6e)
+            case .alkaline: return hex(0xffad4d)
+            case .metalloid: return hex(0x4fd6c8)
+            case .transition: return hex(0x79a7ff)
+            case .post: return hex(0xb5bdc9)
+            case .lanthanide: return hex(0xff8fd2)
+            case .actinide: return hex(0xe08ae8)
+            }
+        }
+    }
+
+    static func category(_ z: Int) -> Category {
+        switch z {
+        case 1, 6, 7, 8, 15, 16, 34: return .nonmetal
+        case 9, 17, 35, 53, 85, 117: return .halogen
+        case 2, 10, 18, 36, 54, 86, 118: return .noble
+        case 3, 11, 19, 37, 55, 87: return .alkali
+        case 4, 12, 20, 38, 56, 88: return .alkaline
+        case 5, 14, 32, 33, 51, 52: return .metalloid
+        case 57...71: return .lanthanide
+        case 89...103: return .actinide
+        case 21...30, 39...48, 72...80, 104...112: return .transition
+        default: return .post
+        }
+    }
+
     /// (row, column) in the standard 18-column table, rows 0...6 main body; lanthanides row 8, actinides row 9.
     static func gridPosition(_ z: Int) -> (row: Int, col: Int)? {
         switch z {

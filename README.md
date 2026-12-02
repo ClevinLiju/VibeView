@@ -16,10 +16,12 @@ Licensed under the MIT License (see `LICENSE`).
   - Click a heavy atom to *replace it in place*: for example, an NH₂ fragment on a benzene carbon gives pyridine.
   - ⌥-click an atom to grow a new bonded atom.
 - **Link tool:** bond any two atoms, even across fragments, as single, double or triple. ⌥-click a bond to delete it.
-- **Gauge tool:** distance, angle and dihedral monitors that stay on screen. Type a new value and the smaller side of the structure moves.
+- **Modify bonds, angles and dihedrals:** right-click the structure and choose Modify Bond, Modify Angle or Modify Dihedral. The picked atoms are numbered in the view; drag the slider or type a value to see the change live, choose which end moves (the atoms that will move are highlighted), and OK it as one undo step. Dihedrals are drawn as two planes hinged on the middle bond.
+- **Gauge tool (⌘6):** distance, angle and dihedral monitors that stay on screen. Type a new value and the smaller side of the structure moves.
+- **Colours:** give any atom, the selection, or every atom of an element its own colour (right-click ▸ Colour, or the inspector), and set the viewer background per window (Inspector ▸ Display) or for new windows (Settings).
 - **Selection:** Pick (lasso) and Shift tools. Shift drags the selected atoms, and ⌥-drag rotates them. All edits are undoable.
 - **Deleting atoms:** Delete/Backspace, ⌘⌫, the right-click menu, or `delete` in the console.
-- **Name lookup:** search by name, CAS number, SMILES or CID through PubChem. You see candidates with a picture, formula and synonyms, then sketch with the result, insert it, or open it. SciFinder has no public API, so it isn't searched.
+- **Find a Structure:** search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem's cross-references) or NCI CACTUS by name, CAS number, SMILES or ID; Auto picks the database from what you type. Candidates come with a picture and details; sketch with a small molecule, insert it, or open it. PDB entries download and open as their own document. SciFinder has no public API, so it isn't searched.
 - **Command line:** a built-in console (⌘⇧C) with history, Tab completion, colored output, and `open`/`cd`/`ls` relative to the document's folder.
   - `export image fig.png` saves the current view; the extension picks PNG, JPEG, TIFF or HEIC. Options include `width`/`height`, `scale`, `dpi`, `transparent`, `fit`, `look whitepaper`, `quality`, and the `4k` and `publication` presets.
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem.
@@ -29,14 +31,27 @@ Licensed under the MIT License (see `LICENSE`).
   - A live log viewer with search, follow mode, Reveal in Finder and Open in Console. Every job's input and output files open in a viewer, and the output opens in VibeView.
   - After an ORCA job, the orbitals are converted to Molden format automatically (`orca_2mkl`), so they show up straight away.
   - Before a job runs, VibeView warns about atoms that have drifted away from the rest of the structure.
-- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically.
+  - Gaussian input is checked as you edit it, with a Repair button; when a Gaussian job fails, its own error message is shown.
+- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, PDBx/mmCIF, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically.
 - **Orbitals:** occupied and virtual color schemes, which you can change. Solid, transparent, wireframe or points display, and a grid-quality slider.
 - **Spectra:** IR and Raman (IR as %transmittance or absorbance) and UV-Vis, with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes, or sticks only.
-- **Analysis:** vibrations, point group detection and Symmetrize, hydrogen bonds and a clipping slab.
+- **Optimizations:** play the steps once, looped or back and forth, with smooth animation between frames, per-step forces and convergence, and the converged step marked on the energy chart.
+- **Proteins:** cartoon style (helices, strands, loops) from the file's records or a simplified DSSP; ligand bond orders are worked out.
+- **Analysis:** vibrations, point group detection and Symmetrize, hydrogen bonds, a clipping slab and a scale bar in Å, nm, pm or bohr.
 - **Sessions:** save and restore sessions (`.vibeview` JSON). Recent files are under File ▸ Open Recent.
 - **Quick Look:** previews in Finder.
 
 ## Screenshots
+
+### Modify bonds, angles and dihedrals
+
+Right-click the structure for Modify Bond, Angle or Dihedral. The picked atoms are numbered, the highlighted atoms are the ones that move, and the dihedral is shown as two planes.
+
+<p align="center"><img src="docs/screenshots/modify-dihedral.png" width="70%" alt="Modify Dihedral panel on cis-2-butene with numbered atoms, highlighted moving methyl group and two dihedral planes"></p>
+
+### Find a structure in public databases
+
+<p align="center"><img src="docs/screenshots/lookup-pdb.png" width="70%" alt="Find a Structure searching the RCSB PDB for hemoglobin, with entry images"></p>
 
 ### Orbitals
 
@@ -63,9 +78,9 @@ Pick a mode in the table, or click its peak, and the molecule vibrates. The anim
 
 ### Proteins and large structures
 
-PDB files open with full connectivity and residue bond orders. Merged geometry keeps structures with thousands of atoms responsive. This is hemoglobin (4HHB, 4,779 atoms).
+PDB and mmCIF files open with full connectivity, residue and ligand bond orders, and a cartoon view. Merged geometry keeps structures with thousands of atoms responsive. This is hemoglobin (4HHB, 4,779 atoms) as a cartoon, with the hemes in ball and stick.
 
-![Hemoglobin 4HHB rendered as ball and stick](docs/screenshots/window-protein.png)
+![Hemoglobin 4HHB as a cartoon with the hemes in ball and stick](docs/screenshots/window-protein.png)
 
 ### Building, command line and xtb
 
@@ -78,7 +93,7 @@ PDB files open with full connectivity and residue bond orders. Merged geometry k
   <img src="docs/screenshots/console.png" width="58%" alt="Built-in command line">
   <img src="docs/screenshots/xtb-settings.png" width="38%" alt="xtb settings sheet">
 </p>
-<p align="center"><sub>The full periodic table, aromatic rings as Kekulé structures, the built-in command line (⌘⇧C), and the xtb settings sheet with its command preview</sub></p>
+<p align="center"><sub>The periodic table coloured by element category, aromatic rings as Kekulé structures, the built-in command line (⌘⇧C), and the xtb settings sheet with its command preview</sub></p>
 
 ## Quick install
 

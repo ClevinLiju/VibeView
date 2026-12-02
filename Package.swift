@@ -98,7 +98,9 @@ let package = Package(
         .target(name: "MolCore", swiftSettings: testable),
         .target(name: "MolIO", dependencies: ["MolCore"], swiftSettings: testable),
         .target(name: "MolBuild", dependencies: ["MolCore"], swiftSettings: testable),
-        .target(name: "MolAnalysis", dependencies: ["MolCore", "MolIO"], swiftSettings: testable),
+        // Accelerate's current BLAS/LAPACK headers (the classic CBLAS interface is deprecated since macOS 13.3).
+        .target(name: "MolAnalysis", dependencies: ["MolCore", "MolIO"],
+                swiftSettings: testable + [.unsafeFlags(["-Xcc", "-DACCELERATE_NEW_LAPACK"])]),
         .target(name: "MolRender", dependencies: ["MolCore", "MolAnalysis"], exclude: ["GL"], swiftSettings: testable),
         .target(name: "MolCompute", dependencies: ["MolCore", "MolIO", "MolBuild"], swiftSettings: testable),
         .target(name: "MolCommand", dependencies: ["MolCore", "MolIO"], swiftSettings: testable),

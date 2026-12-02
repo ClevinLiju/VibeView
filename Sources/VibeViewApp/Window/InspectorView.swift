@@ -77,6 +77,7 @@ private struct AtomSection: View {
         LabeledContent("Hybridization", value: BuildOps.hybridization(m, atom: index))
         LabeledContent("Neighbours", value: "\(m.neighbors(of: index).count)")
         LabeledContent("Partial charge", value: String(format: "%+.4f", a.charge))
+        AtomColorRow(editor: editor, atoms: [index])
     }
 }
 
@@ -114,6 +115,7 @@ private struct MultiSection: View {
         LabeledContent("Centroid x", value: String(format: "%.4f", c.x))
         LabeledContent("Centroid y", value: String(format: "%.4f", c.y))
         LabeledContent("Centroid z", value: String(format: "%.4f", c.z))
+        AtomColorRow(editor: editor, atoms: editor.selection)
         Button("Delete Selection") { editor.deleteSelection() }
     }
 }
@@ -137,6 +139,7 @@ private struct DisplaySection: View {
     @ObservedObject var editor: EditorModel
     var body: some View {
         Text("Display").font(.headline)
+        BackgroundColorRow(editor: editor)
         Picker("Style", selection: Binding(get: { editor.renderOptions.style }, set: { editor.setStyle($0) })) {
             ForEach(RenderStyle.allCases, id: \.self) { s in Image(systemName: s.symbol).help(s.title).tag(s) }
         }
@@ -170,6 +173,12 @@ private struct DisplaySection: View {
         .help("How aromatic bonds are drawn")
         Toggle("Axes", isOn: $editor.renderOptions.showAxes)
         Toggle("Scale bar", isOn: $editor.renderOptions.showScaleBar)
+        if editor.renderOptions.showScaleBar {
+            Picker("Scale bar unit", selection: $editor.renderOptions.scaleBarUnit) {
+                ForEach(ScaleBarUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
         Toggle("Hydrogen bonds", isOn: $editor.renderOptions.showHydrogenBonds)
             .help("Dashed lines for X–H···Y contacts (H···Y up to \(String(format: "%.1f", editor.renderOptions.hydrogenBondMaxDistance)) Å)")
         Toggle("Clipping slab", isOn: Binding(get: { editor.renderOptions.slabNear != nil },
