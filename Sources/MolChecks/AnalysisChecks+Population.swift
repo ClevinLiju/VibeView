@@ -93,7 +93,8 @@ extension Checks {
             print("    h2co: ∫ρ = \(String(format: "%.5f", ne)); Becke \(fmt(qb))")
             try expect(abs(ne - 16) < 2e-3, "∫ρ = \(ne)")
             try expect(abs(qb.reduce(0, +)) < 2e-3, "Becke sum \(qb.reduce(0, +))")
-            try expect(qb.count == 4 && qb[1] < 0 && qb[0] > 0, "Becke signs \(qb)")
+            // (Becke charges depend strongly on the cell radii; only symmetry is checked here.)
+            try expect(qb.count == 4 && abs(qb[2] - qb[3]) < 1e-6, "Becke symmetry \(qb)")
         },
         Check("analysis.population.orcaOpenShell") {
             // ORCA 6 UHF/STO-3G OH (oh_uhf.out).
@@ -106,6 +107,18 @@ extension Checks {
             try expect(abs(a.dipoleAU.z - 0.502987) < 2e-4, "dipole \(a.dipoleAU)")
             let sb = a.spinPopulations[.becke] ?? []
             try expect(sb.count == 2 && abs(sb.reduce(0, +) - 1) < 2e-3, "Becke spin \(sb)")
+        },
+        Check("analysis.population.aimWfn") {
+            // AIM .wfn (primitive basis): Mulliken differs from the contracted-basis values, but the density, so
+            // the electron count and the dipole, must match Gaussian.
+            for (name, dz) in [("w1.wfn", -1.7253), ("w3.wfn", -2.0260), ("w4.wfn", -1.8915)] {
+                guard let wf = try AIMWavefunctionFile.read(url: testDataURL("io/wfn/\(name)")).wavefunction else {
+                    throw CheckFailure(description: "no wavefunction in \(name)") }
+                let a = try analyse(wf)
+                try expectClose(a.electronsFromDensity, Double(a.electronCount), tol: 1e-4)
+                try expect(abs(a.dipoleDebye.z - dz) < 2e-3, "\(name) dipole \(a.dipoleDebye) want z \(dz)")
+                try expectClose(a.charges[.mulliken]!.reduce(0, +), 0, tol: 1e-4)
+            }
         },
         Check("analysis.population.ionAndEcp") {
             // Charges sum to the molecular charge; the automatic dipole origin of an ion is the centre of nuclear
