@@ -12,4 +12,4 @@ StartupNotify=true
 StartupWMClass=io.github.clevinliju.VibeView
 Categories=Science;Chemistry;Physics;
 Keywords=molecule;chemistry;gaussian;orca;xtb;qchem;orbital;vibration;xyz;pdb;
-MimeType=chemical/x-xyz;chemical/x-pdb;chemical/x-mdl-molfile;chemical/x-mdl-sdfile;chemical/x-cml;chemical/x-gaussian-input;chemical/x-gaussian-log;chemical/x-gaussian-checkpoint;chemical/x-gaussian-cube;chemical/x-molden;application/x-orca-output;application/x-orca-hessian;application/x-vibeview-session;
+MimeType=chemical/x-xyz;chemical/x-pdb;chemical/x-mdl-molfile;chemical/x-mdl-sdfile;chemical/x-cml;chemical/x-gaussian-input;chemical/x-gaussian-log;chemical/x-gaussian-checkpoint;chemical/x-gaussian-cube;chemical/x-molden;application/x-orca-output;application/x-orca-hessian;chemical/x-mmcif;chemical/x-aim-wavefunction;application/x-vibeview-session;

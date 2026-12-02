@@ -1,0 +1,153 @@
+SYNTHETIC TEST FILE - hand-written for VibeView's MolChecks to the DIRAC 25 output layout.
+It was NOT produced by DIRAC; numbers are plausible but invented. Sections are abridged.
+
+DIRAC serial starts by allocating 140000000 words (   1068.12 MB -      1.043 GB) of memory    out of the allowed maximum of 160000000 words (   1220.70 MB -      1.192 GB)
+
+ *******************************************************************************
+ *                                                                             *
+ *         =========================================================           *
+ *                     Program for Atomic and Molecular                        *
+ *          Direct Iterative Relativistic All-electron Calculations            *
+ *         =========================================================           *
+ *                                                                             *
+ *    If results obtained with this code are published, an                     *
+ *    appropriate citation would be:                                           *
+ *                                                                             *
+ *    DIRAC, a relativistic ab initio electronic structure program,            *
+ *    Release DIRAC25 (2025), written by                                       *
+ *    T. Saue, L. Visscher, H. J. Aa. Jensen, R. Bast and A. S. P. Gomes       *
+ *                                                                             *
+ *******************************************************************************
+
+
+Contents of the input file
+--------------------------
+
+**DIRAC
+.TITLE
+ HBr Dirac-Coulomb SCF and dipole
+.WAVE FUNCTION
+.PROPERTIES
+**WAVE FUNCTIONS
+.SCF
+**PROPERTIES
+.DIPOLE
+*END OF
+
+
+Contents of the molecule file
+-----------------------------
+
+BrH molecule for test calculation
+          
+          
+C   2    0         A
+       35.    1
+Br  0.000  0.000  0.0000
+LARGE BASIS dyall.v2z
+        1.    1
+H   0.000  0.000  1.4144622
+LARGE BASIS dyall.v2z
+FINISH
+
+
+    **************************************************************************
+    ************************** General DIRAC set-up **************************
+    **************************************************************************
+
+ * The speed of light :        137.035999177
+ * Running in four-component mode
+
+  Cartesian coordinates in XYZ format (Angstrom)
+  ----------------------------------------------
+
+    2
+
+Br     0.0000000000   0.0000000000   0.0000000000
+H      0.0000000000   0.0000000000   1.4144622000
+
+
+   ***************************************************************************
+   *************************** Hamiltonian defined ***************************
+   ***************************************************************************
+
+ * Print level:    0
+ * Dirac-Coulomb Hamiltonian
+ * SS integrals neglected:
+
+
+                                   SCF - CYCLE
+                                   -----------
+
+It.    1    -1514.251126574      0.00D+00  0.00D+00  0.00D+00               0.20094700s   Atom. scrpot   Sat Nov  1
+It.    2    -2605.511973972      1.09D+03  3.30D+01  4.24D+00               0.84200000s   LL SL          Sat Nov  1
+It.    3    -2605.606948981      1.33D-08 -4.89D-05  5.01D-05   DIIS   7    0.63700000s   LL SL          Sat Nov  1
+* Convergence after    3 iterations.
+
+
+                                   TOTAL ENERGY
+                                   ------------
+
+   Charge of molecule : 0
+
+   Electronic energy                        :    -2618.7011149807067
+
+   Other contributions to the total energy
+   Nuclear repulsion energy                 :       13.0941656617193
+   SS Coulombic correction                  :        0.0000003375302
+
+   Sum of all contributions to the energy
+   Total energy                             :    -2605.6069489814572
+
+
+                                   Eigenvalues
+                                   -----------
+
+
+* Fermion symmetry E1
+  * Closed shell, f = 1.0000
+   -498.4993547306  ( 2)       -67.0969350208  ( 2)       -60.1667696037  ( 2)       -58.4059324521  ( 4)       -10.1717905116  ( 2)
+     -7.7011979998  ( 2)        -7.4355925014  ( 4)        -3.1571966856  ( 2)        -3.1480134544  ( 2)        -3.1151482593  ( 2)
+     -3.1102158857  ( 2)        -3.1029286992  ( 2)        -1.0540050714  ( 2)        -0.5788923528  ( 2)        -0.4344121475  ( 2)
+     -0.4211315111  ( 2)
+  * Virtual eigenvalues, f = 0.0000
+      0.1148391592  ( 2)         0.2657142535  ( 2)         0.6923221049  ( 2)         0.6979483438  ( 2)         0.6989616903  ( 2)
+      0.7428107692  ( 2)
+* HOMO - LUMO gap:
+
+    E(LUMO) :     0.11483916 au (symmetry E1 )
+  - E(HOMO) :    -0.42113151 au (symmetry E1 )
+  ------------------------------------------
+    gap     :     0.53597067 au
+
+
+
+       *******************************************************************
+       ************************* Property module *************************
+       *******************************************************************
+
+----------------------------------------------------------------------------
+* Dipole moment:
+
+          Electronic               Nuclear                  Total
+          contribution             contribution             contribution
+----------------------------------------------------------------------------
+x        -0.00000000 Debye         0.00000000 Debye        -0.00000000 Debye
+y        -0.00000000 Debye         0.00000000 Debye        -0.00000000 Debye
+z         0.98951314 Debye         0.00000000 Debye         0.98951314 Debye
+----------------------------------------------------------------------------
+x        -0.00000000 a.u.          0.00000000 a.u.         -0.00000000 a.u.
+y        -0.00000000 a.u.          0.00000000 a.u.         -0.00000000 a.u.
+z         0.38930442 a.u.          0.00000000 a.u.          0.38930442 a.u.
+----------------------------------------------------------------------------
+
+ 1 a.u. =   2.54174647 Debye
+
+*****************************************************
+********** E N D   of   D I R A C  output  **********
+*****************************************************
+
+
+     Date and time (Linux)  : Sat Nov  1 18:35:11 2025
+
+>>>> Total WALL time used in DIRAC: 6s

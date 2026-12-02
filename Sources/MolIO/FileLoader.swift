@@ -86,7 +86,9 @@ public enum MolecularFileLoader {
         case .gaussianOutput:
             let log = try GaussianLog.parse(text)
             let r = log.result
-            return try done(r.steps.isEmpty ? log.standardOrientations + log.inputOrientations : r.steps, result: r, program: .gaussian)
+            // pop=full coefficients (+ gfinput basis or a library basis): orbitals without the checkpoint (GaussianLogOrbitals.swift)
+            return try done(r.steps.isEmpty ? log.standardOrientations + log.inputOrientations : r.steps, result: r,
+                            wf: GaussianLogOrbitals.read(text)?.wavefunction, program: .gaussian)
         case .formattedCheckpoint:
             let fc = try FormattedCheckpoint.parse(text)
             return try done([fc.molecule], result: fc.calculationResult, wf: fc.wavefunction, program: .gaussian)
@@ -96,7 +98,8 @@ public enum MolecularFileLoader {
         case .orcaOutput:
             let o = try OrcaOutput.parse(text)
             let r = o.result
-            return try done(r.steps.isEmpty ? o.geometries : r.steps, result: r, program: .orca)
+            // Print[P_MOs] + PrintBasis: orbitals without the .gbw (OrcaOutputOrbitals.swift)
+            return try done(r.steps.isEmpty ? o.geometries : r.steps, result: r, wf: OrcaOutputOrbitals.read(text)?.wavefunction, program: .orca)
         case .orcaHessian:
             let h = try OrcaHessian.parse(text)
             var r = CalculationResult()
@@ -116,6 +119,12 @@ public enum MolecularFileLoader {
             let m = try MoldenFile.parse(text)
             let frames = m.geometries.isEmpty ? [m.molecule] : m.geometries
             return try done(frames, result: m.result, wf: m.wavefunction)
+        case .aimWavefunction:
+            let w = try AIMWavefunctionFile.parse(text)
+            return try done([w.molecule], result: w.result, wf: w.wavefunction)
+        case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput:
+            let r = try ProgramOutputs.parse(text, format: f)   // ProgramOutputCommon.swift
+            return try done(r.steps, result: r)
         }
     }
 

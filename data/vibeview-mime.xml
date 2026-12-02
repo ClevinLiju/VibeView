@@ -77,6 +77,18 @@
     <sub-class-of type="text/plain"/>
     <glob pattern="*.hess"/>
   </mime-type>
+  <mime-type type="chemical/x-mmcif">
+    <comment>PDBx/mmCIF structure</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.cif"/>
+    <glob pattern="*.mmcif"/>
+  </mime-type>
+  <mime-type type="chemical/x-aim-wavefunction">
+    <comment>AIM wavefunction</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.wfn"/>
+    <glob pattern="*.wfx"/>
+  </mime-type>
   <mime-type type="application/x-vibeview-session">
     <comment>VibeView session</comment>
     <glob pattern="*.vibeview"/>

@@ -19,6 +19,12 @@ private func checkLocateORCA() -> URL? {
         .map { URL(fileURLWithPath: $0) }
 }
 
+private func orcaMoldenTempDir(_ tag: String) throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("\(tag)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
 extension Checks {
     static let computeOrcaMolden: [Check] = [
         Check("compute.orcaMolden.missingInputs") {
@@ -37,6 +43,40 @@ extension Checks {
             // A tool that is not there.
             let e3 = computeRunAsyncError { _ = try await OrcaMoldenConversion.convert(baseName: "job", in: dir, orca: dir.appendingPathComponent("orca")) }
             guard case .notFound? = e3 as? ComputeError else { throw CheckFailure(description: "expected notFound for missing orca_2mkl, got \(String(describing: e3))") }
+        },
+        Check("compute.orcaMolden.locateTool") {
+            // orca_2mkl(.exe) next to orca(.exe) is found; nothing else is.
+            let dir = try orcaMoldenTempDir("vibeview-2mkl-loc")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            #if os(Windows)
+            let ext = ".exe"
+            #else
+            let ext = ""
+            #endif
+            let orca = dir.appendingPathComponent("orca" + ext), tool = dir.appendingPathComponent("orca_2mkl" + ext)
+            try Data("x".utf8).write(to: orca)
+            try expect(OrcaMoldenConversion.locateTool(nextTo: orca) == nil, "no tool yet")
+            try Data("x".utf8).write(to: tool)
+            #if !os(Windows)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+            #endif
+            let found = OrcaMoldenConversion.locateTool(nextTo: orca)
+            try expect(found?.lastPathComponent.lowercased() == "orca_2mkl" + ext, "\(String(describing: found))")
+        },
+        Check("compute.orcaMolden.companionSkipsBinaryOnceLoaded") {
+            // job.out + job.molden.input + job.gbw: orbitals come from the Molden file, the .gbw is "not needed".
+            let dir = try orcaMoldenTempDir("vibeview-2mkl-comp")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let src = testDataURL("io/orca")
+            try FileManager.default.copyItem(at: src.appendingPathComponent("water_optfreq.molden.input"), to: dir.appendingPathComponent("job.molden.input"))
+            try FileManager.default.copyItem(at: src.appendingPathComponent("water_optfreq.out"), to: dir.appendingPathComponent("job.out"))
+            try Data([0, 1, 2]).write(to: dir.appendingPathComponent("job.gbw"))
+            var loaded = try MolecularFileLoader.load(url: dir.appendingPathComponent("job.out"))
+            let printed = loaded.wavefunction   // this output prints basis + MOs (OrcaOutputOrbitals); the Molden file still wins
+            let report = CompanionFiles.merge(into: &loaded, primaryURL: dir.appendingPathComponent("job.out"))
+            try expect(loaded.wavefunction != nil && loaded.wavefunction != printed, "\(report.map { "\($0.fileName) \($0.used) \($0.note)" })")
+            let gbw = report.first { $0.fileName == "job.gbw" }
+            try expect(gbw?.used == false && gbw?.note.hasPrefix("not needed") == true, "\(String(describing: gbw))")
         },
         // Real ORCA run: water HF/STO-3G single point on 1 core, then orca_2mkl, then load with companions.
         Check("compute.orcaMolden.live") {

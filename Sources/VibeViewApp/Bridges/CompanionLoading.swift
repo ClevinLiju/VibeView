@@ -15,7 +15,8 @@ extension EditorModel {
             await MainActor.run {
                 self.companions = companions
                 guard !used.isEmpty || companions.contains(where: { $0.role == .binary }) else { return }
-                self.mergeCompanionData(file)
+                // Orbitals from a companion (.fchk, Molden, .wfn) beat those rebuilt from coefficients printed in a log.
+                self.mergeCompanionData(file, preferWavefunction: used.contains { $0.role == .wavefunction })
                 if used.isEmpty, let tip = companions.first(where: { $0.role == .binary }) {
                     self.statusMessage = "\(tip.fileName): \(tip.note)"
                 }
@@ -42,8 +43,8 @@ extension EditorModel {
         }
     }
 
-    private func mergeCompanionData(_ file: LoadedMolecularFile) {
-        if wavefunction == nil, let wf = file.wavefunction { wavefunction = wf }
+    private func mergeCompanionData(_ file: LoadedMolecularFile, preferWavefunction: Bool = false) {
+        if wavefunction == nil || preferWavefunction, let wf = file.wavefunction { wavefunction = wf }
         guard let extra = file.result else { return }
         guard var r = result else {
             // Only adopt a result whose geometry matches the open structure.

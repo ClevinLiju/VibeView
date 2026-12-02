@@ -1,0 +1,200 @@
+ SYNTHETIC TEST FILE - hand-written for VibeView's MolChecks to the GAMESS-UK 8.0 output layout.
+ It was NOT produced by GAMESS-UK; numbers are plausible but invented. Sections are abridged.
+
+ **********************************
+ **** GAMESS-UK Input Data Set ****
+ **********************************
+
+ >>>>> TITLE
+ >>>>> water optimisation
+ >>>>> GEOMETRY BOHR
+ >>>>>      0.0000000000       -0.1260041826        0.0000000000 8.00  o
+ >>>>>      1.4941102553        0.9998886515        0.0000000000 1.00  h
+ >>>>>     -1.4941102553        0.9998886515        0.0000000000 1.00  h
+ >>>>> END
+ >>>>> BASIS STO3G
+ >>>>> RUNTYPE OPTIMIZE
+ >>>>> ENTER
+
+
+                                   ****************************************************************
+                                   *                                                              *
+                                   *               ===  G A M E S S - U K    ===                  *
+                                   *                                                              *
+                                   * Generalised Atomic and Molecular Electronic Structure System *
+                                   *                                                              *
+                                   *               ===   Opteron version  8.0  ===                *
+                                   *                                                              *
+                                   ****************************************************************
+
+                                        job name   n/a
+                                        date    Oct  7 2014
+                                        time       16:07:55
+
+                                        ******************
+                                        molecular geometry
+                                        ******************
+
+ ****************************************
+ * basis selected is sto     sto3g      *
+ ****************************************
+
+         *******************************************************************************
+         *                                                                             *
+         *     atom   atomic                coordinates                 number of      *
+         *            charge       x             y              z       shells         *
+         *                                                                             *
+         *******************************************************************************
+         *                                                                             *
+         *                                                                             *
+         *    o         8.0   0.0000000      0.0000000     -0.2251786       2          *
+         *                                                                1s  2sp      *
+         *                                                                             *
+         *                                                                             *
+         *    h         1.0   0.0000000      1.4941103      0.9007143       1          *
+         *                                                                1s           *
+         *                                                                             *
+         *                                                                             *
+         *    h         1.0   0.0000000     -1.4941103      0.9007143       1          *
+         *                                                                1s           *
+         *                                                                             *
+         *******************************************************************************
+
+ total number of shells                   4
+ total number of basis functions          7
+ number of electrons                     10
+ charge of molecule                       0
+ state multiplicity                       1
+ number of occupied orbitals (alpha)      5
+ number of occupied orbitals (beta )      5
+ total number of atoms                    3
+
+
+ ****************************************************
+ *            JOB OPTIONS in EFFECT                 *
+ ****************************************************
+ * RUN TYPE                                optxyz   *
+ * SCF TYPE                                rhf      *
+ * Molecular orbital starting point        atoms    *
+ ****************************************************
+
+                                        *********************
+                                        geometry optimization
+                                        *********************
+
+ convergence threshold on gradient   =    0.00100
+ maximum number of calculations      =        200
+
+ search  0
+                                        *******************
+ point   0                              nuclear coordinates
+                                        *******************
+
+         x              y              z            chg  tag
+  ============================================================
+        0.0000000      0.0000000     -0.2251786    8.00  o
+        0.0000000      1.4941103      0.9007143    1.00  h
+        0.0000000     -1.4941103      0.9007143    1.00  h
+  ============================================================
+
+                                        ********************************
+                                        closed-shell rhf scf calculation
+                                        ********************************
+
+          ----------------
+          energy converged
+          ----------------
+
+          electronic energy                -83.8513356998
+          nuclear energy                     8.8870069086
+          total energy                     -74.9643287912
+          convergence on density             0.0000000789
+
+                                largest component of gradient      0.0291432 ( tolg =      0.0010000 )
+                                previous largest component         0.0000000
+
+ search  1
+                                        *******************
+ point   1                              nuclear coordinates
+                                        *******************
+
+         x              y              z            chg  tag
+  ============================================================
+        0.0000000      0.0000000     -0.2350000    8.00  o
+        0.0000000      1.4300000      0.9100000    1.00  h
+        0.0000000     -1.4300000      0.9100000    1.00  h
+  ============================================================
+
+          electronic energy                -83.7861021355
+          nuclear energy                     8.8203901321
+          total energy                     -74.9657120034
+          convergence on density             0.0000000512
+
+                                largest component of gradient      0.0042710 ( tolg =      0.0010000 )
+                                previous largest component         0.0291432
+
+ search  2
+                                        *******************
+ point   2                              nuclear coordinates
+                                        *******************
+
+         x              y              z            chg  tag
+  ============================================================
+        0.0000000      0.0000000     -0.2400000    8.00  o
+        0.0000000      1.4250000      0.9300000    1.00  h
+        0.0000000     -1.4250000      0.9300000    1.00  h
+  ============================================================
+
+          electronic energy                -83.7710411902
+          nuclear energy                     8.8051400657
+          total energy                     -74.9659011245
+          convergence on density             0.0000000431
+
+                                        **********************
+                                        optimization converged
+                                        **********************
+
+                                largest component of gradient      0.0004120 ( tolg =      0.0010000 )
+                                previous largest component         0.0042710
+
+ ========================================================
+  m.o. irrep        orbital         orbital       orbital
+              energy (a.u.)   energy (e.v.)     occupancy
+ ========================================================
+    1     1    -20.24120034       -550.7967        2.0000
+    2     1     -1.26831207        -34.5128        2.0000
+    3     3     -0.61822510        -16.8228        2.0000
+    4     1     -0.45310992        -12.3297        2.0000
+    5     2     -0.39101745        -10.6401        2.0000
+    6     1      0.59210337         16.1121        0.0000
+    7     3      0.73002118         19.8649        0.0000
+ ========================================================
+
+                 dipole moments
+
+
+           nuclear      electronic           total
+
+ x       0.0000000       0.0000000       0.0000000
+ y       0.0000000       0.0000000       0.0000000
+ z       0.0000000       0.6702210       0.6702210
+
+ total dipole moment =        0.6702210 (a.u.)
+                              1.7035230 (debye)
+
+          ---------------------------------------
+          mulliken and lowdin population analyses               all electrons
+          ---------------------------------------
+
+          ----- total gross population on atoms ----
+
+              1  o            8.0     8.35102     8.24711
+              2  h            1.0     0.82449     0.87645
+              3  h            1.0     0.82449     0.87644
+
+
+ **********************************************************************
+ *     job  option  complete at          0.31 seconds   0:00:01 wall  *
+ **********************************************************************
+
+ end of  G A M E S S   program at         0.31 seconds   0:00:01 wall

@@ -74,7 +74,9 @@ public enum IOBridge {
             var r = log.result
             if r.routeSection.isEmpty { r.routeSection = log.firstRoute }
             let m = r.steps.last ?? log.inputOrientations.last ?? Molecule()
-            return LoadedFile(molecule: m, result: r)
+            // pop=full coefficients (+ gfinput or a library basis): orbitals without the checkpoint. A companion
+            // .fchk/.molden/.wfn of the same run replaces them (CompanionLoading).
+            return LoadedFile(molecule: m, result: r, wavefunction: GaussianLogOrbitals.read(text)?.wavefunction)
         case .formattedCheckpoint:
             let f = try FormattedCheckpoint.parse(text)
             var m = f.molecule
@@ -102,6 +104,22 @@ public enum IOBridge {
             return multiFrame(try CMLFormat.parse(text))
         case .orcaOutput:
             let r = try OrcaOutput.parse(text).result
+            // Print[P_MOs] + PrintBasis: orbitals without the .gbw (a companion Molden file replaces them).
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: OrcaOutputOrbitals.read(text)?.wavefunction)
+        case .aimWavefunction:
+            let w = try AIMWavefunctionFile.parse(text)
+            return LoadedFile(molecule: w.molecule, result: w.result, wavefunction: w.wavefunction)
+        case .gamessUKOutput:
+            let r = try GamessUKOutput.parse(text).result
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+        case .diracOutput:
+            let r = try DiracOutput.parse(text).result
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+        case .gamessOutput:
+            let r = try GamessOutput.parse(text).result
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+        case .nwchemOutput:
+            let r = try NWChemOutput.parse(text).result
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
         case .qchemOutput:
             let r = try QChemOutput.parse(text).result

@@ -1,0 +1,142 @@
+<Title>
+ water HF/STO-3G
+</Title>
+<Keywords>
+ GTO
+</Keywords>
+<Number of Nuclei>
+ 3
+</Number of Nuclei>
+<Number of Occupied Molecular Orbitals>
+ 5
+</Number of Occupied Molecular Orbitals>
+<Number of Perturbations>
+ 0
+</Number of Perturbations>
+<Net Charge>
+ 0
+</Net Charge>
+<Number of Electrons>
+ 10
+</Number of Electrons>
+<Number of Alpha Electrons>
+ 5
+</Number of Alpha Electrons>
+<Number of Beta Electrons>
+ 5
+</Number of Beta Electrons>
+<Electronic Spin Multiplicity>
+ 1
+</Electronic Spin Multiplicity>
+<Model>
+ Restricted HF
+</Model>
+<Nuclear Names>
+ O1
+ H2
+ H3
+</Nuclear Names>
+<Atomic Numbers>
+ 8
+ 1
+ 1
+</Atomic Numbers>
+<Nuclear Charges>
+ 8.0
+ 1.0
+ 1.0
+</Nuclear Charges>
+<Nuclear Cartesian Coordinates>
+ 0.00000000 0.00000000 0.22166488
+ 0.00000000 1.43090063 -0.88665950
+ 0.00000000 -1.43090063 -0.88665950
+</Nuclear Cartesian Coordinates>
+<Number of Primitives>
+ 21
+</Number of Primitives>
+<Primitive Centers>
+ 1 1 1 1 1 1 1 1 1 1
+ 1 1 1 1 1 2 2 2 3 3
+ 3
+</Primitive Centers>
+<Primitive Types>
+ 1 1 1 1 1 1 2 2 2 3
+ 3 3 4 4 4 1 1 1 1 1
+ 1
+</Primitive Types>
+<Primitive Exponents>
+ 0.1307093E+03 0.2380887E+02 0.6443608E+01 0.5033151E+01 0.1169596E+01
+ 0.3803890E+00 0.5033151E+01 0.1169596E+01 0.3803890E+00 0.5033151E+01
+ 0.1169596E+01 0.3803890E+00 0.5033151E+01 0.1169596E+01 0.3803890E+00
+ 0.3425251E+01 0.6239137E+00 0.1688554E+00 0.3425251E+01 0.6239137E+00
+ 0.1688554E+00
+</Primitive Exponents>
+<Molecular Orbital Occupation Numbers>
+ 2.0000000
+ 2.0000000
+ 2.0000000
+ 2.0000000
+ 2.0000000
+</Molecular Orbital Occupation Numbers>
+<Molecular Orbital Energies>
+ -20.241863
+ -1.268162
+ -0.617565
+ -0.453022
+ -0.391237
+</Molecular Orbital Energies>
+<Molecular Orbital Spin Types>
+ Alpha and Beta
+ Alpha and Beta
+ Alpha and Beta
+ Alpha and Beta
+ Alpha and Beta
+</Molecular Orbital Spin Types>
+<Molecular Orbital Primitive Coefficients>
+<MO Number>
+ 1
+</MO Number>
+ 0.42269884E+01 0.40881591E+01 0.12741006E+01 -0.63563211E-02 0.85020929E-02
+ 0.64166564E-02 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 -0.72748825E-02 -0.45746413E-02 -0.72470005E-03
+ -0.16519978E-02 -0.15977403E-02 -0.49794587E-03 -0.16519978E-02 -0.15977403E-02
+ -0.49794587E-03
+<MO Number>
+ 2
+</MO Number>
+ -0.98987318E+00 -0.95736225E+00 -0.29836800E+00 -0.19959716E+00 0.26697733E+00
+ 0.20149177E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 -0.21687273E+00 -0.13637539E+00 -0.21604153E-01
+ 0.43942687E-01 0.42499454E-01 0.13245223E-01 0.43942687E-01 0.42499454E-01
+ 0.13245223E-01
+<MO Number>
+ 3
+</MO Number>
+ 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.10161241E+01
+ 0.63896608E+00 0.10122296E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.12325322E+00 0.11920515E+00 0.37151038E-01 -0.12325322E+00 -0.11920515E+00
+ -0.37151038E-01
+<MO Number>
+ 4
+</MO Number>
+ -0.43868139E+00 -0.42427355E+00 -0.13222753E+00 -0.12851647E+00 0.17190116E+00
+ 0.12973637E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 0.13009724E+01 0.81808637E+00 0.12959863E+00
+ -0.77016288E-01 -0.74486801E-01 -0.23214282E-01 -0.77016288E-01 -0.74486801E-01
+ -0.23214282E-01
+<MO Number>
+ 5
+</MO Number>
+ 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.16754502E+01 0.10535680E+01 0.16690288E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00 0.00000000E+00
+ 0.00000000E+00
+</Molecular Orbital Primitive Coefficients>
+<Energy>
+ -74.963023163253
+</Energy>
+<Virial Ratio (-V/T)>
+ 2.00503378
+</Virial Ratio (-V/T)>
