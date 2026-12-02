@@ -20,6 +20,9 @@ public enum ProgramLocator {
         var dirs: [String] = (ProcessInfo.processInfo.environment["PATH"] ?? "")
             .split(separator: ":").map(String.init)
         #if os(Linux)
+        // Apps started from the desktop launcher don't read ~/.bashrc, where programs like ORCA are often
+        // put on the PATH (export PATH="$HOME/orca_6_1_1:$PATH"); add the PATH of the user's shell too.
+        dirs += UserShellPath.directories
         let condaRoots = ["\(home)/miniconda3", "\(home)/miniforge3", "\(home)/anaconda3", "\(home)/mambaforge",
                           "\(home)/micromamba", "\(home)/.conda", "\(home)/.local/share/mamba",
                           "/opt/conda", "/opt/miniconda3", "/opt/miniforge3", "/opt/anaconda3"]
@@ -248,3 +251,60 @@ enum ProcessTree {
         #endif
     }
 }
+
+#if os(Linux)
+/// The PATH of the user's shell. Apps started from the desktop launcher don't read ~/.bashrc, where programs like
+/// ORCA are often put on the PATH, so program lookups add these directories.
+public enum UserShellPath {
+    /// The PATH an interactive login shell of the user sets up (from ~/.bashrc, ~/.profile, ~/.zshrc…), read once.
+    /// Empty when it can't be read within a few seconds. Start it early with `warmUp()` (it runs the shell).
+    public static let directories: [String] = readShellPath()
+
+    /// Reads `directories` in the background so the first program lookup does not wait for the shell.
+    public static func warmUp() {
+        DispatchQueue.global(qos: .utility).async { _ = directories }
+    }
+
+    /// Runs `shell` (default: the user's $SHELL) as an interactive login shell and returns its PATH. `home`
+    /// overrides HOME (checks use it with a test ~/.profile).
+    static func readShellPath(shell override: String? = nil, home: String? = nil) -> [String] {
+        var env = ProcessInfo.processInfo.environment
+        if override == nil, env["VIBEVIEW_NO_SHELL_PATH"] != nil { return [] }
+        if let home { env["HOME"] = home; env["ENV"] = nil; env["BASH_ENV"] = nil }
+        var shell = override ?? env["SHELL"] ?? "/bin/bash"
+        if !FileManager.default.isExecutableFile(atPath: shell) { shell = "/bin/bash" }
+        let marker = "__VIBEVIEW_PATH__"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        // -i reads ~/.bashrc / ~/.zshrc, -l reads ~/.profile; the markers skip anything the rc files print.
+        p.arguments = ["-ilc", "printf '\(marker)%s\(marker)' \"$PATH\""]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        p.environment = env
+        do { try p.run() } catch { return [] }
+        let done = DispatchSemaphore(value: 0)
+        let box = DataBox()
+        DispatchQueue.global().async {
+            box.data = out.fileHandleForReading.readDataToEndOfFile()
+            done.signal()
+        }
+        if done.wait(timeout: .now() + 4) == .timedOut {
+            p.terminate()
+            return []
+        }
+        p.waitUntilExit()
+        let text = String(decoding: box.data, as: UTF8.self)
+        let parts = text.components(separatedBy: marker)
+        guard parts.count >= 3 else { return [] }
+        let home = env["HOME"] ?? NSHomeDirectory()
+        return parts[1].split(separator: ":").map { d in
+            d == "~" ? home : d.hasPrefix("~/") ? home + d.dropFirst(1) : String(d)
+        }
+    }
+
+    private final class DataBox: @unchecked Sendable { var data = Data() }
+
+}
+#endif

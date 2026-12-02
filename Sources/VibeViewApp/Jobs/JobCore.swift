@@ -1,5 +1,8 @@
 import Foundation
 import MolBuild
+#if os(Linux)
+import MolCompute
+#endif
 
 // Non-UI job machinery: executable discovery, per-program log scanning, and the Process runner.
 // Foundation + MolBuild only so it can be driven headless.
@@ -22,7 +25,11 @@ enum ProgramLocator {
     static let extraPathDirs = ["/opt/homebrew/bin", "/usr/local/bin"]
 
     static func pathDirs(env: [String: String]) -> [String] {
-        let fromEnv = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        var fromEnv = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        #if os(Linux)
+        // Started from the desktop launcher, the app does not see PATH entries set in ~/.bashrc (e.g. ORCA's folder).
+        fromEnv += UserShellPath.directories
+        #endif
         var seen = Set<String>(), out: [String] = []
         for d in fromEnv + extraPathDirs where !d.isEmpty && seen.insert(d).inserted { out.append(d) }
         return out

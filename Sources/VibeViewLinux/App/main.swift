@@ -5,6 +5,7 @@ import CGtk
 import CGtkShim
 import MolCore
 import MolRender
+import MolCompute
 
 @MainActor final class App {
     static let shared = App()
@@ -50,6 +51,7 @@ import MolRender
         // parse numbers the C way: on Linux String(format:) / strtod follow LC_NUMERIC, so a locale with a decimal
         // comma (it_IT, de_DE, fr_FR…) would write "1,5" into Gaussian/ORCA/XYZ files and break them.
         setlocale(LC_NUMERIC, "C")
+        UserShellPath.warmUp()   // read the PATH of the user's shell (programs set up in ~/.bashrc)
         vv_install_main_queue_bridge()
         AppTheme.detect()
         AppStyle.load()

@@ -1,7 +1,7 @@
 import Foundation
 import MolCore
 import MolIO
-import MolCompute
+@testable import MolCompute
 import simd
 
 /// Thread-safe result slot for async work driven from synchronous checks.
@@ -114,6 +114,21 @@ extension Checks {
             try expect(ProgramLocator.find("ls") != nil, "ls not found")
             try expect(ProgramLocator.find("definitely-not-a-program-xyz") == nil, "bogus found")
             try expect(!ProgramLocator.searchDirectories(for: "x").isEmpty)
+        },
+        Check("compute.locator.shellPath") {
+            #if os(Linux)
+            // A program put on the PATH only in the shell's startup file (like ORCA in ~/.bashrc) is found even
+            // when the app was started from the desktop launcher.
+            let home = FileManager.default.temporaryDirectory.appendingPathComponent("vv-shellpath-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: home) }
+            try "echo noise from the profile\nexport PATH=\"$HOME/orca_6_1_1:~/tools:$PATH\"\n"
+                .write(to: home.appendingPathComponent(".profile"), atomically: true, encoding: .utf8)
+            let dirs = UserShellPath.readShellPath(shell: "/bin/sh", home: home.path)
+            try expect(dirs.first == home.path + "/orca_6_1_1", "got \(dirs.prefix(3))")
+            try expect(dirs.contains(home.path + "/tools"), "~ not expanded: \(dirs.prefix(3))")
+            try expect(UserShellPath.readShellPath(shell: "/nonexistent-shell-xyz", home: home.path).count >= 0)
+            #endif
         },
         Check("compute.runner.echo") {
             let echo = URL(fileURLWithPath: "/bin/echo")
