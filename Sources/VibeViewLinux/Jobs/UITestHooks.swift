@@ -2,6 +2,7 @@ import Foundation
 import CGtk
 import MolCore
 import MolBuild
+import MolRender
 
 /// Developer hook for exercising the calculation / job windows without clicking:
 /// `VIBEVIEW_UITEST=<steps>` (comma-separated) runs once the first document window exists, e.g.
@@ -11,6 +12,10 @@ import MolBuild
 ///   VIBEVIEW_UITEST=run-xtb         submit an xtb job through the queue (needs xtb or a stand-in executable)
 ///   VIBEVIEW_UITEST=stream-xtb      run xtb from the settings path with a streaming log (XTBJobRunner)
 ///   VIBEVIEW_UITEST=queue,prefs,about,input,output,log
+///   VIBEVIEW_UITEST=color           colour the carbons orange and one oxygen blue
+///   VIBEVIEW_UITEST=modify:dihedral start Modify Bond / Angle / Dihedral on the first bonded chain (preview:<value> moves it)
+///   VIBEVIEW_UITEST=bg:#203040      viewer background; scale:nm shows the scale bar in that unit
+///   VIBEVIEW_UITEST=shot:/tmp/a.png save the window as PNG
 /// Steps run 1.5 s apart. Inactive unless the variable is set.
 @MainActor
 enum UITestHooks {
@@ -54,9 +59,56 @@ enum UITestHooks {
         case "log": if let j = q.jobs.last { LogWindow.show(job: j) }
         case "dump":
             for j in q.jobs { print("UITEST job \(j.name) \(j.program.rawValue) \(j.status.label) energies=\(j.energies.count) dir=\(j.directory.path)") }
+        case "color":
+            ed.setAtomColor(ed.atomsOfElement(6), SIMD3(1.0, 0.55, 0.10))
+            if let o = ed.atomsOfElement(8).min() { ed.setAtomColor([o], SIMD3(0.20, 0.45, 0.95)) }
+        case "modify":
+            let kind = MeasureMode(rawValue: arg) ?? .dihedral
+            ed.beginModify(kind, atoms: firstChain(ed.molecule, length: kind.atomCount))
+        case "preview": if let v = Double(arg) { ed.previewModify(v) }
+        case "bg":
+            var h = arg; if h.hasPrefix("#") { h.removeFirst() }
+            if let v = UInt32(h, radix: 16) { ed.renderOptions.backgroundColor = RGBA(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255) }
+        case "scale":
+            ed.renderOptions.showScaleBar = true
+            if let u = ScaleBarUnit.allCases.first(where: { $0.symbol == arg || $0.rawValue == arg }) { ed.renderOptions.scaleBarUnit = u }
+        case "shot": saveScreenshot(w.window, to: arg)
+        case "export":
+            do { try ed.viewport.renderer.exportImage(to: URL(fileURLWithPath: arg), options: .pixels(width: 900, height: 700, dpi: 72)) }
+            catch { FileHandle.standardError.write(Data("UITEST export: \(error)\n".utf8)) }
+        case "ao": ed.renderOptions.ambientOcclusion = arg == "on"
+        case "labels": ed.renderOptions.labelMode = arg == "off" ? .none : .element
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))
         }
         MainLoop.after(1.5) { run(steps, i + 1) }
+    }
+
+    /// A bonded chain of `length` atoms (heavy atoms first), for Modify tests.
+    private static func firstChain(_ m: Molecule, length: Int) -> [Int] {
+        let order = m.atoms.indices.sorted { (m.atoms[$0].atomicNumber == 1 ? 1 : 0, $0) < (m.atoms[$1].atomicNumber == 1 ? 1 : 0, $1) }
+        func extend(_ path: [Int]) -> [Int]? {
+            if path.count == length { return path }
+            for n in m.neighbors(of: path.last!).sorted() where !path.contains(n) { if let p = extend(path + [n]) { return p } }
+            return nil
+        }
+        for s in order { if let p = extend([s]) { return p } }
+        return []
+    }
+
+    /// Renders the window (including the GL view) into a PNG.
+    static func saveScreenshot(_ window: Ptr, to path: String) {
+        guard let wdg: UnsafeMutablePointer<GtkWidget> = cast(window) else { return }
+        let w = gtk_widget_get_width(wdg), h = gtk_widget_get_height(wdg)
+        guard w > 0, h > 0, let paintable = gtk_widget_paintable_new(wdg), let snap = gtk_snapshot_new() else { return }
+        gdk_paintable_snapshot(paintable, snap, Double(w), Double(h))
+        defer { g_object_unref(raw(paintable)) }
+        guard let node = gtk_snapshot_free_to_node(snap) else { return }
+        defer { gsk_render_node_unref(node) }
+        guard let native = gtk_widget_get_native(wdg), let renderer = gtk_native_get_renderer(native),
+              let tex = gsk_renderer_render_texture(renderer, node, nil) else { return }
+        defer { g_object_unref(raw(tex)) }
+        let ok = gdk_texture_save_to_png(tex, path) != 0
+        FileHandle.standardError.write(Data("UITEST shot \(path): \(ok ? "saved" : "failed")\n".utf8))
     }
 }

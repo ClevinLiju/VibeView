@@ -16,7 +16,7 @@ final class ViewportWidget {
     private var modifiers: PointerModifiers = []
     private var pressCount: Int32 = 1
     private var glFailed = false
-    var onContextMenu: ((CGPoint) -> Void)?
+    var onContextMenu: ((CGPoint, PickTarget) -> Void)?
     var onFilesDropped: (([URL]) -> Void)?
 
     init(editor: EditorModel) {
@@ -202,6 +202,7 @@ final class ViewportWidget {
                 ed.deleteSelection()
                 return true
             }
+            if kv == UInt32(GDK_KEY_Escape), ed.modify != nil { ed.cancelModify(); return true }
             if kv == UInt32(GDK_KEY_Escape) { ed.selection = []; ed.selectedBond = nil; ed.measurePicks = []; ed.bondPick = nil; return true }
             guard mods.subtracting(.command).isEmpty, let scalar = UnicodeScalar(gdk_keyval_to_unicode(kv)), scalar.value > 0 else { return false }
             if mods.contains(.command) && "137".contains(Character(scalar)) == false { return false }
@@ -235,7 +236,8 @@ final class ViewportWidget {
 
     private func contextMenu(at p: CGPoint) {
         guard let ed = editor else { return }
-        if case .atom(let i) = renderer.pick(at: p), !ed.selection.contains(i) { ed.selection = [i] }
-        onContextMenu?(p)
+        let hit = renderer.pick(at: p)
+        if case .atom(let i) = hit, !ed.selection.contains(i) { ed.selection = [i] }
+        onContextMenu?(p, hit)
     }
 }

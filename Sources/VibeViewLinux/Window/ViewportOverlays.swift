@@ -26,6 +26,7 @@ final class ViewportOverlays {
     private let topRight: Ptr
     private let measure: MeasurePanel
     private let link: LinkPanel
+    private let modify: ModifyPanel
     // Center: empty hint
     private let hint: Ptr
 
@@ -68,7 +69,8 @@ final class ViewportOverlays {
 
         measure = MeasurePanel(editor: editor)
         link = LinkPanel(editor: editor)
-        topRight = Gtk.vbox(0, [measure.root, link.root])
+        modify = ModifyPanel(editor: editor)
+        topRight = Gtk.vbox(0, [modify.root, measure.root, link.root])
         W(topRight).halign(GTK_ALIGN_END).valign(GTK_ALIGN_START).margin(10)
 
         // Empty canvas hint
@@ -197,13 +199,13 @@ final class MeasurePanel {
         list = Gtk.vbox(4)
         root = Gtk.vbox(8, [head, mode.root, prompt, divider, list])
         W(root).css("vv-card").size(290, -1)
-        editor.observe([.tool, .measure, .monitors, .molecule, .frame]) { [weak self] c in self?.refresh(c) }
+        editor.observe([.tool, .measure, .monitors, .molecule, .frame, .modify]) { [weak self] c in self?.refresh(c) }
         refresh(.monitors)
     }
 
     private func refresh(_ change: EditorChange) {
         guard let e = editor else { return }
-        let show = e.tool == .measure || !e.monitors.isEmpty
+        let show = e.modify == nil && (e.tool == .measure || !e.monitors.isEmpty)
         W(root).visible(show)
         guard show else { return }
         mode.select(MeasureMode.allCases.firstIndex(of: e.measureMode) ?? 0)
@@ -306,13 +308,13 @@ final class LinkPanel {
         gtk_label_set_max_width_chars(cast(text), 34)
         root = Gtk.vbox(8, [title, order.root, text])
         W(root).css("vv-card").size(260, -1)
-        editor.observe([.tool, .bondPick, .monitors]) { [weak self] _ in self?.refresh() }
+        editor.observe([.tool, .bondPick, .monitors, .modify]) { [weak self] _ in self?.refresh() }
         refresh()
     }
 
     private func refresh() {
         guard let e = editor else { return }
-        let show = e.tool == .bond && !(e.tool == .measure || !e.monitors.isEmpty)
+        let show = e.modify == nil && e.tool == .bond && !(e.tool == .measure || !e.monitors.isEmpty)
         W(root).visible(show)
         guard show else { return }
         order.select(Self.orders.firstIndex(of: e.bondOrder) ?? 0)

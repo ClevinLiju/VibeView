@@ -1,6 +1,7 @@
 import Foundation
 import CGtk
 import CGtkShim
+import CCairo
 import MolCore
 import MolIO
 import MolBuild
@@ -124,7 +125,7 @@ final class MainWindow: EditorWindowActions {
 
         // Panels
         viewport = ViewportWidget(editor: editor)
-        viewport.onContextMenu = { [weak self] p in self?.showContextMenu(at: p) }
+        viewport.onContextMenu = { [weak self] p, hit in self?.showContextMenu(at: p, hit: hit) }
         viewport.onFilesDropped = { urls in for u in urls { DocumentOpener.openOrSession(u) } }
         overlays = ViewportOverlays(editor: editor, window: self)
         let viewportStack = Gtk.overlay(viewport.area, overlays.widgets)
@@ -268,7 +269,7 @@ final class MainWindow: EditorWindowActions {
     func showPalette() { CommandPalette.present(window: self) }
     func showPeriodicTable() { PeriodicTablePopover.present(editor: editor, anchor: elementButton) }
 
-    private func showContextMenu(at p: CGPoint) {
+    private func showContextMenu(at p: CGPoint, hit: PickTarget) {
         let e = editor
         let n = e.selection.count
         let box = Gtk.vbox(2)
@@ -281,19 +282,72 @@ final class MainWindow: EditorWindowActions {
             W(b).sensitive(enabled)
             Gtk.append(box, b)
         }
+        // GaussView-style Modify Bond / Angle / Dihedral.
+        let editable = e.frameIndex == nil && e.molecule.atoms.count >= 2
+        for (kind, title) in [(MeasureMode.distance, "Modify Bond…"), (.angle, "Modify Angle…"), (.dihedral, "Modify Dihedral…")] {
+            let atoms = e.modifyAtoms(kind, hit: hit)
+            item(title, editable && e.molecule.atoms.count >= kind.atomCount) { e.beginModify(kind, atoms: atoms) }
+        }
+        Gtk.append(box, Gtk.separator())
         item(n == 1 ? "Delete Atom" : "Delete \(n) Atoms", n > 0 && e.frameIndex == nil) { e.deleteSelection() }
+        addColorItems(box, item: item)
         Gtk.append(box, Gtk.separator())
         item("Select All") { e.selectAll() }
         item("Deselect", n > 0) { e.selection = []; e.selectedBond = nil }
         Gtk.append(box, Gtk.separator())
         item("Add Hydrogens") { e.addHydrogens() }
         item("Fit to Window") { e.fitView() }
+        if !e.monitors.isEmpty { item("Clear Monitors") { e.monitors = []; e.measurePicks = [] } }
         pop = Gtk.popover(box, parent: viewport.area)
         var rect = GdkRectangle(x: Int32(p.x), y: Int32(p.y), width: 1, height: 1)
         gtk_popover_set_pointing_to(cast(pop), &rect)
         gtk_popover_set_has_arrow(cast(pop), 0)
         Signal.void(pop, "closed") { MainLoop.idle { gtk_widget_unparent(cast(pop)) } }
         Gtk.popup(pop)
+    }
+
+    /// Colour the selected atoms: a row of swatches, then reset / colour-all-of-element items.
+    private func addColorItems(_ box: Ptr, item: (String, Bool, @escaping () -> Void) -> Void) {
+        let e = editor
+        let sel = e.selection
+        let anyCustom = e.molecule.atoms.contains { $0.customColor != nil }
+        guard (!sel.isEmpty || anyCustom) && e.frameIndex == nil else { return }
+        if !sel.isEmpty {
+            let caption = Gtk.label(sel.count > 1 ? "Colour \(sel.count) Atoms" : "Colour Atom", css: "vv-caption")
+            W(caption).margin(4)
+            Gtk.append(box, caption)
+            let swatches = Gtk.hbox(2)
+            W(swatches).margin(4)
+            for (name, c) in EditorModel.colorPresets {
+                let area = Gtk.drawingArea { cr, w, h in
+                    let r = Double(min(w, h)) / 2 - 1
+                    cairo_arc(cr, Double(w) / 2, Double(h) / 2, r, 0, 2 * .pi)
+                    cairo_set_source_rgb(cr, c.x, c.y, c.z); cairo_fill_preserve(cr)
+                    cairo_set_source_rgba(cr, 0, 0, 0, 0.3); cairo_set_line_width(cr, 0.8); cairo_stroke(cr)
+                }
+                gtk_widget_set_size_request(cast(area), 14, 14)
+                let b = Gtk.button("", flat: true) { [weak e] in e?.setAtomColor(sel, c) }
+                gtk_button_set_child(cast(b), cast(area))
+                W(b).tooltip(name)
+                Gtk.append(swatches, b)
+            }
+            Gtk.append(box, swatches)
+        }
+        item("Other Colour…", !sel.isEmpty) { [weak e] in e?.showInspector = true }
+        if sel.count == 1, let i = sel.first, e.molecule.atoms.indices.contains(i) {
+            let z = e.molecule.atoms[i].atomicNumber
+            item("Colour All \(ElementInfo.symbol(z)) Atoms Like This", e.molecule.atoms[i].customColor != nil) { [weak e] in
+                guard let e else { return }
+                e.setAtomColor(e.atomsOfElement(z), e.molecule.atoms[i].customColor)
+            }
+        }
+        item("Reset to Element Colour", sel.contains { e.molecule.atoms.indices.contains($0) && e.molecule.atoms[$0].customColor != nil }) { [weak e] in
+            e?.setAtomColor(sel, nil)
+        }
+        item("Reset All Atom Colours", anyCustom) { [weak e] in
+            guard let e else { return }
+            e.setAtomColor(Set(e.molecule.atoms.indices), nil)
+        }
     }
 
     // MARK: Files
@@ -395,12 +449,15 @@ struct MolFormat: Sendable, Hashable {
         MolFormat(name: "Cube", extensions: ["cube", "cub"], canWrite: false),
         MolFormat(name: "XYZ", extensions: ["xyz"], canWrite: true),
         MolFormat(name: "PDB", extensions: ["pdb", "ent"], canWrite: true),
+        MolFormat(name: "PDBx/mmCIF", extensions: ["cif", "mmcif"], canWrite: false),
         MolFormat(name: "MDL Molfile", extensions: ["mol"], canWrite: true),
         MolFormat(name: "SD File", extensions: ["sdf", "sd"], canWrite: true),
         MolFormat(name: "CML", extensions: ["cml"], canWrite: true),
         MolFormat(name: "ORCA Input", extensions: ["inp"], canWrite: false),
         MolFormat(name: "Molden", extensions: ["molden", "input"], canWrite: false),
         MolFormat(name: "ORCA Hessian", extensions: ["hess"], canWrite: false),
+        MolFormat(name: "AIM Wavefunction", extensions: ["wfn", "wfx"], canWrite: false),
+        MolFormat(name: "GAMESS / NWChem / DIRAC Output", extensions: ["gamout", "gukout", "nwout", "diracout"], canWrite: false),
     ]
     static func forExtension(_ e: String) -> MolFormat? { all.first { $0.extensions.contains(e.lowercased()) } }
     static var openPatterns: [String] {

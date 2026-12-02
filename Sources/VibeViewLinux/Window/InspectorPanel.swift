@@ -5,6 +5,7 @@ import CGtk
 import MolCore
 import MolBuild
 import MolRender
+import simd
 
 /// True while the widget (or a child, e.g. a GtkEntry's text) has keyboard focus.
 @MainActor func hasFocusWithin(_ p: Ptr) -> Bool {
@@ -180,8 +181,10 @@ final class InspectorPanel {
         let nb = info.value("Neighbours", "")
         let q = info.value("Partial charge", "")
         Gtk.append(selectionHolder, info.grid)
+        let colour = atomColorRow(e, [index])
         let update = { [weak e] in
             guard let e, e.molecule.atoms.indices.contains(index) else { return }
+            colour()
             let m = e.molecule, a = m.atoms[index]
             for k in 0..<3 { fields[k].update(a.position[k]) }
             Gtk.setLabel(hyb, BuildOps.hybridization(m, atom: index))
@@ -190,6 +193,46 @@ final class InspectorPanel {
         }
         update()
         return update
+    }
+
+    /// Colour chooser for `atoms`, Reset, and (one atom) "Apply to All <El> Atoms". Returns its refresher.
+    private func atomColorRow(_ e: EditorModel, _ atoms: Set<Int>) -> () -> Void {
+        let first = atoms.min() ?? 0
+        let tuple = { (v: SIMD3<Double>) in (v.x, v.y, v.z) }
+        var updating = false
+        let button = ResColorButton.make(tuple(e.displayColor(of: first)),
+                                         tooltip: atoms.count == 1 ? "Colour of this atom" : "Colour of the \(atoms.count) selected atoms") { [weak e] r, g, b in
+            guard !updating, let e else { return }
+            let c = SIMD3(r, g, b)
+            if simd_length(c - e.displayColor(of: first)) < 1e-4 { return }
+            e.setAtomColor(atoms, c)
+        }
+        let reset = Gtk.button("Reset", flat: true) { [weak e] in e?.setAtomColor(atoms, nil) }
+        W(reset).tooltip("Back to the element colour")
+        let row = Gtk.hbox(6, [button, reset])
+        let form = Form()
+        form.row("Colour", row)
+        Gtk.append(selectionHolder, form.grid)
+        var applyAll: Ptr? = nil
+        if atoms.count == 1, e.molecule.atoms.indices.contains(first) {
+            let z = e.molecule.atoms[first].atomicNumber
+            let b = Gtk.button("Apply to All \(ElementInfo.symbol(z)) Atoms") { [weak e] in
+                guard let e, e.molecule.atoms.indices.contains(first) else { return }
+                e.setAtomColor(e.atomsOfElement(z), e.molecule.atoms[first].customColor)
+            }
+            W(b).halign(GTK_ALIGN_START).tooltip("Give every \(Elements.element(z).name) atom this colour")
+            Gtk.append(selectionHolder, b)
+            applyAll = b
+        }
+        return { [weak e] in
+            guard let e else { return }
+            let anyCustom = atoms.contains { e.molecule.atoms.indices.contains($0) && e.molecule.atoms[$0].customColor != nil }
+            updating = true
+            ResColorButton.set(button, tuple(e.displayColor(of: first)))
+            updating = false
+            W(reset).visible(anyCustom)
+            if let applyAll { W(applyAll).sensitive(e.molecule.atoms.indices.contains(first) && e.molecule.atoms[first].customColor != nil) }
+        }
     }
 
     private func buildBond(_ e: EditorModel, _ a: Int, _ b: Int) -> () -> Void {
@@ -225,11 +268,13 @@ final class InspectorPanel {
         let form = Form()
         let cx = form.value("Centroid x", ""), cy = form.value("Centroid y", ""), cz = form.value("Centroid z", "")
         Gtk.append(selectionHolder, form.grid)
+        let colour = atomColorRow(e, e.selection)
         let del = Gtk.button("Delete Selection", icon: "user-trash-symbolic") { [weak e] in e?.deleteSelection() }
         W(del).halign(GTK_ALIGN_START)
         Gtk.append(selectionHolder, del)
         let update = { [weak e] in
             guard let e else { return }
+            colour()
             let m = e.molecule
             let pts = e.selection.filter { m.atoms.indices.contains($0) }.map { m.atoms[$0].position }
             let c = pts.isEmpty ? Vec3.zero : Geometry.centroid(pts)
@@ -358,6 +403,7 @@ final class DisplaySection {
     private var refreshers: [() -> Void] = []
     private var cartoonRows: [Ptr] = []
     private var slabRow: [Ptr] = []
+    private var scaleUnitRow: [Ptr] = []
 
     init(editor: EditorModel) {
         self.editor = editor
@@ -410,6 +456,8 @@ final class DisplaySection {
         W(arom[1]).tooltip("How aromatic bonds are drawn")
         _ = check("Axes", get: { e.renderOptions.showAxes }, set: { e.renderOptions.showAxes = $0 })
         _ = check("Scale bar", get: { e.renderOptions.showScaleBar }, set: { e.renderOptions.showScaleBar = $0 })
+        scaleUnitRow = dropdown("Scale unit", ScaleBarUnit.allCases.map { ($0.symbol, $0) },
+                                get: { e.renderOptions.scaleBarUnit }, set: { e.renderOptions.scaleBarUnit = $0 })
         _ = check("Hydrogen bonds", tooltip: String(format: "Dashed lines for X–H···Y contacts (H···Y up to %.1f Å)", e.renderOptions.hydrogenBondMaxDistance),
                   get: { e.renderOptions.showHydrogenBonds }, set: { e.renderOptions.showHydrogenBonds = $0 })
         let radius = { max(e.viewport.renderer.boundingSphere().radius, 2) }
@@ -433,6 +481,21 @@ final class DisplaySection {
                 W(slab).tooltip(String(format: "Half-thickness %.1f Å in front of and behind the view center", n))
             }
         }
+        // Viewer background (nil = follow the light/dark theme); also used for exported images.
+        let bgTuple = { (c: RGBA) in (c.r, c.g, c.b) }
+        let bg = ResColorButton.make(bgTuple(e.renderOptions.resolvedBackground), tooltip: "Viewer background colour (also used for exported images)") { [weak self] r, g, b in
+            guard let self, !self.updating else { return }
+            let cur = e.renderOptions.resolvedBackground
+            if abs(cur.r - r) + abs(cur.g - g) + abs(cur.b - b) < 1e-4 { return }
+            e.renderOptions.backgroundColor = RGBA(r, g, b)
+        }
+        let theme = Gtk.button("Theme", flat: true) { e.renderOptions.backgroundColor = nil }
+        W(theme).tooltip("Follow the light or dark appearance again")
+        form.row("Background", Gtk.hbox(6, [bg, theme]))
+        refreshers.append {
+            ResColorButton.set(bg, bgTuple(e.renderOptions.resolvedBackground))
+            W(theme).visible(e.renderOptions.backgroundColor != nil)
+        }
         Gtk.append(root, form.grid)
         refresh()
     }
@@ -443,6 +506,7 @@ final class DisplaySection {
         for r in refreshers { r() }
         for w in cartoonRows { W(w).visible(e.renderOptions.style == .cartoon) }
         for w in slabRow { W(w).visible(e.renderOptions.slabNear != nil) }
+        for w in scaleUnitRow { W(w).visible(e.renderOptions.showScaleBar) }
         updating = false
     }
 }

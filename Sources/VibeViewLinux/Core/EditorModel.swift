@@ -39,7 +39,7 @@ public enum BuildPayload: Equatable, Sendable {
 /// What changed in an editor (views refresh the parts that depend on it).
 enum EditorChange: Hashable {
     case molecule, result, selection, tool, payload, measure, monitors, bondPick, frame, vibration, orbital, status, busy
-    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo
+    case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify
 }
 
 /// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
@@ -54,6 +54,8 @@ public final class EditorModel {
     var measurePicks: [Int] = [] { didSet { if measurePicks != oldValue { emit(.measure) } } }
     var measureMode: MeasureMode = .distance { didSet { if measureMode != oldValue { emit(.measure) } } }
     var monitors: [Monitor] = [] { didSet { if monitors != oldValue { emit(.monitors) } } }
+    /// Right-click Modify Bond / Angle / Dihedral session (Interaction/ModifyPanel.swift).
+    var modify: ModifySession? = nil { didSet { emit(.modify) } }
     var bondPick: Int? = nil { didSet { if bondPick != oldValue { emit(.bondPick) } } }
     var bondOrder: BondOrder = .single { didSet { if bondOrder != oldValue { emit(.bondPick) } } }
     var frameIndex: Int? = nil { didSet { if frameIndex != oldValue { emit(.frame) } } }
@@ -91,6 +93,7 @@ public final class EditorModel {
     public var onCommit: ((Molecule) -> Void)?
 
     private var undoStack: [(String, Molecule)] = []
+    private var lastApply = Date.distantPast
     private var redoStack: [(String, Molecule)] = []
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -132,6 +135,13 @@ public final class EditorModel {
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? true
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
         o.theme = AppTheme.prefersDark ? .dark : .light
+        // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
+        if var h = d.string(forKey: AppSettings.backgroundColorKey)?.trimmingCharacters(in: .whitespaces), !h.isEmpty {
+            if h.hasPrefix("#") { h.removeFirst() }
+            if h.count == 6, let v = UInt32(h, radix: 16) {
+                o.backgroundColor = RGBA(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+            }
+        }
         return o
     }
 
@@ -141,11 +151,18 @@ public final class EditorModel {
     }
 
     /// Apply an undoable edit. All mutations of `molecule` should go through here.
-    public func apply(_ actionName: String, _ change: (inout Molecule) -> Void) {
+    public func apply(_ actionName: String, _ change: (inout Molecule) -> Void) { apply(actionName, coalesce: false, change) }
+
+    /// `coalesce`: a repeat of the previous action within a second replaces it instead of adding an undo step
+    /// (continuous controls such as the colour chooser).
+    func apply(_ actionName: String, coalesce: Bool, _ change: (inout Molecule) -> Void) {
         var m = molecule
         change(&m)
         guard m != molecule else { return }
-        undoStack.append((actionName, molecule))
+        let now = Date()
+        let merge = coalesce && undoStack.last?.0 == actionName && now.timeIntervalSince(lastApply) < 1
+        lastApply = now
+        if !merge { undoStack.append((actionName, molecule)) }
         trimUndo()
         redoStack.removeAll()
         molecule = m
@@ -181,6 +198,7 @@ public final class EditorModel {
     }
 
     public func undo() {
+        if modify != nil { cancelModify() }
         guard let (name, prev) = undoStack.popLast() else { return }
         redoStack.append((name, molecule))
         molecule = prev
@@ -193,6 +211,7 @@ public final class EditorModel {
     }
 
     public func redo() {
+        if modify != nil { cancelModify() }
         guard let (name, next) = redoStack.popLast() else { return }
         undoStack.append((name, molecule))
         molecule = next

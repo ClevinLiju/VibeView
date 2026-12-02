@@ -39,7 +39,7 @@ final class ViewportSync {
             self.renderer.selection = ed.selection.filter { $0 < self.shownMolecule.atoms.count }
             self.pushingSelection = false
         }
-        editor.observe([.renderOptions, .measure, .monitors]) { [weak self] _ in
+        editor.observe([.renderOptions, .measure, .monitors, .modify]) { [weak self] _ in
             guard let self, let ed = self.editor else { return }
             self.applyOptions(ed.renderOptions, picks: ed.frameIndex == nil ? ed.measurePicks : [], monitors: ed.monitors)
         }
@@ -89,7 +89,7 @@ final class ViewportSync {
     private func refreshStructure(_ m: Molecule, browsing: Bool) {
         guard let ed = editor else { return }
         let sameTopology = m.atoms.count == shownMolecule.atoms.count && m.bonds == shownMolecule.bonds
-            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge }
+            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor }
         if sameTopology && !m.atoms.isEmpty {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {
@@ -120,6 +120,8 @@ final class ViewportSync {
         }
         if let current, !list.contains(current) { list.append(current) }
         o.measurements = list
+        // Numbered badges on the atoms of a Modify Bond / Angle / Dihedral session.
+        o.pickNumbers = editor?.modify != nil ? p : []
         o.atomMask = renderer.options.atomMask
         if renderer.options != o { renderer.options = o }
     }
