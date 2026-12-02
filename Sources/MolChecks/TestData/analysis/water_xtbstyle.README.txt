@@ -1,0 +1,12 @@
+water_xtbstyle.molden -- hand-made fixture in the layout of xtb's `--molden` output (molden.input).
+
+Origin: the converged RHF/STO-3G orbitals of water_sto3g.molden (ORCA 6.1.1, orca_2mkl) rewritten by a
+small script the way xtb writes its file:
+  * [Molden Format] header, [Atoms] AU, "%5d%5d" atom headers in [GTO], Fortran D exponents (0.1543D+00);
+  * no [5D]/[7F] flags (s and p shells only);
+  * contraction coefficients for NORMALIZED primitives (the textbook STO-3G 0.15433/0.53533/0.44463;
+    ORCA writes them multiplied by the primitive norm), so the reader must detect the convention;
+  * valence orbitals only: the O 1s core MO is dropped (xtb's GFN basis has no core functions), leaving
+    6 MOs over 7 basis functions, 4 doubly occupied -> the density integrates to 8 valence electrons.
+MO coefficients refer to normalized contracted functions, so they are unchanged from the ORCA file.
+Used by the compute.wavefunction.* checks (vibeview-check).
