@@ -20,6 +20,7 @@ import MolRender
 ///   VIBEVIEW_UITEST=bg:#203040      viewer background; scale:nm shows the scale bar in that unit
 ///   VIBEVIEW_UITEST=shot:/tmp/a.png save the window as PNG
 ///   VIBEVIEW_UITEST=tab:summary,wfn:lowdin,wfn:colour   Summary ▸ Wavefunction: charge scheme / labels / colours / copy
+///   VIBEVIEW_UITEST=tab:nmr,nmr:13C,nmr:multiplets:on,nmr:select,nmr:labels,nmr:zoom:0:5   NMR tab (see NMRView.uiTest)
 /// Steps run 1.5 s apart. Inactive unless the variable is set.
 @MainActor
 enum UITestHooks {
@@ -123,6 +124,7 @@ enum UITestHooks {
         case "shot-popover":
             if let p = lastPopover { saveScreenshot(p, to: arg) }
         case "tab": if let t = ResultsTab(rawValue: arg) { ed.resultsTab = t }
+        case "nmr": NMRView.current?.uiTest(arg)
         case "orbital": ed.activeOrbitalIndex = Int(arg)
         case "wide": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.wideKey)
         case "dos": UserDefaults.standard.set(arg == "on", forKey: OrbitalsView.dosKey)   // before tab:orbitals

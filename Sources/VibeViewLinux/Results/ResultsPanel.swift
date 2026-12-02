@@ -5,12 +5,12 @@ import MolCore
 // Linux port of VibeViewApp/Results/ResultsPanel.swift + ResultsTabs.swift: tabs over a loaded calculation result.
 
 enum ResultsTab: String, CaseIterable, Identifiable {
-    case trajectory, vibrations, orbitals, uvvis, zmatrix, summary
+    case trajectory, vibrations, orbitals, uvvis, nmr, zmatrix, summary
     var id: String { rawValue }
     var title: String {
         switch self {
         case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
-        case .uvvis: "UV-Vis"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
+        case .uvvis: "UV-Vis"; case .nmr: "NMR"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
         }
     }
     static func available(for r: CalculationResult) -> [ResultsTab] {
@@ -19,6 +19,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
         if !r.normalModes.isEmpty { t.append(.vibrations) }
         if !r.orbitals.isEmpty { t.append(.orbitals) }
         if !r.excitedStates.isEmpty { t.append(.uvvis) }
+        if r.nmr?.shieldings.isEmpty == false { t.append(.nmr) }
         t.append(.zmatrix)
         t.append(.summary)
         return t
@@ -112,6 +113,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
             case .vibrations: v = VibrationsView(editor: editor, result: r)
             case .orbitals: v = OrbitalsView(editor: editor, result: r)
             case .uvvis: v = UVVisView(result: r)
+            case .nmr: v = NMRView(editor: editor, result: r)
             case .zmatrix, .summary: v = SummaryView(result: r, editor: editor)
             }
         } else { v = nil }
@@ -162,6 +164,9 @@ enum ResultsTab: String, CaseIterable, Identifiable {
         add("Normal modes", "\(result.normalModes.count)")
         add("Orbitals", "\(result.orbitals.count)")
         add("Excited states", "\(result.excitedStates.count)")
+        if let n = result.nmr, !n.shieldings.isEmpty {
+            add("NMR", "\(n.shieldings.count) shieldings" + (n.couplings.isEmpty ? "" : ", \(n.couplings.count) J couplings"))
+        }
         // Wavefunction analysis beside the overview (the panel is wide and short).
         let col = Gtk.hbox(0, [g])
         W(g).valign(GTK_ALIGN_START)

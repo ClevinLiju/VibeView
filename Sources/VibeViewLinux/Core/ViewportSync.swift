@@ -90,7 +90,7 @@ final class ViewportSync {
     private func refreshStructure(_ m: Molecule, browsing: Bool) {
         guard let ed = editor else { return }
         let sameTopology = m.atoms.count == shownMolecule.atoms.count && m.bonds == shownMolecule.bonds
-            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor }
+            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor && $0.label == $1.label }
         if sameTopology && !m.atoms.isEmpty {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {

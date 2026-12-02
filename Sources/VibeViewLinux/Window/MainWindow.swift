@@ -412,6 +412,8 @@ final class MainWindow: EditorWindowActions {
     func load(_ loaded: LoadedFile, url: URL) {
         editor.molecule = loaded.molecule
         editor.result = loaded.result
+        // An NMR job opens on its spectrum.
+        if loaded.result?.nmr?.shieldings.isEmpty == false { editor.resultsTab = .nmr }
         editor.wavefunction = loaded.wavefunction
         editor.fileURL = url
         sourceFormat = MolFormat.forExtension(url.pathExtension)
