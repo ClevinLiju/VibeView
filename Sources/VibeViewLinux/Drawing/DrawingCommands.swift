@@ -111,15 +111,14 @@ extension DrawingPanel {
             s.tool = .ring(6, aromatic: true); s.click(at: .zero)
             let top = s.points.indices.max { s.points[$0].y < s.points[$1].y }!
             let bottom = s.points.indices.min { s.points[$0].y < s.points[$1].y }!
-            s.tool = .element(7); s.click(at: s.points[top])
-            let n = s.molecule.atoms.count - 1
-            s.tool = .draw; s.click(at: s.points[n])
-            let c = s.molecule.atoms.count - 1
-            s.click(at: s.points[c])
-            s.tool = .element(8); s.click(at: s.points[c])
-            let o = s.molecule.atoms.count - 1
+            func grow(_ a: Int) -> Int { s.tool = .draw; s.click(at: s.points[a]); return s.molecule.atoms.count - 1 }
+            func set(_ a: Int, _ z: Int) { s.tool = .element(z); s.click(at: s.points[a]) }
+            let n = grow(top); set(n, 7)
+            let c = grow(n)
+            _ = grow(c)
+            let o = grow(c); set(o, 8)
             s.tool = .bond(.double); s.click(at: (s.points[c] + s.points[o]) / 2)
-            s.tool = .element(8); s.click(at: s.points[bottom])
+            let oh = grow(bottom); set(oh, 8)
             s.tool = .draw
             m.sketch = s
         case "hover":
@@ -131,7 +130,7 @@ extension DrawingPanel {
             for r in ex.execute(value) { for msg in r.messages { print("UITEST draw2d cmd: \(msg.text)") } }
         case "dump":
             print("UITEST draw2d: mode=\(m.mode.rawValue) text=\(m.text) status=\(m.status) drawing=\(m.drawing != nil) "
-                  + "sketch=\(m.sketch.smiles ?? "-") molecule=\(e.molecule.formula) atoms=\(e.molecule.atoms.count)")
+                  + "pressed=\(w.drawingPanel?.pressedModes ?? []) sketch=\(m.sketch.smiles ?? "-") molecule=\(e.molecule.formula) atoms=\(e.molecule.atoms.count)")
         default: FileHandle.standardError.write(Data("UITEST draw2d: unknown step \(arg)\n".utf8))
         }
     }

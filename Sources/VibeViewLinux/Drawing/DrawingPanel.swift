@@ -392,6 +392,8 @@ final class DrawingPanel {
 
     var tiltView: TiltGLView? { tilt }
     var entryWidget: Ptr? { entry }
+    /// Modes whose toggle is pressed (test hook).
+    var pressedModes: [String] { modeButtons.filter { Gtk.isToggled($0.value) }.map(\.key.rawValue).sorted() }
 }
 
 /// The flat drawing as sticks in a small 3D view you can turn ("Tilt 3D"), with Flat On / Tilt / Rock.
