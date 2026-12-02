@@ -94,6 +94,8 @@ public struct PickEvent: Sendable {
     var geometry = SceneData()
     var highlightData: (spheres: [Float], cylinders: [Float]) = ([], [])
     var lineData: [Float] = []
+    /// Translucent dihedral planes; rebuilt with `lineData` (same revision).
+    var planeData: (vertices: [Float], indices: [UInt32]) = ([], [])
     var arrowData: (shafts: [Float], heads: [Float]) = ([], [])
     var cartoonMesh = ColoredMesh()
     var isoLobes: [String: [IsoMeshes.Lobe]] = [:]
@@ -267,6 +269,7 @@ public struct PickEvent: Sendable {
             var m = molecule
             if let d = vibration.currentDisplacement, d.count == m.atoms.count { for i in d.indices { m.atoms[i].position += d[i] } }
             lineData = SceneData.overlayLines(molecule: m, options: options)
+            planeData = SceneData.measurementPlanes(molecule: m, options: options)
             lineRevision += 1
             linesDirty = false
         }
@@ -284,7 +287,7 @@ public struct PickEvent: Sendable {
             rebuildAll()
         } else {
             if old.unitCell != options.unitCell || old.showUnitCell != options.showUnitCell || old.labelMode != options.labelMode
-                || old.labelSize != options.labelSize || old.measurements != options.measurements
+                || old.labelSize != options.labelSize || old.measurements != options.measurements || old.pickNumbers != options.pickNumbers
                 || old.showHydrogenBonds != options.showHydrogenBonds || old.hydrogenBondMaxDistance != options.hydrogenBondMaxDistance
                 || old.hydrogenBondMinAngle != options.hydrogenBondMinAngle || old.hydrogenBondColor != options.hydrogenBondColor
                 || old.selectionColor != options.selectionColor || old.hoverColor != options.hoverColor || old.theme != options.theme {

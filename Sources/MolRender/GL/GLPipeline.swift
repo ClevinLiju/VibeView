@@ -11,6 +11,8 @@ import MolAnalysis
     let atoms: GLInstances, halos: GLInstances
     let bonds: GLInstances, lines: GLInstances, haloCyl: GLInstances, shafts: GLInstances, heads: GLInstances
     var cartoon: GLMesh?
+    /// Translucent dihedral planes (MoleculeRenderer.planeData).
+    var planes: GLMesh?
     var iso: [(lobe: IsoMeshes.Lobe, tri: GLMesh?, edges: GLMesh?, points: GLMesh?, surface: Isosurface)] = []
     var emptyVAO: GLuint = 0
     var overlayTex: GLuint = 0
@@ -67,6 +69,7 @@ import MolAnalysis
         cartoon?.release(); cartoon = nil
         for l in iso { l.tri?.release(); l.edges?.release(); l.points?.release() }
         iso = []
+        planes?.release(); planes = nil
         if emptyVAO != 0 { glDeleteVertexArrays(1, &emptyVAO); emptyVAO = 0 }
         if overlayTex != 0 { glDeleteTextures(1, &overlayTex); overlayTex = 0 }
         target?.release(); ao?.release(); aoBlur?.release(); shadow?.release(); output?.release()
@@ -120,7 +123,12 @@ import MolAnalysis
             halos.upload(r.highlightData.spheres); haloCyl.upload(r.highlightData.cylinders)
             uploaded.highlight = r.highlightRevision
         }
-        if uploaded.lines != r.lineRevision { lines.upload(r.lineData); uploaded.lines = r.lineRevision }
+        if uploaded.lines != r.lineRevision {
+            lines.upload(r.lineData)
+            planes?.release()
+            planes = r.planeData.indices.isEmpty ? nil : GLMesh(floats: r.planeData.vertices, layout: [3, 3, 4], indices: r.planeData.indices)
+            uploaded.lines = r.lineRevision
+        }
         if uploaded.arrows != r.arrowRevision {
             shafts.upload(r.arrowData.shafts); heads.upload(r.arrowData.heads)
             uploaded.arrows = r.arrowRevision
@@ -346,8 +354,10 @@ import MolAnalysis
         compositeProg.set("uOrtho", ortho)
         compositeProg.set("uTonemap", lit)
         if let ov = overlay {
+            // Upload on unit 4: uploadTexture binds to the active unit, and unit 3 holds the AO term.
+            glActiveTexture(E(GL_TEXTURE4))
             ov.withBGRA { ptr in uploadTexture(&overlayTex, width: ov.width, height: ov.height, bgra: ptr) }
-            glActiveTexture(E(GL_TEXTURE4)); glBindTexture(E(GL_TEXTURE_2D), overlayTex); compositeProg.set("uOverlay", Int32(4))
+            glBindTexture(E(GL_TEXTURE_2D), overlayTex); compositeProg.set("uOverlay", Int32(4))
             compositeProg.set("uOverlayOn", true)
             compositeProg.set("uFlipOverlay", true)
         } else {
@@ -414,7 +424,7 @@ import MolAnalysis
                                  fog: (on: Bool, start: Float, end: Float, color: SIMD3<Float>), shadowMat: Mat4?, vib: Float, pixelScale: Float) {
         let translucentIso = iso.filter { $0.tri != nil && ($0.surface.mode == .transparent || $0.surface.opacity < 0.999) }
         let anyHalo = halos.count > 0 || haloCyl.count > 0
-        guard !translucentIso.isEmpty || anyHalo else { return }
+        guard !translucentIso.isEmpty || anyHalo || planes != nil else { return }
         glEnable(E(GL_BLEND))
         glBlendFunc(E(GL_ONE), E(GL_ONE_MINUS_SRC_ALPHA))
         glDepthMask(GLboolean(GL_FALSE))
@@ -434,6 +444,13 @@ import MolAnalysis
                 }
             }
             glDisable(E(GL_CULL_FACE))
+        }
+        if let pl = planes {
+            // Dihedral planes: unlit, double-sided, 30 % opaque (vertex alpha).
+            setCommon(meshProg, view: view, proj: proj, ortho: ortho, o: o, lights: L, fog: fog, shadowMat: nil, vib: 0)
+            meshProg.set("uUnlit", true); meshProg.set("uFresnel", false); meshProg.set("uAlpha", Float(1))
+            pl.draw()
+            meshProg.set("uUnlit", false)
         }
         if anyHalo {
             setCommon(sphereProg, view: view, proj: proj, ortho: ortho, o: o, lights: L, fog: fog, shadowMat: nil, vib: vib)

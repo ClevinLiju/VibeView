@@ -30,6 +30,15 @@ public enum UnitCellLayerBuilder {
 public enum MeasurementLayerBuilder {
     /// Overlay color for measurements (distinct from element/selection colors).
     public static let color = RGBA(0.95, 0.42, 0.05)
+    /// Second dihedral plane (the first uses `color`).
+    public static let dihedralSecondColor = RGBA(0.25, 0.6, 1.0)
+    /// Pick-order badges (Modify Bond / Angle / Dihedral).
+    public static let pickNumberColor = RGBA(0.2, 0.85, 1.0)
+
+    /// The two parallelograms of a dihedral a-b-c-d, hinged on the b-c bond: (a, b, c) and (b, c, d).
+    static func dihedralQuads(_ P: [Vec3]) -> [[Vec3]] {
+        [[P[1], P[2], P[2] + (P[0] - P[1]), P[0]], [P[1], P[2], P[3], P[1] + (P[3] - P[2])]]
+    }
 }
 
 extension Measurement {
@@ -194,6 +203,25 @@ struct SceneData {
         return (sp, cy)
     }
 
+    /// Translucent dihedral planes (mesh layout position(3) normal(3) color(4)), drawn double-sided and unlit.
+    static func measurementPlanes(molecule m: Molecule, options o: RenderOptions) -> (vertices: [Float], indices: [UInt32]) {
+        var v: [Float] = [], idx: [UInt32] = []
+        let colors = [MeasurementLayerBuilder.color, MeasurementLayerBuilder.dihedralSecondColor]
+        for ms in o.measurements {
+            guard case .dihedral = ms, ms.atoms.allSatisfy({ $0 >= 0 && $0 < m.atoms.count }) else { continue }
+            let P = ms.atoms.map { m.atoms[$0].position }
+            for (qi, q) in MeasurementLayerBuilder.dihedralQuads(P).enumerated() {
+                let nrm = simd_cross(q[1] - q[0], q[3] - q[0])
+                let n = simd_length(nrm) > 1e-9 ? simd_normalize(nrm) : Vec3(0, 0, 1)
+                var c = linearRGBA(colors[qi]); c.w = 0.3
+                let base = UInt32(v.count / 10)
+                for p in q { v += [Float(p.x), Float(p.y), Float(p.z), Float(n.x), Float(n.y), Float(n.z), c.x, c.y, c.z, c.w] }
+                idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+            }
+        }
+        return (v, idx)
+    }
+
     /// Unlit thin lines: measurement dashes, hydrogen bonds, unit-cell edges and axes.
     static func overlayLines(molecule m: Molecule, options o: RenderOptions) -> [Float] {
         var out: [Float] = []
@@ -219,7 +247,12 @@ struct SceneData {
             switch ms {
             case .distance: dashed(P[0], P[1], radius: 0.022, color: mc)
             case .angle: dashed(P[0], P[1], radius: 0.022, color: mc); dashed(P[1], P[2], radius: 0.022, color: mc)
-            case .dihedral: dashed(P[0], P[1], radius: 0.022, color: mc); dashed(P[1], P[2], radius: 0.022, color: mc); dashed(P[2], P[3], radius: 0.022, color: mc)
+            case .dihedral:
+                // Solid outlines of the two translucent planes (the planes are drawn by `measurementPlanes`).
+                let colors = [mc, linearRGBA(MeasurementLayerBuilder.dihedralSecondColor)]
+                for (qi, q) in MeasurementLayerBuilder.dihedralQuads(P).enumerated() {
+                    for k in 0..<4 { appendCylinder(&out, q[k], q[(k + 1) % 4], 0.018, colors[qi]) }
+                }
             }
         }
         // Hydrogen bonds.

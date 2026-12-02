@@ -48,7 +48,7 @@ struct OverlayProjector {
         let hasLabels = o.labelMode != .none
         let st = r.interaction
         let tooltip = export == nil && r.showsHoverTooltip ? r.hoverTooltip() : nil
-        let busy = hasLabels || !o.measurements.isEmpty || o.showAxes || o.showScaleBar
+        let busy = hasLabels || !o.measurements.isEmpty || !o.pickNumbers.isEmpty || o.showAxes || o.showScaleBar
             || (export == nil && (st.lasso.count > 1 || st.boxStart != nil || tooltip != nil))
         guard busy, width > 0, height > 0 else { return nil }
 
@@ -102,11 +102,23 @@ struct OverlayProjector {
                     let u = simd_normalize(pos[a] - pos[b]) + simd_normalize(pos[c] - pos[b])
                     anchor = pos[b] + (simd_length(u) > 1e-6 ? simd_normalize(u) * 0.55 : .zero)
                     label = String(format: "%.1f°", values[k])
-                case let .dihedral(_, b, c, _): anchor = (pos[b] + pos[c]) / 2; label = String(format: "%.1f°", values[k])
+                case let .dihedral(a, b, c, d): anchor = (pos[a] + pos[b] + pos[c] + pos[d]) / 4; label = String(format: "%.1f°", values[k])
                 }
                 guard let p = pj.project(anchor) else { continue }
                 let size = min(max(o.labelSize * pj.pixelsPerUnit(depth: p.depth), 10 * scale), 30 * scale)
                 text(cr, label, x: p.x + 4 * scale, y: p.y - 4 * scale, size: size, color: mc, halo: bg, anchor: .bottomLeft, scale: scale)
+            }
+        }
+
+        // Order badges "1", "2", … on the atoms being picked (Modify Bond / Angle / Dihedral).
+        if !o.pickNumbers.isEmpty {
+            let pc = MeasurementLayerBuilder.pickNumberColor
+            for (k, i) in o.pickNumbers.enumerated() where i >= 0 && i < pos.count && i < m.atoms.count {
+                guard let p = pj.project(pos[i]) else { continue }
+                let ppu = pj.pixelsPerUnit(depth: p.depth)
+                let rad = RenderMetrics.atomRadius(atomicNumber: m.atoms[i].atomicNumber, options: o) * 0.72 * ppu
+                let size = min(max(o.labelSize * 1.4 * ppu, 13 * scale), 36 * scale)
+                text(cr, "\(k + 1)", x: p.x + rad, y: p.y - rad, size: size, color: pc, halo: bg, anchor: .bottomLeft, scale: scale)
             }
         }
 
@@ -134,7 +146,7 @@ struct OverlayProjector {
         // Scale bar (bottom right).
         if o.showScaleBar {
             let wpp = ortho ? 1 / ps : cam.distance / ps        // Å per device pixel at the target depth
-            let (ang, px) = ScaleBarMath.niceLength(worldPerPoint: wpp, targetPoints: 90 * scale)
+            let (ang, px) = ScaleBarMath.niceLength(worldPerPoint: wpp, targetPoints: 90 * scale, unit: o.scaleBarUnit)
             if px > 4, px < Double(width) {
                 let x0 = Double(width) - 24 * scale - px, y0 = Double(height) - 22 * scale
                 cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, 1)
@@ -142,7 +154,7 @@ struct OverlayProjector {
                 cairo_move_to(cr, x0, y0 - 4 * scale); cairo_line_to(cr, x0, y0)
                 cairo_line_to(cr, x0 + px, y0); cairo_line_to(cr, x0 + px, y0 - 4 * scale)
                 cairo_stroke(cr)
-                text(cr, ScaleBarMath.label(ang), x: x0 + px / 2, y: y0 - 6 * scale, size: 10.5 * scale, color: fg, halo: nil, anchor: .bottomCenter, scale: scale)
+                text(cr, ScaleBarMath.label(ang, unit: o.scaleBarUnit), x: x0 + px / 2, y: y0 - 6 * scale, size: 10.5 * scale, color: fg, halo: nil, anchor: .bottomCenter, scale: scale)
             }
         }
 
