@@ -44,6 +44,21 @@ Licensed under the MIT License (see `LICENSE`).
 ![Crambin (PDB 1CRN) drawn as a protein cartoon](docs/screenshots/protein.png)
 *Proteins: crambin (PDB 1CRN) as a cartoon with helices and sheets.*
 
+![Two toluene conformers overlaid as layers and aligned, with their RMSD](docs/screenshots/layers-rmsd.png)
+*Layers: two toluene conformers with shuffled atom order, matched through the bonds, aligned on heavy atoms and shown with their RMSD.*
+
+![Caffeine with its 2D structure enlarged, SMILES and export buttons](docs/screenshots/structure-2d.png)
+*2D structure: the depiction of caffeine with its SMILES, enlarged from the inspector section, ready to copy or save as SVG, CDXML or MOL.*
+
+![Benzene with its D6h symmetry elements drawn in 3D and listed with checkboxes](docs/screenshots/symmetry-elements.png)
+*Symmetry: the D6h elements of benzene (C6, C2 axes, mirror planes, inversion centre, S6), each with its own checkbox.*
+
+![Ethanol measurements with a slider for each distance, angle and dihedral](docs/screenshots/gauge-sliders.png)
+*Gauge: every measurement has a slider that changes the bond, angle or dihedral live; here the H–C–C–O dihedral was set to 60°.*
+
+![Acetic acid dimer with its two hydrogen bonds drawn as dashed lines](docs/screenshots/hydrogen-bonds.png)
+*Hydrogen bonds: the acetic acid dimer, with its two O–H···O bonds drawn dashed on the light gray background.*
+
 ![Calculation Setup dialog with an editable ORCA input for ethanol](docs/screenshots/calculation.png)
 *Calculations: ORCA job setup for ethanol, with the input file you can edit before it runs.*
 
