@@ -86,7 +86,9 @@ Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS b
 Two pills float over the 3D view. The **edit pill** (top left) holds the tools, the element chip, **Compute** and the command palette (⌘K). The **display pill** (top right) holds the style, hydrogens, labels, every display setting (⋯), and the 2D, Layers and Inspector panels.
 
 - Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise.
+- **Files** (right sidebar ▸ Files): add folders with **+** and browse the structures and calculation outputs in them, subfolders included. Click a file to open it; right-click for Open as Layer, Show in Finder or Remove Folder. The folders are remembered between launches.
 - Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
+- The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
 
 ### Proteins

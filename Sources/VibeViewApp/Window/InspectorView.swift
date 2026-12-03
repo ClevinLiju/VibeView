@@ -3,12 +3,27 @@ import SwiftUI
 import MolCore
 import MolRender
 
+/// Right sidebar: the inspector for the structure and selection, or the Files browser.
 struct InspectorView: View {
     @ObservedObject var editor: EditorModel
+    @AppStorage("vibeview.rightSidebar.tab") private var tab = "inspector"
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                Text("Inspector").tag("inspector")
+                Text("Files").tag("files")
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+            if tab == "files" { FilesBrowserView(editor: editor) } else { details }
+        }
+        .sidebarBackdrop()
+    }
+
+    private var details: some View {
         let m = editor.molecule
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if let b = editor.selectedBond, m.bond(between: b.a, and: b.b) != nil {
                     BondSection(editor: editor, a: b.a, b: b.b)

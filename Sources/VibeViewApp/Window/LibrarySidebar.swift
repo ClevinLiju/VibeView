@@ -46,6 +46,8 @@ struct LibrarySidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .sidebarBackdrop()
         .searchable(text: $search, placement: .sidebar, prompt: "Fragments")
         .safeAreaInset(edge: .bottom) { SketchHint(editor: editor) }
     }

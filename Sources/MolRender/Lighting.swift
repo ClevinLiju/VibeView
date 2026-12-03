@@ -53,7 +53,7 @@ import MolCore
             let on = o.shadows && o.material != .flat
             k.castsShadow = on
             if on {
-                k.shadowMode = .deferred
+                k.shadowMode = .forward      // deferred shadows also darken the empty background (far plane)
                 k.shadowSampleCount = 16
                 k.shadowRadius = 3.5
                 k.shadowColor = NSColor(white: 0, alpha: dark ? 0.6 : 0.42)

@@ -57,7 +57,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     /// Words that find this section in the search box.
     var keywords: [String] {
         switch self {
-        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance"]
+        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector"]
         case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default"]
         case .proteins: ["cartoon", "chain", "water", "focus", "residue", "pdb", "secondary"]
         case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
@@ -91,6 +91,7 @@ private struct Caption: View {
 private struct GeneralPrefs: View {
     @AppStorage(InterfaceStyle.key) private var interface = InterfaceStyle.classic.rawValue
     @AppStorage(AppSettings.backgroundColorKey) private var bgHex = ""
+    @AppStorage(SidebarTint.key) private var sidebarHex = SidebarTint.defaultHex
 
     var body: some View {
         Form {
@@ -99,6 +100,19 @@ private struct GeneralPrefs: View {
                     ForEach(InterfaceStyle.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Caption("Graphite: a flat dark workspace with card panels and 2D drawings on white paper.")
+                LabeledContent("Sidebar colour") {
+                    HStack {
+                        ColorPicker("", selection: Binding(
+                            get: { let c = SidebarTint.resolve(sidebarHex); return Color(red: c.r, green: c.g, blue: c.b) },
+                            set: { sidebarHex = prefsHex(NSColor($0)) }), supportsOpacity: false).labelsHidden()
+                        Text(SidebarTint.hex(SidebarTint.resolve(sidebarHex))).foregroundStyle(.secondary).font(.caption)
+                        if SidebarTint.resolve(sidebarHex) != SidebarTint.defaultColor { Button("Reset") { sidebarHex = SidebarTint.defaultHex } }
+                    }
+                }
+                .disabled(interface == InterfaceStyle.graphite.rawValue)
+                Caption(interface == InterfaceStyle.graphite.rawValue
+                        ? "Graphite keeps its sidebars neutral; the sidebar colour applies to Classic."
+                        : "Tints the library sidebar and the inspector, strongest at the top. Pick grey for neutral sidebars.")
                 LabeledContent("Background for new windows") {
                     HStack {
                         ColorPicker("", selection: Binding(

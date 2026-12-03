@@ -41,6 +41,30 @@ struct PanelCardBackground: ViewModifier {
     }
 }
 
+/// Backdrop for the library sidebar and the inspector in Classic: a wash of the sidebar colour (Settings ▸ General),
+/// strongest at the top. The system glass only tints like this over a matching wallpaper (it picks up whatever is
+/// behind the window), so the colour is painted in and looks the same over any desktop, and in screenshots.
+/// Graphite stays neutral.
+struct SidebarBackdrop: ViewModifier {
+    @AppStorage(InterfaceStyle.key) private var style = InterfaceStyle.classic.rawValue
+    @AppStorage(SidebarTint.key) private var tintHex = SidebarTint.defaultHex
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if style == InterfaceStyle.graphite.rawValue {
+            content
+        } else {
+            let stops = SidebarTint.stops(tint: SidebarTint.resolve(tintHex), dark: colorScheme == .dark).map {
+                Gradient.Stop(color: Color(red: $0.color.r, green: $0.color.g, blue: $0.color.b), location: $0.location)
+            }
+            content.background {
+                LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            }
+        }
+    }
+}
+
 extension View {
     func panelCard(radius: CGFloat = 12) -> some View { modifier(PanelCardBackground(radius: radius)) }
+    func sidebarBackdrop() -> some View { modifier(SidebarBackdrop()) }
 }

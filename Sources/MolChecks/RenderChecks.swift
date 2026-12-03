@@ -15,6 +15,24 @@ extension Checks {
         + renderKekule + renderOrbitals + renderVibration + renderFeatures + renderCartoon
 
     static let renderCore: [Check] = [
+        Check("render.core.sidebarTint") {
+            // Default and hex round trip; bad input falls back to the default.
+            try expect(SidebarTint.color(hex: SidebarTint.defaultHex) == SidebarTint.defaultColor, "default hex")
+            try expect(SidebarTint.hex(SidebarTint.defaultColor) == SidebarTint.defaultHex, "default round trip")
+            try expect(SidebarTint.color(hex: "ff8000").map(SidebarTint.hex) == "#FF8000", "no # and lower case")
+            for bad in ["", "#12345", "#GG0000", "blue"] { try expect(SidebarTint.resolve(bad) == SidebarTint.defaultColor, "fallback for \(bad)") }
+            // The default in dark mode reproduces the slate-blue look: bluish at the top, near-neutral at the bottom.
+            let d = SidebarTint.stops(tint: SidebarTint.defaultColor, dark: true)
+            try expect(d.map(\.location) == [0, 0.32, 1], "locations")
+            try expectClose(d[0].color.r, 0.150, tol: 0.006); try expectClose(d[0].color.g, 0.205, tol: 0.006); try expectClose(d[0].color.b, 0.255, tol: 0.006)
+            try expect(d[0].color.b - d[0].color.r > d[2].color.b - d[2].color.r, "tint fades down the panel")
+            try expect(d[2].color.r < 0.13 && d[2].color.b < 0.14, "bottom stays dark")
+            // Light mode stays light; a different tint moves the top stop towards it.
+            let l = SidebarTint.stops(tint: SidebarTint.defaultColor, dark: false)
+            try expect(l.allSatisfy { $0.color.r > 0.8 && $0.color.g > 0.8 && $0.color.b > 0.8 }, "light stops are light")
+            let red = SidebarTint.stops(tint: RGBA(0.8, 0.2, 0.2), dark: true)
+            try expect(red[0].color.r > red[0].color.b, "red tint makes a reddish top")
+        },
         Check("render.core.chargeColorMap") {
             let n = ColorMap.charge(-1, range: 1), z = ColorMap.charge(0, range: 1), p = ColorMap.charge(1, range: 1)
             try expect(n == ColorMap.negative && z == .white && p == ColorMap.positive, "endpoints \(n) \(z) \(p)")
