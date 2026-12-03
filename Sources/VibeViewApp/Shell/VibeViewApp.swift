@@ -15,8 +15,11 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         // reliably); with two concurrent opens a slow file can appear twice. We open argv files ourselves.
         // Launching with files shows exactly those files: no windows restored from an earlier run (File ▸ Open
         // Recent and sessions cover that).
+        // NSShowAppCentricOpenPanelInsteadOfUntitledFile: when linked against newer SDKs, AppKit opens an Open panel
+        // at launch instead of an untitled document; VibeView starts on a blank structure.
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO", "ApplePersistenceIgnoreState": "YES",
-                                                  "NSQuitAlwaysKeepsWindows": false])
+                                                  "NSQuitAlwaysKeepsWindows": false,
+                                                  "NSShowAppCentricOpenPanelInsteadOfUntitledFile": false])
         super.init()
     }
 

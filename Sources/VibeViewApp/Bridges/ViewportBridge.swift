@@ -266,11 +266,8 @@ struct MoleculeViewport: View {
                             else if editor.tool == .bond { LinkPanel(editor: editor) }
                         }
                         if !editor.molecule.atoms.isEmpty {
-                            VStack(alignment: .trailing, spacing: 8) {
-                                ViewportPill(editor: editor, compact: compact)
-                                ViewportRail(editor: editor)
-                            }
-                            .padding(10)
+                            ViewportPill(editor: editor, compact: compact)
+                                .padding(10)
                         }
                     }
                 }
@@ -289,10 +286,7 @@ struct MoleculeViewport: View {
                 .padding(10)
             }
             .overlay(alignment: .bottomTrailing) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    if editor.showLayers { LayersPanel(editor: editor) }
-                    if !editor.molecule.atoms.isEmpty { AxisGizmoView(model: editor.viewport.renderer.axisGizmo).padding(10) }
-                }
+                if editor.showLayers { LayersPanel(editor: editor) }
             }
             .overlay(alignment: .bottomLeading) {
                 if let f = editor.focusLabel {

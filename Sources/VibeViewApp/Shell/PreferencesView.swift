@@ -98,7 +98,7 @@ private struct GeneralPrefs: View {
                 Picker("Interface", selection: $interface) {
                     ForEach(InterfaceStyle.allCases) { Text($0.title).tag($0.rawValue) }
                 }
-                Caption("Graphite: a flat near-black workspace with card panels and 2D drawings on white paper.")
+                Caption("Graphite: a flat dark workspace with card panels and 2D drawings on white paper.")
                 LabeledContent("Background for new windows") {
                     HStack {
                         ColorPicker("", selection: Binding(
@@ -118,7 +118,8 @@ private struct GeneralPrefs: View {
 private struct ViewerPrefs: View {
     @AppStorage(ViewKeys.style) private var style = RenderStyle.ballAndStick.rawValue
     @AppStorage(ViewKeys.material) private var material = MaterialPreset.glossy.rawValue
-    @AppStorage(ViewKeys.ambientOcclusion) private var ao = false
+    @AppStorage(ViewKeys.ambientOcclusion) private var ao = true
+    @AppStorage(ViewKeys.showAxes) private var axes = true
     @AppStorage(ViewKeys.depthCue) private var depthCue = false
     @AppStorage(AppSettings.showLabelsKey) private var labels = false
 
@@ -133,6 +134,7 @@ private struct ViewerPrefs: View {
                 }
                 Toggle("Atom labels", isOn: $labels)
                 Toggle("Ambient occlusion", isOn: $ao)
+                Toggle("Axes in the corner", isOn: $axes)
                 Toggle("Depth cueing", isOn: $depthCue)
                 Caption("Changing the style, material or effects in a window also updates these defaults.")
             }

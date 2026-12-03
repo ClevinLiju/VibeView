@@ -38,6 +38,17 @@ enum WindowSnapshots {
                     if let c = carbons.min() { ed.selection = [c] }
                 }
             }
+            if AppEnv.isSet("DISPLAY_DEMO") {
+                // The ⋯ display popover, for checking its switches.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
+                    guard let ed = EditorRegistry.live.last else { return }
+                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 520), styleMask: [.titled], backing: .buffered, defer: false)
+                    w.title = "Display"
+                    w.contentView = NSHostingView(rootView: DisplayPopover(editor: ed).preferredColorScheme(InterfaceStyle.current.colorScheme).tint(InterfaceStyle.current.tint))
+                    w.makeKeyAndOrderFront(nil)
+                    settingsDemoWindow = w
+                }
+            }
             if AppEnv.isSet("SETTINGS_DEMO") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
                     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 540), styleMask: [.titled, .closable], backing: .buffered, defer: false)

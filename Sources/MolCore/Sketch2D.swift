@@ -241,7 +241,14 @@ public struct Sketch2D: Sendable {
         guard len > 0.3 else { chainPreview = []; return }
         let n = max(1, Int((len / 0.866).rounded()))
         let u = d / len, perp = Vec2(-u.y, u.x)
-        chainPreview = (0...n).map { k in start + u * (Double(k) * 0.866) + perp * (k % 2 == 0 ? 0 : 0.5) }
+        // Explicit loop: the one-line map is too slow for the type checker on some Swift versions (CI).
+        var pts: [Vec2] = []
+        for k in 0...n {
+            let along: Vec2 = u * (Double(k) * 0.866)
+            let side: Vec2 = perp * (k % 2 == 0 ? 0.0 : 0.5)
+            pts.append(start + along + side)
+        }
+        chainPreview = pts
     }
 
     /// Drop the chain preview (drag cancelled).
