@@ -28,6 +28,9 @@ final class AppCommandContext: @preconcurrency CommandContext {
         }
     }
 
+    /// The window's editor (nil once the window is closed); used by the 0.5.2 `focus`/`symmetry` commands.
+    var windowEditor: EditorModel? { editor }
+
     var molecule: Molecule { editor?.molecule ?? Molecule() }
     var selection: Set<Int> {
         get { editor?.selection ?? [] }

@@ -1,4 +1,5 @@
 import Foundation
+import MolCommand
 import MolAnalysis
 import CGtk
 import MolCore
@@ -179,6 +180,22 @@ enum UITestHooks {
         case "wfn-why": OrbitalDiagnostics.presentIfNeeded(ed, window: w.window)
         case "layercmd": LayerTestHook.run(ed, arg)   // layercmd:layer+add+/path.xyz (Layers/LayerCommands.swift)
         case "draw2d": DrawingPanel.uiTest(w, arg)   // Drawing/DrawingCommands.swift
+        // 0.5.2 protein focus / symmetry: run a console line, click or hover the viewport at x/y (points).
+        case "console-run":
+            for r in CommandExecutor(context: AppCommandContext(editor: ed), registry: .app()).execute(arg) {
+                FileHandle.standardError.write(Data("uitest console: \(r.success ? "ok" : "FAIL") \(r.messages.map(\.text).joined(separator: " | "))\n".utf8))
+            }
+        case "camera":
+            let c = ed.viewport.renderer.camera, v = ed.viewport.renderer.viewSize
+            FileHandle.standardError.write(Data("uitest camera: distance \(c.distance) target \(c.target) view \(v.width)x\(v.height) animating \(c.needsFrames)\n".utf8))
+        case "symsel":
+            FileHandle.standardError.write(Data("uitest symsel: \(ed.symmetrySelection.sorted()) overlay \(ed.viewport.renderer.symmetryOverlay.map { "\($0.shown.count) of \($0.elements.count)" } ?? "none")\n".utf8))
+        case "click", "hover":
+            let xy = arg.split(separator: "/").compactMap { Double($0) }
+            if xy.count == 2 {
+                let p = CGPoint(x: xy[0], y: xy[1])
+                if name == "click" { ed.viewport.renderer.performClick(at: p) } else { ed.viewport.renderer.performHover(at: p) }
+            }
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))

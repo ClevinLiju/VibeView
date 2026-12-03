@@ -42,6 +42,7 @@ enum EditorChange: Hashable {
     case renderOptions, panels, companions, fileURL, wavefunction, resultsTab, undo, modify, identity, surfaces
     /// Overlay layers, their opacity/alignment, the structure's opacity, the Layers panel (Layers/LayerActions.swift).
     case layers
+    case focus, symmetryElements   // 0.5.2: protein residue focus, symmetry elements drawn in 3D
 }
 
 /// Per-window editing state. The document holds the persisted molecule; the editor mirrors it.
@@ -148,6 +149,10 @@ public final class EditorModel {
     /// Atoms used to align layers onto the structure.
     var layerAlignAtoms: AlignmentAtoms = .heavy { didSet { if layerAlignAtoms != oldValue { emit(.layers) } } }
     var showLayers = false { didSet { if showLayers != oldValue { emit(.layers) } } }
+    /// Focused residue ("GLU 43 · A · 2 contacts"), shown in a pill over the viewport (0.5.2).
+    var focusLabel: String? = nil { didSet { if focusLabel != oldValue { emit(.focus) } } }
+    /// Indices into the detected point group's elements drawn in the 3-D view (inspector ▸ Symmetry, 0.5.2).
+    var symmetrySelection: Set<Int> = [] { didSet { if symmetrySelection != oldValue { emit(.symmetryElements) } } }
     /// An opened calculation output shows its Summary first (Windows 0.5.1).
     var resultsTab: ResultsTab = .summary { didSet { if resultsTab != oldValue { emit(.resultsTab) } } }
     /// Style: Auto: the style follows the structure (cartoon for proteins, the default style otherwise) until the

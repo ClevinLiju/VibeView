@@ -2,6 +2,7 @@
 // Linux port of VibeViewApp/Window/InspectorView.swift.
 import Foundation
 import CGtk
+import CCairo
 import MolCore
 import MolBuild
 import MolRender
@@ -108,6 +109,7 @@ final class InspectorPanel {
         W(root).size(260, -1)
         editor.observe([.molecule, .selection, .undo]) { [weak self] _ in self?.refreshSelection() }
         editor.observe([.molecule]) { [weak self] _ in self?.symmetry.schedule() }
+        editor.observe([.symmetryElements, .panels]) { [weak self] _ in self?.symmetry.selectionChanged() }
         editor.observe([.renderOptions]) { [weak self] _ in self?.display.refresh() }
         refreshSelection()
         symmetry.schedule()
@@ -166,6 +168,7 @@ final class InspectorPanel {
         }
         gtk_drop_down_set_enable_search(cast(dd), 1)
         form.row("Element", dd)
+        if let tag = e.viewport.renderer.residueTag(of: index) { form.value("Residue", ResidueFocusMath.residueDescription(tag)) }
         Gtk.append(selectionHolder, form.grid)
 
         Gtk.append(selectionHolder, Gtk.label("Position (Å)", css: "vv-section-title"))
@@ -374,6 +377,65 @@ final class SymmetrySection {
         }
         W(sym).halign(GTK_ALIGN_START).tooltip("Snap the coordinates to the exact point group found at this tolerance")
         Gtk.append(root, sym)
+        elementsBox = Gtk.vbox(2)
+        Gtk.append(root, elementsBox)
+    }
+
+    // MARK: Elements (0.5.2): list with checkboxes; ticked elements are drawn in the 3-D view.
+
+    private var elementsBox: Ptr!
+    private(set) var result: PointGroupResult?
+    private var checks: [(index: Int, check: Ptr)] = []
+    private var updatingChecks = false
+
+    private func showResult(_ r: PointGroupResult) {
+        guard let e = editor else { return }
+        // A different structure/point group: the old ticks no longer mean anything (first detection keeps them).
+        if let old = result, old.elements != r.elements { e.symmetrySelection = [] }
+        let rebuild = result?.elements != r.elements || checks.isEmpty
+        result = r
+        if rebuild { buildElementList(r) }
+        selectionChanged()
+    }
+
+    private func buildElementList(_ r: PointGroupResult) {
+        Gtk.clear(elementsBox)
+        checks = []
+        let list = SymmetryOverlay.listed(r.elements)
+        guard !list.isEmpty, let e = editor else { return }
+        let title = Gtk.label("Elements", css: "vv-section-title")
+        W(title).hexpand()
+        let all = Gtk.button("All", flat: true) { [weak e] in e?.symmetrySelection = Set(list.map(\.index)) }
+        W(all).tooltip("Draw every symmetry element")
+        let none = Gtk.button("None", flat: true) { [weak e] in e?.symmetrySelection = [] }
+        Gtk.append(elementsBox, Gtk.hbox(4, [title, all, none]))
+        for (k, el) in list {
+            let col = SymmetryOverlay.color(of: el)
+            let swatch = Gtk.drawingArea { cr, w, h in
+                cairo_arc(cr, Double(w) / 2, Double(h) / 2, min(Double(w), Double(h)) / 2 - 1, 0, 2 * .pi)
+                cairo_set_source_rgba(cr, col.r, col.g, col.b, 1)
+                cairo_fill(cr)
+            }
+            W(swatch).size(12, 12).valign(GTK_ALIGN_CENTER)
+            let c = Gtk.check(el.title(principal: r.principalAxis), active: e.symmetrySelection.contains(k)) { [weak self] on in
+                guard let self, !self.updatingChecks, let e = self.editor else { return }
+                if on { e.symmetrySelection.insert(k) } else { e.symmetrySelection.remove(k) }
+            }
+            W(c).tooltip("Show this element in the view (tick several to compare)").hexpand()
+            Gtk.append(elementsBox, Gtk.hbox(6, [swatch, c]))
+            checks.append((k, c))
+        }
+    }
+
+    /// Ticks changed (or the inspector was shown/hidden): update the boxes and the 3-D view.
+    func selectionChanged() {
+        guard let e = editor else { return }
+        updatingChecks = true
+        for (k, c) in checks { Gtk.setCheck(c, e.symmetrySelection.contains(k)) }
+        updatingChecks = false
+        let renderer = e.viewport.renderer
+        guard e.showInspector, let r = result else { renderer.symmetryOverlay = nil; return }
+        renderer.symmetryOverlay = SymmetryOverlay.make(molecule: e.molecule, result: r, shown: e.symmetrySelection)
     }
 
     func schedule() {
@@ -381,8 +443,12 @@ final class SymmetrySection {
         generation += 1
         let gen = generation
         let m = e.molecule, t = tolerance
-        guard !m.atoms.isEmpty else { return }
-        guard m.atoms.count <= 400 else { Gtk.setMarkup(groupLabel, "<span alpha='60%'>large structure</span>"); return }
+        guard !m.atoms.isEmpty else { result = nil; checks = []; Gtk.clear(elementsBox); selectionChanged(); return }
+        guard m.atoms.count <= 400 else {
+            Gtk.setMarkup(groupLabel, "<span alpha='60%'>large structure</span>")
+            result = nil; checks = []; Gtk.clear(elementsBox); selectionChanged()
+            return
+        }
         Gtk.setMarkup(groupLabel, "<span alpha='60%'>…</span>")
         MainLoop.after(0.15) { [weak self] in
             guard let self, gen == self.generation else { return }
@@ -391,6 +457,7 @@ final class SymmetrySection {
                 await MainActor.run { [weak self] in
                     guard let self, gen == self.generation else { return }
                     Gtk.setMarkup(self.groupLabel, "<b>\(esc(r.schoenflies))</b>  <span alpha='60%'>order \(r.order)</span>")
+                    self.showResult(r)
                 }
             }
         }
@@ -437,9 +504,9 @@ final class DisplaySection {
         }
 
         _ = dropdown("Style", RenderStyle.allCases.map { ($0.title, $0) }, get: { e.renderOptions.style }, set: { e.setStyle($0) })
-        cartoonRows += dropdown("Cartoon", [("Secondary structure", CartoonColoring.secondaryStructure), ("Chain", .chain)],
+        cartoonRows += dropdown("Cartoon", [("Auto", CartoonColoring.auto), ("Secondary structure", .secondaryStructure), ("Chain", .chain)],
                                 get: { e.renderOptions.cartoonColoring }, set: { e.renderOptions.cartoonColoring = $0 })
-        cartoonRows.append(check("Hide water", get: { e.renderOptions.cartoonHidesWater }, set: { e.renderOptions.cartoonHidesWater = $0 }))
+        cartoonRows.append(check("Hide water", tooltip: "Otherwise each water is drawn as a small oxygen sphere", get: { e.renderOptions.cartoonHidesWater }, set: { e.renderOptions.cartoonHidesWater = $0 }))
         _ = dropdown("Labels", LabelMode.menuCases.map { ($0.title, $0) }, get: { e.renderOptions.labelMode }, set: { e.setLabels($0) })
         _ = dropdown("Material", MaterialPreset.allCases.map { ($0.rawValue.capitalized, $0) }, get: { e.renderOptions.material }, set: { e.setMaterial($0) })
         _ = check("Hydrogens", get: { e.renderOptions.showHydrogens }, set: { _ in e.toggleHydrogens() })

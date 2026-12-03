@@ -48,6 +48,8 @@ final class ViewportSync {
         editor.observe([.vibration, .result]) { [weak self] _ in self?.refreshVibration() }
         editor.observe([.orbital, .wavefunction]) { [weak self] _ in self?.scheduleOrbitalRefresh() }
         editor.observe([.fileURL]) { [weak self] _ in self?.loadProteinRecords(self?.editor?.fileURL) }
+        // A side panel opened or closed: frame the structure again once the view's width has settled (0.5.2).
+        editor.observe([.panels]) { [weak self] _ in self?.scheduleRefitAfterResize() }
 
         toolChanged()
         structureChanged()
@@ -97,8 +99,10 @@ final class ViewportSync {
             let fit = !didFit || shownMolecule.atoms.isEmpty
             if !browsing { ed.applyAutoStyle() }   // Style: Auto (cartoon for proteins)
             renderer.setMolecule(m, fitCamera: false)
+            ed.focusLabel = nil
             let sphere = renderer.boundingSphere()
-            let target = m.atoms.count <= 5 ? max(sphere.radius, 3.5) : sphere.radius
+            // Room to sketch around a tiny structure being built (not around a loaded calculation's molecule).
+            let target = m.atoms.count <= 5 && ed.result == nil ? max(sphere.radius, 2.4) : sphere.radius
             if !m.atoms.isEmpty && (fit || sphere.radius > fittedRadius * 1.2) {
                 renderer.camera.fit(center: sphere.center, radius: target, animated: didFit)
                 didFit = true; fittedRadius = target
@@ -156,9 +160,61 @@ final class ViewportSync {
         if ed.tool == .select || ed.tool == .rotate || ed.tool == .move {
             if case .bond(let a, let b) = target { ed.selectedBond = ed.displayedMolecule.bond(between: a, and: b) }
             else if case .empty = target { ed.selectedBond = nil }
+            // Proteins (cartoon): a click focuses the residue under the pointer; a click on empty space clears it.
+            let clickToFocus = UserDefaults.standard.object(forKey: Self.clickToFocusKey) as? Bool ?? true
+            if clickToFocus, ed.renderOptions.style == .cartoon, ev.clickCount == 1, ev.modifiers.intersection([.shift, .command, .option]).isEmpty {
+                switch ev.target {
+                case .atom(let i): focus(atom: i)
+                case .none:
+                    // A click on the ribbon between atoms: the residue whose CA is nearest on screen.
+                    if let ca = renderer.ribbonResidue(at: ev.location) { focus(atom: ca) } else { clearFocus() }
+                default: break
+                }
+            }
             return
         }
         ViewportInteraction(editor: ed).handle(target, modifiers: ev.modifiers)
+    }
+
+    static let clickToFocusKey = "vibeview.view.clickToFocus"
+
+    /// Focus the residue containing atom `i` (see `MoleculeRenderer.focus(onAtom:)`). Returns the label.
+    @discardableResult
+    func focus(atom i: Int) -> String? {
+        guard let f = renderer.focus(onAtom: i) else { return nil }
+        // Highlight the focused residue (heavy atoms) with the selection ring.
+        // (After the renderer's own click selection, which runs once the pick handler returns.)
+        let ring = Set(f.center.filter { renderer.molecule.atoms[$0].atomicNumber != 1 })
+        editor?.selection = ring
+        MainLoop.idle { [weak self] in
+            guard let self, self.renderer.focus == f else { return }
+            self.editor?.selection = ring
+        }
+        editor?.focusLabel = f.summary
+        return f.summary
+    }
+
+    func clearFocus() {
+        renderer.clearFocus()
+        editor?.focusLabel = nil
+    }
+
+    private var refitGeneration = 0
+    /// After a panel toggle: refit once the width differs from the width at the toggle and has settled.
+    private func scheduleRefitAfterResize() {
+        guard let ed = editor, !ed.molecule.atoms.isEmpty else { return }
+        refitGeneration += 1
+        let gen = refitGeneration, w0 = renderer.viewSize.width
+        var last = w0
+        func check(_ tries: Int) {
+            MainLoop.after(0.25) { [weak self] in
+                guard let self, gen == self.refitGeneration else { return }
+                let w = self.renderer.viewSize.width
+                if w != last { last = w; if tries > 0 { check(tries - 1) }; return }   // still moving: wait
+                if w != w0 && self.renderer.focus == nil { self.editor?.fitView() }
+            }
+        }
+        check(8)
     }
 
     /// The point under the cursor at the depth of the molecule's center (or the camera target).

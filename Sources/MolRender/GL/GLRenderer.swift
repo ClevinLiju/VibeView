@@ -43,6 +43,10 @@ public struct PickEvent: Sendable {
     }
     public private(set) var protein: ProteinStructure?
     public private(set) var cartoonStats = CartoonLayerBuilder.Stats()
+    /// Focused residue (click a water, ligand or residue): neighbours drawn explicitly, contacts dashed (GLFocusSymmetry.swift).
+    public var focus: ResidueFocus? { didSet { if focus != oldValue { refreshAtomMask(); rebuildAll() } } }
+    /// Point-group elements drawn over the structure (inspector ▸ Symmetry).
+    public var symmetryOverlay: SymmetryOverlay? { didSet { if symmetryOverlay != oldValue { linesDirty = true; requestDisplay() } } }
 
     public var selection: Set<Int> = [] {
         didSet { if selection != oldValue { highlightsDirty = true; requestDisplay(); onSelectionChange?(selection) } }
@@ -161,6 +165,7 @@ public struct PickEvent: Sendable {
 
     public func setMolecule(_ m: Molecule, fitCamera: Bool = false) {
         molecule = m
+        if focus != nil { focus = nil }
         protein = nil
         selection = selection.filter { $0 < m.atoms.count }
         if case .atom(let i) = hovered, i >= m.atoms.count { hovered = .none }
@@ -180,7 +185,13 @@ public struct PickEvent: Sendable {
         rebuildOverlays()
     }
 
-    public var currentColors: [RGBA] { RenderMetrics.atomColors(for: molecule, options: options) }
+    public var currentColors: [RGBA] {
+        var c = RenderMetrics.atomColors(for: molecule, options: options)
+        if options.style == .cartoon, let p = protein, p.atomCount == molecule.atoms.count {
+            CartoonLayerBuilder.recolorAtoms(&c, protein: p, molecule: molecule, records: proteinRecords, options: options)
+        }
+        return c
+    }
 
     /// Atom positions as currently drawn (displaced while a normal mode plays).
     public var displayedPositions: [Vec3] {
@@ -289,6 +300,13 @@ public struct PickEvent: Sendable {
             if let d = vibration.currentDisplacement, d.count == m.atoms.count { for i in d.indices { m.atoms[i].position += d[i] } }
             lineData = SceneData.overlayLines(molecule: m, options: options)
             planeData = SceneData.measurementPlanes(molecule: m, options: options)
+            if focus != nil || symmetryOverlay != nil {
+                lineData += focusSymmetryLines()
+                let extra = focusSymmetryPlanes()
+                let base = UInt32(planeData.vertices.count / 10)
+                planeData.vertices += extra.vertices
+                planeData.indices += extra.indices.map { $0 + base }
+            }
             lineRevision += 1
             linesDirty = false
         }
@@ -328,7 +346,7 @@ public struct PickEvent: Sendable {
             return
         }
         let p = proteinStructure()
-        let mask = CartoonLayerBuilder.mask(p, atomCount: molecule.atoms.count, hideWater: options.cartoonHidesWater)
+        let mask = cartoonMask(p)
         if options.atomMask.state != mask.state { options.atomMask = mask }
     }
 

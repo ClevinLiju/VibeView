@@ -271,6 +271,7 @@ extension CommandRegistry {
             })
         }
         r.registerLayerCommands()
+        r.registerFocusSymmetryCommands()
         return r
     }
 }

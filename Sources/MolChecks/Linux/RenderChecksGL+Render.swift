@@ -299,7 +299,8 @@ extension Checks {
                 try expect(!r.cartoonMesh.isEmpty && r.cartoonMesh.vertices.count % 10 == 0, "mesh")
                 try expect(r.cartoonMesh.indices.allSatisfy { Int($0) < r.cartoonMesh.vertices.count / 10 }, "indices in range")
                 let px = PixelStats(try r.renderImage(opts(300, 300)), background: r.options.resolvedBackground)
-                try expect(px.foreground > 300 * 300 / 8, "cartoon covers the view (\(px.foreground))")
+                // 0.5.2 fits leave more room (margin 1.4) and waters are drawn, so the ribbons cover less of the frame.
+                try expect(px.foreground > 300 * 300 / 16, "cartoon covers the view (\(px.foreground))")
                 // back to ball and stick drops the mesh
                 o.style = .ballAndStick; r.options = o
                 try expect(r.cartoonMesh.isEmpty, "mesh dropped")
