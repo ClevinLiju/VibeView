@@ -62,6 +62,7 @@ import MolCompute
         AppMenus.shared.installAccelerators(app)
         RecentFiles.onChange = { AppMenus.shared.rebuildRecent() }
         MainLoop.every(0.5) { AppMenus.shared.syncFocusedState(); return true }
+        AgentFeatureWiring.install()   // layers, 2D drawing and panel flags for agent requests
         AgentServer.shared.sync()   // Preferences ▸ Agents (off by default)
         Signal.void(raw(app)!, "shutdown") { AgentServer.shared.stop() }
     }
