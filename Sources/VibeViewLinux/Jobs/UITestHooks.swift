@@ -12,7 +12,8 @@ import MolRender
 ///   VIBEVIEW_UITEST=lookup:caffeine Find a Molecule, searching for the text after the colon
 ///   VIBEVIEW_UITEST=run-xtb         submit an xtb job through the queue (needs xtb or a stand-in executable)
 ///   VIBEVIEW_UITEST=stream-xtb      run xtb from the settings path with a streaming log (XTBJobRunner)
-///   VIBEVIEW_UITEST=queue,prefs,about,input,output,log
+///   VIBEVIEW_UITEST=queue,prefs,about,input,output,log   (prefs:agents opens Preferences on a page)
+///   VIBEVIEW_UITEST=iface:graphite  interface style; agents:on|off  Preferences ▸ AI Agents switch
 ///   VIBEVIEW_UITEST=wfn-xtb         Compute Wavefunction (xtb); wfn-orca[:go] the ORCA dialog (go = submit it)
 ///   VIBEVIEW_UITEST=wfn-why         the "Orbital surfaces unavailable" dialog
 ///   VIBEVIEW_UITEST=color           colour the carbons orange and one oxygen blue
@@ -62,8 +63,18 @@ enum UITestHooks {
             NameLookupSheet.present(editor: ed, parent: w.window)
             if !arg.isEmpty { NameLookupSheet.testQuery = arg }
         case "queue": JobQueueWindow.shared.present()
-        case "prefs": PreferencesWindow.present(parent: w.window)
+        case "prefs": PreferencesWindow.present(parent: w.window, pageName: arg)
         case "about": AboutDialog.present(parent: w.window)
+        case "undotest":   // undotest:edit deletes the last atom; undotest:undo activates win.undo like Ctrl+Z
+            if arg == "edit" { ed.replaceMolecule({ var m = ed.molecule; m.atoms.removeLast(); m.bonds.removeAll { $0.a >= m.atoms.count || $0.b >= m.atoms.count }; return m }(), actionName: "Test Edit") }
+            else { g_action_group_activate_action(cast(w.window), "undo", nil) }
+            FileHandle.standardError.write(Data("UITEST undotest:\(arg) atoms=\(ed.molecule.atoms.count) canUndo=\(ed.canUndo) style=\(ed.renderOptions.style.rawValue) auto=\(ed.styleIsAuto)\n".utf8))
+        case "winaction": g_action_group_activate_action(cast(w.window), arg, nil)   // winaction:optimize-xtb …
+        case "xtbout":   // xtbout:<folder> sets xtb ▸ Output folder and turns on "Delete .log files"
+            UserDefaults.standard.set(arg, forKey: XTBOutputOptions.folderKey)
+            UserDefaults.standard.set(true, forKey: XTBOutputOptions.deleteLogsKey)
+        case "iface": UserDefaults.standard.set(arg, forKey: InterfaceStyle.key); InterfaceStyle.apply()   // iface:graphite | iface:classic
+        case "agents": UserDefaults.standard.set(arg != "off", forKey: AgentSettings.enabledKey); AgentServer.shared.sync()   // agents:on|off
         case "run-xtb":
             var s = CalcSetup(molecule: ed.molecule, program: .xtb)
             s.jobType = .optimize

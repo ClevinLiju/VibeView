@@ -416,7 +416,7 @@ enum RenderFixtures {
 }
 
 extension Checks {
-    static let render: [Check] = renderPortable + renderGL + renderGLLayers
+    static let render: [Check] = renderPortable + renderGL + renderGLLayers + agents   // agents: AgentChecks.swift (Linux)
 
     /// Regular tetrahedron mesh (4 vertices, 4 triangles, outward-facing CCW).
     static func mediaTetra(_ sign: IsoSurfaceMesh.Sign) -> IsoSurfaceMesh {

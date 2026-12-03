@@ -56,6 +56,10 @@ vibeview molecule.xyz             # or start "VibeView" from the applications me
 - The `dist/*.tar.gz` can be copied to another machine with the same distribution and installed with the
   `install.sh` inside it.
 
+AI agents (MCP): the install also puts `vibeview-mcp` in `~/.local/bin` (or `$PREFIX/bin`). Turn on
+**Preferences ▸ AI Agents** (off by default), then point your MCP client at it, e.g.
+`claude mcp add vibeview -- ~/.local/bin/vibeview-mcp`. See AGENTS.md.
+
 Development: `swift build --build-system native` (Swift 6.4 defaults to the new build system, which doesn't
 support GNU ld yet), `swift run VibeView`, `swift run vibeview-check`.
 
@@ -71,6 +75,7 @@ support GNU ld yet), `swift run VibeView`, `swift run vibeview-check`.
 | Swift Charts | Cairo-drawn spectra, energy plots and orbital level diagrams |
 | NSWorkspace, Finder, Console.app | `xdg-open`, D-Bus `FileManager1.ShowItems`, the default text editor |
 | `~/Library/Application Support/VibeView` | `~/.local/share/VibeView` (XDG) |
+| Agent socket `~/Library/Application Support/VibeView/agent.sock` | `$XDG_RUNTIME_DIR/VibeView/agent.sock` (else `~/.local/share/VibeView/agent.sock`) |
 | Quick Look extension, DMG | `.desktop` entry, shared-mime-info types, hicolor icons, tarball |
 
 Keyboard shortcuts use Ctrl where macOS uses ⌘ (Ctrl+O open, Ctrl+K command palette, Ctrl+1…6 tools, Ctrl+0 fit…).

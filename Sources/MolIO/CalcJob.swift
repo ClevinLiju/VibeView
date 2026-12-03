@@ -91,7 +91,8 @@ public enum CalcJobPlanner {
             var files = [CalcJobFile(name: xyz, contents: XYZFormat.write([spec.molecule]))]
             if let xc = XTBInput.xcontrol(for: spec) { files.append(CalcJobFile(name: "xcontrol.inp", contents: xc)) }
             return CalcJobPlan(program: .xtb, baseName: baseName, files: files, executableName: "xtb", arguments: args,
-                               environment: ["OMP_NUM_THREADS": "\(np),1", "OMP_STACKSIZE": "1G", "OMP_MAX_ACTIVE_LEVELS": "1"],
+                               // Plain thread count: "N,1" makes the Windows xtb build segfault on start (XTBSettings.environment).
+                               environment: ["OMP_NUM_THREADS": "\(np)", "OMP_STACKSIZE": "1G", "OMP_MAX_ACTIVE_LEVELS": "1"],
                                captureStdout: true, outputFileName: baseName + ".out",
                                companionFileNames: ["xtbopt.xyz", "xtbopt.log", "xtbscan.log", "g98.out", "charges", "gradient"])
         }

@@ -130,13 +130,15 @@ public struct XTBSettings: Codable, Sendable, Equatable {
 
     /// Shell-quoted preview, e.g. `xtb input.xyz --gfn 2 --opt tight --cycles 3 --chrg 0 --uhf 0 --alpb water -P 4`.
     public func commandLine(molecule: Molecule? = nil, executable: String = "xtb") -> String {
-        let env = "OMP_NUM_THREADS=\(max(1, threads)),1"
+        let env = "OMP_NUM_THREADS=\(max(1, threads))"
         return env + " " + shellQuoted([executable] + arguments(molecule: molecule))
     }
 
     public func environment(base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         var env = base
-        env["OMP_NUM_THREADS"] = "\(max(1, threads)),1"
+        // A plain count, never a nested list (Windows 0.5.1): the Windows xtb build (gfortran/libgomp) segfaults right
+        // after its banner when OMP_NUM_THREADS is e.g. "4,1". Nesting is already off through OMP_MAX_ACTIVE_LEVELS=1.
+        env["OMP_NUM_THREADS"] = "\(max(1, threads))"
         env["OMP_STACKSIZE"] = env["OMP_STACKSIZE"] ?? "512M"
         env["OMP_MAX_ACTIVE_LEVELS"] = "1"
         return env

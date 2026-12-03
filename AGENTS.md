@@ -31,6 +31,13 @@ to the running app.
 
 If VibeView isn't running, the server launches it and waits up to 10 s for the agent socket.
 
+**Linux (GTK app):** the setting is **Preferences ▸ AI Agents**. `scripts/linux-install.sh` installs the server
+as `~/.local/bin/vibeview-mcp` (`$PREFIX/bin/vibeview-mcp`); a dev build has it at
+`.build/debug/vibeview-mcp`. Use that path in the commands above (`claude mcp add vibeview -- ~/.local/bin/vibeview-mcp`;
+Codex `~/.codex/config.toml`, Gemini CLI `~/.gemini/settings.json`, LM Studio/Cursor `mcp.json`). When the app
+isn't running, `vibeview-mcp` starts `$VIBEVIEW_APP`, else the `VibeView` binary next to it, else `vibeview` on
+`PATH`. `VIBEVIEW_MCP_PATH` changes the path the Preferences page shows and copies (custom installs).
+
 ### Tools
 
 | Tool | What it does |
@@ -80,6 +87,9 @@ swapped methyls), and hydrogens are then paired by position.
 
 - The app listens on a Unix-domain socket, `~/Library/Application Support/VibeView/agent.sock`, with mode `0600`
   inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
+  On Linux the socket is `$XDG_RUNTIME_DIR/VibeView/agent.sock` (a per-user tmpfs), else
+  `~/.local/share/VibeView/agent.sock`; same `0600`/`0700` modes, peer uid checked with `SO_PEERCRED`. A live
+  socket of another VibeView instance is never replaced (the second instance reports it in Preferences).
 - The socket exists only while the setting is on.
 - Commands can write files (`save`, `export`, `draw`) and start calculations (`xtb`). Only turn the setting on
   for agents you trust with those actions.
@@ -102,7 +112,9 @@ Methods:
 - `structure {format?, window?}` → `text`
 
 The code is in `Sources/VibeViewApp/Agents/AgentServer.swift` (app side) and `Sources/VibeViewMCP/main.swift`
-(MCP side).
+(MCP side). Linux: `Sources/AgentKit` (socket path, listener, request parsing; shared by the GTK app and
+`vibeview-mcp`) and `Sources/VibeViewLinux/Agents/`. Layer requests (`load_smiles` with `target: layer`,
+`open` with `as_layer`) answer `unavailable` on Linux until the layers panel is ported.
 
 ---
 

@@ -39,6 +39,7 @@ let package = Package(
     products: [
         .executable(name: "VibeView", targets: ["VibeViewLinux"]),
         .executable(name: "vibeview-check", targets: ["MolChecks"]),
+        .executable(name: "vibeview-mcp", targets: ["VibeViewMCP"]),
         .library(name: "MolCore", targets: ["MolCore"]),
         .library(name: "MolIO", targets: ["MolIO"]),
     ],
@@ -66,16 +67,21 @@ let package = Package(
         .target(name: "MolRender", dependencies: ["MolCore", "MolAnalysis", "simd", "CGL", "CCairo", "CPixbuf"],
                 exclude: sceneKitRenderFiles, swiftSettings: testable),
 
+        // AI agents: socket path, 0600 Unix-domain listener and wire format shared by the app and vibeview-mcp.
+        .target(name: "AgentKit"),
+        // MCP server (stdio) that AI agents launch; forwards tool calls to the running app's agent socket.
+        .executableTarget(name: "VibeViewMCP", dependencies: ["AgentKit"]),
+
         // GTK 4 application.
         .executableTarget(
             name: "VibeViewLinux",
             dependencies: ["MolCore", "MolIO", "MolBuild", "MolAnalysis", "MolRender", "MolCompute", "MolCommand",
-                           "CGtk", "CGtkShim", "CGL", "CCairo", "simd"],
+                           "CGtk", "CGtkShim", "CGL", "CCairo", "simd", "AgentKit"],
             resources: [.copy("Resources")]
         ),
         .executableTarget(
             name: "MolChecks",
-            dependencies: ["MolCore", "MolIO", "MolBuild", "MolAnalysis", "MolRender", "MolCompute", "MolCommand", "simd"],
+            dependencies: ["MolCore", "MolIO", "MolBuild", "MolAnalysis", "MolRender", "MolCompute", "MolCommand", "simd", "AgentKit"],
             exclude: sceneKitCheckFiles,
             resources: [.copy("TestData")]
         ),

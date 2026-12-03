@@ -91,7 +91,7 @@ enum XTBJobRunner {
         }
         let baseName = editor.fileURL?.deletingPathExtension().lastPathComponent
             ?? (molecule.title.isEmpty ? "molecule" : molecule.title)
-        let dir = JobQueue.newJobDirectory(name: baseName, program: .xtb, documentURL: editor.fileURL)
+        let dir = XTBOutputOptions.jobDirectory(name: baseName, documentURL: editor.fileURL)
         let handle = XTBRunner(executable: exe).stream(molecule, settings: settings, runDirectory: dir)
 
         let log = LogModel(title: "\(JobQueue.safeName(baseName)) \u{2014} xtb", fileURL: dir.appendingPathComponent("xtb.out"))
@@ -142,8 +142,14 @@ enum XTBJobRunner {
                 case .none: conv = ""
                 }
                 let verb = isOptimizing ? (replaced ? "optimized geometry loaded" : "geometry not loaded (molecule changed)") : "single point"
-                editor.statusMessage = "xtb \(settings.method.title): E = \(e)\(conv); \(verb)"
                 let normal = result.exitCode == 0 && result.converged != false
+                // Optional clean-up, only after a successful run (failed runs keep their logs for diagnosis).
+                var cleaned = ""
+                if normal && XTBOutputOptions.deleteLogs {
+                    let gone = XTBOutputOptions.removeLogs(in: result.workingDirectory)
+                    if !gone.isEmpty { cleaned = "; deleted " + gone.joined(separator: ", ") }
+                }
+                editor.statusMessage = "xtb \(settings.method.title): E = \(e)\(conv); \(verb)\(cleaned)"
                 queue.finishExternal(id, status: .finished(normal: normal), message: normal ? nil : "The optimization stopped before converging.")
                 completion?(.success(Outcome(energy: result.energy, converged: result.converged, cycles: result.optimizationCycles,
                                              atoms: result.molecule.atoms.count, logLines: log.totalLines, geometryReplaced: replaced,
@@ -315,6 +321,10 @@ final class XTBSettingsSheet {
             self?.settings.uhf = v; self?.changed()
         })
 
+        f.section("Output")
+        f.add("Save runs in", XTBOutputUI.folderRow(documentURL: editor.fileURL, window: { [weak self] in self?.sheet.window }))
+        f.add(nil, XTBOutputUI.deleteLogsCheck())
+
         f.section("Advanced")
         let tempOn = settings.electronicTemperature != nil
         let tempEntry = Gtk.entry(settings.electronicTemperature.map { String(format: "%g", $0) } ?? "300", placeholder: "Kelvin")
@@ -373,5 +383,45 @@ final class XTBSettingsSheet {
             if XTBJobRunner.run(editor: self.editor, settings: self.settings) != nil { self.sheet.close() }
             else { Gtk.setLabel(self.messageLabel, self.editor.statusMessage) }
         }
+    }
+}
+
+// MARK: - Output (shared by the sheet and Preferences ▸ xtb)
+
+@MainActor
+enum XTBOutputUI {
+    /// Folder path, Choose… and Use Default, with a caption.
+    static func folderRow(documentURL: URL?, window: @escaping () -> Ptr?) -> Ptr {
+        let d = UserDefaults.standard
+        let path = Gtk.label("", selectable: true)
+        Gtk.ellipsize(path, PANGO_ELLIPSIZE_START)
+        W(path).hexpand()
+        let caption = Gtk.label("", wrap: true, css: "vv-caption")
+        var useDefault: Ptr!
+        func refresh() {
+            let custom = XTBOutputOptions.customFolder != nil
+            let p = XTBOutputOptions.folder(documentURL: documentURL).path
+            Gtk.setLabel(path, p)
+            W(path).tooltip(p)
+            W(path).css("dim-label", !custom)
+            W(useDefault).visible(custom)
+            Gtk.setLabel(caption, XTBOutputOptions.folderCaption(custom: custom))
+        }
+        let choose = Gtk.button("Choose\u{2026}") {
+            Dialogs.folder(window: window(), title: "Choose where xtb runs are saved") { u in
+                if let u { d.set(u.path, forKey: XTBOutputOptions.folderKey); refresh() }
+            }
+        }
+        useDefault = Gtk.button("Use Default") { d.set("", forKey: XTBOutputOptions.folderKey); refresh() }
+        refresh()
+        return Gtk.vbox(4, [Gtk.hbox(6, [path, choose, useDefault]), caption])
+    }
+
+    static func deleteLogsCheck() -> Ptr {
+        let c = Gtk.check("Delete .log files after a successful run", active: XTBOutputOptions.deleteLogs) { on in
+            UserDefaults.standard.set(on, forKey: XTBOutputOptions.deleteLogsKey)
+        }
+        W(c).tooltip("Removes xtbopt.log and other .log files once the run finishes normally. xtb.out and the optimized geometry are kept; failed runs keep everything.")
+        return c
     }
 }

@@ -177,8 +177,10 @@ extension EditorModel {
     // MARK: View
 
     func setStyle(_ s: RenderStyle) {
+        styleIsAuto = false
         renderOptions.style = s
-        UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style)
+        // Cartoon only suits proteins, so it isn't remembered as the default for new windows.
+        if s != .cartoon { UserDefaults.standard.set(s.rawValue, forKey: ViewKeys.style) }
     }
     func setLabels(_ l: LabelMode) { renderOptions.labelMode = l }
     func setMaterial(_ m: MaterialPreset) {
@@ -206,7 +208,7 @@ extension EditorModel {
     /// Fast semi-empirical optimization (GFN2-xTB); explains how to install xtb when it is missing.
     func optimizeWithXTB() {
         guard !molecule.atoms.isEmpty, busyMessage == nil else { return }
-        guard let exe = XTBAvailability.executable else {
+        guard XTBAvailability.executable != nil else {
             Dialogs.alert(window: actionsWindow, "xtb is not installed", detail: XTBAvailability.installHint,
                           buttons: ["OK", "Copy Install Command"]) { i in
                 if i == 1, let w = self.actionsWindow { Clipboard.setText(w, XTBAvailability.condaCommand) }
@@ -215,24 +217,13 @@ extension EditorModel {
         }
         GeometryPreflightPrompt.confirm(molecule, program: "xtb", window: actionsWindow) { [weak self] go in
             guard go, let self else { return }
-            let start = self.molecule
-            self.busyMessage = "Optimizing with GFN2-xTB…"
-            let threads = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
-            Task { @MainActor in
-                defer { self.busyMessage = nil }
-                do {
-                    let r = try await XTBRunner(executable: exe).run(start, task: .optimize, method: MolCompute.XTBMethod.gfn2, threads: threads)
-                    guard self.molecule == start else { self.statusMessage = "xtb finished, but the structure changed meanwhile — result discarded"; return }
-                    var m = start
-                    if r.molecule.atoms.count == m.atoms.count {
-                        for i in m.atoms.indices { m.atoms[i].position = r.molecule.atoms[i].position }
-                    }
-                    self.replaceMolecule(m, actionName: "Optimize with xtb")
-                    self.statusMessage = String(format: "xtb: E = %.6f Eh", r.energy) + (r.homoLumoGap.map { String(format: ", gap %.2f eV", $0) } ?? "")
-                } catch {
-                    self.statusMessage = "xtb failed: \(error.localizedDescription)"
-                }
-            }
+            // 0.5.2: same path as the xtb sheet (remembered method/solvent, xtb ▸ Output folder and log clean-up), as
+            // an optimization listed in the Job Queue without popping up the log.
+            var settings = XTBSettingsStore.load()
+            settings.task = .optimize
+            self.busyMessage = "Optimizing with \(settings.method.title)\u{2026}"
+            let id = XTBJobRunner.run(editor: self, settings: settings, showLog: false) { [weak self] _ in self?.busyMessage = nil }
+            if id == nil { self.busyMessage = nil }   // couldn't start; statusMessage says why
         }
     }
 

@@ -4,8 +4,9 @@
 #   scripts/linux-build.sh [--debug] [--no-static] [--scratch DIR] [--out DIR]
 #
 # Produces dist/VibeView-<version>-linux-<arch>/ (and a .tar.gz next to it) laid out like an install prefix:
-#   bin/vibeview -> ../lib/vibeview/VibeView
-#   lib/vibeview/VibeView, lib/vibeview/VibeView_VibeViewLinux.resources/, [Swift runtime libs when not static]
+#   bin/vibeview -> ../lib/vibeview/VibeView, bin/vibeview-mcp -> ../lib/vibeview/vibeview-mcp
+#   lib/vibeview/VibeView, lib/vibeview/vibeview-mcp (MCP server for AI agents, Preferences > AI Agents),
+#   lib/vibeview/VibeView_VibeViewLinux.resources/, [Swift runtime libs when not static]
 #   share/applications, share/mime/packages, share/icons/hicolor/{256x256,512x512}/apps
 # scripts/linux-install.sh installs that tree into ~/.local or another prefix.
 set -euo pipefail
@@ -78,10 +79,16 @@ status=0
 grep -v 'prohibited flag\|has been deprecated and will be removed\|you may be able to install\|apt-get install libgtk-4-dev' "$LOG" || true
 rm -f "$LOG"
 [ "$status" = 0 ] || { echo "error: swift build failed (status $status)" >&2; exit 1; }
+# MCP server (stdio) that AI agents launch; it talks to the app's agent socket.
+MCP_ARGS=("${ARGS[@]}")
+for i in "${!MCP_ARGS[@]}"; do [ "${MCP_ARGS[$i]}" = VibeView ] && MCP_ARGS[$i]=vibeview-mcp; done
+echo "==> swift ${MCP_ARGS[*]}"
+(cd "$ROOT" && LC_ALL=C "$SWIFT_BIN" "${MCP_ARGS[@]}") > /dev/null 2>&1 || { echo "error: building vibeview-mcp failed" >&2; exit 1; }
 BIN_DIR="$(cd "$ROOT" && "$SWIFT_BIN" build -c "$CONFIG" --build-system native --scratch-path "$SCRATCH" --show-bin-path)"
 EXE="$BIN_DIR/VibeView"
 BUNDLE="$BIN_DIR/VibeView_VibeViewLinux.resources"
 [ -x "$EXE" ] || { echo "error: build failed ($EXE missing)" >&2; exit 1; }
+[ -x "$BIN_DIR/vibeview-mcp" ] || { echo "error: build failed ($BIN_DIR/vibeview-mcp missing)" >&2; exit 1; }
 [ -d "$BUNDLE" ] || { echo "error: resource bundle missing ($BUNDLE)" >&2; exit 1; }
 
 # --- Stage -----------------------------------------------------------------------------------------------------
@@ -89,9 +96,14 @@ echo "==> staging $DEST"
 rm -rf "$DEST"
 mkdir -p "$DEST/bin" "$DEST/lib/vibeview" "$DEST/share/applications" "$DEST/share/mime/packages"
 cp "$EXE" "$DEST/lib/vibeview/VibeView"
+cp "$BIN_DIR/vibeview-mcp" "$DEST/lib/vibeview/vibeview-mcp"
 cp -R "$BUNDLE" "$DEST/lib/vibeview/"
-[ "$CONFIG" = release ] && strip --strip-unneeded "$DEST/lib/vibeview/VibeView" 2>/dev/null || true
+if [ "$CONFIG" = release ]; then
+    strip --strip-unneeded "$DEST/lib/vibeview/VibeView" 2>/dev/null || true
+    strip --strip-unneeded "$DEST/lib/vibeview/vibeview-mcp" 2>/dev/null || true
+fi
 ln -s ../lib/vibeview/VibeView "$DEST/bin/vibeview"
+ln -s ../lib/vibeview/vibeview-mcp "$DEST/bin/vibeview-mcp"
 cp "$ROOT/data/$APP_ID.desktop" "$DEST/share/applications/"
 cp "$ROOT/data/vibeview-mime.xml" "$DEST/share/mime/packages/"
 cp "$ROOT/LICENSE" "$DEST/lib/vibeview/LICENSE"
@@ -125,13 +137,14 @@ copy_toolchain_libs() {
     done
 }
 copy_toolchain_libs "$DEST/lib/vibeview/VibeView"
+copy_toolchain_libs "$DEST/lib/vibeview/vibeview-mcp"
 # Bundled libs must also find each other through $ORIGIN.
 if command -v patchelf >/dev/null 2>&1; then
     for so in "$DEST"/lib/vibeview/*.so*; do [ -f "$so" ] && patchelf --set-rpath '$ORIGIN' "$so" 2>/dev/null || true; done
 fi
 
 # Verify: nothing may resolve into the toolchain, and nothing may be missing.
-LEAKS="$(env -u LD_LIBRARY_PATH ldd "$DEST/lib/vibeview/VibeView" | grep -E "not found|$TOOLCHAIN|swiftly" || true)"
+LEAKS="$(env -u LD_LIBRARY_PATH ldd "$DEST/lib/vibeview/VibeView" "$DEST/lib/vibeview/vibeview-mcp" | grep -E "not found|$TOOLCHAIN|swiftly" || true)"
 if [ -n "$LEAKS" ]; then
     echo "error: unresolved or toolchain libraries remain:" >&2; echo "$LEAKS" >&2; exit 1
 fi
@@ -140,6 +153,9 @@ echo "==> libraries OK ($(env -u LD_LIBRARY_PATH ldd "$DEST/lib/vibeview/VibeVie
 # Smoke test (no display needed).
 if ! env -u LD_LIBRARY_PATH "$DEST/bin/vibeview" --version; then
     echo "error: the staged binary does not start" >&2; exit 1
+fi
+if ! env -u LD_LIBRARY_PATH "$DEST/bin/vibeview-mcp" --version; then
+    echo "error: the staged vibeview-mcp does not start" >&2; exit 1
 fi
 
 cp "$ROOT/scripts/linux-install.sh" "$DEST/install.sh"

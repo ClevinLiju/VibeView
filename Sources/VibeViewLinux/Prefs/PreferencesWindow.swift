@@ -2,6 +2,7 @@ import Foundation
 import CGtk
 import CGtkShim
 import MolBuild
+import MolRender
 
 // Linux port of VibeViewApp/Shell/PreferencesView.swift (General / Calculation / Programs) and AboutPanel.swift.
 // Same UserDefaults keys as AppSettings on macOS.
@@ -9,14 +10,47 @@ import MolBuild
 @MainActor
 enum PreferencesWindow {
     private static var window: Ptr?
+    private static var stack: Ptr?
+
+    /// Pages in sidebar order (0.5.2 Settings: General, Viewer, Calculations, xtb, Programs, AI Agents).
+    enum Page: String, CaseIterable {
+        case general, viewer, calculations, xtb, programs, agents
+        var title: String {
+            switch self {
+            case .general: "General"; case .viewer: "Viewer"; case .calculations: "Calculations"
+            case .xtb: "xtb"; case .programs: "Programs"; case .agents: "AI Agents"
+            }
+        }
+        /// Words that find this page in the search box (as macOS SettingsSection.keywords).
+        var keywords: [String] {
+            switch self {
+            case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance"]
+            case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default", "auto"]
+            case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
+            case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
+            case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
+            case .agents: ["mcp", "claude", "gemini", "codex", "ai", "agent", "socket"]
+            }
+        }
+        func matches(_ q: String) -> Bool { title.lowercased().contains(q) || keywords.contains { $0.contains(q) } }
+    }
 
     /// Index of the Programs page (for "set its path in Preferences ▸ Programs" links).
-    static let programsPage: Int32 = 2
-    private static var notebook: Ptr?
+    static let programsPage: Int32 = Int32(Page.allCases.firstIndex(of: .programs)!)
 
     static func present(parent: Ptr?, page: Int32?) {
         present(parent: parent)
-        if let page, let nb = notebook { gtk_notebook_set_current_page(cast(nb), page) }
+        if let page, Page.allCases.indices.contains(Int(page)) { show(Page.allCases[Int(page)]) }
+    }
+
+    /// Open on a page by name ("agents", "xtb"…); unknown names keep the current page.
+    static func present(parent: Ptr?, pageName: String) {
+        present(parent: parent)
+        if let p = Page(rawValue: pageName.lowercased()) { show(p) }
+    }
+
+    private static func show(_ p: Page) {
+        if let st = stack { gtk_stack_set_visible_child_name(cast(st), p.rawValue) }
     }
 
     static func present(parent: Ptr?) {
@@ -24,16 +58,47 @@ enum PreferencesWindow {
         let w = raw(gtk_window_new())!
         window = w
         gtk_window_set_title(cast(w), "Preferences")
-        gtk_window_set_default_size(cast(w), 720, 560)
+        gtk_window_set_default_size(cast(w), 820, 580)
         if let parent { gtk_window_set_transient_for(cast(w), cast(parent)) }
-        let nb = Gtk.notebook()
-        Gtk.addPage(nb, general(), "General")
-        Gtk.addPage(nb, calculation(), "Calculation")
-        Gtk.addPage(nb, programs(), "Programs")
-        notebook = nb
-        W(nb).margin(10)
-        gtk_window_set_child(cast(w), cast(nb))
-        Signal.bool(w, "close-request") { window = nil; notebook = nil; JobQueue.shared.refreshAvailability(); return false }
+        let st = raw(gtk_stack_new())!
+        gtk_stack_set_transition_type(cast(st), GTK_STACK_TRANSITION_TYPE_CROSSFADE)
+        var pages: [(Page, OpaquePointer?)] = []
+        for p in Page.allCases {
+            let child: Ptr = switch p {
+            case .general: general()
+            case .viewer: viewer()
+            case .calculations: calculation()
+            case .xtb: xtb()
+            case .programs: programs()
+            case .agents: AgentsPreferences.page(window: { window })
+            }
+            pages.append((p, gtk_stack_add_titled(cast(st), cast(child), p.rawValue, p.title)))
+        }
+        stack = st
+        let sidebar = raw(gtk_stack_sidebar_new())!
+        gtk_stack_sidebar_set_stack(cast(sidebar), cast(st))
+        W(sidebar).vexpand()
+        // Search: hide pages that don't match and show the first one that does.
+        let search = raw(gtk_search_entry_new())!
+        gtk_search_entry_set_placeholder_text(cast(search), "Search settings")
+        W(search).margin(6)
+        Signal.void(search, "search-changed") {
+            let q = Gtk.text(search).trimmingCharacters(in: .whitespaces).lowercased()
+            var first: Page?
+            for (p, sp) in pages {
+                let on = q.isEmpty || p.matches(q)
+                gtk_stack_page_set_visible(sp, on ? 1 : 0)
+                if on && first == nil { first = p }
+            }
+            let cur = gtk_stack_get_visible_child_name(cast(st)).map { String(cString: $0) }
+            if let f = first, !(cur.flatMap(Page.init(rawValue:)).map { q.isEmpty || $0.matches(q) } ?? false) { show(f) }
+        }
+        let side = Gtk.vbox(0, [search, sidebar])
+        W(side).size(190, -1)
+        let body = Gtk.hbox(0, [side, Gtk.separator(true), st])
+        W(st).hexpand().vexpand()
+        gtk_window_set_child(cast(w), cast(body))
+        Signal.bool(w, "close-request") { window = nil; stack = nil; JobQueue.shared.refreshAvailability(); return false }
         let key = raw(gtk_event_controller_key_new())!
         Signal.key(key, "key-pressed") { kv, _, _ in
             if kv == UInt32(GDK_KEY_Escape) { gtk_window_close(cast(w)); return true }
@@ -47,7 +112,7 @@ enum PreferencesWindow {
 
     private static func page(_ child: Ptr) -> Ptr {
         let s = Gtk.scrolled(child, hpolicy: GTK_POLICY_NEVER)
-        W(child).margin(16)
+        W(child).margin(18)
         W(s).vexpand().hexpand()
         return s
     }
@@ -56,13 +121,17 @@ enum PreferencesWindow {
 
     private static func general() -> Ptr {
         let f = FormGrid()
-        let styles: [(String, String)] = [("ballAndStick", "Ball and stick"), ("spaceFill", "Space filling"), ("sticks", "Sticks"), ("wireframe", "Wireframe")]
-        let cur = d.string(forKey: AppSettings.renderStyleKey) ?? "ballAndStick"
-        let style = Gtk.dropdown(styles.map(\.1), selected: styles.firstIndex { $0.0 == cur } ?? 0) { i in
-            if styles.indices.contains(i) { d.set(styles[i].0, forKey: AppSettings.renderStyleKey) }
+        f.section("Appearance")
+        let styles = InterfaceStyle.allCases
+        let iface = Gtk.dropdown(styles.map(\.title), selected: styles.firstIndex(of: InterfaceStyle.current) ?? 0) { i in
+            guard styles.indices.contains(i) else { return }
+            d.set(styles[i].rawValue, forKey: InterfaceStyle.key)
+            InterfaceStyle.apply()
         }
-        W(style).halign(GTK_ALIGN_START)
-        f.add("Render style", style)
+        W(iface).halign(GTK_ALIGN_START)
+        f.add("Interface", iface)
+        f.add(nil, Gtk.label("Graphite: a flat near-black workspace with a neutral accent and a near-black 3D background for new windows.",
+                             wrap: true, css: "vv-caption"))
 
         // Empty = follow the light/dark theme (as on macOS and Windows).
         let hex = d.string(forKey: AppSettings.backgroundColorKey) ?? ""
@@ -71,7 +140,7 @@ enum PreferencesWindow {
         let colorButton = raw(gtk_color_dialog_button_new(dialog))!
         var rgba = rgbaFromHex(hex.isEmpty ? "#1E2126" : hex)
         gtk_color_dialog_button_set_rgba(cast(colorButton), &rgba)
-        let hexEntry = Gtk.entry(hex, placeholder: "follows light/dark")
+        let hexEntry = Gtk.entry(hex, placeholder: "follows the theme")
         gtk_editable_set_width_chars(cast(hexEntry), 14)
         var syncing = false
         var themeButton: Ptr!
@@ -96,7 +165,49 @@ enum PreferencesWindow {
         W(themeButton).sensitive(!hex.isEmpty)
         f.add("Background for new windows", Gtk.hbox(8, [colorButton, hexEntry, themeButton]))
         f.add(nil, Gtk.label("Each window can also have its own background: Inspector ▸ Display ▸ Background.", xalign: 0, css: "vv-caption"))
-        f.add(nil, Gtk.check("Show atom labels", active: d.bool(forKey: AppSettings.showLabelsKey)) { on in d.set(on, forKey: AppSettings.showLabelsKey) })
+        return page(f.widget)
+    }
+
+    // MARK: Viewer
+
+    /// Defaults for new windows. These are the keys the editor reads (ViewKeys); before 0.5.2 the style and labels
+    /// settings were written under keys nothing read, so they never applied (fixed here as on macOS).
+    private static func viewer() -> Ptr {
+        let f = FormGrid()
+        f.section("New windows")
+        let styles = RenderStyle.allCases.filter { $0 != .cartoon }
+        let cur = EditorModel.defaultRenderOptions().style
+        let style = Gtk.dropdown(styles.map(\.title), selected: styles.firstIndex(of: cur) ?? 0) { i in
+            if styles.indices.contains(i) { d.set(styles[i].rawValue, forKey: ViewKeys.style) }
+        }
+        W(style).halign(GTK_ALIGN_START)
+        f.add("Style", style)
+        f.add(nil, Gtk.label("Windows start in Style: Auto: cartoon for proteins, this style for everything else.", wrap: true, css: "vv-caption"))
+        let mats = MaterialPreset.allCases
+        let curMat = MaterialPreset(rawValue: d.string(forKey: ViewKeys.material) ?? "") ?? RenderOptions().material
+        let mat = Gtk.dropdown(mats.map { $0.rawValue.capitalized }, selected: mats.firstIndex(of: curMat) ?? 0) { i in
+            if mats.indices.contains(i) { d.set(mats[i].rawValue, forKey: ViewKeys.material) }
+        }
+        W(mat).halign(GTK_ALIGN_START)
+        f.add("Material", mat)
+        f.add(nil, Gtk.check("Atom labels", active: d.bool(forKey: AppSettings.showLabelsKey)) { on in d.set(on, forKey: AppSettings.showLabelsKey) })
+        f.add(nil, Gtk.check("Ambient occlusion", active: EditorModel.defaultRenderOptions().ambientOcclusion) { on in d.set(on, forKey: ViewKeys.ambientOcclusion) })
+        f.add(nil, Gtk.check("Depth cueing", active: EditorModel.defaultRenderOptions().depthCueing) { on in d.set(on, forKey: ViewKeys.depthCue) })
+        f.add(nil, Gtk.label("Changing the style, material or effects in a window also updates these defaults.", wrap: true, css: "vv-caption"))
+        return page(f.widget)
+    }
+
+    // MARK: xtb
+
+    private static func xtb() -> Ptr {
+        let f = FormGrid()
+        f.section("Output")
+        f.add("Save runs in", XTBOutputUI.folderRow(documentURL: nil, window: { window }))
+        f.add(nil, XTBOutputUI.deleteLogsCheck())
+        f.add(nil, Gtk.label("xtb.out and the optimized geometry are kept; failed runs keep everything. The same options are in the Run xtb sheet.",
+                             wrap: true, css: "vv-caption"))
+        f.section("Program")
+        f.add(nil, programRow(.xtb))
         return page(f.widget)
     }
 
@@ -116,7 +227,7 @@ enum PreferencesWindow {
 
     private static func calculation() -> Ptr {
         let f = FormGrid()
-        f.section("Defaults for new Gaussian calculations")
+        f.section("Defaults for new calculations")
         let method = Gtk.entry(d.string(forKey: AppSettings.defaultMethodKey) ?? "B3LYP")
         Gtk.onChanged(method) { d.set($0, forKey: AppSettings.defaultMethodKey) }
         f.add("Method", method)

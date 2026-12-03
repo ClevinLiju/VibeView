@@ -240,8 +240,13 @@ final class JobQueue {
         return defaultJobRoot
     }
 
+    /// The default job folder for a document (xtb ▸ Output uses it when no folder is chosen).
+    static func defaultJobBase(_ documentURL: URL?) -> URL { jobBase(documentURL) }
+
     static func newJobDirectory(name: String, program: QCProgram, documentURL: URL? = nil) -> URL {
-        jobBase(documentURL).appendingPathComponent("\(safeName(name))-\(program.rawValue)-\(stamp())", isDirectory: true)
+        // xtb ▸ Output chooses the folder for xtb jobs.
+        let base = program == .xtb ? XTBOutputOptions.folder(documentURL: documentURL) : jobBase(documentURL)
+        return base.appendingPathComponent("\(safeName(name))-\(program.rawValue)-\(stamp())", isDirectory: true)
     }
 
     // MARK: Submit
@@ -474,7 +479,10 @@ final class JobQueue {
             jobs[i].energies = snap.energies
             jobs[i].endDate = Date()
             switch outcome {
-            case .finished(let n): jobs[i].status = .finished(normal: n)
+            case .finished(let n):
+                jobs[i].status = .finished(normal: n)
+                // xtb ▸ Output ▸ "Delete .log files after a successful run" (failed runs keep their logs).
+                if n, jobs[i].program == .xtb, XTBOutputOptions.deleteLogs { XTBOutputOptions.removeLogs(in: jobs[i].directory) }
             case .failed(let m): jobs[i].status = .failed(m)
             case .cancelled: jobs[i].status = .cancelled
             }
