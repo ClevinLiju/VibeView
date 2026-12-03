@@ -141,7 +141,7 @@ extension DrawingPanel {
 extension CommandRegistry {
     /// `smiles` and `draw` (as on macOS, FeatureCommands.swift).
     mutating func registerDrawingCommands() {
-        register(CommandDefinition(name: "smiles", aliases: [], usage: "smiles ['SMILES' [replace|new]]",
+        register(CommandDefinition(name: "smiles", aliases: [], usage: "smiles ['SMILES' [replace|new|layer]]",
                                    summary: "Print the structure's SMILES, or build a 3D structure from one (quote SMILES with \\ or spaces).") { inv in
             try onDrawingEditor(inv) { e in
                 guard let smi = inv.arguments.first else {
@@ -150,10 +150,10 @@ extension CommandRegistry {
                     return CommandOutput(s, value: .text(s))
                 }
                 let target = inv.arguments.dropFirst().first?.lowercased() ?? "replace"
-                guard ["replace", "new"].contains(target) else { throw CommandError("where to put it: replace or new (got '\(target)')") }
+                guard ["replace", "new", "layer"].contains(target) else { throw CommandError("where to put it: replace, new or layer (got '\(target)')") }
                 let m: Molecule
                 do { m = try SMILES3D.build(smi) } catch { throw CommandError("not a valid SMILES: \(error)") }
-                DrawingPanel.place(m, target == "new" ? .newWindow : .replace, editor: e)
+                DrawingPanel.place(m, target == "new" ? .newWindow : target == "layer" ? .layer : .replace, editor: e)
                 return CommandOutput("built \(m.formula) (\(m.atoms.count) atoms, UFF geometry; run xtb for a real one)")
             }
         })

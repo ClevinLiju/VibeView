@@ -13,7 +13,7 @@ import MolCommand
 
 @MainActor
 final class DrawingPanel {
-    enum BuildTarget { case replace, newWindow }
+    enum BuildTarget { case replace, newWindow, layer }
 
     let root: Ptr
     let editor: EditorModel
@@ -171,6 +171,7 @@ final class DrawingPanel {
         let m = Menu()
         m.item("Replace Structure", "\(prefix)-replace")
         m.item("Open in New Window", "\(prefix)-new")
+        m.item("Add as Layer", "\(prefix)-layer")
         return m.menu
     }
 
@@ -201,6 +202,8 @@ final class DrawingPanel {
         a.add("build-new", enabled: { m.depiction != nil && !m.text.isEmpty }) { [weak self] in self?.build(.newWindow, smiles: m.text) }
         a.add("render-replace", enabled: { !m.sketch.isEmpty }) { [weak self] in self?.renderSketch(.replace) }
         a.add("render-new", enabled: { !m.sketch.isEmpty }) { [weak self] in self?.renderSketch(.newWindow) }
+        a.add("build-layer", enabled: { m.depiction != nil && !m.text.isEmpty }) { [weak self] in self?.build(.layer, smiles: m.text) }
+        a.add("render-layer", enabled: { !m.sketch.isEmpty }) { [weak self] in self?.renderSketch(.layer) }
         a.add("copy-image", enabled: hasDrawing) { [weak self] in self?.copyImage() }
         a.add("copy-svg", enabled: hasDrawing) { [weak self] in
             guard let self, let d = m.drawing else { return }
@@ -334,6 +337,11 @@ final class DrawingPanel {
         case .newWindow:
             let w = MainWindow.new(molecule: m, title: m.formula)
             MainLoop.after(0.2) { w.editor.fitView() }
+        case .layer:
+            // Overlay it on the structure (aligned when the atoms match), as macOS "Add as Layer".
+            let l = editor.addLayer(m, name: m.formula)
+            MainLoop.idle { [weak editor] in editor?.fitView() }
+            editor.statusMessage = "Added \(m.formula) as a layer" + (l.fit.map { " · " + "RMSD " + EditorModel.fitSummary($0) } ?? "")
         }
     }
 
