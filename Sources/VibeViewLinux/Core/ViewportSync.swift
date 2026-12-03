@@ -161,7 +161,7 @@ final class ViewportSync {
             if case .bond(let a, let b) = target { ed.selectedBond = ed.displayedMolecule.bond(between: a, and: b) }
             else if case .empty = target { ed.selectedBond = nil }
             // Proteins (cartoon): a click focuses the residue under the pointer; a click on empty space clears it.
-            let clickToFocus = UserDefaults.standard.object(forKey: Self.clickToFocusKey) as? Bool ?? true
+            let clickToFocus = UserDefaults.standard.object(forKey: ViewKeys.clickToFocus) as? Bool ?? true
             if clickToFocus, ed.renderOptions.style == .cartoon, ev.clickCount == 1, ev.modifiers.intersection([.shift, .command, .option]).isEmpty {
                 switch ev.target {
                 case .atom(let i): focus(atom: i)
@@ -176,7 +176,6 @@ final class ViewportSync {
         ViewportInteraction(editor: ed).handle(target, modifiers: ev.modifiers)
     }
 
-    static let clickToFocusKey = "vibeview.view.clickToFocus"
 
     /// Focus the residue containing atom `i` (see `MoleculeRenderer.focus(onAtom:)`). Returns the label.
     @discardableResult

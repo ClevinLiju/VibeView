@@ -12,12 +12,12 @@ enum PreferencesWindow {
     private static var window: Ptr?
     private static var stack: Ptr?
 
-    /// Pages in sidebar order (0.5.2 Settings: General, Viewer, Calculations, xtb, Programs, AI Agents).
+    /// Pages in sidebar order (0.5.2 Settings: General, Viewer, Proteins, Calculations, xtb, Programs, AI Agents).
     enum Page: String, CaseIterable {
-        case general, viewer, calculations, xtb, programs, agents
+        case general, viewer, proteins, calculations, xtb, programs, agents
         var title: String {
             switch self {
-            case .general: "General"; case .viewer: "Viewer"; case .calculations: "Calculations"
+            case .general: "General"; case .viewer: "Viewer"; case .proteins: "Proteins"; case .calculations: "Calculations"
             case .xtb: "xtb"; case .programs: "Programs"; case .agents: "AI Agents"
             }
         }
@@ -26,6 +26,7 @@ enum PreferencesWindow {
             switch self {
             case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance"]
             case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default", "auto"]
+            case .proteins: ["protein", "cartoon", "chain", "water", "focus", "residue", "ligand", "contacts"]
             case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
             case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
             case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
@@ -67,6 +68,7 @@ enum PreferencesWindow {
             let child: Ptr = switch p {
             case .general: general()
             case .viewer: viewer()
+            case .proteins: proteins()
             case .calculations: calculation()
             case .xtb: xtb()
             case .programs: programs()
@@ -172,6 +174,29 @@ enum PreferencesWindow {
 
     /// Defaults for new windows. These are the keys the editor reads (ViewKeys); before 0.5.2 the style and labels
     /// settings were written under keys nothing read, so they never applied (fixed here as on macOS).
+    /// Settings ▸ Proteins (macOS PreferencesView.swift ProteinPrefs): defaults for new windows.
+    private static func proteins() -> Ptr {
+        let f = FormGrid()
+        f.section("Cartoon")
+        let colorings: [(CartoonColoring, String)] = [(.auto, "Auto (by chain for 2+ chains)"), (.chain, "By chain"),
+                                                      (.secondaryStructure, "By secondary structure")]
+        let cur = EditorModel.defaultRenderOptions().cartoonColoring
+        let col = Gtk.dropdown(colorings.map(\.1), selected: colorings.firstIndex { $0.0 == cur } ?? 0) { i in
+            if colorings.indices.contains(i) { d.set(colorings[i].0.rawValue, forKey: ViewKeys.cartoonColoring) }
+        }
+        W(col).halign(GTK_ALIGN_START)
+        f.add("Colours", col)
+        f.add(nil, Gtk.check("Show water as small spheres", active: !d.bool(forKey: ViewKeys.cartoonHidesWater)) { on in
+            d.set(!on, forKey: ViewKeys.cartoonHidesWater)
+        })
+        f.section("Interaction")
+        f.add(nil, Gtk.check("Click a residue, ligand or water to focus it",
+                             active: d.object(forKey: ViewKeys.clickToFocus) as? Bool ?? true) { on in d.set(on, forKey: ViewKeys.clickToFocus) })
+        f.add(nil, Gtk.label("Zooms in, shows the surrounding residues as atoms and draws polar contacts as dashed lines. Click empty space to leave.",
+                             wrap: true, css: "vv-caption"))
+        return page(f.widget)
+    }
+
     private static func viewer() -> Ptr {
         let f = FormGrid()
         f.section("New windows")
