@@ -525,7 +525,10 @@ final class DisplaySection {
         let arom = dropdown("Aromatic", [("Kekulé", AromaticBondStyle.kekule), ("Dashed", .dashed), ("Ring", .circle)],
                             get: { e.renderOptions.aromaticStyle }, set: { e.renderOptions.aromaticStyle = $0 })
         W(arom[1]).tooltip("How aromatic bonds are drawn")
-        _ = check("Axes", get: { e.renderOptions.showAxes }, set: { e.renderOptions.showAxes = $0 })
+        _ = check("Axes", get: { e.renderOptions.showAxes }, set: {
+            e.renderOptions.showAxes = $0
+            UserDefaults.standard.set($0, forKey: ViewKeys.showAxes)   // remembered for new windows (0.5.4)
+        })
         _ = check("Scale bar", get: { e.renderOptions.showScaleBar }, set: { e.renderOptions.showScaleBar = $0 })
         scaleUnitRow = dropdown("Scale unit", ScaleBarUnit.allCases.map { ($0.symbol, $0) },
                                 get: { e.renderOptions.scaleBarUnit }, set: { e.renderOptions.scaleBarUnit = $0 })

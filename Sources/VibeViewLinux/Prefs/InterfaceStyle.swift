@@ -12,7 +12,7 @@ enum InterfaceStyle: String, CaseIterable {
     static let key = "vibeview.interfaceStyle"
     static var current: InterfaceStyle { InterfaceStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .classic }
 
-    /// 3D background for Graphite windows that have no background of their own.
+    /// Former Graphite 3D background (0.5.2–0.5.3); no longer applied (0.5.4 uses the theme background).
     static let graphiteBackground = RGBA(0.067, 0.071, 0.078)
 
     /// GTK named-colour overrides (GTK 4 default theme / libadwaita names).

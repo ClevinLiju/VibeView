@@ -130,7 +130,7 @@ enum PreferencesWindow {
         }
         W(iface).halign(GTK_ALIGN_START)
         f.add("Interface", iface)
-        f.add(nil, Gtk.label("Graphite: a flat near-black workspace with a neutral accent and a near-black 3D background for new windows.",
+        f.add(nil, Gtk.label("Graphite: a flat dark workspace with a neutral accent and card panels.",
                              wrap: true, css: "vv-caption"))
 
         // Empty = follow the light/dark theme (as on macOS and Windows).
@@ -192,6 +192,7 @@ enum PreferencesWindow {
         f.add("Material", mat)
         f.add(nil, Gtk.check("Atom labels", active: d.bool(forKey: AppSettings.showLabelsKey)) { on in d.set(on, forKey: AppSettings.showLabelsKey) })
         f.add(nil, Gtk.check("Ambient occlusion", active: EditorModel.defaultRenderOptions().ambientOcclusion) { on in d.set(on, forKey: ViewKeys.ambientOcclusion) })
+        f.add(nil, Gtk.check("Axes in the corner", active: EditorModel.defaultRenderOptions().showAxes) { on in d.set(on, forKey: ViewKeys.showAxes) })
         f.add(nil, Gtk.check("Depth cueing", active: EditorModel.defaultRenderOptions().depthCueing) { on in d.set(on, forKey: ViewKeys.depthCue) })
         f.add(nil, Gtk.label("Changing the style, material or effects in a window also updates these defaults.", wrap: true, css: "vv-caption"))
         return page(f.widget)

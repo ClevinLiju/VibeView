@@ -150,7 +150,7 @@ final class MainWindow: EditorWindowActions {
         }
         overlays = ViewportOverlays(editor: editor, window: self)
         layersPanel = LayersPanel(editor: editor, window: self)
-        viewportExtras = ViewportExtras(editor: editor)   // 0.5.2: focus pill, XYZ gizmo
+        viewportExtras = ViewportExtras(editor: editor)   // 0.5.2: focus pill
         let viewportStack = Gtk.overlay(viewport.area, overlays.widgets + [layersPanel.root] + viewportExtras.widgets)
 
         results = ResultsPanel(editor: editor, window: self)

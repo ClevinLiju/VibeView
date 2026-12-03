@@ -208,6 +208,7 @@ public final class EditorModel {
         if let s = d.string(forKey: ViewKeys.style), let st = RenderStyle(rawValue: s), st != .cartoon { o.style = st }
         if let m = d.string(forKey: ViewKeys.material), let mt = MaterialPreset(rawValue: m) { o.material = mt }
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? true
+        o.showAxes = d.object(forKey: ViewKeys.showAxes) as? Bool ?? true
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
         if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }   // Preferences ▸ Viewer ▸ Atom labels
         o.theme = AppTheme.prefersDark ? .dark : .light
@@ -218,7 +219,6 @@ public final class EditorModel {
                 o.backgroundColor = RGBA(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
             }
         }
-        if o.backgroundColor == nil && InterfaceStyle.current == .graphite { o.backgroundColor = InterfaceStyle.graphiteBackground }
         return o
     }
 
@@ -315,7 +315,9 @@ public final class EditorModel {
 enum ViewKeys {
     static let style = "vibeview.view.style"
     static let material = "vibeview.view.material"
-    static let ambientOcclusion = "vibeview.view.ambientOcclusion"
+    // New key (0.5.4): ambient occlusion now defaults to on, including for people who had it off before.
+    static let ambientOcclusion = "vibeview.view.ao"
+    static let showAxes = "vibeview.view.showAxes"
     static let depthCue = "vibeview.view.depthCue"
 }
 
