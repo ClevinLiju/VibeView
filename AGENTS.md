@@ -113,8 +113,8 @@ Methods:
 
 The code is in `Sources/VibeViewApp/Agents/AgentServer.swift` (app side) and `Sources/VibeViewMCP/main.swift`
 (MCP side). Linux: `Sources/AgentKit` (socket path, listener, request parsing; shared by the GTK app and
-`vibeview-mcp`) and `Sources/VibeViewLinux/Agents/`. Layer requests (`load_smiles` with `target: layer`,
-`open` with `as_layer`) answer `unavailable` on Linux until the layers panel is ported.
+`vibeview-mcp`) and `Sources/VibeViewLinux/Agents/` (`AgentFeatureWiring.swift` connects layers and the
+Cairo 2D drawing).
 
 ---
 
