@@ -13,14 +13,13 @@ import MolAnalysis
 final class AppCommandContext: @preconcurrency CommandContext {
     private weak var editor: EditorModel?
     var currentDirectory: URL
+    /// The window's editor (app commands such as `smiles` and `draw` act on it).
+    var editorRef: EditorModel? { editor }
 
     init(editor: EditorModel) {
         self.editor = editor
         currentDirectory = editor.fileURL?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
     }
-
-    /// The window's editor (nil once the window is closed).
-    var editorRef: EditorModel? { editor }
 
     private var ed: EditorModel {
         get throws {

@@ -167,6 +167,7 @@ enum UITestHooks {
         case "hide": if let p = QCProgram(rawValue: arg) { q.hiddenPrograms.insert(p); q.refreshAvailability() }
         case "wfn-why": OrbitalDiagnostics.presentIfNeeded(ed, window: w.window)
         case "layercmd": LayerTestHook.run(ed, arg)   // layercmd:layer+add+/path.xyz (Layers/LayerCommands.swift)
+        case "draw2d": DrawingPanel.uiTest(w, arg)   // Drawing/DrawingCommands.swift
         case "wait": break
         case "quit": exit(0)
         default: FileHandle.standardError.write(Data("UITEST: unknown step \(name)\n".utf8))
