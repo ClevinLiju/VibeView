@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import MolCore
+import MolIO
 import MolBuild
 import MolCommand
 import MolRender
@@ -113,6 +114,31 @@ extension CommandRegistry {
                 let lines = ["\(r.schoenflies) (order \(r.order))"] + list.enumerated().map { "\($0.offset + 1)  \($0.element.element.title(principal: r.principalAxis))" }
                 return CommandOutput(lines.joined(separator: "\n"), value: .text(r.schoenflies))
             }
+        })
+
+        register(CommandDefinition(name: "convert", aliases: [], usage: "convert <file> <format|out.ext>",
+                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, gjf, inp, qcin) next to it, or to the file named.") { inv in
+            let args = inv.arguments
+            guard args.count == 2 else { throw CommandError("usage: convert <file> <format|out.ext>  e.g. convert opt.log xyz") }
+            let src = inv.url(args[0])
+            guard FileManager.default.fileExists(atPath: src.path) else { throw CommandError("no such file: \(src.path)") }
+            let target = args[1]
+            let format: MoleculeFileFormat, dest: URL?
+            if let f = FileConversion.format(named: target) {
+                format = f; dest = nil
+            } else {
+                let u = inv.url(target)
+                guard let f = FileConversion.format(named: u.pathExtension) else {
+                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, gjf, inp or qcin")
+                }
+                format = f; dest = u
+            }
+            do {
+                let out = try FileConversion.convert(src, to: format, destination: dest)
+                Task { @MainActor in FolderStore.shared.refresh() }
+                return CommandOutput("wrote \(out.url.lastPathComponent): \(out.frameCount) frame\(out.frameCount == 1 ? "" : "s"), \(out.atomCount) atoms",
+                                     value: .text(out.url.path))
+            } catch { throw CommandError("could not convert \(src.lastPathComponent): \((error as? LocalizedError)?.errorDescription ?? "\(error)")") }
         })
 
         register(CommandDefinition(name: "rmsd", aliases: [], usage: "rmsd [heavy|all] [file]",

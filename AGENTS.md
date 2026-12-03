@@ -66,6 +66,7 @@ layer snapshot          copy the current structure into a layer
 layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
 layer list | show N | hide N | opacity N|all|0 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
+convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/gjf/inp/qcin (next to it, never overwrites)
 select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
 labels atoms|charges|off  measure 1 2 [3] [4]   addh    xtb (optimise)
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
@@ -82,7 +83,7 @@ swapped methyls), and hydrogens are then paired by position.
   inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
 - The socket exists only while the setting is on.
 - **Agents can** (same pane) sets what agents may do. **View & build** (the default) refuses commands that write
-  files or start work: `save`, `export`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a note in
+  files or start work: `save`, `export`, `convert`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a note in
   the window's command line. **Full control** allows everything. `vibeview_status` reports the mode as
   `agent_permission`.
 

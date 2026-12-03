@@ -20,7 +20,7 @@ enum AgentSettings {
     static var fullControl: Bool { UserDefaults.standard.string(forKey: permissionKey) == "full" }
 
     /// Commands that write files, run external programs or close windows: blocked unless full control is allowed.
-    static let fullControlCommands: Set<String> = ["save", "export", "xtb", "close"]
+    static let fullControlCommands: Set<String> = ["save", "export", "xtb", "close", "convert"]
 
     /// Why a command line isn't allowed in safe mode (nil = allowed).
     static func safeModeRefusal(_ line: String, registry: CommandRegistry) -> String? {

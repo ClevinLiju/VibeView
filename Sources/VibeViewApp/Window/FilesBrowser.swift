@@ -135,12 +135,16 @@ private struct FileRow: View {
     @ObservedObject var editor: EditorModel
     let url: URL
     let depth: Int
+    /// Detected once per row (an .out/.log is told apart by its first few KB).
+    @State private var format: MoleculeFileFormat?
+    @State private var detected = false
 
     var body: some View {
         let current = editor.fileURL?.standardizedFileURL == url.standardizedFileURL
+        let kind = FileKind(url: url, format: format)
         Button { DocumentOpener.open(url) } label: {
             HStack(spacing: 5) {
-                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 16)
+                Image(systemName: kind.symbol).foregroundStyle(kind.colour).frame(width: 16)
                 Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
             }
@@ -149,25 +153,80 @@ private struct FileRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Open \(url.lastPathComponent)")
+        .help("\(kind.name): \(url.lastPathComponent)")
+        .onAppear {
+            guard !detected else { return }
+            detected = true
+            format = MoleculeFileFormat.detect(url: url)
+        }
         .contextMenu {
             Button("Open") { DocumentOpener.open(url) }
             Button("Open as Layer") {
                 do { _ = try editor.addLayers(from: [url]) } catch { editor.statusMessage = error.localizedDescription }
             }
             .disabled(editor.molecule.atoms.isEmpty)
+            Menu("Convert To") {
+                ForEach(FileConversion.targets(from: format), id: \.self) { f in
+                    Button("\(f.displayName) (.\(f.fileExtensions.first ?? ""))") { convert(to: f) }
+                }
+            }
+            .disabled(format == .xtbOutput)
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
     }
 
-    private var icon: String {
-        switch url.pathExtension.lowercased() {
-        case "out", "log", "orcaout", "qcout", "xtbout": "doc.text.magnifyingglass"
-        case "gjf", "com", "gau", "inp", "in", "qcin": "doc.badge.gearshape"
-        case "pdb", "ent", "cif", "mmcif": "scribble.variable"
-        case "cube", "cub", "fchk", "fch", "molden", "mold", "input": "circle.hexagongrid"
-        default: "atom"
+    private func convert(to f: MoleculeFileFormat) {
+        do {
+            let out = try FileConversion.convert(url, to: f)
+            FolderStore.shared.refresh()
+            var msg = "Converted \(url.lastPathComponent) to \(out.url.lastPathComponent)"
+            msg += ": \(out.frameCount) frame\(out.frameCount == 1 ? "" : "s"), \(out.atomCount) atoms"
+            if [.gaussianInput, .orcaInput, .qchemInput].contains(f) { msg += " (default B3LYP input; edit the method before running)" }
+            editor.statusMessage = msg
+        } catch {
+            let a = NSAlert()
+            a.messageText = "Couldn’t convert \(url.lastPathComponent)"
+            a.informativeText = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            a.runModal()
+        }
+    }
+}
+
+/// How the Files sidebar draws a file: a symbol for what it holds (structure, ensemble, protein, input, output,
+/// orbitals, grid, vibrations) tinted by the program or family it belongs to.
+struct FileKind {
+    let symbol: String
+    let colour: Color
+    let name: String
+
+    static let gaussian = Color(red: 0.30, green: 0.45, blue: 0.95)
+    static let orca = Color.orange
+    static let qchem = Color.teal
+    static let xtb = Color.pink
+
+    init(url: URL, format: MoleculeFileFormat?) {
+        let ext = url.pathExtension.lowercased()
+        switch format ?? MoleculeFileFormat.format(forExtension: ext) {
+        case .xyz?: (symbol, colour, name) = ("atom", .cyan, "XYZ structure")
+        case .mol?: (symbol, colour, name) = ("hexagon", .green, "MDL Molfile")
+        case .sdf?: (symbol, colour, name) = ("square.stack.3d.up", .green, "SD file (records)")
+        case .cml?: (symbol, colour, name) = ("chevron.left.forwardslash.chevron.right", .mint, "Chemical Markup Language")
+        case .pdb?:
+            let cif = ext == "cif" || ext == "mmcif"
+            (symbol, colour, name) = ("scribble.variable", .purple, cif ? "PDBx/mmCIF" : "Protein Data Bank")
+        case .gaussianInput?: (symbol, colour, name) = ("doc.badge.gearshape", Self.gaussian, "Gaussian input")
+        case .orcaInput?: (symbol, colour, name) = ("doc.badge.gearshape", Self.orca, "ORCA input")
+        case .qchemInput?: (symbol, colour, name) = ("doc.badge.gearshape", Self.qchem, "Q-Chem input")
+        case .gaussianOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.gaussian, "Gaussian output")
+        case .orcaOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.orca, "ORCA output")
+        case .qchemOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.qchem, "Q-Chem output")
+        case .xtbOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.xtb, "xtb output")
+        case .formattedCheckpoint?: (symbol, colour, name) = ("circle.hexagongrid.fill", Self.gaussian, "Formatted checkpoint")
+        case .molden?: (symbol, colour, name) = ("circle.hexagongrid", .yellow, "Molden orbitals")
+        case .cube?: (symbol, colour, name) = ("cube.transparent", .indigo, "Cube grid")
+        case .orcaHessian?: (symbol, colour, name) = ("waveform.path", Self.orca, "ORCA Hessian")
+        case nil: (symbol, colour, name) = ("doc", .secondary, "File")
         }
     }
 }

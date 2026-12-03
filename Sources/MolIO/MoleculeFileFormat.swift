@@ -120,6 +120,12 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         if lower.contains("$molecule") && lower.contains("$rem") { return .qchemInput }
         if first.hasPrefix("!") { return .orcaInput }
         if first.hasPrefix("%"), lower.contains("* xyz") || lower.contains("*xyz") || lower.contains("* int") || lower.contains("* gzmt") { return .orcaInput }
+        // An ORCA input may open with "# comment" lines; its "!" keyword line and "* xyz" block give it away.
+        if first.hasPrefix("#") {
+            let trimmed = lines.map { $0.drop { $0 == " " || $0 == "\t" }.lowercased() }
+            let geom = trimmed.contains { $0.hasPrefix("* xyz") || $0.hasPrefix("*xyz") || $0.hasPrefix("* int") || $0.hasPrefix("* gzmt") }
+            if geom && trimmed.contains(where: { $0.hasPrefix("!") }) { return .orcaInput }
+        }
         if first.hasPrefix("%") || first.hasPrefix("#") || first.hasPrefix("--Link1--") { return .gaussianInput }
         if lines.count >= 4 {
             if lines[3].contains("V2000") || lines[3].contains("V3000") {

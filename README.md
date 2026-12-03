@@ -86,7 +86,7 @@ Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS b
 Two pills float over the 3D view. The **edit pill** (top left) holds the tools, the element chip, **Compute** and the command palette (⌘K). The **display pill** (top right) holds the style, hydrogens, labels, every display setting (⋯), and the 2D, Layers and Inspector panels.
 
 - Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise.
-- **Files** (right sidebar ▸ Files): add folders with **+** and browse the structures and calculation outputs in them, subfolders included. Click a file to open it; right-click for Open as Layer, Show in Finder or Remove Folder. The folders are remembered between launches.
+- **Files** (right sidebar ▸ Files): add folders with **+** and browse the structures and calculation outputs in them, subfolders included. Each file shows an icon for what it holds (structure, ensemble, protein, input, output, orbitals, grid, Hessian), tinted by program: blue Gaussian, orange ORCA, teal Q-Chem, pink xtb. Click a file to open it; right-click for Open as Layer, **Convert To** (XYZ, PDB, MOL, SDF, CML, Gaussian, ORCA or Q-Chem input, written next to the file without overwriting), Show in Finder or Remove Folder. The console's `convert opt.log xyz` does the same. The folders are remembered between launches.
 - Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
 - The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
@@ -126,7 +126,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, PDBx/mmCIF, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, PDBx/mmCIF, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 

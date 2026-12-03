@@ -22,6 +22,36 @@ extension Checks {
             let orca = FolderListing.entries(in: testDataURL("io/orca")).filter { !$0.isFolder }
             try expect(!orca.isEmpty && orca.allSatisfy { MoleculeFileFormat.detect(url: $0.url) != nil }, "orca files detect")
         },
+        Check("io.convert.formatsAndFrames") {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("vv-convert-\(UUID().uuidString)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: dir) }
+            // An XYZ trajectory keeps every frame in SDF and gets bonds; MOL holds one structure.
+            let traj = dir.appendingPathComponent("traj.xyz")
+            try fm.copyItem(at: testDataURL("io/xyz_traj.xyz"), to: traj)
+            let nIn = try MolecularFileLoader.load(url: traj).molecules.count
+            let sdf = try FileConversion.convert(traj, to: .sdf)
+            try expect(sdf.url.lastPathComponent == "traj.sdf" && sdf.frameCount == nIn, "\(sdf)")
+            let back = try MolecularFileLoader.load(url: sdf.url)
+            try expect(back.format == .sdf && back.molecules.count == nIn && !(back.molecules.first?.bonds.isEmpty ?? true), "sdf frames/bonds")
+            let mol = try FileConversion.convert(traj, to: .mol)
+            try expect(mol.frameCount == 1, "mol one frame")
+            // Never overwrites: a second conversion gets " 2".
+            let again = try FileConversion.convert(traj, to: .sdf)
+            try expect(again.url.lastPathComponent == "traj 2.sdf", again.url.lastPathComponent)
+            // A Gaussian output gives its final geometry, with the job's charge/multiplicity, as an ORCA input.
+            let log = dir.appendingPathComponent("water.log")
+            try fm.copyItem(at: testDataURL("io/gaussian/water_optfreq_td.log"), to: log)
+            let inp = try FileConversion.convert(log, to: .orcaInput)
+            try expect(inp.url.pathExtension == "inp" && inp.frameCount == 1 && inp.atomCount == 3, "\(inp)")
+            let orca = try MolecularFileLoader.load(url: inp.url)
+            try expect(orca.format == .orcaInput && orca.molecules.last?.atoms.count == 3, "orca input reads back")
+            // Names the command accepts; outputs are not writable targets.
+            try expect(FileConversion.format(named: ".gjf") == .gaussianInput && FileConversion.format(named: "orca") == .orcaInput)
+            try expect(FileConversion.format(named: "log") == nil && FileConversion.format(named: "png") == nil)
+            try expect(!FileConversion.targets(from: .xyz).contains(.xyz) && FileConversion.targets(from: .gaussianOutput).contains(.xyz))
+        },
         Check("io.common.elements") {
             try expect(IOElements.atomicNumber(label: "C1") == 6)
             try expect(IOElements.atomicNumber(label: "Cl-CL-0.1") == 17)
