@@ -44,6 +44,8 @@ public protocol CommandContext: AnyObject {
     func exportStructure(to url: URL, allFrames: Bool, selectedOnly: Bool) throws -> String
     func undo() -> Bool
     func redo() -> Bool
+    /// `symmetry show|hide` (SymmetryCommand.swift; default: ignored).
+    func showSymmetry(_ request: SymmetryDisplayRequest, tolerance: Double)
 }
 
 public extension CommandContext {

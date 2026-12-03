@@ -72,6 +72,9 @@ renderer/
   src/shell.js       toolbar, document tabs, status bar, splitters, drag and drop
   src/sidebar.js     element tiles, periodic table, fragment library thumbnails, recent files
   src/inspector.js   style, labels, colours, theme, molecule info, measurements
+  src/symmetry-layer.js  symmetry elements: inspector checklist + axes/planes/inversion centre in 3D
+  src/layers.js      Layers panel: overlay structures, Align (heavy/all atoms), RMSD, console layer/rmsd
+  src/layer-overlay.js  three.js drawing of the layers (opacity, tint, visibility)
   src/results.js     Summary, Orbitals, Vibrations + IR/Raman, UV-Vis, Trajectory tabs
   src/chart.js       canvas spectra, profiles and orbital level diagrams (no chart library)
   src/export.js      File > Export: structure formats (doc.exportAs), PNG/JPEG, GIF/WebM/MP4 animations, CSV tables

@@ -114,6 +114,8 @@ final class Engine: @unchecked Sendable {
     let programs = ProgramPaths()
     /// PubChem, RCSB PDB, ChEMBL, DrugBank (via PubChem) and NCI CACTUS lookups (Methods+Lookup.swift).
     let sources = StructureLookup()
+    /// Overlay layers per document (Methods+Layers.swift).
+    let layers = LayerStore()
     let out: OutputWriter
 
     init(out: OutputWriter = .shared) { self.out = out }
@@ -201,6 +203,15 @@ final class Engine: @unchecked Sendable {
         case "edit.apply": return try await editApply(p)
         case "geometry.modifyPreview": return try await geometryModifyPreview(p)   // Methods+Modify.swift
         case "geometry.chain": return try await geometryChain(p)
+        // overlay layers + alignment / RMSD (Methods+Layers.swift)
+        case "layer.load": return try await layerLoad(p)
+        case "layer.add": return try await layerAdd(p)
+        case "layer.addFrames": return try await layerAddFrames(p)
+        case "layer.list": return try await layerList(p)
+        case "layer.remove": return try await layerRemove(p)
+        case "layer.align": return try await layerAlign(p)
+        case "layer.reset": return try await layerReset(p)
+        case "layer.rmsd": return try await layerRMSD(p)
         case "build.fragments": return buildFragments()
         case "build.groups": return buildGroups(p)            // Methods+Groups.swift
         case "zmatrix.get": return try await zmatrixGet(p)              // Methods+ZMatrix.swift
@@ -211,6 +222,7 @@ final class Engine: @unchecked Sendable {
         // analysis
         case "analysis.measure": return try await analysisMeasure(p)
         case "analysis.symmetry": return try await analysisSymmetry(p)
+        case "analysis.symmetryElements": return try await analysisSymmetryElements(p)   // Methods+Symmetry.swift
         case "analysis.orbitals": return try await analysisOrbitals(p)
         case "analysis.orbitalSurface": return try await analysisOrbitalSurface(p)
         case "analysis.densitySurface": return try await analysisDensitySurface(p)
@@ -238,6 +250,8 @@ final class Engine: @unchecked Sendable {
         case "lookup.download": return try await lookupDownload(p)
         case "lookup.sources": return lookupSources()
         case "lookup.identify": return try await lookupIdentify(p)   // Methods+Naming.swift
+        case "drawing.depict": return try await drawingDepict(p)     // Methods+Drawing.swift (2D structure)
+        case "drawing.export": return try await drawingExport(p)
         // console
         case "command.execute": return try await commandExecute(p)
         case "command.complete": return try await commandComplete(p)

@@ -13,9 +13,12 @@ import { installCartoon } from './cartoon.js';
 import { smokeCalcDialog } from './calc-setup.js';
 import { smokeLookup } from './dialogs.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
+import { smokeGauge } from './gauge-slider.js';
 import { buildModify, smokeModify } from './modify.js';
 import { smokeZMatrix } from './zmatrix.js';
 import { smokeColors } from './atom-colors.js';
+import { smokeDrawing } from './drawing2d.js';
+import { buildLayers, smokeLayer } from './layers.js';
 
 // Numbers always use a decimal point: a ',' typed or pasted into a number field becomes '.'.
 const isNumberInput = (t) => t instanceof HTMLInputElement && (t.type === 'number' || t.dataset.decimal === '1');
@@ -40,6 +43,7 @@ async function start() {
   buildConsole(app);
   buildMeasurePanel(app);
   buildModify(app); // right-click Modify Bond/Angle/Dihedral
+  buildLayers(app); // overlay layers + alignment / RMSD (layers.js)
   buildStatusBar(app);
   installSplitters(app);
   installDragDrop(app);
@@ -69,7 +73,7 @@ async function start() {
   api.ready();
 }
 
-async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup }) {
+async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing }) {
   const log = (s) => api.smokeLog(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; let message = '';
@@ -94,10 +98,13 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (dialog) { const r = await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
     if (zmatrix) { const r = await smokeZMatrix(app, zmatrix, log); ok = ok && r.ok; message += `zmatrix ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); }
     if (build) { const r = await smokeBuild(app, build, log); ok = ok && r.ok; message += `build ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); }
+    if (measure?.startsWith('gauge')) { const r = await smokeGauge(app, measure, log, smokeMeasure); ok = ok && r.ok; message += `gauge ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // gauge-slider.js
     if (measure?.startsWith('colour')) { const r = await smokeColors(app, measure, log); ok = ok && r.ok; message += `colour ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // atom-colors.js
     if (measure?.startsWith('modify')) { const r = await smokeModify(app, measure, log); ok = ok && r.ok; message += `modify ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
     else if (measure) { const r = smokeMeasure(app, measure, log); ok = ok && r.ok; message += `measure ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
+    if (layer) { const r = await smokeLayer(app, layer, log); ok = ok && r.ok; message += `layers ${r.count ?? 0} ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); }
     if (lookup) { const r = await smokeLookup(app, lookup, log); ok = ok && r.ok; message += `lookup ${r.ok ? 'ok' : 'FAILED'}; `; await wait(1500); }
+    if (drawing) { const r = await smokeDrawing(app, drawing, log); ok = ok && r.ok; message += `drawing2d ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // drawing2d.js
     if (exportSpec) { const r = await runSmokeExports(app, exportSpec, log); ok = ok && r.ok; message += `exports ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; }
     app.viewport.dirty = true;
     await wait(300);

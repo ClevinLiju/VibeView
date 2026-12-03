@@ -8,10 +8,12 @@ import { toast } from './dom.js';
 import { openZMatrixDialog, showZMatrixTab } from './zmatrix.js';
 import { openExport } from './export.js';
 import { identifyActive } from './naming.js';
+import { toggleDrawingSection } from './drawing2d.js';
 
 export const CATALOG = [
   { id: 'file.new', title: 'New document', category: 'File', key: 'Ctrl+N' },
   { id: 'file.open', title: 'Open…', category: 'File', key: 'Ctrl+O' },
+  { id: 'file.addLayer', title: 'Add layer… (overlay structures, align, RMSD)', category: 'File', key: 'Ctrl+Alt+O', keywords: 'layers overlay conformer superpose align rmsd compare ensemble pose kabsch' },
   { id: 'file.save', title: 'Save', category: 'File', key: 'Ctrl+S' },
   { id: 'file.saveAs', title: 'Save as…', category: 'File', key: 'Ctrl+Shift+S' },
   { id: 'file.saveSession', title: 'Save session…', category: 'File' },
@@ -56,6 +58,7 @@ export const CATALOG = [
   { id: 'view.labels.charge', title: 'Labels: partial charge', category: 'View' },
   { id: 'view.hydrogens', title: 'Show or hide hydrogens', category: 'View' },
   { id: 'view.dihedralPlanes', title: 'Show or hide dihedral planes', category: 'View', keywords: 'gauge measure torsion monitor plane' },
+  { id: 'view.hydrogenBonds', title: 'Show or hide hydrogen bonds', category: 'View', keywords: 'hbond interaction contact dashed' },
   { id: 'view.theme.light', title: 'Background: light', category: 'View' },
   { id: 'view.theme.dark', title: 'Background: dark', category: 'View' },
   { id: 'view.theme.white', title: 'Background: white', category: 'View' },
@@ -64,6 +67,11 @@ export const CATALOG = [
   { id: 'panel.inspector', title: 'Show or hide the inspector', category: 'Window', key: 'Ctrl+Alt+I' },
   { id: 'panel.results', title: 'Show or hide results', category: 'Window', key: 'Ctrl+Alt+R' },
   { id: 'panel.console', title: 'Show or hide the console', category: 'Window', key: 'Ctrl+Shift+C' },
+  { id: 'view.drawing2d', title: 'Show or hide the 2D structure', category: 'View', key: 'Ctrl+Alt+D', keywords: 'skeletal drawing chemdraw smiles svg cdxml molfile 2d' },
+  { id: 'panel.layers', title: 'Show or hide the layers panel', category: 'Window', keywords: 'overlay conformer rmsd align' },
+  { id: 'layers.alignAll', title: 'Align all layers on the structure (RMSD)', category: 'Analysis', keywords: 'layers superpose kabsch rmsd overlay' },
+  { id: 'layers.snapshot', title: 'Add a snapshot of the structure as a layer', category: 'Analysis', keywords: 'layers overlay compare copy' },
+  { id: 'layers.frames', title: 'Add first and last frames as layers', category: 'Analysis', keywords: 'layers optimisation optimization trajectory overlay rmsd' },
   { id: 'results.orbitals', title: 'Orbitals', category: 'Results' },
   { id: 'results.vibrations', title: 'Vibrations and IR/Raman', category: 'Results' },
   { id: 'results.uvvis', title: 'UV-Vis spectrum', category: 'Results' },
@@ -107,7 +115,7 @@ export function installCommands(app) {
     'edit.selectInvert': () => app.selectInvert(),
     'build.addHydrogens': () => app.edit({ type: 'addHydrogens' }, { message: 'Hydrogens added' }),
     'build.cleanUp': async () => { app.setBusy('Cleaning up the geometry…'); try { await app.edit({ type: 'cleanUp', steps: 200 }, { keepSelection: true, message: 'Geometry cleaned up' }); } finally { app.setBusy(null); } },
-    'build.symmetrize': () => app.edit({ type: 'symmetrize', tolerance: 0.1 }, { keepSelection: true, message: 'Symmetrized' }).then(() => detectSymmetry(app)),
+    'build.symmetrize': () => app.edit({ type: 'symmetrize', tolerance: app.symmetryTolerance ?? 0.1 }, { keepSelection: true, message: 'Symmetrized' }).then(() => detectSymmetry(app)),
     'build.charge': () => openChargeDialog(app),
     'build.periodic': () => openPeriodicTable(app),
     'build.zmatrix': () => openZMatrixDialog(app),
@@ -117,11 +125,18 @@ export function installCommands(app) {
     'view.fit': () => vp().fit(),
     'view.ortho': () => vp().setOptions({ projection: vp().options.projection === 'orthographic' ? 'perspective' : 'orthographic' }),
     'view.hydrogens': () => vp().setOptions({ showHydrogens: !vp().options.showHydrogens }),
+    'view.hydrogenBonds': () => vp().setOptions({ showHydrogenBonds: !vp().options.showHydrogenBonds }),
     'view.dihedralPlanes': () => { for (const m of app.active?.measurements || []) delete m.planes; vp().setOptions({ dihedralPlanes: !vp().options.dihedralPlanes }); },
     'panel.library': () => togglePanel('library'),
     'panel.inspector': () => togglePanel('inspector'),
     'panel.results': () => togglePanel('results'),
     'panel.console': () => togglePanel('console'),
+    'view.drawing2d': () => toggleDrawingSection(app),
+    'file.addLayer': () => app.layers?.chooseFiles(),   // layers.js
+    'panel.layers': () => app.layers?.togglePanel(),
+    'layers.alignAll': () => { app.layers?.showPanel(); return app.layers?.align(); },
+    'layers.snapshot': () => app.layers?.addSnapshot(),
+    'layers.frames': () => app.layers?.addFrames('firstLast'),
     'panel.palette': () => openPalette(app, CATALOG),
     'calc.xtbQuick': () => runXTB(app, defaultXTBSettings(app)),
     'calc.xtb': () => openXTBSettings(app),

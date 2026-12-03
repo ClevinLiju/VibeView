@@ -10,6 +10,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { element, cssColor } from './elements.js';
 import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
+import { InteractionLayer } from './interactions.js';
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -71,11 +72,13 @@ export const DEFAULT_OPTIONS = {
   colorScheme: 'element', // element | charge | uniform
   uniformColor: '#9aa0a8',
   labelMode: 'none', // none | element | index | elementIndex | charge | custom
-  theme: 'auto', background: null,
+  // Scene background: macOS light gray (#EDEFF4) by default, whatever the interface theme ('auto' follows it).
+  theme: 'light', background: null,
   material: 'glossy', // matte | glossy | satin | metallic | flat
   ambientOcclusion: true, projection: 'perspective', showAxes: true,
   showScaleBar: false, scaleBarUnit: 'Å', // live-view overlay (bottom right), like the axes; unit: Å | nm | pm | bohr
   dihedralPlanes: false, // measure-overlay.js: show the two planes of dihedral monitors (per-monitor override m.planes)
+  showHydrogenBonds: true, // interactions.js: dashed D–H···A contacts (macOS RenderOptions.showHydrogenBonds)
 };
 
 // macOS MaterialLibrary.pbrParameters: roughness, metalness, clear coat, clear-coat roughness.
@@ -313,6 +316,7 @@ export class Viewport {
     this.surfaces = new THREE.Group();
     this.hidden = new Set(); // atoms hidden by console commands
     this.cartoon = new CartoonLayer(this); // protein cartoon (style 'cartoon')
+    this.interactions = new InteractionLayer(this); // dashed hydrogen bonds and weak bonds (interactions.js)
     this.colorOverrides = new Map(); // atom index -> css colour (console "color")
     this.arrows = null;
     this.vibration = null;
@@ -369,6 +373,11 @@ export class Viewport {
     this.overlayGroup = new THREE.Group();
     this.measureOverlay = new MeasureOverlay(this); // geometry monitors (measure-overlay.js)
     this.scene.add(this.overlayGroup);
+    // Overlay layers (layer-overlay.js): translucent molecules drawn over the structure; kept out of AO like overlays.
+    // `layerBounds` (a THREE.Box3 or null) is set by the layer overlay so fit() frames the layers too.
+    this.layerGroup = new THREE.Group();
+    this.layerBounds = null;
+    this.scene.add(this.layerGroup);
 
     // Overlay geometry (selection halos, hover, arrows); atoms and bonds use the LOD geometry below.
     this.sphereGeo = new THREE.SphereGeometry(1, 40, 28);
@@ -422,7 +431,7 @@ export class Viewport {
     this.motionAt = -1e9; // performance.now() of the last camera move / animated position update
     this.perf = { full: 0, fast: 0, lastMs: 0, quality: 'auto' }; // devtools: __vibeview.viewport.perf
     // Keep translucent overlays and surfaces out of the AO G-buffer.
-    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => { this.overlayGroup.visible = visible; this.surfaces.visible = visible; }; return p; };
+    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => { this.overlayGroup.visible = visible; this.surfaces.visible = visible; this.layerGroup.visible = visible; for (const g of this.aoExcluded || []) g.visible = visible; }; return p; };
     this.composer.addPass(toggle(false));
     this.composer.addPass(this.sao);
     this.composer.addPass(this.saoFast);
@@ -720,6 +729,7 @@ export class Viewport {
     };
     if (this.surfaces.visible) for (const c of this.surfaces.children) add(c);
     for (const c of this.molGroup.children) add(c);
+    if (this.layerBounds && !this.layerBounds.isEmpty()) box.union(this.layerBounds);
     return box;
   }
 
@@ -812,6 +822,8 @@ export class Viewport {
     this.scene.background = null;
     this.container.style.background = '#' + bg.getHexString(THREE.SRGBColorSpace);
     const dark = isDarkBackground(bg); // macOS compares sRGB components
+    // Text drawn over the scene by CSS (empty-view hint) follows the scene, not the interface theme.
+    if (this.container.parentElement) this.container.parentElement.dataset.scene = dark ? 'dark' : 'light';
     const name = this.options.material;
     const m = MATERIALS[name] || MATERIALS.glossy;
     Object.assign(this.material, { roughness: m.roughness, metalness: m.metalness, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness });
@@ -939,6 +951,7 @@ export class Viewport {
     this.bondDirStamp = new Uint32Array(mol.bonds.length);
     this.matrixStamp = 0;
     this.cartoon.build(this.molGroup);
+    this.interactions.build(this.molGroup);
     this.updateMatrices();
   }
 
@@ -960,6 +973,7 @@ export class Viewport {
     const aromatic = o.aromaticStyle || 'kekule';
     const kek = orders && aromatic === 'kekule' && mol.bonds.some((b) => b.order === 1.5) ? kekuleDisplayOrders(mol) : null;
     const MULTI = 0.5;
+    const weakFlags = this.interactions.weakBonds();
     mol.bonds.forEach((b, bi) => {
       if (!this.atomVisible(b.a) || !this.atomVisible(b.b)) return;
       let lines; // [offset in bond radii, dashed]
@@ -969,7 +983,10 @@ export class Viewport {
       else if (ord === 3) lines = [[-1.3, false], [0, false], [1.3, false]];
       else if (ord === 1.5) lines = [[-1, false], [1, true]];
       else lines = [[0, false]];
-      const thin = lines.length > 1 ? MULTI : 1;
+      // Contacts in the bond list (H bonded twice, over-long bonds) are thin dashed lines, never full bonds.
+      const weak = weakFlags?.[bi] === 1;
+      if (weak) lines = [[0, true]];
+      const thin = weak ? 0.45 : lines.length > 1 ? MULTI : 1;
       const halves = o.splitBondColors ? [[0, 0.5, b.a], [0.5, 1, b.b]] : [[0, 1, null]];
       for (const [off, dashed] of lines) {
         for (const [h0, h1, color] of halves) {
@@ -1067,6 +1084,7 @@ export class Viewport {
       this.bondMesh.instanceMatrix.needsUpdate = true;
     }
     this.cartoon.sync();
+    this.interactions.sync();
     if (!animated || this.selection.size || this.pendingPicks.length || this.hover || this.measurements.length) this.updateHighlights();
     if (animated) this.noteMotion();
     this.dirty = true;

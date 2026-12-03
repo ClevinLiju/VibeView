@@ -11,7 +11,7 @@ Licensed under the MIT License (see `LICENSE`).
 ## Features
 
 - **Sketching:** element tiles, a periodic table, and functional groups for each element, sorted by hybridization. A fragment library, and building a molecule from a Z-matrix.
-- **Editing:** link, gauge (distance, angle and dihedral monitors) and selection tools. All edits can be undone.
+- **Editing:** link, gauge (distance, angle and dihedral monitors, each with a slider that changes the value live) and selection tools. All edits can be undone.
 - **Name lookup:** name → structure (search by name, CAS number, SMILES or CID) and structure → name (IUPAC name, common name, SMILES, InChIKey, CAS) through PubChem.
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem, with or without a molecule in the viewer (paste a geometry or import a .txt, .xyz or input file).
   - Large lists of functionals and basis sets for each program.
@@ -24,6 +24,11 @@ Licensed under the MIT License (see `LICENSE`).
   - Protein cartoon with helices and sheets.
   - Orbitals and density surfaces.
   - Each open document keeps its own camera.
+  - Light gray background by default, as on macOS.
+  - Hydrogen bonds and other contacts drawn as dashed lines.
+  - Symmetry elements (axes, mirror planes, inversion centre) drawn in 3D, each with its own checkbox.
+  - A 2D structure panel with SMILES and SVG/CDXML/MOL export.
+- **Layers:** overlay conformers, optimisation frames or poses from another program (Ctrl+Alt+O). Each layer has its own opacity and tint. Align superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 - **Analysis:** vibrations and IR/Raman spectra, point-group detection, hydrogen bonds and a Z-matrix view.
 - **Export:** XYZ, PDB, MOL/SDF, CML, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations.
 - **Command line:** a built-in console with history and Tab completion.

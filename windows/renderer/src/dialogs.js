@@ -602,6 +602,7 @@ export function openShortcuts() {
     ['Shift-drag on empty space', 'Box select (Select tool)'], ['Drag selected atoms', 'Move them (Alt: rotate)'], ['Double-click', 'Select fragment / fit'],
     ['Ctrl+K', 'Command palette'], ['Ctrl+Shift+C', 'Console'], ['Ctrl+L', 'Look up a structure by name'], ['Ctrl+T', 'Periodic table'],
     ['Ctrl+Shift+H', 'Add hydrogens'], ['Ctrl+Shift+K', 'Clean up geometry'], ['Ctrl+Shift+X', 'Optimize with xtb'], ['Ctrl+Alt+C', 'Calculation setup'], ['Ctrl+Alt+J', 'Job log'],
+    ['Ctrl+Alt+O', 'Add layer (overlay, align, RMSD)'], ['Shift+drop files', 'Add them as layers instead of opening them'],
   ];
   modal('Keyboard Shortcuts', h('table.shortcuts', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, v)))), { width: 600 });
 }

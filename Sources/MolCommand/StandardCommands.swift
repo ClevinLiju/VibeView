@@ -267,6 +267,7 @@ extension CommandRegistry {
             let lines = inv.registry.commands.sorted { $0.name < $1.name }.map { "\($0.name.padding(toLength: 10, withPad: " ", startingAt: 0)) \($0.summary)" }
             return CommandOutput(lines.map { CommandMessage(.info, $0) }, value: .text(lines.joined(separator: "\n")))
         }
+        r.register(symmetryCommand)   // SymmetryCommand.swift
         return r
     }()
 }

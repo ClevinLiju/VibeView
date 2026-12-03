@@ -211,6 +211,9 @@ enum SelfTest {
         await runModify(call: call, check: check, err: err)     // SelfTest+Modify.swift
         await runAtomColors(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+AtomColors.swift
         await runWavefunction(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Wavefunction.swift
+        await runLayers(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Layers.swift
+        await runDrawing(call: call, check: check, err: err)     // SelfTest+Drawing.swift (2D structure)
+        await runSymmetry(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Symmetry.swift
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

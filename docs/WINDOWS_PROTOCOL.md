@@ -60,6 +60,7 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `build.fragments` | – | `{ "fragments": [ { "id": str, "name": str, "category": str, "molecule": Molecule } ] }` |
 | `analysis.measure` | `{ docId, "atoms": [int] }` (2, 3 or 4 atoms) | `{ "kind": "distance"\|"angle"\|"dihedral", "value": num }` |
 | `analysis.symmetry` | `{ docId, "tolerance": num=0.1 }` | `{ "pointGroup": str, "elements": [str] }` |
+| `analysis.symmetryElements` | `{ docId, "tolerance": num=0.1 }` | elements with geometry for drawing, see "Symmetry elements" in the change log |
 | `analysis.orbitals` | `{ docId }` | `{ "columns": [ { "spin": "alpha"\|"beta"\|"restricted", "levels": [ { "energy": num, "energyEV": num, "orbitalIndices": [int], "occupation": num, "isHOMO": bool, "isLUMO": bool } ] } ], "homoLumoGapEV": num\|null }` (0-based orbital indices) |
 | `analysis.orbitalSurface` | `{ docId, "orbital": int, "spin": "alpha"\|"beta", "isovalue": num=0.02, "quality": "draft"\|"normal"\|"high"\|"ultra", "smoothing": int=0 }` | `{ "meshes": [Mesh, Mesh], "energy": num, "isOccupied": bool, "isHOMO": bool, "isLUMO": bool }` (cancellable) |
 | `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh] }` (cancellable) |
@@ -69,6 +70,7 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `analysis.thermo` | `{ docId, "temperature": num=298.15, "pressure": num=1, "frequencyScale": num=1 }` | thermochemistry table `{ "rows": [ {label, hartree, kcal} ] }` |
 | `analysis.secondaryStructure` | `{ docId, "frame": int\|null, "source": "auto"\|"file"\|"computed" = "auto" }` | see "Protein secondary structure" in the change log |
 | `build.groups` | `{ "element": int\|null }` | see "Element groups" in the change log |
+| `layer.load` / `.add` / `.addFrames` / `.list` / `.remove` / `.align` / `.reset` / `.rmsd` | see "Layers" in the change log | overlay structures, Kabsch alignment, RMSD |
 | `zmatrix.get` / `.edit` / `.parse` / `.apply` / `.addAtom` | see "Z-matrix" in the change log | |
 | `doc.exportFormats` / `doc.exportAs` | see "Export" in the change log | |
 | `calc.programs` | – | same as `engine.info.programs` |
@@ -476,3 +478,78 @@ document atom index shown in that row. Every edit is one undo step.
   child holds open (3 s after a stop, 30 s otherwise).
 - xtb installed by the app (Calculate > Install xtb…, `windows/main/xtb-install.js`) lives in `%APPDATA%\VibeView\xtb\{bin,share}`
   (`ProgramLocator.managedDirectory`), which the xtb search includes.
+
+**2D structure drawing** (agent "drawing2d", `Sources/VibeViewEngine/Methods+Drawing.swift`; MolCore `Depictor`,
+`StructureDrawing`, `Depiction.cdxml()` / `.molfile2D()` ported from the macOS app; additive)
+- `drawing.depict { docId | molecule | smiles, frame?, atoms?: [int], selection?: [int], explicitHydrogens=false,
+  atomNumbers=false, colorByElement=true, bondLength=30 }` → `{ status: "ok"|"empty"|"tooLarge"|"error", message?, subset:
+  "all"|"atoms"|"selection"|"ligand"|"smiles", smiles (canonical, as lookup.identify), svg, width, height, bondLength (px),
+  atomIndex: [int], atomX: [num], atomY: [num], bondAtoms: [a0,b0,a1,b1…], formula, drawnAtomCount, heavyAtomCount,
+  hydrogensAdded, limit, title }`. ChemDraw-style skeletal drawing: regular rings (fused, peri-fused, spiro; bridged
+  systems relaxed), 120° zig-zag chains, hydrogens folded into heteroatom labels (OH, NH2, H3N+), Kekulé double bonds
+  drawn inside rings. `atomIndex[k]` is the source atom of drawn atom k (-1 for a hydrogen added for the drawing);
+  `atomX/atomY` are its position in the SVG's px coordinates (y down), for highlighting. Structures without any
+  hydrogen (PDB ligands, heavy-atom sketches) get their hydrogens completed on a copy first (as in `lookup.identify`).
+  `atoms` draws only those atoms (plus their hydrogens). Structures with more than 300 heavy atoms are not drawn whole:
+  the `selection` is drawn when it is non-empty and fits, otherwise the largest small piece (2–150 heavy atoms, carbon
+  preferred: the ligand), otherwise `status: "tooLarge"` with a message.
+- `drawing.export { …same as drawing.depict…, format: "svg"|"cdxml"|"mol" }` → `{ status, format, text, extension,
+  mime, subset, message, smiles }`. CDXML uses the ACS Document 1996 settings (opens editable in ChemDraw); the 2D
+  molfile is V2000 with the drawing's coordinates (1.5 Å bonds) and `M  CHG` lines.
+
+**Symmetry elements** (agent "symmetry", `Sources/VibeViewEngine/Methods+Symmetry.swift`; MolCore
+`PointGroup+Display.swift`, `Symmetry.refined` ported from the macOS app; additive)
+- `analysis.symmetryElements { docId, tolerance=0.1, maxAtoms=400 }` → `{ pointGroup, order, tolerance, center: [x,y,z],
+  radius, principalAxis: [x,y,z]|null, elements: [ { index, kind: "rotation"|"improper"|"reflection"|"inversion",
+  symbol, label, order: int|null, direction: [x,y,z]|null, position: [x,y,z] } ] }`. Every element passes through
+  `center` (the mass-weighted centre, = `position`); `direction` is the unit axis (rotation, improper) or plane normal
+  (reflection), null for the inversion centre. `symbol` is `Cn` (`C∞`), `Sn`, `σh`, `σv`, `σd`, `σ` or `i`; `label` is
+  the list text ("C6 axis", "σv mirror plane", "S6 improper axis", "i inversion centre"). Planes: σh ⟂ the principal
+  axis; vertical planes are σd in Dnd and Td, alternate σv (the class with more atoms in it) / σd in Dnh and C2kv (k>1),
+  else σv; Oh: σh ⟂ a C4 axis, else σd; D2h and Ih planes are σ; Cs, Cnh and Th planes σh. Generators as in
+  `analysis.symmetry` (one entry per distinct axis / plane; the identity is left out). Axes and normals are refined to
+  the atoms by least squares (pairing from the detected operation), so they sit on the atoms of a nearly symmetric
+  structure; a refinement that would fit the atoms worse keeps the detected direction. `radius` = largest atom distance
+  from the centre + 0.8 Å (draw axes `2·radius + 1` long, plane discs `radius + 0.4`). Above `maxAtoms` the answer is
+  `{ pointGroup: null, tooLarge: true, atomCount, elements: [] }`.
+- Console `symmetry [show [n...] | hide] [tol=<Å>]` (alias `pointgroup`): prints the point group and the numbered
+  elements; `show`/`hide` add the view change `symmetry: { action: "show"|"hide", elements: [0-based]|null (all),
+  tolerance }` to the `command.execute` result (the front end draws them, `windows/renderer/src/symmetry-layer.js`).
+
+**Layers** (agent "layers", `Sources/VibeViewEngine/Methods+Layers.swift`; MolCore `Alignment.swift` ported from the
+macOS app; additive)
+- Overlay structures (conformers, optimisation frames, poses from another program) on a document. The engine keeps each
+  layer's file coordinates and its aligned coordinates per document; opacity, tint and visibility are front-end state
+  (`windows/renderer/src/layers.js`, drawn by `layer-overlay.js`). A layer is `{ layerId, name, formula, atomCount,
+  molecule: Molecule (aligned coordinates when aligned), fit: Fit|null, problem: str|null }`, with `Fit = { atoms:
+  "heavy"|"all", rmsd, heavyRmsd, matched, method: "order"|"connectivity", reordered: bool, summary }` (`summary`:
+  "0.214 Å over 12 heavy atoms", plus "(heavy x Å)" for an all-atom fit and ", atoms matched by bonds" when reordered).
+- Alignment options on every aligning call: `atoms: "heavy"|"all"` (default heavy; hydrogens follow a heavy-atom fit but
+  don't count; H2-only molecules fall back to all atoms), `matching: "auto"|"order"|"graph"` (default auto: the file
+  order when both list the same elements in the same order, and every element- and bond-preserving mapping of the
+  heavy-atom skeleton (up to 2000 mappings / 1.5 s), keeping the lowest RMSD, so flipped phenyls and swapped methyls pair
+  the way that fits best; in an all-atom fit the hydrogens are then paired by position after the heavy-atom fit, preferring
+  hydrogens on matched heavy atoms). `frame: int` aligns on that frame of the document instead of its structure.
+- `layer.load { docId, path, align=true, atoms, matching, frame, maxFrames=60 }` → `{ layers: [new layers], added,
+  ensemble: bool, truncated: bool }`. Any readable format. XYZ, SDF and multi-model PDB files with several structures
+  give one layer per structure (named "<file> #k"; SDF records with a title "<title> (<file> #k)"); other files
+  (calculation outputs, inputs, …) give their final geometry. Layers that can't be aligned are still added, with `fit:
+  null` and the reason in `problem`.
+- `layer.add { docId, molecule?, name?, align=false, frame? }` → `{ layer }`. Without `molecule`: a snapshot of the
+  structure (or of `frame`), named "Snapshot n". The front end also uses it to re-send layers after an engine restart.
+- `layer.addFrames { docId, frames: [int] | "first" | "last" | "firstLast" | "all" (first 60), align=true }` →
+  `{ layers }`, named "Frame k" (1-based). `not_found` for an index out of range; `bad_request` without frames.
+- `layer.list { docId }` → `{ layers }`; `layer.remove { docId, layerId | all: true }` → `{ layers }` (what is left).
+- `layer.align { docId, layerId?, atoms, matching, frame }` → `{ layers (the aligned ones), aligned, failed }`.
+  A failed fit sets `problem` ("can't align: different numbers of heavy atoms (5 vs 7)", "can't align: the atoms don't
+  correspond (different elements or bonds)") and puts the layer back on its file coordinates.
+- `layer.reset { docId, layerId }` → `{ layer }` back on its file coordinates (`fit` and `problem` null).
+- `layer.rmsd { docId, path | molecule, atoms, matching, frame }` → `{ rmsd, heavyRmsd, matched, method, reordered,
+  atoms, summary, positions: [x0,y0,z0,…] (superposed) }` without adding a layer (first structure of the file);
+  `bad_request` with the reason when the structures don't correspond.
+- Console: `layer [list | add <files…> | snapshot | frames [first|last|firstLast|all] | align [heavy|all] [auto|order|graph]
+  | opacity <n|all> <0-1> | show|hide <n|all> | tint <n|all> <colour|element> | remove <n|all>]` and
+  `rmsd [heavy|all] [file]` are handled by the front end (layers.js, before `command.execute`), since they change
+  display state; relative paths are taken from the document's folder.
+- UI: File > Add Layer… (Ctrl+Alt+O), View > Layers, palette entries, Shift+drop of files (or a drop on the panel) adds
+  them as layers. Smoke test: `VIBEVIEW_SMOKE_LAYER="<file>[|heavy|all][|auto|order|graph][|menu|tints]"`.

@@ -1,0 +1,246 @@
+import Foundation
+import MolSIMD
+
+// Skeletal structure drawing built from a `Depiction`: the lines and atom labels of a ChemDraw-style picture,
+// independent of the output (SwiftUI Canvas in the app, SVG here). Units are bond lengths, y up.
+
+public struct StructureDrawing: Sendable, Equatable {
+    public struct Line: Sendable, Equatable {
+        public var a: Vec2
+        public var b: Vec2
+        public var dashed = false
+        /// Atoms the line belongs to (for colouring a bond by its atoms).
+        public var atoms: (Int, Int) { (atomA, atomB) }
+        public var atomA: Int
+        public var atomB: Int
+        public static func == (l: Line, r: Line) -> Bool { l.a == r.a && l.b == r.b && l.dashed == r.dashed && l.atomA == r.atomA && l.atomB == r.atomB }
+    }
+
+    /// An atom label: the element symbol is centred on the atom; hydrogens go to its right or left.
+    public struct Label: Sendable, Equatable {
+        public var atom: Int
+        public var at: Vec2
+        public var symbol: String
+        public var atomicNumber: Int
+        public var hydrogens: Int
+        public var hydrogensOnLeft: Bool
+        public var charge: Int
+        /// "H", "H2", "H3"… (empty without hydrogens).
+        public var hydrogenText: String { hydrogens == 0 ? "" : hydrogens == 1 ? "H" : "H\(hydrogens)" }
+        /// "+", "−", "2+", "3−"… (empty when neutral).
+        public var chargeText: String {
+            charge == 0 ? "" : (abs(charge) == 1 ? "" : "\(abs(charge))") + (charge > 0 ? "+" : "\u{2212}")
+        }
+    }
+
+    /// Small annotations such as atom numbers.
+    public struct Note: Sendable, Equatable {
+        public var at: Vec2
+        public var text: String
+    }
+
+    public struct Options: Sendable, Equatable {
+        /// Draw atom numbers (1-based, source molecule numbering).
+        public var atomNumbers = false
+        /// Show the carbon label on terminal methyl groups ("CH3") instead of a bare line end.
+        public var labelMethyls = false
+        /// Label font size relative to the bond length (ACS 1996: 10 pt on a 14.4 pt bond ≈ 0.69).
+        public var fontScale = 0.62
+        public init(atomNumbers: Bool = false, labelMethyls: Bool = false) {
+            self.atomNumbers = atomNumbers; self.labelMethyls = labelMethyls
+        }
+    }
+
+    public var lines: [Line] = []
+    public var labels: [Label] = []
+    public var notes: [Note] = []
+    public var options = Options()
+    /// Bounds in bond lengths, including labels.
+    public var minPoint = Vec2.zero
+    public var maxPoint = Vec2.zero
+
+    public var size: Vec2 { maxPoint - minPoint }
+
+    public init(_ d: Depiction, options: Options = Options()) {
+        self.options = options
+        let m = d.molecule
+        let n = m.atoms.count
+        let adj = m.adjacency()
+        let p = d.points
+
+        // Labels.
+        var labeled = [Bool](repeating: false, count: n)
+        for i in 0..<n {
+            let z = m.atoms[i].atomicNumber
+            let deg = adj[i].count
+            let show = z != 6 || deg == 0 || d.formalCharge[i] != 0 || (options.labelMethyls && deg == 1)
+            guard show else { continue }
+            labeled[i] = true
+            var mean = Vec2.zero
+            for j in adj[i] { mean += p[j] - p[i] }
+            // Hydrogens go left when the bonds come from the right (HO–, H2N–), right otherwise.
+            let left = deg > 0 && mean.x > 0.25 * Double(deg)
+            labels.append(Label(atom: i, at: p[i], symbol: z == 0 ? "X" : Elements.element(z).symbol, atomicNumber: z,
+                                hydrogens: d.hydrogenCount[i], hydrogensOnLeft: left, charge: d.formalCharge[i]))
+        }
+
+        // Bonds.
+        let rings = m.smallestSetOfSmallestRings()
+        let clearance = 0.36 * options.fontScale / 0.62
+        func trimmed(_ i: Int, _ j: Int) -> (Vec2, Vec2) {
+            var a = p[i], b = p[j]
+            let d = b - a, l = simd_length(d)
+            guard l > 1e-6 else { return (a, b) }
+            let u = d / l
+            if labeled[i] { a += u * min(clearance, l * 0.4) }
+            if labeled[j] { b -= u * min(clearance, l * 0.4) }
+            return (a, b)
+        }
+        for (k, bond) in m.bonds.enumerated() {
+            let i = bond.a, j = bond.b
+            let (a, b) = trimmed(i, j)
+            let order = d.displayOrders[k]
+            let dir = b - a
+            let len = simd_length(dir)
+            guard len > 1e-6 else { continue }
+            let u = dir / len
+            let normal = Vec2(-u.y, u.x)
+            switch order {
+            case .single:
+                lines.append(Line(a: a, b: b, atomA: i, atomB: j))
+            case .triple:
+                lines.append(Line(a: a, b: b, atomA: i, atomB: j))
+                lines.append(Line(a: a + normal * 0.15, b: b + normal * 0.15, atomA: i, atomB: j))
+                lines.append(Line(a: a - normal * 0.15, b: b - normal * 0.15, atomA: i, atomB: j))
+            case .double, .aromatic:
+                let dashed = order == .aromatic
+                // Ring bond: the second line goes inside the (smallest) ring, shortened at carbon ends.
+                if let ring = rings.filter({ r in Self.ringHasBond(r, i, j) }).min(by: { $0.count < $1.count }) {
+                    var c = Vec2.zero
+                    for x in ring { c += p[x] }
+                    c /= Double(ring.count)
+                    let side: Double = simd_dot(c - (p[i] + p[j]) / 2, normal) > 0 ? 1 : -1
+                    lines.append(Line(a: a, b: b, atomA: i, atomB: j))
+                    let off = normal * side * 0.18
+                    let sa = labeled[i] ? 0 : 0.14, sb = labeled[j] ? 0 : 0.14
+                    lines.append(Line(a: a + off + u * (len * sa), b: b + off - u * (len * sb), dashed: dashed, atomA: i, atomB: j))
+                } else {
+                    let otherI = adj[i].filter { $0 != j }, otherJ = adj[j].filter { $0 != i }
+                    if otherI.isEmpty || otherJ.isEmpty || (labeled[i] && labeled[j]) {
+                        // Terminal (C=O, C=CH2) or between labels: centred pair.
+                        lines.append(Line(a: a + normal * 0.09, b: b + normal * 0.09, atomA: i, atomB: j))
+                        lines.append(Line(a: a - normal * 0.09, b: b - normal * 0.09, dashed: dashed, atomA: i, atomB: j))
+                    } else {
+                        // Chain alkene: the second line on the side with more substituents.
+                        var score = 0.0
+                        for x in otherI + otherJ { score += simd_dot(p[x] - p[i], normal) > 0 ? 1 : -1 }
+                        let side: Double = score >= 0 ? 1 : -1
+                        lines.append(Line(a: a, b: b, atomA: i, atomB: j))
+                        let off = normal * side * 0.18
+                        let sa = labeled[i] ? 0 : 0.14, sb = labeled[j] ? 0 : 0.14
+                        lines.append(Line(a: a + off + u * (len * sa), b: b + off - u * (len * sb), dashed: dashed, atomA: i, atomB: j))
+                    }
+                }
+            }
+        }
+
+        if options.atomNumbers {
+            for i in 0..<n {
+                let dirs = Depiction.freeDirections(at: p[i], neighbours: adj[i].map { p[$0] }, count: 1)
+                notes.append(Note(at: p[i] + (dirs.first ?? Vec2(0.3, 0.3)) * (labeled[i] ? 0.55 : 0.32), text: "\(d.sourceIndex[i] + 1)"))
+            }
+        }
+
+        // Bounds: atoms plus a margin for labels.
+        if n > 0 {
+            var lo = p[0], hi = p[0]
+            for q in p { lo = simd_min(lo, q); hi = simd_max(hi, q) }
+            let f = options.fontScale
+            for l in labels {
+                let extra = Double(l.hydrogenText.count + l.chargeText.count) * 0.55 * f
+                let w = 0.35 * f * Double(l.symbol.count)
+                lo = simd_min(lo, l.at - Vec2(w + (l.hydrogensOnLeft ? extra : 0), 0.45 * f))
+                hi = simd_max(hi, l.at + Vec2(w + (l.hydrogensOnLeft ? 0 : extra), 0.55 * f))
+            }
+            for t in notes { lo = simd_min(lo, t.at - Vec2(0.2, 0.2)); hi = simd_max(hi, t.at + Vec2(0.2, 0.2)) }
+            minPoint = lo; maxPoint = hi
+        }
+    }
+
+    static func ringHasBond(_ r: [Int], _ i: Int, _ j: Int) -> Bool {
+        for k in r.indices {
+            let a = r[k], b = r[(k + 1) % r.count]
+            if (a == i && b == j) || (a == j && b == i) { return true }
+        }
+        return false
+    }
+
+    // MARK: SVG
+
+    public struct SVGOptions: Sendable {
+        /// Bond length in px (ACS 1996: 14.4 pt; 30 px reads well on screen).
+        public var bondLength = 30.0
+        public var padding = 12.0
+        public var lineWidth = 1.6
+        /// Colour labels by element (nil: everything in `foreground`).
+        public var colorByElement = true
+        public var foreground = "#000000"
+        public var background: String? = "#FFFFFF"
+        public var fontFamily = "Arial, Helvetica, sans-serif"
+        public init() {}
+    }
+
+    /// Hex colour for an element label (ChemDraw-like: N blue, O red, S yellow-brown, halogens green…).
+    public static func labelColorHex(_ z: Int) -> String {
+        switch z {
+        case 7: "#2F50F8"; case 8: "#E01F1F"; case 9, 17: "#1FA01F"; case 35: "#A52A2A"; case 53: "#6A1B9A"
+        case 15: "#E07000"; case 16: "#B8A000"; case 5: "#D67F00"; case 1: "#555555"
+        default: "#000000"
+        }
+    }
+
+    public func svg(_ o: SVGOptions = SVGOptions()) -> String {
+        let s = o.bondLength
+        let w = size.x * s + 2 * o.padding, h = size.y * s + 2 * o.padding
+        func X(_ v: Vec2) -> Double { (v.x - minPoint.x) * s + o.padding }
+        func Y(_ v: Vec2) -> Double { (maxPoint.y - v.y) * s + o.padding }
+        func f(_ v: Double) -> String { String(format: "%.2f", v) }
+        let fs = options.fontScale * s
+        var out = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="\(f(w))" height="\(f(h))" viewBox="0 0 \(f(w)) \(f(h))">
+
+        """
+        if let bg = o.background { out += "<rect width=\"100%\" height=\"100%\" fill=\"\(bg)\"/>\n" }
+        out += "<g stroke=\"\(o.foreground)\" stroke-width=\"\(f(o.lineWidth))\" stroke-linecap=\"round\">\n"
+        for l in lines {
+            out += "<line x1=\"\(f(X(l.a)))\" y1=\"\(f(Y(l.a)))\" x2=\"\(f(X(l.b)))\" y2=\"\(f(Y(l.b)))\"\(l.dashed ? " stroke-dasharray=\"3,3\"" : "")/>\n"
+        }
+        out += "</g>\n<g font-family=\"\(o.fontFamily)\" font-size=\"\(f(fs))\">\n"
+        for l in labels {
+            let color = o.colorByElement ? Self.labelColorHex(l.atomicNumber) : o.foreground
+            let x = X(l.at), y = Y(l.at) + fs * 0.36
+            let half = fs * 0.34 * Double(max(1, l.symbol.count))
+            out += "<text x=\"\(f(x))\" y=\"\(f(y))\" text-anchor=\"middle\" fill=\"\(color)\">\(l.symbol)</text>\n"
+            var tail = ""
+            if l.hydrogens > 0 {
+                tail += "H" + (l.hydrogens > 1 ? "<tspan dy=\"\(f(fs * 0.3))\" font-size=\"\(f(fs * 0.7))\">\(l.hydrogens)</tspan><tspan dy=\"\(f(-fs * 0.3))\"></tspan>" : "")
+            }
+            if !tail.isEmpty {
+                if l.hydrogensOnLeft {
+                    out += "<text x=\"\(f(x - half))\" y=\"\(f(y))\" text-anchor=\"end\" fill=\"\(color)\">\(tail)</text>\n"
+                } else {
+                    out += "<text x=\"\(f(x + half))\" y=\"\(f(y))\" text-anchor=\"start\" fill=\"\(color)\">\(tail)</text>\n"
+                }
+            }
+            if l.charge != 0 {
+                let hw = l.hydrogensOnLeft || l.hydrogens == 0 ? 0 : fs * (0.62 + (l.hydrogens > 1 ? 0.4 : 0))
+                out += "<text x=\"\(f(x + half + hw))\" y=\"\(f(y - fs * 0.45))\" font-size=\"\(f(fs * 0.7))\" fill=\"\(color)\">\(l.chargeText)</text>\n"
+            }
+        }
+        for t in notes {
+            out += "<text x=\"\(f(X(t.at)))\" y=\"\(f(Y(t.at) + fs * 0.2))\" text-anchor=\"middle\" font-size=\"\(f(fs * 0.55))\" fill=\"#8E8E93\">\(t.text)</text>\n"
+        }
+        out += "</g>\n</svg>\n"
+        return out
+    }
+}

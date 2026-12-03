@@ -427,9 +427,75 @@ function toTransmittance(out, sticks) {
   return { ...out, yB64: b64f((out._ys || []).map(t)), sticks: sticks.map((s) => ({ ...s, height: t(s.height) })), yLabel: 'Transmittance (%)', transmittance: true, baseline: 100 };
 }
 
+// ---------- overlay layers (real engine: Methods+Layers.swift; mock: file-order match, centroid shift only) ----------
+const LAYERS = new Map(); // docId -> [{layerId, name, source, molecule, fit, problem}]
+let layerCounter = 1;
+function layerJSON(l) { return { layerId: l.layerId, name: l.name, formula: formula(l.molecule), atomCount: l.molecule.atoms.length, molecule: l.molecule, fit: l.fit, problem: l.problem }; }
+function mockAlign(l, ref, atomsMode = 'heavy') {
+  const idx = l.source.atoms.map((a, i) => i).filter((i) => atomsMode === 'all' || l.source.atoms[i].z !== 1);
+  const ok = l.source.atoms.length === ref.atoms.length && l.source.atoms.every((a, i) => a.z === ref.atoms[i].z) && idx.length;
+  if (!ok) { l.molecule = clone(l.source); l.fit = null; l.problem = "can't align: the atoms don't correspond (mock engine matches by file order only)"; return; }
+  const c = (m) => idx.reduce((s, i) => s.map((v, k) => v + m.atoms[i].pos[k] / idx.length), [0, 0, 0]);
+  const cs = c(l.source), cr = c(ref);
+  l.molecule = clone(l.source);
+  for (const a of l.molecule.atoms) a.pos = a.pos.map((v, k) => v - cs[k] + cr[k]);
+  const rmsd = Math.sqrt(idx.reduce((s, i) => s + dist(l.molecule.atoms[i].pos, ref.atoms[i].pos) ** 2, 0) / idx.length);
+  const what = atomsMode === 'heavy' ? 'heavy atoms' : 'atoms';
+  l.fit = { atoms: atomsMode, rmsd, heavyRmsd: rmsd, matched: idx.length, method: 'order', reordered: false, summary: rmsd.toFixed(3) + ' Å over ' + idx.length + ' ' + what + ' (mock)' };
+  l.problem = null;
+}
+function layerList(docId) { if (!LAYERS.has(docId)) LAYERS.set(docId, []); return LAYERS.get(docId); }
+function newLayer(name, m) { return { layerId: 'L' + (layerCounter++), name, source: clone(m), molecule: clone(m), fit: null, problem: null }; }
+function noLayer(id) { return err('not_found', "no layer '" + id + "'"); }
+
 const COMMANDS = ['add', 'bond', 'center', 'cd', 'clean', 'color', 'delete', 'echo', 'fit', 'help', 'hydrogens', 'label', 'ls', 'measure', 'open', 'orbital', 'save', 'select', 'style', 'view'];
 
 const handlers = {
+  'layer.load': (p) => {
+    const d = getDoc(p);
+    let text; try { text = fs.readFileSync(p.path, 'utf8'); } catch (e) { throw err('io_error', e.message); }
+    const ext = path.extname(p.path).toLowerCase();
+    const frames = ext === '.xyz' ? parseXYZFrames(text) : parseOutput(text).frames;
+    if (!frames.length) throw err('parse_error', 'mock engine could not read ' + path.basename(p.path));
+    const base = path.basename(p.path, ext);
+    const use = ext === '.xyz' && frames.length > 1 ? frames.slice(0, 60) : [frames[frames.length - 1]];
+    const out = use.map((f, k) => newLayer(use.length > 1 ? base + ' #' + (k + 1) : base, { title: base, charge: 0, multiplicity: 1, atoms: f.atoms, bonds: perceiveBonds(f.atoms) }));
+    if (p.align !== false) for (const l of out) mockAlign(l, d.molecule, p.atoms);
+    layerList(d.id).push(...out);
+    return { layers: out.map(layerJSON), added: out.length, ensemble: out.length > 1, truncated: false };
+  },
+  'layer.add': (p) => { const d = getDoc(p); const l = newLayer(p.name || 'Snapshot', p.molecule || d.molecule); if (p.align) mockAlign(l, d.molecule, p.atoms); layerList(d.id).push(l); return { layer: layerJSON(l) }; },
+  'layer.addFrames': (p) => {
+    const d = getDoc(p); const n = d.frames.length;
+    if (n < 2) throw err('bad_request', 'this document has no optimisation or trajectory frames');
+    const which = Array.isArray(p.frames) ? p.frames : p.frames === 'first' ? [0] : p.frames === 'last' ? [n - 1] : p.frames === 'all' ? [...Array(Math.min(n, 60)).keys()] : [0, n - 1];
+    const out = which.map((k) => newLayer('Frame ' + (k + 1), d.frames[k]));
+    if (p.align !== false) for (const l of out) mockAlign(l, d.molecule, p.atoms);
+    layerList(d.id).push(...out);
+    return { layers: out.map(layerJSON) };
+  },
+  'layer.list': (p) => ({ layers: layerList(getDoc(p).id).map(layerJSON) }),
+  'layer.remove': (p) => {
+    const ls = layerList(p.docId);
+    if (p.all) ls.length = 0;
+    else { const i = ls.findIndex((l) => l.layerId === p.layerId); if (i < 0) throw noLayer(p.layerId); ls.splice(i, 1); }
+    return { layers: ls.map(layerJSON) };
+  },
+  'layer.align': (p) => {
+    const d = getDoc(p); let ls = layerList(d.id);
+    if (p.layerId) { ls = ls.filter((l) => l.layerId === p.layerId); if (!ls.length) throw noLayer(p.layerId); }
+    for (const l of ls) mockAlign(l, d.molecule, p.atoms);
+    return { layers: ls.map(layerJSON), aligned: ls.filter((l) => l.fit).length, failed: ls.filter((l) => !l.fit).length };
+  },
+  'layer.reset': (p) => { const l = layerList(p.docId).find((x) => x.layerId === p.layerId); if (!l) throw noLayer(p.layerId); l.molecule = clone(l.source); l.fit = null; l.problem = null; return { layer: layerJSON(l) }; },
+  'layer.rmsd': (p) => {
+    const d = getDoc(p);
+    let m = p.molecule;
+    if (!m) { const f = parseXYZFrames(fs.readFileSync(p.path, 'utf8'))[0]; if (!f) throw err('parse_error', 'mock engine reads only XYZ here'); m = { atoms: f.atoms, bonds: [] }; }
+    const l = newLayer('', m); mockAlign(l, d.molecule, p.atoms);
+    if (!l.fit) throw err('bad_request', l.problem);
+    return { ...l.fit, positions: l.molecule.atoms.flatMap((a) => a.pos) };
+  },
   'engine.info': () => ({ version: '0.0-mock', protocol: 1, platform: 'mock', formats: { read: [{ id: 'xyz', name: 'XYZ', extensions: ['xyz'] }, { id: 'orca', name: 'ORCA output', extensions: ['out'] }], write: [{ id: 'xyz', name: 'XYZ', extensions: ['xyz'] }] }, programs: { xtb: null, orca: null, gaussian: null, qchem: null, formchk: null } }),
   'doc.new': () => summary(newDoc({ title: '', charge: 0, multiplicity: 1, atoms: [], bonds: [] })),
   'doc.open': (p) => {
@@ -510,6 +576,10 @@ const handlers = {
     return mockSecondaryStructure(p.frame == null ? d.molecule : d.frames[Math.max(0, Math.min(d.frames.length - 1, p.frame))]);
   },
   'analysis.symmetry': () => ({ pointGroup: 'C2v', elements: ['E', 'C2', 'σv', 'σv′'] }),
+  'analysis.symmetryElements': () => ({ pointGroup: 'C2v', order: 4, tolerance: 0.1, center: [0, 0, 0], radius: 1.8, principalAxis: [0, 0, 1], elements: [
+    { index: 0, kind: 'rotation', symbol: 'C2', label: 'C2 axis', order: 2, direction: [0, 0, 1], position: [0, 0, 0] },
+    { index: 1, kind: 'reflection', symbol: 'σv', label: 'σv mirror plane', order: null, direction: [1, 0, 0], position: [0, 0, 0] },
+    { index: 2, kind: 'reflection', symbol: 'σv', label: 'σv mirror plane', order: null, direction: [0, 1, 0], position: [0, 0, 0] }] }),
   'analysis.orbitals': (p) => {
     const d = getDoc(p); if (!d.program) return { columns: [], homoLumoGapEV: null };
     const levels = []; const nocc = 5;
@@ -637,6 +707,15 @@ const handlers = {
   'jobs.list': () => ({ jobs: [] }),
   'lookup.suggest': () => ({ candidates: [], error: 'The mock engine is offline.' }),
   'lookup.structure': () => { throw err('offline', 'The mock engine is offline.'); },
+  // drawing2d: a flat XY projection of the heavy atoms (the real engine lays out a ChemDraw-style drawing).
+  'drawing.depict': (p) => mockDepict(p),
+  'drawing.export': (p) => {
+    const fmt = p.format || 'svg';
+    if (!['svg', 'cdxml', 'mol'].includes(fmt)) throw Object.assign(new Error('format must be svg, cdxml or mol'), { code: 'bad_request' });
+    const r = mockDepict(p);
+    return { status: r.status, format: fmt, extension: fmt, text: fmt === 'svg' ? r.svg : `mock ${fmt} (${r.formula})
+`, subset: r.subset };
+  },
   'lookup.identify': (p) => { const m = getDoc(p).molecule; return { status: 'offline', message: 'The mock engine is offline: PubChem was not queried.', formula: formula(m), formulaWithCharge: formula(m), atomCount: m.atoms.length, heavyAtomCount: m.atoms.filter((a) => a.z > 1).length, charge: m.charge || 0, smiles: null }; },
   'command.execute': (p) => {
     const line = p.line.trim(); const [cmd, ...args] = line.split(/\s+/);
@@ -675,3 +754,29 @@ rl.on('line', async (line) => {
 });
 rl.on('close', () => process.exit(0));
 log('mock engine ready');
+
+// drawing2d mock: heavy atoms projected on XY, bonds as lines, heteroatom symbols.
+function mockDepict(p) {
+  const m = getDoc(p).molecule;
+  const keep = m.atoms.map((a, i) => i).filter((i) => m.atoms[i].z > 1);
+  if (!keep.length) return { status: 'empty', message: 'The document is empty.', subset: 'all', smiles: '' };
+  const S = 30 / 1.45, pad = 14;
+  const xs = keep.map((i) => m.atoms[i].pos[0] * S), ys = keep.map((i) => -m.atoms[i].pos[1] * S);
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  const w = Math.max(...xs) - x0 + pad, hgt = Math.max(...ys) - y0 + pad;
+  const at = new Map(keep.map((i, k) => [i, k]));
+  const X = xs.map((x) => +(x - x0).toFixed(2)), Y = ys.map((y) => +(y - y0).toFixed(2));
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w.toFixed(2)}" height="${hgt.toFixed(2)}" viewBox="0 0 ${w.toFixed(2)} ${hgt.toFixed(2)}"><rect width="100%" height="100%" fill="#FFFFFF"/><g stroke="#000" stroke-width="1.6">`;
+  const bondAtoms = [];
+  for (const b of m.bonds) {
+    if (!at.has(b.a) || !at.has(b.b)) continue;
+    const a = at.get(b.a), c = at.get(b.b);
+    bondAtoms.push(a, c);
+    svg += `<line x1="${X[a]}" y1="${Y[a]}" x2="${X[c]}" y2="${Y[c]}"/>`;
+  }
+  svg += '</g><g font-family="Arial" font-size="18" text-anchor="middle">';
+  keep.forEach((i, k) => { const a = m.atoms[i]; if (a.z !== 6) svg += `<text x="${X[k]}" y="${Y[k] + 6}" fill="#E01F1F">${a.symbol || '?'}</text>`; });
+  svg += '</g></svg>';
+  return { status: 'ok', subset: 'all', smiles: null, svg, width: +w.toFixed(2), height: +hgt.toFixed(2), bondLength: 30, atomIndex: keep, atomX: X, atomY: Y,
+    bondAtoms, formula: formula(m), drawnAtomCount: keep.length, heavyAtomCount: keep.length, hydrogensAdded: 0, limit: 300 };
+}

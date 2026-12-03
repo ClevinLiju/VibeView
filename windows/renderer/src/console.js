@@ -26,6 +26,8 @@ export function buildConsole(app) {
     try { localStorage.setItem('vibeview.console.history', JSON.stringify(history)); } catch { /* storage off */ }
     hIdx = history.length;
     print(`› ${line}`, 'cmd');
+    // Front-end commands (layers.js: `layer …`, `rmsd …`) answer before the engine sees the line.
+    if (app.consoleIntercept && await app.consoleIntercept(line, print)) return;
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {

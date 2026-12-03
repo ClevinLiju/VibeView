@@ -5,6 +5,8 @@ import { request } from './api.js';
 import { CARTOON_STYLE, CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
 import { buildNamingSection } from './naming.js';
 import { buildAtomColorRow } from './atom-colors.js';
+import { buildSymmetrySection } from './symmetry-layer.js';
+import { buildDrawingSection } from './drawing2d.js';
 
 const STYLES = [
   { value: 'ballAndStick', label: 'Ball & stick' }, { value: 'tube', label: 'Tube' },
@@ -65,10 +67,12 @@ export function buildInspector(app) {
 
   root.append(
     buildNamingSection(app),
+    buildDrawingSection(app),   // drawing2d.js: 2D skeletal structure
     h('div.section', {}, h('h3', {}, 'Style'), styleGrid, cartoonRow, assemblyRow,
       h('div', { style: { marginTop: '8px' } },
         check('Hydrogens', 'showHydrogens'), check('Bond orders', 'showBondOrders', 'Draw double, triple and aromatic bonds'),
         aromaticRow, check('Two-colour bonds', 'splitBondColors'),
+        check('Hydrogen bonds', 'showHydrogenBonds', 'Dashed lines for X–H···Y contacts (X, Y = N, O, F, S, Cl; H···Y up to 2.5 Å, angle at least 120°)'),
         slider('Atom size', 'atomScale', 0.1, 0.6, 0.01), slider('Bond radius', 'bondRadius', 0.04, 0.3, 0.01))),
     h('div.section', {}, h('h3', {}, 'Labels and colours'),
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Labels'), h('div.grow', {}, labels)),
@@ -83,7 +87,8 @@ export function buildInspector(app) {
       h('div.field', { style: { marginTop: '6px' } }, h('span.field-label', {}, 'Interface'), uiTheme)),
     h('div.section', {}, h('h3', {}, 'Molecule'), molInfo,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Charge'), chargeIn, h('label', {}, 'Mult.'), multIn),
-      h('div.row', {}, h('label', {}, 'Point group'), pg, h('span.grow'), h('button.btn.small', { onclick: () => app.command('analysis.symmetry') }, 'Detect'), h('button.btn.small', { onclick: () => app.command('build.symmetrize'), title: 'Symmetrize to the detected point group' }, 'Symmetrize'))),
+      h('div.row', {}, h('label', {}, 'Point group'), pg, h('span.grow'), h('button.btn.small', { onclick: () => app.command('analysis.symmetry') }, 'Detect'), h('button.btn.small', { onclick: () => app.command('build.symmetrize'), title: 'Symmetrize to the detected point group' }, 'Symmetrize')),
+      buildSymmetrySection(app)),   // symmetry-layer.js: element checklist + 3D elements
     h('div.section', {}, h('h3', {}, 'Selection'), selInfo),
     // Measurements live in a panel at the top right of the viewer (measurepanel.js).
   );
@@ -153,7 +158,7 @@ function massOf(m) { return m.atoms.reduce((s, a) => s + (MASSES[a.z] ??= elemen
 export async function detectSymmetry(app) {
   const d = app.active; if (!d) return;
   try {
-    const r = await request('analysis.symmetry', { docId: d.docId, tolerance: 0.1 });
+    const r = await request('analysis.symmetry', { docId: d.docId, tolerance: app.symmetryTolerance ?? 0.1 });
     d.cache.pointGroup = r.pointGroup;
     app.emit('pointgroup', r);
     app.status(`Point group ${r.pointGroup}${r.elements?.length ? ' · ' + r.elements.join(' ') : ''}`);

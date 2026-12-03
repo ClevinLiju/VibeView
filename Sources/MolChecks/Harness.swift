@@ -36,6 +36,10 @@ let allChecks: [Check] = ([
     Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups + Checks.buildModify + Checks.buildModifyMoving,
     Checks.wavefunction,   // IOChecks+Wavefunction.swift (.wfn/.wfx, printed MO coefficients)
     Checks.buildAtomColors,   // BuildChecks+AtomColor.swift (per-atom colours)
+    Checks.depiction,   // CoreChecks+Depiction.swift (2D structure drawing)
+    Checks.symmetryElements,   // CoreChecks+Symmetry.swift (symmetry elements for display)
+    Checks.alignment,   // CoreChecks+Alignment.swift (layers: Kabsch, RMSD, atom matching)
+    Checks.interactions,   // CoreChecks+Interactions.swift (contacts never perceived as bonds; gauge ring rule)
 ] as [[Check]]).flatMap { $0 }  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 
 @main

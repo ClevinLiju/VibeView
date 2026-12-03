@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.5.1",
+  "version": "0.5.4",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",

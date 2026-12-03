@@ -24,6 +24,7 @@ export class App {
       panels: { library: true, inspector: true, results: true, console: false },
       uiTheme: 'system',
       recentElements: [6, 1, 7, 8],
+      sceneThemeV2: true, // settings written since the scene default became the macOS light gray (see init)
     };
     this.jobs = new Map(); // jobId -> {jobId, title, lines[], done, ok, directory}
   }
@@ -37,6 +38,10 @@ export class App {
     const saved = this.noPersist ? {} : await api.loadSettings().catch(() => ({}));
     if (saved && typeof saved === 'object') {
       if (saved.view) Object.assign(this.settings.view, saved.view);
+      // The scene used to default to 'auto' (dark on a dark Windows); it now defaults to the macOS light gray. Settings
+      // saved before carry the old default (the whole view is saved), so move an untouched 'auto' to 'light'; a theme
+      // or background colour picked since is kept.
+      if (saved.view && !saved.sceneThemeV2 && (saved.view.theme ?? 'auto') === 'auto' && !saved.view.background) this.settings.view.theme = 'light';
       if (saved.orbitalLook) this.settings.orbitalLook = { ...this.settings.orbitalLook, ...saved.orbitalLook };
       if (saved.panels) Object.assign(this.settings.panels, saved.panels);
       if (saved.uiTheme) this.settings.uiTheme = saved.uiTheme;
@@ -800,6 +805,7 @@ export class App {
     if (Object.keys(patch).length) vp.setOptions(patch);
     if (Array.isArray(v.selection) && d) this.setSelection(v.selection);
     if (Array.isArray(v.measurements)) for (const atoms of v.measurements) if (atoms.length >= 2 && atoms.length <= 4) this.addMeasurement(atoms);
+    if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
     for (const r of v.rotate || []) {
       const axis = new THREE.Vector3(r.axis === 'x' ? 1 : 0, r.axis === 'y' ? 1 : 0, r.axis === 'z' ? 1 : 0);
       vp.orientation.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -THREE.MathUtils.degToRad(r.degrees || 0))).normalize();

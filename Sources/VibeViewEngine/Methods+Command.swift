@@ -29,6 +29,7 @@ final class EngineCommandContext: CommandContext {
     var exportRequest: JSON = .null
     var closeRequested = false
     var selectionChanged = false
+    var symmetry: JSON?   // `symmetry show|hide` (Methods+Symmetry.swift)
     // follow-up work for the engine
     var openURLs: [URL] = []
     var xtbOptions: [String]?
@@ -144,13 +145,14 @@ final class EngineCommandContext: CommandContext {
         if !measurements.isEmpty { o["measurements"] = measurements.json }
         if !rotations.isEmpty { o["rotate"] = .array(rotations) }
         if selectionChanged { o["selection"] = model.selection.sorted.json }
+        if let sym = symmetry { o["symmetry"] = sym }
         return .object(o)
     }
 
     var hasViewChange: Bool {
         style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || vibration != nil || hydrogens != nil
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
-            || closeRequested || selectionChanged
+            || closeRequested || selectionChanged || symmetry != nil
     }
 }
 

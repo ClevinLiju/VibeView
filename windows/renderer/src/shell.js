@@ -175,6 +175,7 @@ export function installDragDrop(app) {
   window.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
   window.addEventListener('drop', async (e) => {
     e.preventDefault(); depth = 0; hint.hidden = true;
+    if (e.vibeviewLayerDrop) return; // Shift+drop / drop on the layers panel: added as layers (layers.js)
     for (const f of [...(e.dataTransfer?.files || [])]) {
       const p = api.pathForFile(f);
       if (p) await app.openPath(p);

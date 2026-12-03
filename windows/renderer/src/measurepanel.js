@@ -1,8 +1,10 @@
 // Measurements panel: floats at the top right of the viewer while the document has measurements or the
-// Gauge tool is active. Large values, editable (moves the smaller side of the structure), removable.
+// Gauge tool is active. Large values, editable (moves the smaller side of the structure, or the side chosen in
+// the row), removable; each row has a slider that changes the value live (gauge-slider.js).
 import * as THREE from 'three';
 import { h, $, clear } from './dom.js';
 import { monitorColor, planesShown, PLANE_COLORS } from './measure-overlay.js';
+import { gaugeSliderLine, gaugeDragging, setGaugeValue } from './gauge-slider.js';
 
 export function buildMeasurePanel(app) {
   const wrap = $('#viewport-wrap');
@@ -42,11 +44,11 @@ export function buildMeasurePanel(app) {
       // Plain text (not type=number) so the value always shows a decimal point; ',' is accepted as '.'.
       const input = h('input.mp-value', {
         type: 'text', inputmode: 'decimal', spellcheck: false, dataset: { decimal: '1' },
-        value: m.value.toFixed(m.kind === 'distance' ? 3 : 1), title: 'Type a new value and press Enter to move the smaller side',
+        value: m.value.toFixed(m.kind === 'distance' ? 3 : 1), title: 'Type a new value and press Enter (moves the side chosen below)',
       });
       const commit = () => {
         const v = Number(input.value.trim().replace(',', '.'));
-        if (Number.isFinite(v) && input.value.trim() !== '') app.setMeasurementValue(m, v);
+        if (Number.isFinite(v) && input.value.trim() !== '') setGaugeValue(app, m, v);
         else input.value = m.value.toFixed(m.kind === 'distance' ? 3 : 1);
       };
       input.addEventListener('change', commit);
@@ -63,15 +65,16 @@ export function buildMeasurePanel(app) {
         h('span.mp-kind', { title: m.kind }, m.kind === 'distance' ? 'd' : m.kind === 'angle' ? '∠' : 'φ'),
         h('span.mp-atoms', { title: label(d, m) }, label(d, m)),
         input, h('span.mp-unit', {}, unit), planesBtn,
-        h('button.icon-btn', { title: 'Remove', innerHTML: '&#x2715;', onclick: () => app.removeMeasurement(k) })));
+        h('button.icon-btn', { title: 'Remove', innerHTML: '&#x2715;', onclick: () => app.removeMeasurement(k) }),
+        gaugeSliderLine(app, m, input)));
     });
     hint.textContent = gauge
       ? (ms.length ? 'Click 2, 3 or 4 atoms to add more. Esc leaves the Gauge tool.' : 'Click 2, 3 or 4 atoms for a distance, angle or dihedral.')
       : '';
     hint.hidden = !hint.textContent;
   };
-  // Re-render on edits, but not while the user is typing in one of the value fields.
-  const soon = () => { if (!panel.contains(document.activeElement)) render(); };
+  // Re-render on edits, but not while the user is typing in one of the value fields or dragging a slider.
+  const soon = () => { const f = document.activeElement; if (!(panel.contains(f) && f.matches('input.mp-value')) && !gaugeDragging()) render(); };
   app.on('doc', render);
   app.on('tool', render);
   app.on('measurements', render);
