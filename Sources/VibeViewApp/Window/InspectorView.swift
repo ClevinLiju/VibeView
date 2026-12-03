@@ -130,9 +130,11 @@ private struct SummarySection: View {
         Text("Molecule").font(.headline)
         TextField("Title", text: Binding(get: { m.title }, set: { t in editor.apply("Edit Title") { $0.title = t } }))
             .textFieldStyle(.roundedBorder)
-        LabeledContent("Formula", value: hillFormula(m))
-        LabeledContent("Atoms", value: "\(m.atoms.count)")
-        LabeledContent("Bonds", value: "\(m.bonds.count)")
+        if !m.atoms.isEmpty {
+            LabeledContent("Formula", value: hillFormula(m))
+            LabeledContent("Mass", value: String(format: "%.2f g/mol", m.molecularWeight))
+            LabeledContent("Size", value: "\(m.atoms.count) atoms · \(m.bonds.count) bonds")
+        }
         Stepper("Charge: \(m.charge)", value: Binding(get: { m.charge }, set: { v in editor.apply("Set Charge") { $0.charge = v } }), in: -10...10)
         Stepper("Multiplicity: \(m.multiplicity)", value: Binding(get: { m.multiplicity }, set: { v in editor.apply("Set Multiplicity") { $0.multiplicity = v } }), in: 1...10)
     }

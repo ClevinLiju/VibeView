@@ -275,7 +275,8 @@ struct MoleculeViewport: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 8) {
                     EditPill(editor: editor, compact: compact)
-                    if let r = editor.result { CalculationInfoCard(result: r, companions: editor.companionSummary) }
+                    if let r = editor.result { CalculationInfoCard(result: r, companions: editor.companionSummary,
+                                        companionDetail: editor.companions.map { "\($0.fileName): \($0.used ? "used" : "not used") — \($0.note)" }.joined(separator: "\n")) }
                     if let f = editor.frameIndex, let n = editor.result?.steps.count, n > 1 {
                         Label("Frame \(f + 1) of \(n)", systemImage: "film.stack")
                             .font(.callout.monospacedDigit())

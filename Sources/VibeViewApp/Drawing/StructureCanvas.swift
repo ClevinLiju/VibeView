@@ -1,4 +1,5 @@
 import SwiftUI
+import simd
 import AppKit
 import MolCore
 
@@ -59,6 +60,25 @@ struct StructureCanvas: View {
         }
         ctx.stroke(solid, with: .color(style.foreground), style: StrokeStyle(lineWidth: lw, lineCap: .round))
         ctx.stroke(dashed, with: .color(style.foreground), style: StrokeStyle(lineWidth: lw, lineCap: .round, dash: [3 * lw, 2.5 * lw]))
+        // Stereo wedges: solid triangles toward the viewer, hashed away.
+        for w in d.wedges {
+            let dir = w.b - w.a, len = simd_length(dir)
+            guard len > 1e-6 else { continue }
+            let nrm = Vec2(-dir.y, dir.x) / len * w.halfWidth
+            if w.hashed {
+                var hp = Path()
+                for k in 1...6 {
+                    let t = Double(k) / 6.5
+                    let c = w.a + dir * t, h = nrm * t
+                    hp.move(to: pt(c + h)); hp.addLine(to: pt(c - h))
+                }
+                ctx.stroke(hp, with: .color(style.foreground), style: StrokeStyle(lineWidth: lw * 0.8, lineCap: .round))
+            } else {
+                var tri = Path()
+                tri.move(to: pt(w.a)); tri.addLine(to: pt(w.b + nrm)); tri.addLine(to: pt(w.b - nrm)); tri.closeSubpath()
+                ctx.fill(tri, with: .color(style.foreground))
+            }
+        }
 
         let fs = CGFloat(d.options.fontScale) * s
         let font = Font.system(size: fs, weight: .regular, design: .default)

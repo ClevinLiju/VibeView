@@ -10,6 +10,10 @@ struct MainWindowView: View {
     @StateObject private var editor: EditorModel
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var dropTargeted = false
+    // Sizes of the side and bottom panels (remembered).
+    @AppStorage("vibeview.panel.drawingWidth") private var drawingWidth: Double = 380
+    @AppStorage("vibeview.panel.resultsHeight") private var resultsHeight: Double = 300
+    @AppStorage("vibeview.panel.consoleHeight") private var consoleHeight: Double = 180
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.classic.rawValue
@@ -27,26 +31,39 @@ struct MainWindowView: View {
             LibrarySidebar(editor: editor)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
         } detail: {
+            // macOS 26: the detail column runs under the floating glass sidebar and reports it as a leading safe-area
+            // inset. Lay everything out beside the sidebar instead (inset is 0 on earlier systems).
+            GeometryReader { geo in
             VStack(spacing: 0) {
-                VSplitView {
-                    HSplitView {
-                        MoleculeViewport(editor: editor)
-                            .frame(minWidth: 360, minHeight: 260)
-                            .overlay { if dropTargeted { DropHighlight() } }
-                            .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
-                        if editor.showDrawing {
-                            DrawingPanel(editor: editor).frame(minWidth: 300, idealWidth: 380)
-                        }
-                    }
-                    // Without a result the panel holds only the Z-Matrix tab, shown on request (View ▸ Show Z-Matrix).
-                    if editor.showResults && (editor.result != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
-                        ResultsPanel(editor: editor).frame(minHeight: 220, idealHeight: 300)
-                    }
-                    if editor.showConsole {
-                        ConsoleView(console: editor.console).frame(minHeight: 110, idealHeight: 180)
+                HStack(spacing: 0) {
+                    MoleculeViewport(editor: editor)
+                        .frame(minWidth: 360, minHeight: 260)
+                        .overlay { if dropTargeted { DropHighlight() } }
+                        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+                    if editor.showDrawing {
+                        PanelDivider(axis: .vertical) { d in drawingWidth = min(max(drawingWidth - d, 300), 760) }
+                        DrawingPanel(editor: editor).frame(width: drawingWidth)
                     }
                 }
+                // Without a result the panel holds only the Z-Matrix tab, shown on request (View ▸ Show Z-Matrix).
+                if editor.showResults && (editor.result != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
+                    PanelDivider(axis: .horizontal) { d in resultsHeight = min(max(resultsHeight - d, 180), 640) }
+                    ResultsPanel(editor: editor).frame(height: resultsHeight)
+                }
+                if editor.showConsole {
+                    PanelDivider(axis: .horizontal) { d in consoleHeight = min(max(consoleHeight - d, 90), 480) }
+                    ConsoleView(console: editor.console).frame(height: consoleHeight)
+                }
                 StatusBar(editor: editor)
+            }
+            // Take whatever width the window gives the detail column and clip anything wider. Panels with wide
+            // toolbars must never push the layout past the window (with the macOS 26 SDK that shoved the whole split
+            // view, sidebars included, off screen).
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .clipped()
+            .padding(.leading, geo.safeAreaInsets.leading)
+            .padding(.trailing, geo.safeAreaInsets.trailing)
+            .ignoresSafeArea(.container, edges: .horizontal)
             }
         }
         .inspector(isPresented: $editor.showInspector) {
@@ -57,6 +74,7 @@ struct MainWindowView: View {
         .focusedSceneObject(editor)
         .sheet(isPresented: $editor.showCalcSetup) { CalcSetupSheet(editor: editor) }
         .onReceive(NotificationCenter.default.publisher(for: .vibeviewShowJobQueue)) { _ in openWindow(id: "job-queue") }
+        .onReceive(NotificationCenter.default.publisher(for: .vibeviewShowEnergyDiagram)) { _ in openWindow(id: "energy-diagram") }
         .sheet(isPresented: $editor.showPubChem) { NameLookupSheet(editor: editor) }
         .sheet(isPresented: $editor.showFromZMatrix) { FromZMatrixSheet(editor: editor) }
         .sheet(isPresented: $editor.showXTBSettings) { XTBSettingsSheet(editor: editor, isPresented: $editor.showXTBSettings) }
@@ -71,7 +89,6 @@ struct MainWindowView: View {
             }
         }
         .navigationTitle(fileURL?.deletingPathExtension().lastPathComponent ?? (editor.molecule.title.isEmpty ? "Untitled" : editor.molecule.title))
-        .navigationSubtitle(subtitle)
         .onAppear {
             editor.fileURL = fileURL
             if let u = fileURL { editor.loadCompanions(for: u) }
@@ -84,12 +101,6 @@ struct MainWindowView: View {
         .onChange(of: interfaceStyle) { _, _ in syncTheme() }
         .onChange(of: columns) { _, c in editor.showLibrary = c != .detailOnly }
         .onChange(of: editor.showLibrary) { _, s in columns = s ? .all : .detailOnly }
-    }
-
-    private var subtitle: String {
-        let m = editor.molecule
-        guard !m.atoms.isEmpty else { return "" }
-        return "\(m.formula) · \(m.atoms.count) atoms"
     }
 
     private func syncTheme() {

@@ -126,6 +126,7 @@ struct EditPill: View {
                 Button("Calculation Setup…") { editor.showCalcSetup = true }
                 Divider()
                 Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
+                Button("Energy Diagram…") { NotificationCenter.default.post(name: .vibeviewShowEnergyDiagram, object: nil) }
             } label: {
                 HStack(spacing: 4) {
                     if compact { Image(systemName: "function").font(.system(size: 12)) }

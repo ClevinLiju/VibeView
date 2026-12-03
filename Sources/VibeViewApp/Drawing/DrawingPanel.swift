@@ -219,6 +219,8 @@ final class DrawingPanelModel: ObservableObject {
     private var structureSMILES = ""
     private var source: Molecule?
     private var sourceCharges: [Int]?
+    /// Stereo of a typed SMILES (nil: read from the structure's 3D coordinates).
+    private var sourceStereo: StereoSpec?
     private var settingText = false
     private var lastPreviewed = ""
     private var wobbleTimer: Timer?
@@ -255,7 +257,7 @@ final class DrawingPanelModel: ObservableObject {
         }
         structureSMILES = SMILES.write(m)
         guard !isTyped else { return }
-        source = m; sourceCharges = nil
+        source = m; sourceCharges = nil; sourceStereo = nil
         setText(structureSMILES)
         status = "SMILES of the structure (\(m.formula))"
         error = nil
@@ -279,7 +281,7 @@ final class DrawingPanelModel: ObservableObject {
         lastPreviewed = text
         do {
             let r = try SMILES.parse(t, addHydrogens: true)
-            source = r.molecule; sourceCharges = r.formalCharges
+            source = r.molecule; sourceCharges = r.formalCharges; sourceStereo = r.stereo
             isTyped = t != structureSMILES
             error = nil
             status = "\(r.molecule.formula) · \(r.molecule.atoms.count) atoms" + (isTyped ? " · Build 3D to use it" : "")
@@ -297,7 +299,7 @@ final class DrawingPanelModel: ObservableObject {
 
     private func redepict() {
         guard let m = source else { depiction = nil; rebuildDrawing(); return }
-        depiction = Depictor.depict(m, formalCharges: sourceCharges, keepHydrogens: showHydrogens)
+        depiction = Depictor.depict(m, formalCharges: sourceCharges, keepHydrogens: showHydrogens, stereo: sourceStereo)
         rebuildDrawing()
     }
 

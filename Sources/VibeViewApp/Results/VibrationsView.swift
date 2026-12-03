@@ -30,14 +30,15 @@ struct VibrationsView: View {
     }
 
     var body: some View {
-        HSplitView {
+        SplitRow(fixed: .trailing, key: "vibeview.panel.vibrationTable", width: 380, range: 280...640) {
             VStack(spacing: 6) {
                 spectrumControls
                 spectrumChart
                 playbackControls
             }
             .padding(10).frame(minWidth: 320)
-            modeTable.frame(minWidth: 280)
+        } trailing: {
+            modeTable
         }
         .onDisappear { editor.activeModeIndex = nil }
     }

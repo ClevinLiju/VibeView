@@ -56,7 +56,7 @@ Atom numbers in commands are **1-based** (`3`, `1-5`, `C`, `H`, `all`). Quote an
 ```
 open <files>            save <file>             undo / redo
 smiles                  print the structure's SMILES
-smiles 'CCO' [replace|new|layer]               build 3D from SMILES
+smiles 'CCO' [replace|new|layer]               build 3D from SMILES (keeps @/@@ and / \ stereo)
 draw                    show the 2D panel;  draw flat | draw tilt
 draw 'c1ccccc1'         preview a SMILES in the 2D panel
 draw fig.svg|png|pdf|cdxml|mol ['SMILES'] [numbers] [mono]   save a 2D drawing (cdxml = ChemDraw, mol = 2D molfile)
@@ -81,8 +81,10 @@ swapped methyls), and hydrogens are then paired by position.
 - The app listens on a Unix-domain socket, `~/Library/Application Support/VibeView/agent.sock`, with mode `0600`
   inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
 - The socket exists only while the setting is on.
-- Commands can write files (`save`, `export`, `draw`) and start calculations (`xtb`). Only turn the setting on
-  for agents you trust with those actions.
+- **Agents can** (same pane) sets what agents may do. **View & build** (the default) refuses commands that write
+  files or start work: `save`, `export`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a note in
+  the window's command line. **Full control** allows everything. `vibeview_status` reports the mode as
+  `agent_permission`.
 
 ### Wire protocol (if you build your own client)
 

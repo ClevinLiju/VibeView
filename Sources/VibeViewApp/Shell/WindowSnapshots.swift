@@ -38,6 +38,40 @@ enum WindowSnapshots {
                     if let c = carbons.min() { ed.selection = [c] }
                 }
             }
+            if let cmd = AppEnv.value("SNAPSHOT_CMD") {
+                // A console command (or several, ';'-separated) run before the snapshot.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
+                    guard let ed = EditorRegistry.live.last else { return }
+                    ed.console.input = cmd; ed.console.submit()
+                }
+            }
+            if let file = AppEnv.value("COLLECTION_DEMO") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 5) {
+                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+                    w.title = "Collection"
+                    w.contentView = NSHostingView(rootView: CollectionView(url: URL(fileURLWithPath: file)))
+                    w.makeKeyAndOrderFront(nil)
+                    settingsDemoWindow = w
+                }
+            }
+            if let files = AppEnv.value("ENERGY_DEMO") {
+                // Energy diagram window with the given output files (comma-separated), optional labels "a|b|c".
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 4) {
+                    let model = EnergyDiagramModel.shared
+                    model.add(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) })
+                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+                    w.title = "Energy Diagram"
+                    w.contentView = NSHostingView(rootView: EnergyDiagramView())
+                    w.makeKeyAndOrderFront(nil)
+                    settingsDemoWindow = w
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        if let labels = AppEnv.value("ENERGY_LABELS")?.split(separator: "|") {
+                            for (k, l) in labels.enumerated() where model.entries.indices.contains(k) { model.entries[k].label = String(l) }
+                        }
+                        if let t = AppEnv.value("ENERGY_TITLE") { model.title = t }
+                    }
+                }
+            }
             if AppEnv.isSet("DISPLAY_DEMO") {
                 // The ⋯ display popover, for checking its switches.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
@@ -118,6 +152,29 @@ enum WindowSnapshots {
         for (n, w) in NSApp.windows.enumerated() where w.isVisible {
             guard let rep = composite(w), let png = rep.representation(using: .png, properties: [:]) else { continue }
             try? png.write(to: dir.appendingPathComponent("window-\(n)-\(w.title.replacingOccurrences(of: "/", with: "-")).png"))
+        }
+        // VIBEVIEW_SNAPSHOT_SYSTEM=1: also the window exactly as the window server shows it (glass sidebars, vibrancy),
+        // which redrawing views into an image can't reproduce. An app may capture its own windows without permission.
+        if AppEnv.isSet("SNAPSHOT_SYSTEM") {
+            // layout diagnostics: panel flags and where the 3-D views and split views sit
+            var diag: [String] = []
+            for ed in EditorRegistry.live {
+                diag.append("editor showLibrary=\(ed.showLibrary) showInspector=\(ed.showInspector)")
+                let v = ed.viewport.renderer.view
+                diag.append("scnView frameInWindow=\(NSStringFromRect(v.convert(v.bounds, to: nil))) window=\(NSStringFromRect(v.window?.contentView?.bounds ?? .zero))")
+            }
+            for w in NSApp.windows where w.isVisible {
+                for sv in allSubviews(w.contentView ?? NSView()) where sv is NSSplitView {
+                    let sp = sv as! NSSplitView
+                    diag.append("split vertical=\(sp.isVertical) frame=\(NSStringFromRect(sp.convert(sp.bounds, to: nil))) panes=\(sp.arrangedSubviews.map { NSStringFromRect($0.frame) + ($0.isHidden ? "(hidden)" : "") })")
+                }
+            }
+            try? diag.joined(separator: "\n").write(to: dir.appendingPathComponent("layout.txt"), atomically: true, encoding: .utf8)
+            for (n, w) in NSApp.windows.enumerated() where w.isVisible {
+                guard let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.windowNumber), [.boundsIgnoreFraming, .bestResolution]),
+                      let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { continue }
+                try? png.write(to: dir.appendingPathComponent("system-\(n)-\(w.title.replacingOccurrences(of: "/", with: "-")).png"))
+            }
         }
     }
 

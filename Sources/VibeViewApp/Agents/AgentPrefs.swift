@@ -4,6 +4,7 @@ import AppKit
 /// Settings ▸ Agents: let MCP clients (Claude, Gemini CLI, Codex, LM Studio…) drive VibeView.
 struct AgentPrefs: View {
     @AppStorage(AgentSettings.enabledKey) private var enabled = false
+    @AppStorage(AgentSettings.permissionKey) private var permission = "safe"
     @State private var status = ""
 
     private var mcpPath: String { AgentSettings.mcpExecutablePath }
@@ -12,7 +13,17 @@ struct AgentPrefs: View {
         Form {
             Toggle("Allow AI agents to control VibeView (MCP)", isOn: $enabled)
                 .onChange(of: enabled) { _, _ in AgentServer.shared.sync(); refresh() }
-            Text("Agents can then open files, build structures from SMILES, run any command-line command (including saving files and starting calculations), and take screenshots. What they run shows up in each window's command line. Only programs running as your user on this Mac can connect.")
+            Picker("Agents can", selection: $permission) {
+                Text("View & build").tag("safe")
+                Text("Full control").tag("full")
+            }
+            .pickerStyle(.segmented)
+            .disabled(!enabled)
+            Text(permission == "full"
+                 ? "Agents can do everything the command line can, including saving and exporting files, starting calculations and closing windows."
+                 : "Agents can open files, build structures (SMILES, layers, 2D), change the display, measure, focus and take screenshots, but can't save or export files, start calculations or close windows.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("What agents run shows up in each window's command line. Only programs running as your user on this Mac can connect.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LabeledContent("Status", value: status)
             LabeledContent("MCP server") {

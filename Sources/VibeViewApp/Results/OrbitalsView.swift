@@ -29,13 +29,14 @@ struct OrbitalsView: View {
     }
 
     var body: some View {
-        HSplitView {
+        SplitRow(fixed: .leading, key: "vibeview.panel.orbitalWidth", width: 390, range: 320...480) {
             // When the panel is short, the controls scroll instead of pushing the tab bar out of view.
             ViewThatFits(in: .vertical) {
                 controls(fill: true)
                 ScrollView(.vertical) { controls(fill: false) }
             }
-            .padding(10).frame(minWidth: 240, maxWidth: 340)
+            .padding(10)
+        } trailing: {
             orbitalList.frame(minWidth: 260)
         }
     }

@@ -61,6 +61,7 @@ The **2D panel** (⌥⌘D) shows the structure as a ChemDraw-style skeletal form
 - **Edit** is a 2D molecular editor (atoms, bonds, chains, rings, elements, charges, Clean). Press **Render 3D** when you're done, or start from the 3D structure.
 - **Tilt 3D** turns the flat drawing into sticks you can rotate.
 - Copy or export as **SMILES, ChemDraw (.cdxml), 2D molfile, SVG, PNG or PDF**.
+- **Stereochemistry:** `@`/`@@` centres and `/` `\` double bonds in SMILES are kept when building 3D, written back out from 3D structures, and drawn as wedges and hashes (also in ChemDraw and molfile exports).
 
 ![Ibuprofen in 3D next to its 2D drawing and SMILES](docs/screenshots/drawing-smiles.png)
 
@@ -69,6 +70,10 @@ The **2D panel** (⌥⌘D) shows the structure as a ChemDraw-style skeletal form
   <img src="docs/screenshots/drawing-tilt.png" width="49%" alt="Caffeine's 2D drawing shown as sticks and tilted in 3D">
 </p>
 <p align="center"><sub>Left: the 2D editor with Render 3D. Right: Tilt 3D.</sub></p>
+
+### Collections
+
+File ▸ **Open Collection…** opens an SDF, SMILES or CSV/TSV file (with a SMILES column) as a grid of 2D drawings or a table. Search names, SMILES and properties, filter by substructure (type a SMILES such as `C(=O)O`), and open any entry in 3D.
 
 ### Find a structure online
 
@@ -142,10 +147,14 @@ Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotati
 
 ![UV-Vis tab with the broadened absorption spectrum and excited-state table](docs/screenshots/window-uvvis.png)
 
+### Energy diagrams
+
+**Energy Diagram** (⌥⌘E, or Compute ▸ Energy Diagram…) turns a set of output files into a reaction profile. Drop or paste the files, drag them into order and rename the levels; transition states (one imaginary mode) are picked out automatically. Choose electronic energy, E + ZPE, H or G, the units and the zero level, then copy the image or export PNG, PDF or SVG.
+
 ## Automate
 
 - **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `export image fig.png 4k`, and more (`help` lists them).
-- **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. See [AGENTS.md](AGENTS.md).
+- **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files or start calculations; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
 - **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder.
 
 <p align="center">

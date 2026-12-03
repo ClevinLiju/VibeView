@@ -15,6 +15,30 @@ import MolCommand
 
 enum AgentSettings {
     static let enabledKey = "vibeview.agents.enabled"
+    /// "safe" (default): agents can look, open and build, but not write files or run programs. "full": everything.
+    static let permissionKey = "vibeview.agents.permission"
+    static var fullControl: Bool { UserDefaults.standard.string(forKey: permissionKey) == "full" }
+
+    /// Commands that write files, run external programs or close windows: blocked unless full control is allowed.
+    static let fullControlCommands: Set<String> = ["save", "export", "xtb", "close"]
+
+    /// Why a command line isn't allowed in safe mode (nil = allowed).
+    static func safeModeRefusal(_ line: String, registry: CommandRegistry) -> String? {
+        guard !fullControl else { return nil }
+        guard let cmds = try? CommandTokenizer.parse(line) else { return nil }   // syntax errors are reported by the executor
+        for c in cmds {
+            let name = registry.lookup(c.name)?.name ?? c.name
+            var blocked = fullControlCommands.contains(name)
+            // draw <file.svg|png|pdf|cdxml|mol> writes a file; draw / draw flat|edit|tilt|'SMILES' don't.
+            if name == "draw", let first = c.arguments.first,
+               ["svg", "png", "pdf", "cdxml", "mol"].contains((first as NSString).pathExtension.lowercased()) { blocked = true }
+            if blocked {
+                return "'\(c.raw)' writes files or runs programs, which agents can't do in View & Build mode. "
+                    + "The user can allow it in VibeView ▸ Settings ▸ AI Agents ▸ Agents can: Full control."
+            }
+        }
+        return nil
+    }
     /// The setting, or VIBEVIEW_AGENTS=1 in the environment (development, CI).
     static var enabled: Bool {
         ProcessInfo.processInfo.environment["VIBEVIEW_AGENTS"] == "1" || UserDefaults.standard.bool(forKey: enabledKey)
@@ -182,7 +206,9 @@ enum AgentHandler {
         case "ping":
             return ["app": AppInfo.name, "version": AppInfo.version]
         case "state":
-            return ["app": AppInfo.name, "version": AppInfo.version, "windows": editors.enumerated().map { summary($1, index: $0) }]
+            return ["app": AppInfo.name, "version": AppInfo.version,
+                    "agent_permission": AgentSettings.fullControl ? "full control" : "view & build (no saving files, exports, calculations or closing windows)",
+                    "windows": editors.enumerated().map { summary($1, index: $0) }]
         case "commands":
             let r = CommandRegistryAccess.app
             return ["commands": r.commands.sorted { $0.name < $1.name }.map { ["name": $0.name, "usage": $0.usage, "summary": $0.summary] }]
@@ -191,6 +217,12 @@ enum AgentHandler {
                 throw AgentFailure(code: "bad_request", message: "give a command, e.g. \"layer list\"")
             }
             let e = try editor(p)
+            if let refusal = AgentSettings.safeModeRefusal(line, registry: e.console.executor.registry) {
+                note(e, "blocked: " + line)
+                e.console.append(.input, "agent › " + line)
+                e.console.append(.warning, refusal)
+                throw AgentFailure(code: "not_allowed", message: refusal)
+            }
             return run(line, in: e)
         case "load_smiles":
             guard let smi = p["smiles"] as? String, !smi.isEmpty else { throw AgentFailure(code: "bad_request", message: "give a SMILES") }

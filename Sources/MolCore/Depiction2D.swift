@@ -24,6 +24,15 @@ public struct Depiction: Sendable, Equatable {
     public var points: [Vec2]
     /// Bond orders to draw (aromatic bonds as one Kekulé structure).
     public var displayOrders: [BondOrder]
+    /// Stereo bonds to draw as wedges (bond index → narrow-end atom and kind), from the tetrahedral centres.
+    public var wedges: [Int: Wedge] = [:]
+
+    public struct Wedge: Sendable, Equatable {
+        public enum Kind: Sendable { case solid, hashed }
+        /// The stereocentre (narrow end).
+        public var from: Int
+        public var kind: Kind
+    }
 
     /// Bounding box of the points.
     public var bounds: (min: Vec2, max: Vec2) {
@@ -92,18 +101,102 @@ public struct Depiction: Sendable, Equatable {
 public enum Depictor {
     /// Prepare and lay out a depiction. `formalCharges` (index-aligned with `m.atoms`) overrides the heuristic
     /// charges derived from bond orders. `keepHydrogens` draws every hydrogen as its own atom.
-    public static func depict(_ m: Molecule, formalCharges: [Int]? = nil, keepHydrogens: Bool = false) -> Depiction {
+    /// `stereo` (indices of `m`): cis/trans and wedges to honour; nil reads them from 3D coordinates.
+    public static func depict(_ m: Molecule, formalCharges: [Int]? = nil, keepHydrogens: Bool = false,
+                              stereo: StereoSpec? = nil) -> Depiction {
         var d = prepare(m, formalCharges: formalCharges, keepHydrogens: keepHydrogens)
         d.points = layout(d.molecule)
+        let spec = stereo ?? (isThreeDimensional(m) ? Stereo.perceive(m) : StereoSpec())
+        if !spec.isEmpty { applyStereo(&d, source: m, spec: spec) }
         return d
     }
 
-    /// Depict a SMILES string (charges and aromaticity as written).
+    /// Depict a SMILES string (charges, aromaticity and stereo as written).
     public static func depict(smiles: String) throws -> Depiction {
         let r = try SMILES.parse(smiles, addHydrogens: true)
-        var d = depict(r.molecule, formalCharges: r.formalCharges)
+        var d = depict(r.molecule, formalCharges: r.formalCharges, stereo: r.stereo)
         d.molecule.title = smiles
         return d
+    }
+
+    /// Coordinates that span three dimensions (not a flat sketch or all zero).
+    public static func isThreeDimensionalPublic(_ m: Molecule) -> Bool { isThreeDimensional(m) }
+
+    static func isThreeDimensional(_ m: Molecule) -> Bool {
+        guard m.atoms.count >= 4 else { return false }
+        let zs = m.atoms.map(\.position.z), xs = m.atoms.map(\.position.x)
+        return (zs.max()! - zs.min()!) > 0.3 && (xs.max()! - xs.min()!) > 0.3
+    }
+
+    // MARK: Stereo in 2D
+
+    /// Make double bonds cis/trans as specified (mirroring one side) and choose wedges for tetrahedral centres.
+    static func applyStereo(_ d: inout Depiction, source m: Molecule, spec: StereoSpec) {
+        var toDraw = [Int: Int]()                         // source index → drawn index
+        for (k, s) in d.sourceIndex.enumerated() { toDraw[s] = k }
+        let dm = d.molecule
+        let adj = dm.adjacency()
+        // Double bonds: mirror the b side across the bond when the drawing has the wrong geometry.
+        for db in spec.doubleBonds {
+            guard let a = toDraw[db.a], let b = toDraw[db.b] else { continue }
+            // references must be drawn; fall back to the other substituent (flipping the relation)
+            func drawnRef(_ x: Int, _ ref: Int, _ other: Int) -> (Int, Bool)? {
+                if let r = toDraw[ref] { return (r, false) }
+                if let alt = adj[x].first(where: { $0 != other }) { return (alt, true) }
+                return nil
+            }
+            guard let (ra, fa) = drawnRef(a, db.refA, b), let (rb, fb) = drawnRef(b, db.refB, a) else { continue }
+            var wantCis = db.cis
+            if fa { wantCis.toggle() }
+            if fb { wantCis.toggle() }
+            let pa = d.points[a], pb = d.points[b]
+            let e = pb - pa
+            func side(_ q: Vec2) -> Double { let v = q - pa; return e.x * v.y - e.y * v.x }
+            let isCis = side(d.points[ra]) * side(d.points[rb]) > 0
+            guard isCis != wantCis else { continue }
+            // atoms on b's side (not reachable from a without crossing the double bond)
+            var seen: Set<Int> = [b], stack = [b]
+            while let x = stack.popLast() { for y in adj[x] where y != a && !seen.contains(y) { seen.insert(y); stack.append(y) } }
+            guard !seen.contains(a) else { continue }     // ring: can't flip
+            let u = simd_normalize(e)
+            for x in seen where x != b {
+                let v = d.points[x] - pa
+                let along = simd_dot(v, u) * u
+                d.points[x] = pa + along - (v - along)
+            }
+        }
+        // Wedges: one bond per centre, solid (toward the viewer) or hashed, matching the parity.
+        var used = Set<Int>()
+        let centres = Set(spec.tetrahedral.compactMap { toDraw[$0.center] })
+        for t in spec.tetrahedral {
+            guard let c = toDraw[t.center] else { continue }
+            let drawnNbrs = adj[c]
+            // 2D positions for the four neighbours; hydrogens that aren't drawn sit in the free direction
+            func pos2(_ s: Int) -> Vec2 { toDraw[s].map { d.points[$0] } ?? d.points[c] }
+            let ringAtoms = dm.ringAtomMask()
+            let candidates = drawnNbrs.sorted { x, y in
+                func score(_ n: Int) -> Int {
+                    (centres.contains(n) ? 4 : 0) + (ringAtoms[n] && ringAtoms[c] && dm.isRingBond(c, n) ? 2 : 0) + (adj[n].count > 1 ? 1 : 0)
+                }
+                return score(x) < score(y)
+            }
+            for n in candidates {
+                guard let k = dm.bondIndex(c, n), !used.contains(k), dm.bonds[k].order == .single else { continue }
+                let src = d.sourceIndex[n]
+                // A hydrogen that isn't drawn points opposite the wedge (behind the centre when the wedge comes
+                // toward the viewer), as ChemDraw and RDKit read it; drawn neighbours lie in the plane.
+                let cpos = d.points[c]
+                let p = t.neighbors.map { s -> Vec3 in
+                    if s == src { let q = pos2(s); return Vec3(q.x, q.y, 1) }
+                    if toDraw[s] == nil { return Vec3(cpos.x, cpos.y, -1) }
+                    let q = pos2(s); return Vec3(q.x, q.y, 0)
+                }
+                guard let ac = Stereo.anticlockwise(p, tolerance: 1e-4) else { continue }
+                d.wedges[k] = Depiction.Wedge(from: c, kind: ac == t.anticlockwise ? .solid : .hashed)
+                used.insert(k)
+                break
+            }
+        }
     }
 
     // MARK: Preparation

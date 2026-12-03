@@ -10,7 +10,7 @@ public enum SMILES3D {
         let parsed = try SMILES.parse(smiles, addHydrogens: true)
         var m = parsed.molecule
         m.title = smiles
-        let d = Depictor.depict(m, formalCharges: parsed.formalCharges)
+        let d = Depictor.depict(m, formalCharges: parsed.formalCharges, stereo: parsed.stereo)
         let L = 1.45
         // Heavy atoms from the drawing.
         var placed = [Bool](repeating: false, count: m.atoms.count)
@@ -36,7 +36,35 @@ public enum SMILES3D {
         }
         for i in m.atoms.indices where !placed[i] { m.atoms[i].position = Vec3(Double(i), 0, zOffset(i)) }
         guard m.atoms.count > 1 else { return m }
-        return Cleanup.minimize(m, maxSteps: maxSteps, gradientTolerance: 5e-3).molecule
+        let spec = parsed.stereo
+        // Tetrahedral centres: lift one substituent (a hydrogen if there is one) above or below so the start has
+        // the right handedness; the cleanup keeps it.
+        var lifted: [Int: Int] = [:]
+        for t in spec.tetrahedral {
+            let c = t.center
+            let pick = t.neighbors.first { m.atoms[$0].atomicNumber == 1 }
+                ?? t.neighbors.first { adj[$0].count == 1 } ?? t.neighbors[t.neighbors.count - 1]
+            lifted[c] = pick
+            for dz in [0.9, -0.9] {
+                m.atoms[pick].position.z = m.atoms[c].position.z + dz
+                if Stereo.anticlockwise(t.neighbors.map { m.atoms[$0].position }) == t.anticlockwise { break }
+            }
+        }
+        var out = Cleanup.minimize(m, maxSteps: maxSteps, gradientTolerance: 5e-3).molecule
+        // Fix any centre that came out inverted: mirror the lifted substituent through its neighbours' plane, re-relax.
+        for _ in 0..<3 {
+            let bad = Stereo.violations(out, spec).tetra
+            if bad.isEmpty { break }
+            for t in bad {
+                guard let n = lifted[t.center] else { continue }
+                let others = t.neighbors.filter { $0 != n }.map { out.atoms[$0].position }
+                let normal = simd_normalize(simd_cross(others[1] - others[0], others[2] - others[0]))
+                let p = out.atoms[n].position
+                out.atoms[n].position = p - 2 * simd_dot(p - others[0], normal) * normal
+            }
+            out = Cleanup.minimize(out, maxSteps: maxSteps, gradientTolerance: 5e-3).molecule
+        }
+        return out
     }
 
     /// Deterministic small z offset that breaks planarity so rings can pucker.

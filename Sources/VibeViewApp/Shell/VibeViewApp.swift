@@ -126,6 +126,13 @@ struct VibeViewMain: App {
             .defaultSize(width: 900, height: 560)
             .keyboardShortcut("j", modifiers: [.command, .option])
 
+        WindowGroup("Collection", id: "collection", for: URL.self) { $url in CollectionView(url: url) }
+            .defaultSize(width: 1180, height: 760)
+
+        Window("Energy Diagram", id: "energy-diagram") { EnergyDiagramView() }
+            .defaultSize(width: 1080, height: 640)
+            .keyboardShortcut("e", modifiers: [.command, .option])
+
         Settings { PreferencesView() }
     }
 }
@@ -139,6 +146,15 @@ struct VibeViewCommands: Commands {
 
     private var hasAtoms: Bool { !(editor?.molecule.atoms.isEmpty ?? true) }
 
+    private func openCollection() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose molecule collections (SDF, SMILES or CSV with a SMILES column)"
+        guard panel.runModal() == .OK else { return }
+        for u in panel.urls { openWindow(id: "collection", value: u) }
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About \(AppInfo.name)") { AboutPanel.show() }
@@ -150,6 +166,8 @@ struct VibeViewCommands: Commands {
         }
         CommandGroup(after: .saveItem) {
             Divider()
+            Button("Open Collection…") { openCollection() }
+                .help("Browse an SDF, SMILES or CSV file as a grid of 2D structures with search and substructure filter")
             Button("Add Layer…") { editor?.chooseLayerFiles() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(editor == nil)

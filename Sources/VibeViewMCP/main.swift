@@ -147,7 +147,8 @@ let tools: [Tool] = [
          Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; \
          rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; labels atoms|charges|off; \
          measure <a> <b> [c] [d]; addh; xtb (optimise); orbital homo|lumo|<n>; vibration <n>; export image <file.png>; undo; help. \
-         Call vibeview_help for the full list.
+         Call vibeview_help for the full list. By default the user allows View & Build only: save, export, xtb, close and \
+         draw <file> are refused unless they switch Settings ▸ AI Agents to Full control (vibeview_status shows the mode).
          """,
          schema: obj(["command": ["type": "string", "description": "e.g. \"layer align heavy\""], "window": windowProp], required: ["command"])) { a in
         let r = try AppBridge.call("run", withWindow(a, ["command": a["command"] ?? ""]))

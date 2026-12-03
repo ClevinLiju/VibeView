@@ -85,6 +85,8 @@ struct CalculationInfoRows {
 struct CalculationInfoCard: View {
     let result: CalculationResult
     var companions: String? = nil
+    /// Tooltip: each companion file and whether it was used.
+    var companionDetail: String? = nil
     @AppStorage("viewport.calcInfo.expanded") private var expanded = false
     @AppStorage("viewport.calcInfo.visible") private var visible = true
 
@@ -112,6 +114,7 @@ struct CalculationInfoCard: View {
                 }
                 if let companions {
                     Label(companions, systemImage: "doc.on.doc").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .help(companionDetail ?? "")
                 }
                 if expanded {
                     Divider()

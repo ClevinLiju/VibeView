@@ -16,7 +16,7 @@ struct UVVisView: View {
     }
 
     var body: some View {
-        HSplitView {
+        SplitRow(fixed: .trailing, key: "vibeview.panel.uvvisTable", width: 300, range: 240...520) {
             VStack(spacing: 6) {
                 HStack {
                     Text("Absorption").font(.headline)
@@ -27,13 +27,13 @@ struct UVVisView: View {
                 chart
             }
             .padding(10).frame(minWidth: 320)
+        } trailing: {
             Table(rows, selection: $selected) {
                 TableColumn("State") { r in Text("S\(r.id + 1)").monospacedDigit() }.width(40)
                 TableColumn("eV") { r in Text(String(format: "%.3f", r.s.energyEV)).monospacedDigit() }.width(min: 44, ideal: 56)
                 TableColumn("nm") { r in Text(String(format: "%.1f", r.s.wavelengthNM)).monospacedDigit() }.width(min: 44, ideal: 56)
                 TableColumn("f") { r in Text(String(format: "%.4f", r.s.oscillatorStrength)).monospacedDigit() }.width(min: 50, ideal: 64)
             }
-            .frame(minWidth: 240)
         }
     }
 
