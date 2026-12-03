@@ -487,12 +487,12 @@ extension AppTheme {
         .vv-ptable-cell.light-bg { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.22); }
         .vv-ptable-cell.dark-bg label { color: #fff; }
         .vv-layer-row { background-color: alpha(currentColor, 0.04); border-radius: 8px; padding: 4px 6px; }
-        .vv-card { background-color: alpha(@window_bg_color, 0.90); border-radius: 10px; padding: 6px 10px;
+        .vv-card { background-color: alpha(@theme_bg_color, 0.92); color: @theme_fg_color; border-radius: 10px; padding: 6px 10px;
                    border: 1px solid alpha(currentColor, 0.12); box-shadow: 0 2px 8px alpha(black, 0.18); }
         .vv-card.vv-layers-card { background-color: alpha(@theme_bg_color, 0.94); }
-        .vv-pill { background-color: alpha(@window_bg_color, 0.90); border-radius: 999px; padding: 4px 12px;
+        .vv-pill { background-color: alpha(@theme_bg_color, 0.92); color: @theme_fg_color; border-radius: 999px; padding: 4px 12px;
                    border: 1px solid alpha(currentColor, 0.12); }
-        .vv-hint { background-color: alpha(@window_bg_color, 0.92); border-radius: 14px; padding: 24px;
+        .vv-hint { background-color: alpha(@theme_bg_color, 0.94); color: @theme_fg_color; border-radius: 14px; padding: 24px;
                    border: 1px solid alpha(currentColor, 0.12); box-shadow: 0 4px 18px alpha(black, 0.18); }
         .vv-statusbar { padding: 3px 10px; font-size: 0.85em; }
         .vv-statusbar label { color: alpha(currentColor, 0.72); }
