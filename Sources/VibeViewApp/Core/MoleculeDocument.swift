@@ -20,6 +20,7 @@ public extension UTType {
     static let orcaInput = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-input", conformingTo: .plainText)
     static let moldenFile = UTType(exportedAs: "io.github.clevinliju.vibeview.molden", conformingTo: .plainText)
     static let orcaHessian = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-hessian", conformingTo: .plainText)
+    static let vaspFile = UTType(exportedAs: "io.github.clevinliju.vibeview.vasp", conformingTo: .plainText)
 }
 
 /// One entry per supported format. `ext` is the canonical extension passed to IOBridge.
@@ -44,6 +45,7 @@ public struct MolFormat: Sendable, Hashable {
         MolFormat(name: "ORCA Input", type: .orcaInput, extensions: ["inp"], canWrite: false),
         MolFormat(name: "Molden", type: .moldenFile, extensions: ["molden"], canWrite: false),
         MolFormat(name: "ORCA Hessian", type: .orcaHessian, extensions: ["hess"], canWrite: false),
+        MolFormat(name: "VASP POSCAR", type: .vaspFile, extensions: ["vasp", "poscar"], canWrite: true),
     ]
     public static func forType(_ t: UTType) -> MolFormat? { all.first { t.conforms(to: $0.type) } }
     public static func forExtension(_ e: String) -> MolFormat? { all.first { $0.extensions.contains(e.lowercased()) } }

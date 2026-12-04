@@ -28,7 +28,7 @@ public struct LoadedMolecularFile: Sendable {
 
 public enum MolecularFileLoader {
     /// Formats `write(_:format:)` can produce.
-    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .cml, .gaussianInput, .orcaInput, .qchemInput]
+    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .cml, .poscar, .crystalCIF, .gaussianInput, .orcaInput, .qchemInput]
 
     public static func load(url: URL) throws -> LoadedMolecularFile {
         let text = try readText(url)
@@ -112,6 +112,10 @@ public enum MolecularFileLoader {
         case .xtbOutput:
             let x = try XTBOutput.parse(text)
             return try done([], result: x.result, program: .xtb)
+        case .poscar:
+            return try done([try POSCARFormat.parse(text)])
+        case .crystalCIF:
+            return try done([try CrystalCIFFormat.parse(text)])
         case .molden:
             let m = try MoldenFile.parse(text)
             let frames = m.geometries.isEmpty ? [m.molecule] : m.geometries
@@ -128,6 +132,8 @@ public enum MolecularFileLoader {
         case .mol: return MDLMolFormat.write(molecule)
         case .sdf: return MDLMolFormat.writeSDF([SDFRecord(molecule: molecule)])
         case .cml: return CMLFormat.write(molecule)
+        case .poscar: return POSCARFormat.write(molecule)
+        case .crystalCIF: return CrystalCIFFormat.write(molecule)
         case .gaussianInput:
             // No %mem / %nprocshared: Gaussian's defaults run everywhere, while a fixed %mem=2000MB stops a 32-bit
             // Gaussian 09W right after Link 1.

@@ -192,6 +192,8 @@ struct CollectionView: View {
         }
         .frame(minWidth: 860, minHeight: 540)
         .navigationTitle(url?.lastPathComponent ?? "Collection")
+        // Dropping more lists opens each as its own collection; structure files open as documents.
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in DropRouter.handle(providers, editor: nil, asLayers: false) }
         .onAppear {
             if let url, model.entries.isEmpty { model.load(url) }
             if let q = AppEnv.value("COLLECTION_QUERY") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.substructure = q } }   // screenshots

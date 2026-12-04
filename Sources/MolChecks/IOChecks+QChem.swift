@@ -187,7 +187,7 @@ extension Checks {
             try expect(r.orbitals.allSatisfy { $0.spin == .restricted } && r.orbitals[0].index == 1, "spin/index")
             try expectClose(r.orbitals[4].energy, -0.36, tol: 1e-9)
             try expectClose(r.extras?.homoLumoGapEV ?? 0, 0.41 * 27.211386, tol: 1e-4)
-            try expect(r.mullikenCharges == [-0.452, 0.226, 0.226] && r.extras?.charges["mulliken"] == r.mullikenCharges, "Mulliken")
+            try expect(r.mullikenCharges == [-0.452, 0.226, 0.226] && r.extras?.charges["Mulliken"] == r.mullikenCharges, "Mulliken")
             try expect(r.dipole == Vec3(0, 0, 2.05), "dipole")
         },
         Check("io.qchem.output.thermochemistry") {

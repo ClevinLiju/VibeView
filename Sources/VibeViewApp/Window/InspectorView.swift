@@ -37,7 +37,15 @@ struct InspectorView: View {
                 } else {
                     SummarySection(editor: editor)
                 }
-                if !m.atoms.isEmpty {
+                if !editor.chargeSchemes.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    ChargesSection(editor: editor)
+                }
+                if m.cell != nil {
+                    Divider().padding(.vertical, 4)
+                    CellSection(editor: editor)
+                }
+                if !m.atoms.isEmpty && m.cell == nil {
                     Divider().padding(.vertical, 4)
                     SymmetrySection(editor: editor)
                 }
@@ -94,7 +102,11 @@ private struct AtomSection: View {
         }
         LabeledContent("Hybridization", value: BuildOps.hybridization(m, atom: index))
         LabeledContent("Neighbours", value: "\(m.neighbors(of: index).count)")
-        LabeledContent("Partial charge", value: String(format: "%+.4f", a.charge))
+        if let s = editor.activeChargeScheme, editor.activeCharges.indices.contains(index) {
+            LabeledContent("Charge (\(s))", value: String(format: "%+.4f", editor.activeCharges[index]))
+        } else if a.charge != 0 {
+            LabeledContent("Partial charge", value: String(format: "%+.4f", a.charge))
+        }
         AtomColorRow(editor: editor, atoms: [index])
     }
 }
@@ -155,6 +167,115 @@ private struct SummarySection: View {
     }
 }
 
+
+/// Atomic charges from the output: pick the scheme, colour or label the atoms, and compare schemes for one atom.
+private struct ChargesSection: View {
+    @ObservedObject var editor: EditorModel
+
+    private static let ranges: [Double?] = [nil, 0.1, 0.25, 0.5, 1.0]
+
+    var body: some View {
+        let schemes = editor.chargeSchemes
+        let q = editor.activeCharges
+        Text("Atomic Charges").font(.headline)
+        Picker("Scheme", selection: Binding(get: { editor.activeChargeScheme ?? "" }, set: { editor.showCharges($0, colour: false) })) {
+            ForEach(schemes, id: \.self) { s in Text(s).tag(s).help(ChargeScheme.help(s)) }
+        }
+        .help(editor.activeChargeScheme.map(ChargeScheme.help) ?? "")
+        Toggle("Colour atoms by charge", isOn: Binding(get: { editor.colorsByCharge }, set: { on in
+            editor.renderOptions.colorScheme = on ? .charge(range: nil) : .element
+        }))
+        Toggle("Show charges as labels", isOn: Binding(get: { editor.renderOptions.labelMode == .charge }, set: { on in
+            editor.setLabels(on ? .charge : .none)
+        }))
+        if editor.colorsByCharge {
+            Picker("Colour range", selection: Binding(get: { editor.chargeRange }, set: { editor.chargeRange = $0 })) {
+                ForEach(Self.ranges, id: \.self) { r in
+                    Text(r.map { String(format: "±%.2f", $0) } ?? "Auto (largest |q|)").tag(r)
+                }
+            }
+            ChargeLegend(range: editor.effectiveChargeRange)
+        }
+        if !q.isEmpty {
+            let sum = q.reduce(0, +)
+            LabeledContent("Range", value: String(format: "%+.3f … %+.3f", q.min() ?? 0, q.max() ?? 0))
+            LabeledContent("Sum", value: String(format: "%+.3f e", sum))
+        }
+        // One atom selected: its charge in every scheme, side by side.
+        if editor.selection.count == 1, let i = editor.selection.first, schemes.count > 1 {
+            let all = editor.result?.atomicCharges(atomCount: editor.displayedMolecule.atoms.count) ?? [:]
+            Text("Atom \(i + 1) in each scheme").font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                ForEach(schemes, id: \.self) { s in
+                    if let v = all[s], v.indices.contains(i) {
+                        GridRow {
+                            Text(s).foregroundStyle(s == editor.activeChargeScheme ? .primary : .secondary)
+                            Text(String(format: "%+.4f", v[i])).monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .font(.callout)
+        }
+    }
+}
+
+/// Red (negative) – white – blue (positive) bar matching the 3D colours.
+private struct ChargeLegend: View {
+    let range: Double
+    var body: some View {
+        VStack(spacing: 2) {
+            LinearGradient(colors: [Color(red: 0.84, green: 0.10, blue: 0.11), .white, Color(red: 0.13, green: 0.30, blue: 0.86)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(height: 10)
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary.opacity(0.4), lineWidth: 0.5))
+            HStack {
+                Text(String(format: "−%.2f", range)); Spacer(); Text("0"); Spacer(); Text(String(format: "+%.2f", range))
+            }
+            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Periodic cell of a crystal or POSCAR structure: parameters, volume, density and supercells.
+private struct CellSection: View {
+    @ObservedObject var editor: EditorModel
+    @State private var na = 2
+    @State private var nb = 2
+    @State private var nc = 2
+    var body: some View {
+        if let c = editor.molecule.cell {
+            let l = c.lengths, g = c.angles
+            Text("Unit Cell").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
+                GridRow { Text("a").foregroundStyle(.secondary); Text(String(format: "%.4f Å", l.x)); Text("α").foregroundStyle(.secondary); Text(String(format: "%.2f°", g.x)) }
+                GridRow { Text("b").foregroundStyle(.secondary); Text(String(format: "%.4f Å", l.y)); Text("β").foregroundStyle(.secondary); Text(String(format: "%.2f°", g.y)) }
+                GridRow { Text("c").foregroundStyle(.secondary); Text(String(format: "%.4f Å", l.z)); Text("γ").foregroundStyle(.secondary); Text(String(format: "%.2f°", g.z)) }
+            }
+            .font(.callout.monospacedDigit())
+            LabeledContent("Volume", value: String(format: "%.2f Å³", c.volume))
+            if let d = editor.molecule.cellDensity { LabeledContent("Density", value: String(format: "%.3f g/cm³", d)) }
+            Toggle("Show cell", isOn: $editor.renderOptions.showUnitCell)
+            HStack(spacing: 4) {
+                Text("Supercell")
+                Spacer(minLength: 2)
+                Stepper("\(na)", value: $na, in: 1...10).fixedSize()
+                Text("×").foregroundStyle(.secondary)
+                Stepper("\(nb)", value: $nb, in: 1...10).fixedSize()
+                Text("×").foregroundStyle(.secondary)
+                Stepper("\(nc)", value: $nc, in: 1...10).fixedSize()
+            }
+            .font(.callout)
+            HStack {
+                Button("Make Supercell") { editor.makeSupercell(na, nb, nc) }
+                    .disabled(na * nb * nc == 1 || editor.molecule.atoms.count * na * nb * nc > 200_000)
+                Button("Wrap Atoms") { editor.wrapIntoCell() }.help("Move atoms that stick out of the cell back inside it")
+            }
+            .controlSize(.small)
+        }
+    }
+}
 
 /// Point group of the current structure, with a one-click symmetrize.
 private struct SymmetrySection: View {

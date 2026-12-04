@@ -35,7 +35,7 @@ public enum FileConversion {
             if let s = x?.multiplicity { frames[k].multiplicity = s }
             if frames[k].bonds.isEmpty && frames[k].atoms.count > 1 && frames[k].atoms.count < 20_000 {
                 frames[k].perceiveBonds()
-                if frames[k].atoms.count < 2000 { frames[k].perceiveBondOrders() }
+                if frames[k].atoms.count < 2000 && frames[k].cell == nil { frames[k].perceiveBondOrders() }
             }
             if frames[k].title.isEmpty { frames[k].title = url.deletingPathExtension().lastPathComponent }
         }
@@ -76,6 +76,8 @@ public enum FileConversion {
         case "orca": return .orcaInput
         case "qchem", "q-chem": return .qchemInput
         case "molfile": return .mol
+        case "cif", "crystal": return .crystalCIF
+        case "vasp", "poscar", "contcar": return .poscar
         default:
             guard let f = MoleculeFileFormat.format(forExtension: k), MolecularFileLoader.writableFormats.contains(f) else { return nil }
             return f

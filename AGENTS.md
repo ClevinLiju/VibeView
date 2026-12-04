@@ -66,9 +66,12 @@ layer snapshot          copy the current structure into a layer
 layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
 layer list | show N | hide N | opacity N|all|0 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
-convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/gjf/inp/qcin (next to it, never overwrites)
+convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/cif/vasp/gjf/inp/qcin (next to it, never overwrites)
+cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
+supercell 2 | 2 2 1     repeat the periodic cell
 select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
-labels atoms|charges|off  measure 1 2 [3] [4]   addh    xtb (optimise)
+label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb (optimise)
+charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
 help [command]
 ```
@@ -134,6 +137,8 @@ XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swif
 | `VIBEVIEW_AGENTS=1` | Enables the agent socket regardless of the setting. |
 | `VIBEVIEW_SOCKET=/short/path.sock` | Overrides the socket path. Keep it under 104 bytes. Set the same variable for `vibeview-mcp`. |
 | `VIBEVIEW_SNAPSHOT_DIR=dir` | Writes every window to `dir/window-N.png` after `VIBEVIEW_SNAPSHOT_DELAY` seconds (default 6). Good for checking UI changes. |
+| `VIBEVIEW_RESTORE_DIR=dir` | Keeps the window-restore sessions in `dir` instead of `~/Library/Application Support/VibeView/Restore`. Use it for tests so they don't touch the real ones. |
+| `VIBEVIEW_RESTORE_AUTO=restore\|skip` | Answers the "didn't quit normally" question without showing it. |
 | `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
 
 To check UI work end to end: launch `.build/debug/VibeView` with the agent and snapshot variables, drive it
@@ -143,8 +148,8 @@ through `vibeview-mcp`, then look at the snapshot PNG.
 
 | Module | Contents |
 |---|---|
-| `MolCore` | Molecule model, SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`). Foundation + simd only: it is also compiled into the Quick Look extension. |
-| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, MOL/SDF, CML). |
+| `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`). Foundation + simd only: it is also compiled into the Quick Look extension. |
+| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
 | `MolBuild` | Editing operations, fragments, UFF cleanup, calculation setup, **SMILES → 3D** (`SMILES3D.swift`). |
 | `MolAnalysis` | Orbitals, surfaces, spectra, thermochemistry, protein analysis. |
 | `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`). |

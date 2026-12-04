@@ -100,6 +100,9 @@ public final class EditorModel: ObservableObject {
     @Published var focusLabel: String?
     /// Inspector ▸ Symmetry: which detected point-group elements are drawn (indices into the detected elements).
     @Published var symmetrySelection: Set<Int> = []
+    /// Atomic-charge scheme shown (colours, labels, hover): a canonical name from `result` ("Mulliken", "Löwdin"…);
+    /// nil = the first scheme the output has. Display only: the document's charges are not changed.
+    @Published var chargeScheme: String?
     /// Style follows the structure (cartoon for proteins, the default style otherwise) until the user picks one.
     @Published var styleIsAuto = true
     /// Set when a side panel opens or closes; the 3D view refits once its width has changed.

@@ -13,7 +13,7 @@ private func parseAxis(_ s: String) throws -> Axis {
 private func parseFormat(_ s: String) throws -> MoleculeFileFormat {
     let l = s.lowercased()
     if let f = MoleculeFileFormat.allCases.first(where: { $0.rawValue.lowercased() == l }) { return f }
-    if let f = MoleculeFileFormat.format(forExtension: l) { return f }
+    if let f = MoleculeFileFormat.writeFormat(forExtension: l) { return f }
     throw CommandError("unknown file format '\(s)'")
 }
 private func parseBondOrder(_ s: String) throws -> BondOrder {

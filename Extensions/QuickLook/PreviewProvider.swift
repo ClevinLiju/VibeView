@@ -73,6 +73,12 @@ enum QuickLookRenderer {
             let f = try MoldenFile.parse(text); m = f.geometries.last ?? f.molecule
         case .orcaHessian?:
             m = try OrcaHessian.parse(text).molecule
+        case .poscar?, .crystalCIF?:
+            m = fmt == .poscar ? try POSCARFormat.parse(text) : try CrystalCIFFormat.parse(text)
+            if let c = m.cell {
+                details.append(("Cell", c.summary))
+                details.append(("Volume", String(format: "%.2f Å³", c.volume)))
+            }
         case .xtbOutput?, nil:
             throw CocoaError(.fileReadCorruptFile)
         }

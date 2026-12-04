@@ -39,7 +39,7 @@ struct MainWindowView: View {
                     MoleculeViewport(editor: editor)
                         .frame(minWidth: 360, minHeight: 260)
                         .overlay { if dropTargeted { DropHighlight() } }
-                        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+                        .onDrop(of: DropRouter.dropTypes, isTargeted: $dropTargeted, perform: handleDrop)
                     if editor.showDrawing {
                         PanelDivider(axis: .vertical) { d in drawingWidth = min(max(drawingWidth - d, 300), 760) }
                         DrawingPanel(editor: editor).frame(width: drawingWidth)
@@ -91,6 +91,8 @@ struct MainWindowView: View {
         .navigationTitle(fileURL?.deletingPathExtension().lastPathComponent ?? (editor.molecule.title.isEmpty ? "Untitled" : editor.molecule.title))
         .onAppear {
             editor.fileURL = fileURL
+            if DropRouter.openWindow == nil { DropRouter.openWindow = openWindow }
+            WindowRestore.watch(editor)
             if let u = fileURL { editor.loadCompanions(for: u) }
             editor.onCommit = { m in document.molecule = m }
             syncTheme()
@@ -114,23 +116,9 @@ struct MainWindowView: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
         // ⌥-drop (or dropping while the layers panel is open) overlays the files as layers instead of opening them.
         let asLayers = NSEvent.modifierFlags.contains(.option) || (editor.showLayers && !editor.molecule.atoms.isEmpty)
-        for p in providers where p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            accepted = true
-            _ = p.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in
-                    if asLayers {
-                        do { try editor.addLayers(from: [url]) } catch { editor.statusMessage = error.localizedDescription }
-                    } else {
-                        DocumentOpener.open(url)
-                    }
-                }
-            }
-        }
-        return accepted
+        return DropRouter.handle(providers, editor: editor, asLayers: asLayers)
     }
 }
 

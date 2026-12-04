@@ -78,6 +78,7 @@ FORMATS=(
   "MDL Molfile|io.github.clevinliju.vibeview.mol|Editor|public.plain-text|mol"
   "SD File|io.github.clevinliju.vibeview.sdf|Editor|public.plain-text|sdf sd"
   "Chemical Markup Language|io.github.clevinliju.vibeview.cml|Editor|public.xml|cml"
+  "VASP Structure|io.github.clevinliju.vibeview.vasp|Editor|public.plain-text|vasp poscar"
 )
 DOCS=""; UTIS=""
 SESSION_ID="io.github.clevinliju.vibeview.session"
@@ -117,6 +118,12 @@ $DOCS    <dict>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>LSItemContentTypes</key><array><string>public.plain-text</string><string>com.apple.log</string><string>public.xml</string><string>public.data</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>None</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
     </dict>
   </array>
   <key>UTExportedTypeDeclarations</key>

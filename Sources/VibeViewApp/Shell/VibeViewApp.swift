@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import MolCore
 import MolRender
+import MolIO
 
 final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
     /// Files named on the command line of a bare binary launch (`VibeView job.log`).
@@ -33,6 +34,10 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         if IconRenderer.runIfRequested() { return }
         NSApp.activate(ignoringOtherApps: true)
         AgentServer.shared.sync()
+        // Give Finder / `open` requests a moment to arrive, then reopen the last run's windows (or offer recovery).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            MainActor.assumeIsolated { WindowRestore.start(openedFiles: self?.receivedFileRequest ?? false) }
+        }
         Task { @MainActor in
             GalleryJobs.registerGallery()
             WindowSnapshots.scheduleIfRequested()
@@ -67,15 +72,25 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         sweep(0.1, elapsed: 0)
     }
 
-    func applicationWillTerminate(_ notification: Notification) { AgentServer.shared.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { WindowRestore.applicationWillTerminate() }
+        AgentServer.shared.stop()
+    }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !receivedFileRequest }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // Folders (dropped on the Dock icon, or `open -a VibeView dir`) join the Files sidebar.
+        let folders = urls.filter { DropKind.classify($0) == .folder }
+        if !folders.isEmpty {
+            Task { @MainActor in DropRouter.addFolders(folders, editor: nil) }
+        }
+        let urls = urls.filter { DropKind.classify($0) != .folder }
+        guard !urls.isEmpty else { return }
         if !launchSettled { receivedFileRequest = true }
         for u in urls where !argumentFiles.contains(where: { $0.standardizedFileURL == u.standardizedFileURL }) || launchSettled {
             Task { @MainActor in
-                if u.pathExtension.lowercased() == "vibeview" { SessionStore.open(u) } else { DocumentOpener.open(u) }
+                DropRouter.open([u])
             }
         }
     }
@@ -132,6 +147,9 @@ struct VibeViewMain: App {
         Window("Energy Diagram", id: "energy-diagram") { EnergyDiagramView() }
             .defaultSize(width: 1080, height: 640)
             .keyboardShortcut("e", modifiers: [.command, .option])
+
+        Window("Keyboard Shortcuts", id: "shortcuts") { ShortcutsView() }
+            .defaultSize(width: 760, height: 620)
 
         Settings { PreferencesView() }
     }
@@ -197,6 +215,13 @@ struct VibeViewCommands: Commands {
                 .disabled(!(editor?.canRedo ?? false))
         }
         CommandGroup(after: .pasteboard) {
+            Button("Copy Structure (XYZ)") { editor?.copyStructure() }
+                .disabled(!hasAtoms)
+            Button("Copy SMILES") { editor?.copySMILES() }
+                .disabled(!hasAtoms)
+            Button("Paste Structure") { editor?.pasteStructure() }
+                .keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(editor == nil)
             Button("Copy Image") { editor?.copyImage() }
                 .keyboardShortcut("c", modifiers: [.command, .shift, .option])
                 .disabled(editor == nil)
@@ -243,8 +268,16 @@ struct VibeViewCommands: Commands {
             }
             Toggle("Show Hydrogens", isOn: Binding(get: { editor?.renderOptions.showHydrogens ?? true }, set: { _ in editor?.toggleHydrogens() }))
                 .keyboardShortcut("h", modifiers: [.command, .control])
-            Toggle("Color by Charge", isOn: Binding(get: { if case .charge = editor?.renderOptions.colorScheme { return true }; return false },
-                                                    set: { _ in editor?.toggleChargeColors() }))
+            Menu("Charges") {
+                Toggle("Colour by Charge", isOn: Binding(get: { editor?.colorsByCharge ?? false }, set: { _ in editor?.toggleChargeColors() }))
+                let schemes = editor?.chargeSchemes ?? []
+                if !schemes.isEmpty {
+                    Divider()
+                    ForEach(schemes, id: \.self) { s in
+                        Toggle(s, isOn: Binding(get: { editor?.activeChargeScheme == s }, set: { _ in editor?.showCharges(s) }))
+                    }
+                }
+            }
             Toggle("Ambient Occlusion", isOn: Binding(get: { editor?.renderOptions.ambientOcclusion ?? false }, set: { _ in editor?.toggleAmbientOcclusion() }))
             Toggle("Depth Cueing", isOn: Binding(get: { editor?.renderOptions.depthCueing ?? false }, set: { _ in editor?.toggleDepthCue() }))
             Toggle("Orthographic Projection", isOn: Binding(get: { editor?.renderOptions.projection == .orthographic }, set: { _ in editor?.toggleProjection() }))
@@ -307,7 +340,22 @@ struct VibeViewCommands: Commands {
             Button("Center at Origin") { editor?.centerAtOrigin() }.disabled(!hasAtoms)
             Button("Rebuild Bonds") { editor?.rebuildBonds() }.disabled(!hasAtoms)
             Divider()
+            Menu("Periodic Cell") {
+                Toggle("Show Unit Cell", isOn: Binding(get: { editor?.renderOptions.showUnitCell ?? true }, set: { _ in editor?.toggleUnitCell() }))
+                Divider()
+                Button("Supercell 2×2×2") { editor?.makeSupercell(2, 2, 2) }
+                Button("Supercell 3×3×3") { editor?.makeSupercell(3, 3, 3) }
+                Button("Supercell 2×2×1") { editor?.makeSupercell(2, 2, 1) }
+                Button("Wrap Atoms into Cell") { editor?.wrapIntoCell() }
+            }
+            .disabled(!(editor?.hasCell ?? false))
+            Divider()
             Button("From Z-Matrix\u{2026}") { editor?.showFromZMatrix = true }.disabled(editor == nil)
+        }
+        CommandGroup(before: .help) {
+            Button("Keyboard Shortcuts") { openWindow(id: "shortcuts") }
+                .keyboardShortcut("/", modifiers: .command)
+            Divider()
         }
         CommandMenu("Calculate") {
             Button("New Calculation…") { editor?.showCalcSetup = true }

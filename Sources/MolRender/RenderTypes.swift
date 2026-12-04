@@ -109,33 +109,7 @@ public enum RenderTheme: String, Sendable, Codable, CaseIterable {
     }
 }
 
-/// Periodic box given by three lattice vectors (Ångström) and an origin.
-public struct UnitCell: Sendable, Hashable, Codable {
-    public var origin: Vec3
-    public var a: Vec3, b: Vec3, c: Vec3
-    public init(origin: Vec3 = .zero, a: Vec3, b: Vec3, c: Vec3) { self.origin = origin; self.a = a; self.b = b; self.c = c }
-    /// Build from lengths (Å) and angles (degrees), a along x, b in the xy plane.
-    public init(a la: Double, b lb: Double, c lc: Double, alpha: Double, beta: Double, gamma: Double, origin: Vec3 = .zero) {
-        let al = alpha * .pi / 180, be = beta * .pi / 180, ga = gamma * .pi / 180
-        let va = Vec3(la, 0, 0)
-        let vb = Vec3(lb * cos(ga), lb * sin(ga), 0)
-        let cx = lc * cos(be)
-        let cy = lc * (cos(al) - cos(be) * cos(ga)) / sin(ga)
-        let cz = (max(0, lc * lc - cx * cx - cy * cy)).squareRoot()
-        self.init(origin: origin, a: va, b: vb, c: Vec3(cx, cy, cz))
-    }
-    /// The 8 corners, index bits (i,j,k) -> origin + i*a + j*b + k*c, i = bit0.
-    public var corners: [Vec3] {
-        (0..<8).map { (n: Int) -> Vec3 in
-            let i = Double(n & 1), j = Double((n >> 1) & 1), k = Double((n >> 2) & 1)
-            let ab: Vec3 = i * a + j * b
-            return origin + ab + k * c
-        }
-    }
-    /// The 12 edges as corner-index pairs.
-    public static let edges: [(Int, Int)] = [(0,1),(2,3),(4,5),(6,7),(0,2),(1,3),(4,6),(5,7),(0,4),(1,5),(2,6),(3,7)]
-    public var volume: Double { abs(simd_dot(a, simd_cross(b, c))) }
-}
+// UnitCell lives in MolCore (Molecule.cell); RenderOptions.unitCell draws one.
 
 /// Unordered atom pair, used for marking partial (dashed) bonds and similar overlays.
 public struct AtomPair: Sendable, Hashable, Codable {

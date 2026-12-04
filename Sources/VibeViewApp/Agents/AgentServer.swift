@@ -341,6 +341,8 @@ enum AgentHandler {
             var calc: [String: Any] = ["frames": r.steps.count, "normal_modes": r.normalModes.count, "orbitals": r.orbitals.count,
                                        "excited_states": r.excitedStates.count]
             if let en = r.energies.last { calc["final_energy_hartree"] = en }
+            let schemes = e.chargeSchemes
+            if !schemes.isEmpty { calc["charge_schemes"] = schemes; calc["charge_scheme"] = e.activeChargeScheme ?? "" }
             s["calculation"] = calc
         }
         return s

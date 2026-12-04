@@ -768,7 +768,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 16)  // 9 round-1 + 7 round-2 program formats
+            try expect(MoleculeFileFormat.allCases.count == 18)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })
@@ -781,9 +781,12 @@ extension Checks {
             try expect(MoleculeFileFormat(rawValue: "xyz") == .xyz)
             let data = try JSONEncoder().encode(MoleculeFileFormat.cml)
             try expect(try JSONDecoder().decode(MoleculeFileFormat.self, from: data) == .cml)
-            // no extension is claimed twice
+            // no extension is claimed twice, except .cif: PDBx/mmCIF and crystal CIF, told apart by content
             var seen = Set<String>()
-            for f in MoleculeFileFormat.allCases { for e in f.fileExtensions { try expect(seen.insert(e).inserted, "dup ext \(e)") } }
+            for f in MoleculeFileFormat.allCases {
+                for e in f.fileExtensions where !(e == "cif" && f == .crystalCIF) { try expect(seen.insert(e).inserted, "dup ext \(e)") }
+            }
+            try expect(MoleculeFileFormat.format(forExtension: "cif") == .pdb, "reading by extension alone stays PDBx")
         },
         Check("io.registry.detectByExtension") {
             let cases: [(String, MoleculeFileFormat)] = [

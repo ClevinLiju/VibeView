@@ -122,6 +122,10 @@ public enum IOBridge {
             r.normalModes = h.normalModes
             r.normalTermination = true
             return LoadedFile(molecule: h.molecule, result: r)
+        case .poscar:
+            return LoadedFile(molecule: try POSCARFormat.parse(text), result: nil)
+        case .crystalCIF:
+            return LoadedFile(molecule: try CrystalCIFFormat.parse(text), result: nil)
         case .xtbOutput:
             throw IOBridgeError.parse("an xtb log holds no coordinates — open xtbopt.xyz (or the input .xyz) from the same folder instead")
         }
@@ -144,7 +148,8 @@ public enum IOBridge {
         guard m.atoms.count > 1 && m.atoms.count < 200_000 else { return m }
         if m.bonds.isEmpty {
             m.perceiveBonds()
-            if perceiveOrders && m.atoms.count < 2000 { m.perceiveBondOrders() }
+            // Periodic structures keep single bonds: atoms cut off at the cell faces would get bogus multiple bonds.
+            if perceiveOrders && m.atoms.count < 2000 && m.cell == nil { m.perceiveBondOrders() }
         } else if hasUnbondedHeavyAtoms(m) {
             // Partial connectivity, e.g. a PDB whose CONECT records cover only HETATM groups:
             // keep every stated bond (orders included) and add the perceived ones that are missing.
@@ -161,7 +166,7 @@ public enum IOBridge {
     /// whose bonds differ is perceived on its own when small enough.
     static func preparedSteps(_ steps: [Molecule]) -> [Molecule] {
         var out = steps.map { prepared($0, perceiveOrders: false) }
-        guard var last = out.last, last.atoms.count < 2000, !last.bonds.isEmpty else { return out }
+        guard var last = out.last, last.atoms.count < 2000, !last.bonds.isEmpty, last.cell == nil else { return out }
         last.perceiveBondOrders()
         func key(_ b: Bond) -> Int64 { Int64(b.a) << 32 | Int64(b.b) }
         let orders = Dictionary(last.bonds.map { (key($0), $0.order) }, uniquingKeysWith: { a, _ in a })
@@ -188,7 +193,9 @@ public enum IOBridge {
 
     public static func write(_ m: Molecule, ext: String) throws -> Data {
         let text: String
-        switch MoleculeFileFormat.format(forExtension: ext) {
+        switch MoleculeFileFormat.writeFormat(forExtension: ext) {
+        case .poscar?: text = POSCARFormat.write(m)
+        case .crystalCIF?: text = CrystalCIFFormat.write(m)
         case .xyz?: text = XYZFormat.write(m)
         case .pdb?: text = PDBFormat.write(m)
         case .mol?: text = MDLMolFormat.write(m)

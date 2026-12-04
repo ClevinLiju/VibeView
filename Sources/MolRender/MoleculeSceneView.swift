@@ -52,6 +52,23 @@ public final class MoleculeSCNView: SCNView {
 
     public override var acceptsFirstResponder: Bool { true }
 
+    /// Edit ▸ Copy / Paste while the 3D view has focus. Each returns false when there's nothing to do (beeps).
+    public var onCopy: (() -> Bool)?
+    public var onPaste: (() -> Bool)?
+    /// Whether Paste should be enabled (e.g. the clipboard holds text).
+    public var canPaste: (() -> Bool)?
+
+    @objc public func copy(_ sender: Any?) { if onCopy?() != true { NSSound.beep() } }
+    @objc public func paste(_ sender: Any?) { if onPaste?() != true { NSSound.beep() } }
+
+    @objc public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)): return onCopy != nil
+        case #selector(paste(_:)): return onPaste != nil && (canPaste?() ?? true)
+        default: return true
+        }
+    }
+
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let t = tracking { removeTrackingArea(t) }

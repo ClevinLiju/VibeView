@@ -6,6 +6,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case gaussianInput, gaussianOutput, formattedCheckpoint, cube, xyz, pdb, mol, sdf, cml
     // round 2 (Lead A): other programs. Their outputs usually end in .out/.log, so they are found by content.
     case orcaInput, orcaOutput, orcaHessian, qchemInput, qchemOutput, xtbOutput, molden
+    // Periodic structures: VASP POSCAR/CONTCAR and small-molecule (crystallographic) CIF.
+    case poscar, crystalCIF
 
     public var fileExtensions: [String] {
         switch self {
@@ -25,6 +27,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .qchemOutput: return ["qcout"]
         case .xtbOutput: return ["xtbout"]
         case .molden: return ["molden", "mold"]
+        case .poscar: return ["vasp", "poscar"]
+        case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
         }
     }
 
@@ -46,6 +50,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .qchemOutput: return "Q-Chem Output"
         case .xtbOutput: return "xtb Output"
         case .molden: return "Molden"
+        case .poscar: return "VASP POSCAR"
+        case .crystalCIF: return "Crystal CIF"
         }
     }
 
@@ -61,7 +67,13 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden].contains(self) }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
-    private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", ""]
+    private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", "cif", ""]
+
+    /// The format to write for an extension: like `format(forExtension:)`, except that .cif writes a crystal CIF
+    /// (PDBx/mmCIF is read-only).
+    public static func writeFormat(forExtension ext: String) -> MoleculeFileFormat? {
+        ext.lowercased() == "cif" ? .crystalCIF : format(forExtension: ext)
+    }
 
     public static func format(forExtension ext: String) -> MoleculeFileFormat? {
         let e = ext.lowercased()
@@ -71,6 +83,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     /// Extension first; if unknown or ambiguous (.out, .txt, none) the first ~4 KB are sniffed.
     public static func detect(url: URL) -> MoleculeFileFormat? {
         let ext = url.pathExtension.lowercased()
+        if POSCARFormat.matchesFileName(url.lastPathComponent) { return .poscar }
         if !ambiguousExtensions.contains(ext), let f = format(forExtension: ext) { return f }
         var head = ""
         if let h = try? FileHandle(forReadingFrom: url) {
@@ -85,6 +98,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     }
 
     public static func detect(contents: String, fileName: String? = nil) -> MoleculeFileFormat? {
+        if let n = fileName, POSCARFormat.matchesFileName((n as NSString).lastPathComponent), POSCARFormat.looksLikePOSCAR(contents) { return .poscar }
         if let f = sniff(contents) { return f }
         if let n = fileName {
             return format(forExtension: (n as NSString).pathExtension)
@@ -111,6 +125,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         }
         guard let firstIdx = lines.firstIndex(where: { !$0.allSatisfy({ $0 == " " || $0 == "\t" }) }) else { return nil }
         let first = lines[firstIdx].drop { $0 == " " || $0 == "\t" }
+        // Crystal CIF: may open with "#" comment lines before its data_ block.
+        if CrystalCIFFormat.looksLikeCrystalCIF(head),
+           first.lowercased().hasPrefix("data_") || first.hasPrefix("_") || first.hasPrefix("#") || head.lowercased().contains("\ndata_") {
+            return .crystalCIF
+        }
         if first.lowercased().hasPrefix("data_") { return .pdb }   // PDBx/mmCIF, read by MMCIFFormat
         if first.hasPrefix("<?xml") || first.hasPrefix("<cml") || first.hasPrefix("<molecule") {
             if head.contains("<molecule") || head.contains("cml") { return .cml }
@@ -159,6 +178,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                 if Int(t1[0]) == 0 { return .xyz }
             }
         }
+        if POSCARFormat.looksLikePOSCAR(head) { return .poscar }
         return nil
     }
 }

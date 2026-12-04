@@ -42,8 +42,34 @@ final class FolderStore: ObservableObject {
 struct FilesBrowserView: View {
     @ObservedObject var editor: EditorModel
     @ObservedObject private var store = FolderStore.shared
+    @State private var dropTargeted = false
 
     var body: some View {
+        list
+            .overlay {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                        .padding(4).allowsHitTesting(false)
+                }
+            }
+            // Drop folders to add them; a dropped file adds the folder it is in.
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                for p in providers {
+                    _ = p.loadObject(ofClass: URL.self) { url, _ in
+                        guard let url else { return }
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                let folder = DropKind.classify(url) == .folder ? url : url.deletingLastPathComponent()
+                                DropRouter.addFolders([folder], editor: editor)
+                            }
+                        }
+                    }
+                }
+                return !providers.isEmpty
+            }
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Folders").font(.headline)
@@ -57,7 +83,7 @@ struct FilesBrowserView: View {
             if store.folders.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "folder.badge.plus").font(.system(size: 28)).foregroundStyle(.secondary)
-                    Text("Add a folder to browse its structures and calculation outputs here.")
+                    Text("Add a folder, or drop one here, to browse its structures and calculation outputs.")
                         .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Add Folder…") { store.chooseFolders() }
                 }
@@ -226,6 +252,8 @@ struct FileKind {
         case .molden?: (symbol, colour, name) = ("circle.hexagongrid", .yellow, "Molden orbitals")
         case .cube?: (symbol, colour, name) = ("cube.transparent", .indigo, "Cube grid")
         case .orcaHessian?: (symbol, colour, name) = ("waveform.path", Self.orca, "ORCA Hessian")
+        case .poscar?: (symbol, colour, name) = ("cube", .brown, "VASP POSCAR (periodic)")
+        case .crystalCIF?: (symbol, colour, name) = ("cube", .brown, "Crystal CIF (periodic)")
         case nil: (symbol, colour, name) = ("doc", .secondary, "File")
         }
     }

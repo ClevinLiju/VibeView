@@ -31,13 +31,15 @@ final class ViewportSync {
         }
         renderer.onPick = { [weak self] ev in self?.handlePick(ev) }
         events = ViewportEventMonitor(editor: editor)
+        editor.installClipboardHandlers(on: renderer.view)
         renderer.onBoxSelect = { [weak self] sel, _ in self?.editor?.selection = sel }
 
         // Structure: either the browsed frame or the editable molecule.
         // @Published fires in willSet, so use the delivered values rather than reading the editor back.
-        Publishers.CombineLatest3(editor.$molecule, editor.$frameIndex, editor.$result)
-            .sink { [weak self] m, f, r in
-                let shown = (f.flatMap { i in r?.steps.indices.contains(i) == true ? r?.steps[i] : nil }) ?? m
+        Publishers.CombineLatest4(editor.$molecule, editor.$frameIndex, editor.$result, editor.$chargeScheme)
+            .sink { [weak self] m, f, r, scheme in
+                let frame = (f.flatMap { i in r?.steps.indices.contains(i) == true ? r?.steps[i] : nil }) ?? m
+                let shown = ChargeDisplay.apply(scheme: scheme, result: r, to: frame)
                 self?.refreshStructure(shown, browsing: f != nil)
             }
             .store(in: &bag)
@@ -104,6 +106,8 @@ final class ViewportSync {
             let fit = !didFit || shownMolecule.atoms.isEmpty
             if !browsing { ed.applyAutoStyle() }
             renderer.setMolecule(m, fitCamera: false)
+            // The structure's periodic cell (crystals, POSCAR) is drawn and counted in the fit below.
+            if renderer.options.unitCell != m.cell { renderer.options.unitCell = m.cell }
             ed.focusLabel = nil
             PerfProbe.structureShown(renderer, atoms: m.atoms.count)
             let sphere = renderer.boundingSphere()
@@ -132,6 +136,7 @@ final class ViewportSync {
         }
         if let current, !list.contains(current) { list.append(current) }
         o.measurements = list
+        o.unitCell = shownMolecule.cell
         // Numbered badges on the atoms of a Modify Bond / Angle / Dihedral session.
         o.pickNumbers = editor?.modify != nil ? p : []
         if renderer.options != o { renderer.options = o }

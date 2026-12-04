@@ -327,7 +327,7 @@ public struct QChemOutput: Sendable {
         if let j = lastWith({ !$0.excitedStates.isEmpty }) { r.excitedStates = j.excitedStates }
         if let j = lastWith({ !$0.mullikenCharges.isEmpty }) {
             r.mullikenCharges = j.mullikenCharges
-            ex.charges["mulliken"] = j.mullikenCharges
+            ex.charges["Mulliken"] = j.mullikenCharges
             if !j.mullikenSpins.isEmpty { ex.spinDensities["mulliken"] = j.mullikenSpins }
         }
         r.dipole = jobs.last(where: { $0.dipoleDebye != nil })?.dipoleDebye

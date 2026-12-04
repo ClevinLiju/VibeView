@@ -46,7 +46,7 @@ public enum XYZFormat {
                 }
                 atoms.append(a)
             }
-            frames.append(Molecule(atoms: atoms, title: title))
+            frames.append(Molecule(atoms: atoms, title: title, cell: lattice(fromComment: title)))
             i += 2 + n
         }
         if frames.isEmpty { throw fail(nil, "no frames found") }
@@ -87,12 +87,28 @@ public enum XYZFormat {
         var out = ""
         for m in molecules {
             out += "\(m.atoms.count)\n"
-            out += m.title.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ") + "\n"
+            var comment = m.title.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
+            if let c = m.cell, lattice(fromComment: comment) == nil {
+                // Extended XYZ: the cell goes in the comment line.
+                let v = [c.a, c.b, c.c].flatMap { [$0.x, $0.y, $0.z] }.map { String(format: "%.8f", $0) }.joined(separator: " ")
+                comment = "Lattice=\"\(v)\" pbc=\"T T T\"" + (comment.isEmpty ? "" : " " + comment)
+            }
+            out += comment + "\n"
             for a in m.atoms {
                 out += IOElements.symbol(a.atomicNumber).padding(toLength: 3, withPad: " ", startingAt: 0)
                 out += String(format: " %16.8f %16.8f %16.8f\n", a.position.x, a.position.y, a.position.z)
             }
         }
         return out
+    }
+
+    /// Extended XYZ cell: `Lattice="ax ay az bx by bz cx cy cz"` in the comment line.
+    public static func lattice(fromComment c: String) -> UnitCell? {
+        guard let r = c.range(of: "lattice=\"", options: .caseInsensitive),
+              let end = c[r.upperBound...].firstIndex(of: "\"") else { return nil }
+        let v = c[r.upperBound..<end].split(whereSeparator: { $0 == " " || $0 == "\t" }).compactMap { parseFortranDouble($0) }
+        guard v.count == 9 else { return nil }
+        let cell = UnitCell(a: Vec3(v[0], v[1], v[2]), b: Vec3(v[3], v[4], v[5]), c: Vec3(v[6], v[7], v[8]))
+        return cell.volume > 1e-6 ? cell : nil
     }
 }

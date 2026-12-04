@@ -41,6 +41,10 @@ enum AppCommandCatalog {
             c("inspector", e.showInspector ? "Hide Inspector" : "Show Inspector", "sidebar.right", "View", "⌥⌘I") { e.showInspector.toggle() },
             c("library", e.showLibrary ? "Hide Library" : "Show Library", "sidebar.left", "View", "⌥⌘L") { e.showLibrary.toggle() },
             c("results", e.showResults ? "Hide Results" : "Show Results", "chart.xyaxis.line", "View", "⌥⌘R", enabled: e.result != nil) { e.showResults.toggle() },
+            c("shortcuts", "Keyboard Shortcuts", "keyboard", "App", "⌘/", kw: ["keys", "help", "hotkeys"]) { openWindow(id: "shortcuts") },
+            c("copy.xyz", "Copy Structure (XYZ)", "doc.on.doc", "Edit", kw: ["clipboard", "coordinates"], enabled: !e.molecule.atoms.isEmpty) { e.copyStructure() },
+            c("copy.smiles", "Copy SMILES", "doc.on.doc", "Edit", kw: ["clipboard"], enabled: !e.molecule.atoms.isEmpty) { e.copySMILES() },
+            c("paste.structure", "Paste Structure", "doc.on.clipboard", "Edit", "⌥⌘V", kw: ["clipboard", "coordinates", "smiles"]) { e.pasteStructure() },
             c("settings", "Settings…", "gearshape", "App", "⌘,", kw: ["preferences", "paths"]) { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) },
         ]
         for t in EditorTool.allCases {
@@ -48,6 +52,9 @@ enum AppCommandCatalog {
         }
         for s in RenderStyle.allCases {
             out.append(c("style." + s.rawValue, "Style: " + s.title, s.symbol, "View", kw: ["render", "display"]) { e.setStyle(s) })
+        }
+        for s in e.chargeSchemes {
+            out.append(c("charges." + s, "Charges: " + s, "plusminus", "View", kw: ["partial", "population", "colour", "color", "atomic"]) { e.showCharges(s) })
         }
         for l in LabelMode.menuCases {
             out.append(c("labels." + l.rawValue, "Labels: " + l.title, "textformat", "View") { e.setLabels(l) })

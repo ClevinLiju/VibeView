@@ -69,6 +69,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public var loewdinSpins: [Double] = []
     public var hirshfeldCharges: [Double] = []
     public var hirshfeldSpins: [Double] = []
+    /// %chelpg block: charges fitted to the electrostatic potential.
+    public var chelpgCharges: [Double] = []
     public var dipoleDebye: Vec3?
     public var spinSquared: Double?
     public var excitedStates: [OrcaExcitedState] = []
@@ -118,6 +120,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         if !mullikenCharges.isEmpty { x.charges["Mulliken"] = mullikenCharges }
         if !loewdinCharges.isEmpty { x.charges["Loewdin"] = loewdinCharges }
         if !hirshfeldCharges.isEmpty { x.charges["Hirshfeld"] = hirshfeldCharges }
+        if !chelpgCharges.isEmpty { x.charges["ChelpG"] = chelpgCharges }
         if !mullikenSpins.isEmpty { x.spinDensities["Mulliken"] = mullikenSpins }
         if !loewdinSpins.isEmpty { x.spinDensities["Loewdin"] = loewdinSpins }
         if !hirshfeldSpins.isEmpty, hirshfeldSpins.contains(where: { abs($0) > 1e-9 }) { x.spinDensities["Hirshfeld"] = hirshfeldSpins }
@@ -317,6 +320,10 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 let b = try chargeBlock(i + 2, spin: true)
                 guard b.next < L.count else { throw fail(L.count - 1, "truncated Loewdin table") }
                 out.loewdinCharges = b.q; out.loewdinSpins = b.s; i = b.next; continue
+            }
+            if header(i, "CHELPG Charges") {
+                let b = try chargeBlock(i + 2, spin: false)
+                out.chelpgCharges = b.q; i = b.next; continue
             }
             if header(i, "HIRSHFELD ANALYSIS") {
                 var k = i + 2

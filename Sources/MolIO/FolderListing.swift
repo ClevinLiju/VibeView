@@ -17,7 +17,9 @@ public enum FolderListing {
         return s
     }()
 
-    public static func isOpenable(_ url: URL) -> Bool { openableExtensions.contains(url.pathExtension.lowercased()) }
+    public static func isOpenable(_ url: URL) -> Bool {
+        openableExtensions.contains(url.pathExtension.lowercased()) || POSCARFormat.matchesFileName(url.lastPathComponent)
+    }
 
     /// Entries directly inside `folder` (not recursive). An unreadable folder gives an empty list.
     public static func entries(in folder: URL) -> [Entry] {

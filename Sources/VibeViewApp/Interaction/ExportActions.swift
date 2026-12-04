@@ -29,8 +29,8 @@ extension EditorModel {
 
     func writeStructure(to url: URL, allFrames: Bool, selectedOnly: Bool) throws -> String {
         let ext = url.pathExtension
-        guard let fmt = MoleculeFileFormat.format(forExtension: ext), MolecularFileLoader.writableFormats.contains(fmt) else {
-            throw ExportFailure.message("can't write “.\(ext)” structure files (use .xyz, .pdb, .sdf, .mol, .cml, .gjf, .inp…)")
+        guard let fmt = MoleculeFileFormat.writeFormat(forExtension: ext), MolecularFileLoader.writableFormats.contains(fmt) else {
+            throw ExportFailure.message("can't write “.\(ext)” structure files (use .xyz, .pdb, .sdf, .mol, .cml, .cif, .vasp, .gjf, .inp…)")
         }
         let frames = allFrames ? exportFrames : [displayedMolecule]
         let energies: [Double?]

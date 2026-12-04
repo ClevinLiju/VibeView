@@ -117,7 +117,7 @@ extension CommandRegistry {
         })
 
         register(CommandDefinition(name: "convert", aliases: [], usage: "convert <file> <format|out.ext>",
-                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, gjf, inp, qcin) next to it, or to the file named.") { inv in
+                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp, qcin) next to it, or to the file named.") { inv in
             let args = inv.arguments
             guard args.count == 2 else { throw CommandError("usage: convert <file> <format|out.ext>  e.g. convert opt.log xyz") }
             let src = inv.url(args[0])
@@ -129,7 +129,7 @@ extension CommandRegistry {
             } else {
                 let u = inv.url(target)
                 guard let f = FileConversion.format(named: u.pathExtension) else {
-                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, gjf, inp or qcin")
+                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp or qcin")
                 }
                 format = f; dest = u
             }
@@ -159,6 +159,66 @@ extension CommandRegistry {
                 guard !e.layers.isEmpty else { throw CommandError("no layers; give a file (rmsd other.xyz) or add layers first") }
                 e.alignAllLayers()
                 return CommandOutput(layerTable(e))
+            }
+        })
+
+        register(CommandDefinition(name: "charges", aliases: [], usage: "charges [<scheme>|list|off]",
+                                   summary: "Colour atoms by partial charge from the output (Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb), list the schemes, or go back to element colours.") { inv in
+            try onEditor(inv) { e in
+                let schemes = e.chargeSchemes
+                guard !schemes.isEmpty else { throw CommandError("this structure has no atomic charges (open a calculation output)") }
+                switch inv.arguments.first?.lowercased() {
+                case nil, "list"?:
+                    var lines = ["schemes: " + schemes.map { $0 == e.activeChargeScheme ? "[\($0)]" : $0 }.joined(separator: " ")]
+                    let m = e.displayedMolecule, q = e.activeCharges
+                    for (i, a) in m.atoms.enumerated() where i < q.count {
+                        lines.append(String(format: "%4d ", i + 1) + Elements.symbol(a.atomicNumber).padding(toLength: 3, withPad: " ", startingAt: 0) + String(format: "%+.4f", q[i]))
+                    }
+                    return CommandOutput(lines.joined(separator: "\n"), value: .text(e.activeChargeScheme ?? ""))
+                case "off"?:
+                    e.renderOptions.colorScheme = .element
+                    return CommandOutput("element colours")
+                case let x?:
+                    let want = ChargeScheme.canonical(x)
+                    guard let s = schemes.first(where: { $0.lowercased() == want.lowercased() }) else {
+                        throw CommandError("no \(x) charges here; this output has: \(schemes.joined(separator: ", "))")
+                    }
+                    e.showCharges(s)
+                    let q = e.activeCharges
+                    return CommandOutput(String(format: "%@ charges, %+.3f … %+.3f", s, q.min() ?? 0, q.max() ?? 0))
+                }
+            }
+        })
+
+        register(CommandDefinition(name: "cell", aliases: ["unitcell"], usage: "cell [show|hide|wrap]",
+                                   summary: "Print the periodic cell (lengths, angles, volume, density), show or hide it, or wrap atoms into it.") { inv in
+            try onEditor(inv) { e in
+                guard let c = e.molecule.cell else { throw CommandError("this structure has no periodic cell (open a CIF, POSCAR or extended XYZ)") }
+                switch inv.arguments.first?.lowercased() {
+                case "show"?, "on"?: e.renderOptions.showUnitCell = true; return CommandOutput("cell shown")
+                case "hide"?, "off"?: e.renderOptions.showUnitCell = false; return CommandOutput("cell hidden")
+                case "wrap"?: e.wrapIntoCell(); return CommandOutput("atoms wrapped into the cell")
+                case nil:
+                    var s = c.summary + String(format: "\nvolume %.3f Å³", c.volume)
+                    if let d = e.molecule.cellDensity { s += String(format: " · density %.3f g/cm³", d) }
+                    return CommandOutput(s, value: .number(c.volume, unit: "Å³"))
+                case let x?: throw CommandError("cell: unknown option '\(x)' (show, hide or wrap)")
+                }
+            }
+        })
+
+        register(CommandDefinition(name: "supercell", aliases: [], usage: "supercell <n> | <na> <nb> <nc>",
+                                   summary: "Repeat the periodic cell, e.g. supercell 2 or supercell 3 3 1.") { inv in
+            try onEditor(inv) { e in
+                guard e.hasCell else { throw CommandError("this structure has no periodic cell") }
+                let n = inv.arguments.compactMap { Int($0) }
+                guard n.count == inv.arguments.count, n.count == 1 || n.count == 3, n.allSatisfy({ (1...20).contains($0) }) else {
+                    throw CommandError("usage: supercell 2  or  supercell 2 2 1 (1 to 20 along each axis)")
+                }
+                let (a, b, c) = n.count == 1 ? (n[0], n[0], n[0]) : (n[0], n[1], n[2])
+                guard e.molecule.atoms.count * a * b * c <= 200_000 else { throw CommandError("that would be more than 200,000 atoms") }
+                e.makeSupercell(a, b, c)
+                return CommandOutput("supercell \(a)×\(b)×\(c): \(e.molecule.atoms.count) atoms")
             }
         })
     }

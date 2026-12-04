@@ -57,7 +57,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     /// Words that find this section in the search box.
     var keywords: [String] {
         switch self {
-        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector"]
+        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector", "restore", "reopen", "windows", "crash", "recover"]
         case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default"]
         case .proteins: ["cartoon", "chain", "water", "focus", "residue", "pdb", "secondary"]
         case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
@@ -92,6 +92,7 @@ private struct GeneralPrefs: View {
     @AppStorage(InterfaceStyle.key) private var interface = InterfaceStyle.classic.rawValue
     @AppStorage(AppSettings.backgroundColorKey) private var bgHex = ""
     @AppStorage(SidebarTint.key) private var sidebarHex = SidebarTint.defaultHex
+    @AppStorage(WindowRestore.reopenKey) private var reopenWindows = true
 
     var body: some View {
         Form {
@@ -123,6 +124,10 @@ private struct GeneralPrefs: View {
                     }
                 }
                 Caption("Each window can also have its own background: Inspector ▸ Display ▸ Background.")
+            }
+            Section("Windows") {
+                Toggle("Reopen windows when VibeView starts", isOn: $reopenWindows)
+                Caption("Windows open at quit come back, with their view and any unsaved changes. After a crash VibeView always offers to restore them.")
             }
         }
         .formStyle(.grouped)

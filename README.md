@@ -87,6 +87,10 @@ Two pills float over the 3D view. The **edit pill** (top left) holds the tools, 
 
 - Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise.
 - **Files** (right sidebar ▸ Files): add folders with **+** and browse the structures and calculation outputs in them, subfolders included. Each file shows an icon for what it holds (structure, ensemble, protein, input, output, orbitals, grid, Hessian), tinted by program: blue Gaussian, orange ORCA, teal Q-Chem, pink xtb. Click a file to open it; right-click for Open as Layer, **Convert To** (XYZ, PDB, MOL, SDF, CML, Gaussian, ORCA or Q-Chem input, written next to the file without overwriting), Show in Finder or Remove Folder. The console's `convert opt.log xyz` does the same. The folders are remembered between launches.
+- **Drag and drop:** drop structure files on a window to open them (⌥-drop, or drop while Layers is open, to overlay them as layers), a `.vibeview` session to restore it, a SMILES or CSV list to open it as a collection, and a folder to add it to Files. The Files sidebar and the Dock icon take folders too, and text dragged from a browser (coordinates or a SMILES) is added to the structure.
+- **Copy and paste:** ⌘C in the 3D view copies the selection (or the whole structure) as XYZ, with a molfile for chemistry apps; Edit ▸ Copy SMILES copies the SMILES. ⌘V (or ⌥⌘V from anywhere in the window) pastes bare `C 0.0 0.0 0.0` lines (Gaussian and ORCA geometry blocks included), any structure file's text, or a SMILES. An empty window takes the structure; otherwise the pasted atoms go beside it, selected.
+- **Windows come back:** the windows open when you quit reopen on the next launch, with their view and unsaved changes (Settings ▸ General ▸ Reopen windows). After a crash, VibeView offers to restore them.
+- **Keyboard shortcuts:** Help ▸ Keyboard Shortcuts (⌘/) lists them all, with a search field.
 - Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
 - The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
@@ -105,6 +109,10 @@ Two pills float over the 3D view. The **edit pill** (top left) holds the tools, 
 Overlay conformers, optimisation frames or poses from another program (⇧⌘L). Each layer has its own opacity and tint. **Align** superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 
 ![Ibuprofen with two overlaid conformers and their RMSD in the Layers panel](docs/screenshots/layers-rmsd.png)
+
+### Crystals and periodic structures
+
+Open a crystallographic **CIF** (the symmetry operations are applied to fill the cell), a **VASP POSCAR/CONTCAR** (VASP 4 or 5, direct or Cartesian, selective dynamics) or an **extended XYZ** file with a `Lattice=` line. The unit cell is drawn as a box. Inspector ▸ Unit Cell shows the lengths, angles, volume and density, makes supercells and wraps atoms back into the cell; Structure ▸ Periodic Cell has the same, and the console has `cell` and `supercell 2 2 1`. Crystal structures keep single bonds. Save or convert to `.cif` (P1) or `.vasp` (POSCAR); a molecule written to either is boxed with 10 Å to spare.
 
 ### Symmetry
 
@@ -126,7 +134,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, PDBx/mmCIF, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 
@@ -149,13 +157,17 @@ Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotati
 
 ![UV-Vis tab with the broadened absorption spectrum and excited-state table](docs/screenshots/window-uvvis.png)
 
+### Atomic charges
+
+Outputs that report atomic charges (Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK or xtb) get an **Atomic Charges** section in the inspector. Pick the scheme, colour the atoms on a red–white–blue scale (with a legend and a fixed or automatic range), or show the values as labels. Select one atom to compare its charge across every scheme in the file. View ▸ Charges and the console's `charges loewdin` do the same.
+
 ### Energy diagrams
 
 **Energy Diagram** (⌥⌘E, or Compute ▸ Energy Diagram…) turns a set of output files into a reaction profile. Drop or paste the files, drag them into order and rename the levels; transition states (one imaginary mode) are picked out automatically. Choose electronic energy, E + ZPE, H or G, the units and the zero level, then copy the image or export PNG, PDF or SVG.
 
 ## Automate
 
-- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `export image fig.png 4k`, and more (`help` lists them).
+- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `export image fig.png 4k`, and more (`help` lists them).
 - **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files or start calculations; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
 - **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder.
 
@@ -197,7 +209,7 @@ Optional programs for calculations (viewing and building work without them): xtb
 - `Extensions/QuickLook`: Quick Look preview extension
 - `scripts/`: packaging (app bundle, icon, DMG)
 
-Environment variables for development: `VIBEVIEW_SNAPSHOT_DIR` and `VIBEVIEW_SNAPSHOT_DELAY` (window snapshots), `VIBEVIEW_README_SHOTS` (documentation screenshots), `VIBEVIEW_AGENTS=1` and `VIBEVIEW_SOCKET` (agent socket), `VIBEVIEW_DEBUG_IO`. See [AGENTS.md](AGENTS.md) for more.
+Environment variables for development: `VIBEVIEW_SNAPSHOT_DIR` and `VIBEVIEW_SNAPSHOT_DELAY` (window snapshots), `VIBEVIEW_README_SHOTS` (documentation screenshots), `VIBEVIEW_AGENTS=1` and `VIBEVIEW_SOCKET` (agent socket), `VIBEVIEW_RESTORE_DIR` and `VIBEVIEW_RESTORE_AUTO` (window restore), `VIBEVIEW_DEBUG_IO`. See [AGENTS.md](AGENTS.md) for more.
 </details>
 
 ## About

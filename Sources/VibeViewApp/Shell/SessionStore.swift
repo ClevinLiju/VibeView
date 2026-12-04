@@ -21,6 +21,7 @@ struct VibeViewSession: Codable {
     var activeModeIndex: Int?
     var orbitalIsovalue: Double?
     var frameIndex: Int?
+    var chargeScheme: String?
 }
 
 extension UTType {
@@ -29,11 +30,12 @@ extension UTType {
 
 @MainActor
 enum SessionStore {
-    static func encode(_ e: EditorModel) throws -> Data {
-        let s = VibeViewSession(molecule: e.molecule, sourceFile: e.fileURL?.path, renderOptions: e.renderOptions,
+    /// `includeStructure: false` leaves the atoms out; the structure then comes from `sourceFile` on restore.
+    static func encode(_ e: EditorModel, includeStructure: Bool = true) throws -> Data {
+        let s = VibeViewSession(molecule: includeStructure ? e.molecule : Molecule(title: e.molecule.title), sourceFile: e.fileURL?.path, renderOptions: e.renderOptions,
                                 camera: e.viewport.renderer.camera.state, monitors: e.monitors, orbitalLook: e.orbitalLook,
                                 activeOrbitalIndex: e.activeOrbitalIndex, activeModeIndex: e.activeModeIndex,
-                                orbitalIsovalue: e.orbitalIsovalue, frameIndex: e.frameIndex)
+                                orbitalIsovalue: e.orbitalIsovalue, frameIndex: e.frameIndex, chargeScheme: e.chargeScheme)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
@@ -69,31 +71,40 @@ enum SessionStore {
         do {
             let s = try decode(Data(contentsOf: url))
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
-            let before = Set(EditorRegistry.live.map { ObjectIdentifier($0) })
-            if let src = s.sourceFile, FileManager.default.fileExists(atPath: src) {
-                DocumentOpener.open(URL(fileURLWithPath: src))
-            } else {
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-Sessions", isDirectory: true)
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let tmp = dir.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".mol")
-                try IOBridge.write(s.molecule, ext: "mol").write(to: tmp)
-                DocumentOpener.open(tmp)
-            }
-            apply(s, waitingFor: before, attempts: 40)
+            try open(s, name: url.deletingPathExtension().lastPathComponent)
         } catch {
             let a = NSAlert(error: error); a.messageText = "“\(url.lastPathComponent)” is not a readable VibeView session."; a.runModal()
         }
     }
 
+    /// Open a decoded session in a new window. `name` titles the window when the structure has no source file.
+    /// `completion` runs once the state has been applied (or the window never appeared).
+    static func open(_ s: VibeViewSession, name: String, completion: (@MainActor () -> Void)? = nil) throws {
+        let before = Set(EditorRegistry.live.map { ObjectIdentifier($0) })
+        if let src = s.sourceFile, FileManager.default.fileExists(atPath: src) {
+            DocumentOpener.open(URL(fileURLWithPath: src))
+        } else {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-Sessions", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let tmp = dir.appendingPathComponent(name + ".mol")
+            try IOBridge.write(s.molecule, ext: "mol").write(to: tmp)
+            DocumentOpener.open(tmp)
+        }
+        apply(s, waitingFor: before, attempts: 40, completion: completion)
+    }
+
     /// The window opens asynchronously; poll briefly for its editor (or reuse an already-open one for the file).
-    private static func apply(_ s: VibeViewSession, waitingFor before: Set<ObjectIdentifier>, attempts: Int) {
+    private static func apply(_ s: VibeViewSession, waitingFor before: Set<ObjectIdentifier>, attempts: Int,
+                              completion: (@MainActor () -> Void)?) {
         let target = EditorRegistry.live.first { !before.contains(ObjectIdentifier($0)) }
             ?? EditorRegistry.live.first { s.sourceFile != nil && $0.fileURL?.path == s.sourceFile }
         guard let e = target else {
-            if attempts > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { apply(s, waitingFor: before, attempts: attempts - 1) } }
+            if attempts > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { apply(s, waitingFor: before, attempts: attempts - 1, completion: completion) }
+            } else { completion?() }
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { restore(s, into: e) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { restore(s, into: e); completion?() }
     }
 
     static func restore(_ s: VibeViewSession, into e: EditorModel) {
@@ -105,6 +116,7 @@ enum SessionStore {
         if let f = s.frameIndex, e.result?.steps.indices.contains(f) == true { e.frameIndex = f }
         e.activeOrbitalIndex = s.activeOrbitalIndex
         e.activeModeIndex = s.activeModeIndex
+        e.chargeScheme = s.chargeScheme
         if let c = s.camera { e.viewport.renderer.camera.setState(c, animated: false) }
         e.statusMessage = "Session restored"
     }
