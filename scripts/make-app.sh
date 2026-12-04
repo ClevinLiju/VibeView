@@ -79,6 +79,8 @@ FORMATS=(
   "SD File|io.github.clevinliju.vibeview.sdf|Editor|public.plain-text|sdf sd"
   "Chemical Markup Language|io.github.clevinliju.vibeview.cml|Editor|public.xml|cml"
   "VASP Structure|io.github.clevinliju.vibeview.vasp|Editor|public.plain-text|vasp poscar"
+  "GROMACS Structure|io.github.clevinliju.vibeview.gro|Editor|public.plain-text|gro"
+  "MD Trajectory|io.github.clevinliju.vibeview.md-trajectory|Viewer|public.data|xtc trr dcd mdcrd"
 )
 DOCS=""; UTIS=""
 SESSION_ID="io.github.clevinliju.vibeview.session"

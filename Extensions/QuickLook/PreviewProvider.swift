@@ -79,6 +79,9 @@ enum QuickLookRenderer {
                 details.append(("Cell", c.summary))
                 details.append(("Volume", String(format: "%.2f Å³", c.volume)))
             }
+        case .gro?:
+            let g = try GROFormat.parse(text, maxFrames: 1); m = g.molecule
+            if let c = m.cell { details.append(("Box", c.summary)) }
         case .xtbOutput?, nil:
             throw CocoaError(.fileReadCorruptFile)
         }

@@ -1,0 +1,187 @@
+import Foundation
+import simd
+import MolCore
+import MolIO
+import MolRender
+import MolAnalysis
+
+/// A density drawn instead of an orbital: the ground-state electron or spin density, or a picture of an excited state.
+enum DensityView: Hashable, Codable {
+    case total
+    case spin
+    /// `state` is 0-based into `result.excitedStates`.
+    case excited(state: Int, kind: ExcitedPicture)
+
+    var defaultIsovalue: Double {
+        switch self {
+        case .total: 0.02
+        case .spin: 0.004
+        case .excited(_, let k): k.defaultIsovalue
+        }
+    }
+    var title: String {
+        switch self {
+        case .total: "Electron density"
+        case .spin: "Spin density"
+        case .excited(let s, let k): "S\(s + 1) \(k.title.lowercased())"
+        }
+    }
+}
+
+/// What to draw for an excited state.
+enum ExcitedPicture: String, CaseIterable, Codable, Identifiable {
+    case difference, holeElectron, holeNTO, electronNTO
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .difference: "Difference density"
+        case .holeElectron: "Hole and electron"
+        case .holeNTO: "Hole NTO"
+        case .electronNTO: "Electron NTO"
+        }
+    }
+    var help: String {
+        switch self {
+        case .difference: "Excited minus ground-state density: green where the excitation adds density, blue where it removes it."
+        case .holeElectron: "Where the electron leaves (hole, blue) and where it goes (electron, green)."
+        case .holeNTO: "The main natural transition orbital the electron leaves; its share of the excitation is shown."
+        case .electronNTO: "The main natural transition orbital the electron moves into."
+        }
+    }
+    var defaultIsovalue: Double { self == .holeNTO || self == .electronNTO ? 0.04 : 0.002 }
+    var isOrbital: Bool { self == .holeNTO || self == .electronNTO }
+}
+
+extension EditorModel {
+    static let densityID = "density"
+    static let densityID2 = "density.electron"
+
+    /// Excited-state analysis (NTOs) for state `k`, or a reason it can't be done.
+    func excitationAnalysis(_ k: Int) -> Result<ExcitationAnalysis, DensityProblem> {
+        guard let st = result?.excitedStates, st.indices.contains(k) else { return .failure(.noState) }
+        guard let amps = st[k].amplitudes, !amps.isEmpty else { return .failure(.noAmplitudes) }
+        guard let wf = wavefunction else { return .failure(.noWavefunction) }
+        let key = "\(k)"
+        if let a = excitationCache[key] { return .success(a) }
+        guard let a = ExcitedStateDensities.analyse(wf, amplitudes: amps) else { return .failure(.mismatch) }
+        excitationCache[key] = a
+        return .success(a)
+    }
+
+    enum DensityProblem: Error {
+        case noState, noAmplitudes, noWavefunction, mismatch
+        var message: String {
+            switch self {
+            case .noState: "No such excited state."
+            case .noAmplitudes: "The output doesn't list the orbital pairs of this state."
+            case .noWavefunction: "Open the formatted checkpoint (.fchk) or Molden file of this calculation to draw excited-state densities."
+            case .mismatch: "The orbitals in the output don't match the wavefunction file."
+            }
+        }
+    }
+
+    /// Picks a density (or nil to hide it); an orbital on show is hidden.
+    func showDensity(_ v: DensityView?) {
+        if let v, v != densityView { densityIsovalue = v.defaultIsovalue }
+        if v != nil { activeOrbitalIndex = nil }
+        densityView = v
+    }
+
+    func refreshDensitySurface() {
+        let r = viewport.renderer
+        let cache = OrbitalSurfaceCache.shared
+        cache.generation += 1
+        let gen = cache.generation
+        guard let view = densityView else {
+            r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2); densityInfo = ""; return
+        }
+        guard let wf = wavefunction else {
+            r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
+            densityInfo = DensityProblem.noWavefunction.message; return
+        }
+        let iso = densityIsovalue
+        let look = orbitalLook
+        let quality = look.quality
+        var analysis: ExcitationAnalysis?
+        if case .excited(let k, _) = view {
+            switch excitationAnalysis(k) {
+            case .success(let a): analysis = a
+            case .failure(let p):
+                r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
+                densityInfo = p.message; return
+            }
+        }
+        if view == .spin && !WavefunctionSurfaces.hasSpin(wf) {
+            r.removeIsosurface(id: Self.densityID); densityInfo = "Closed shell: the spin density is zero everywhere."; return
+        }
+        let base = "\(ObjectIdentifier(self).hashValue)-density-\(quality.rawValue)-"
+        densityInfo = "Computing \(view.title.lowercased())…"
+        let a = analysis
+        Task.detached(priority: .userInitiated) {
+            let spec = GridSpec.adaptive(wf, quality: quality)
+            func grid(_ tag: String, _ make: () -> VolumeGrid?) async -> VolumeGrid? {
+                if let g = await MainActor.run(body: { cache.grid(base + tag) }) { return g }
+                guard let g = make() else { return nil }
+                await MainActor.run { cache.store(base + tag, g) }
+                return g
+            }
+            var surfaces: [Isosurface] = []
+            var extra = ""
+            switch view {
+            case .total:
+                guard let g = await grid("total", { WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: spec) }) else { return }
+                var m = MarchingCubes.extract(grid: g, isovalue: iso); m.sign = .positive
+                var s = Isosurface(id: Self.densityID, meshes: [m]); s.positiveColor = RGBA(0.35, 0.55, 0.92)
+                surfaces = [s]
+            case .spin:
+                guard let g = await grid("spin", { WavefunctionSurfaces.fileDensityGrid(wf, spin: true, grid: spec) }) else { return }
+                var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
+                s.positiveColor = RGBA(0.20, 0.45, 0.95); s.negativeColor = RGBA(0.95, 0.60, 0.15)
+                surfaces = [s]
+            case .excited(let k, let kind):
+                guard let a else { return }
+                let p0 = a.pairs[0]
+                extra = String(format: " · main NTO pair %.0f%%", p0.weight * 100)
+                switch kind {
+                case .difference:
+                    guard let g = await grid("diff\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .difference, grid: spec) }) else { return }
+                    var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
+                    s.positiveColor = RGBA(0.20, 0.72, 0.40); s.negativeColor = RGBA(0.22, 0.42, 0.92)
+                    surfaces = [s]
+                case .holeElectron:
+                    guard let h = await grid("hole\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .hole, grid: spec) }),
+                          let e = await grid("elec\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .electron, grid: spec) }) else { return }
+                    var mh = MarchingCubes.extract(grid: h, isovalue: iso); mh.sign = .positive
+                    var me = MarchingCubes.extract(grid: e, isovalue: iso); me.sign = .positive
+                    var sh = Isosurface(id: Self.densityID, meshes: [mh]); sh.positiveColor = RGBA(0.22, 0.42, 0.92)
+                    var se = Isosurface(id: Self.densityID2, meshes: [me]); se.positiveColor = RGBA(0.20, 0.72, 0.40)
+                    surfaces = [sh, se]
+                    if let ch = ExcitedStateDensities.centroid(h), let ce = ExcitedStateDensities.centroid(e) {
+                        extra += String(format: " · hole–electron distance %.2f Å", simd_length(ce - ch))
+                    }
+                case .holeNTO, .electronNTO:
+                    let el = kind == .electronNTO
+                    guard let g = await grid("nto\(k)\(el)", { ExcitedStateDensities.ntoGrid(a, wf, pair: 0, electron: el, grid: spec) }) else { return }
+                    let s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso),
+                                       colors: look.scheme(occupied: !el))
+                    surfaces = [s]
+                }
+                if a.printedFraction < 0.95 { extra += String(format: " (from the %.0f%% of the excitation the output prints)", a.printedFraction * 100) }
+            }
+            let shown = surfaces, note = extra
+            await MainActor.run {
+                guard cache.generation == gen else { return }
+                r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
+                for var s in shown {
+                    s.mode = look.mode
+                    s.opacity = look.mode == .transparent ? 1 : 0.95
+                    r.setIsosurface(s)
+                }
+                MoleculeRenderer.releaseFreedMemory()
+                let tri = shown.reduce(0) { $0 + $1.meshes.reduce(0) { $0 + $1.indices.count / 3 } }
+                self.densityInfo = tri == 0 ? "\(view.title): nothing at \(iso) — try a smaller isovalue"
+                                            : String(format: "%@ at %.4g a.u.", view.title, iso) + note
+            }
+        }
+    }
+}

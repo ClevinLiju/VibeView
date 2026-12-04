@@ -29,6 +29,8 @@ public struct OrcaTransition: Sendable, Codable, Equatable {
     public var from: String
     public var to: String
     public var weight: Double
+    /// The signed amplitude "(c= …)" when printed.
+    public var coefficient: Double? = nil
 }
 
 public struct OrcaExcitedState: Sendable, Codable, Equatable {
@@ -39,6 +41,22 @@ public struct OrcaExcitedState: Sendable, Codable, Equatable {
     public var wavelengthNM: Double?
     public var oscillatorStrength: Double?
     public var transitions: [OrcaTransition]
+}
+
+extension OrcaOutput {
+    /// ORCA numbers MOs from 0 ("7a" = alpha MO 7 = the 8th); amplitudes use the 1-based orbital list numbering.
+    static func amplitudes(_ ts: [OrcaTransition], unrestricted: Bool) -> [ExcitationAmplitude]? {
+        func mo(_ s: String) -> (Int, ExcitationAmplitude.Spin?)? {
+            guard let last = s.last, let n = Int(s.dropLast()) else { return Int(s).map { ($0 + 1, nil) } }
+            let spin: ExcitationAmplitude.Spin? = unrestricted ? (last == "b" ? .beta : .alpha) : nil
+            return (n + 1, spin)
+        }
+        let out = ts.compactMap { t -> ExcitationAmplitude? in
+            guard let a = mo(t.from), let b = mo(t.to) else { return nil }
+            return ExcitationAmplitude(from: a.0, to: b.0, coefficient: t.coefficient ?? t.weight.squareRoot(), spin: a.1 ?? b.1)
+        }
+        return out.isEmpty ? nil : out
+    }
 }
 
 public struct OrcaScanPoint: Sendable, Codable, Equatable {
@@ -110,6 +128,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             guard let f = s.oscillatorStrength else { continue }
             var e = ExcitedState(energyEV: s.energyEV, wavelengthNM: s.wavelengthNM ?? (s.energyEV > 0 ? 1239.84193 / s.energyEV : 0), oscillatorStrength: f)
             e.multiplicity = s.multiplicity
+            e.amplitudes = Self.amplitudes(s.transitions, unrestricted: excitedStates.contains { $0.transitions.contains { $0.from.hasSuffix("b") } })
             ex.append(e)
         }
         r.excitedStates = ex
@@ -449,7 +468,13 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                         if let im = t.firstIndex(of: "Mult"), im + 1 < t.count, let m = Int(t[im + 1]) { mult = m }
                         cur = OrcaExcitedState(index: idx, multiplicity: mult, energyEV: ev, energyCm1: cm, wavelengthNM: nil, oscillatorStrength: nil, transitions: [])
                     } else if t.count >= 5, t[1] == "->", t[3] == ":", let w = Double(t[4]), cur != nil {
-                        cur?.transitions.append(OrcaTransition(from: String(t[0]), to: String(t[2]), weight: w))
+                        // "7a ->   8a  :     0.998017 (c= -0.99900782)"; the sign of c is kept when printed.
+                        var c: Double? = nil
+                        if let ic = t.firstIndex(where: { $0.hasPrefix("(c=") }) {
+                            let inline = t[ic].dropFirst(3).trimmingCharacters(in: CharacterSet(charactersIn: ")"))
+                            c = Double(inline) ?? (ic + 1 < t.count ? Double(t[ic + 1].trimmingCharacters(in: CharacterSet(charactersIn: ")"))) : nil)
+                        }
+                        cur?.transitions.append(OrcaTransition(from: String(t[0]), to: String(t[2]), weight: w, coefficient: c))
                     } else if t[0] == "the" {
                     } else { break }
                     k += 1

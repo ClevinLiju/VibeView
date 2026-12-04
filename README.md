@@ -5,7 +5,7 @@
 <h1 align="center">VibeView</h1>
 
 <p align="center">A native macOS molecular builder and viewer for computational chemistry.<br>
-Sketch a structure, set up a calculation, and explore the results (orbitals, vibrations, spectra, proteins) in one app.</p>
+Sketch a structure, set up a calculation, and explore the results (orbitals, densities, vibrations, spectra, proteins, MD trajectories) in one app.</p>
 
 ![Hemoglobin 4HHB chains A and B as a cartoon coloured by chain, hemes in ball and stick, waters as spheres](docs/screenshots/window-protein.png)
 
@@ -85,9 +85,9 @@ Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS b
 
 Two pills float over the 3D view. The **edit pill** (top left) holds the tools, the element chip, **Compute** and the command palette (⌘K). The **display pill** (top right) holds the style, hydrogens, labels, every display setting (⋯), and the 2D, Layers and Inspector panels.
 
-- Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise.
+- Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise. Above 1,200 atoms the atoms are drawn as GPU sphere impostors: perfectly round at any zoom and far lighter than meshed spheres, so proteins, solvated boxes and large supercells stay smooth to rotate.
 - **Files** (right sidebar ▸ Files): add folders with **+** and browse the structures and calculation outputs in them, subfolders included. Each file shows an icon for what it holds (structure, ensemble, protein, input, output, orbitals, grid, Hessian), tinted by program: blue Gaussian, orange ORCA, teal Q-Chem, pink xtb. Click a file to open it; right-click for Open as Layer, **Convert To** (XYZ, PDB, MOL, SDF, CML, Gaussian, ORCA or Q-Chem input, written next to the file without overwriting), Show in Finder or Remove Folder. The console's `convert opt.log xyz` does the same. The folders are remembered between launches.
-- **Drag and drop:** drop structure files on a window to open them (⌥-drop, or drop while Layers is open, to overlay them as layers), a `.vibeview` session to restore it, a SMILES or CSV list to open it as a collection, and a folder to add it to Files. The Files sidebar and the Dock icon take folders too, and text dragged from a browser (coordinates or a SMILES) is added to the structure.
+- **Drag and drop:** drop structure files on a window to open them (⌥-drop, or drop while Layers is open, to overlay them as layers), a `.vibeview` session to restore it, a SMILES or CSV list to open it as a collection, an MD trajectory to play it on the window's structure, and a folder to add it to Files. The Files sidebar and the Dock icon take folders too, and text dragged from a browser (coordinates or a SMILES) is added to the structure.
 - **Copy and paste:** ⌘C in the 3D view copies the selection (or the whole structure) as XYZ, with a molfile for chemistry apps; Edit ▸ Copy SMILES copies the SMILES. ⌘V (or ⌥⌘V from anywhere in the window) pastes bare `C 0.0 0.0 0.0` lines (Gaussian and ORCA geometry blocks included), any structure file's text, or a SMILES. An empty window takes the structure; otherwise the pasted atoms go beside it, selected.
 - **Windows come back:** the windows open when you quit reopen on the next launch, with their view and unsaved changes (Settings ▸ General ▸ Reopen windows). After a crash, VibeView offers to restore them.
 - **Keyboard shortcuts:** Help ▸ Keyboard Shortcuts (⌘/) lists them all, with a search field.
@@ -104,11 +104,29 @@ Two pills float over the 3D view. The **edit pill** (top left) holds the tools, 
 
 ![A water in hemoglobin focused, with the residues it contacts and dashed hydrogen-bond lines](docs/screenshots/protein-focus.png)
 
+### Molecular surfaces
+
+Inspector ▸ **Surface** (or View ▸ Molecular Surface, or the console's `surface`) wraps the structure, or just the selected atoms, in a surface:
+
+- **Solvent excluded** (the "molecular" surface a 1.4 Å water probe touches), **solvent accessible** (where the probe's centre can go) or **van der Waals**.
+- Coloured by **element**, **chain** (or separate molecule), **hydrophobicity** (Kyte–Doolittle, from the PDB residues) or **electrostatics**: the Coulomb potential of the atomic charges picked under Atomic Charges, red negative to blue positive.
+- Solid, transparent (the cartoon shows through), mesh or dots. The area and enclosed volume are shown, and the surface follows edits and trajectory frames.
+
+![Hemoglobin αβ dimer inside its solvent-excluded surface coloured by hydrophobicity, with the Surface section of the inspector](docs/screenshots/window-surface.png)
+
 ### Layers and RMSD
 
 Overlay conformers, optimisation frames or poses from another program (⇧⌘L). Each layer has its own opacity and tint. **Align** superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 
 ![Ibuprofen with two overlaid conformers and their RMSD in the Layers panel](docs/screenshots/layers-rmsd.png)
+
+### Molecular dynamics
+
+Open a **GROMACS XTC or TRR**, a **DCD** (CHARMM, NAMD, OpenMM) or an **AMBER mdcrd** trajectory and VibeView finds the structure it belongs to (a same-named or same-sized PDB, GRO or mmCIF in the folder); or open the structure and drop the trajectory on its window (File ▸ Load MD Trajectory…). Multi-frame **GRO** files carry their own atoms.
+
+The **MD** tab plays the frames (loop, speed, frame slider), keeps molecules whole across the periodic box, removes drift by superposing every frame on the first, and charts the **RMSD** or **radius of gyration** (protein Cα atoms, else the solute's heavy atoms); click the chart to jump to a frame. **Use This Frame** makes the frame the structure, to save it or set up a calculation. Long trajectories are thinned automatically to keep memory under 1 GB, and the console's `traj` does the same from the command line.
+
+![The MD tab playing a hemoglobin trajectory, with the RMSD chart and the frame slider](docs/screenshots/window-md.png)
 
 ### Crystals and periodic structures
 
@@ -134,7 +152,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, MOL, SDF and CML. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL, SDF and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 
@@ -149,6 +167,12 @@ Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, tr
 </p>
 <p align="center"><sub>Formaldehyde, B3LYP/def2-SVP: HOMO (solid), LUMO (solid) and LUMO (wireframe)</sub></p>
 
+### Electron and spin density
+
+Orbitals ▸ **Density** draws the total electron density, or for open-shell structures the **spin density** (α − β: blue where α electrons are in excess, orange for β), from the `.fchk` or Molden file. The file's own density matrix is used when it has one (correct for ROHF and post-HF densities), otherwise the occupied orbitals. The console has `density spin 0.004`.
+
+![Spin density of the OH radical, with the Density picker in the Orbitals tab](docs/screenshots/window-spin-density.png)
+
 ### Vibrations and spectra
 
 Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotation stays smooth). IR (%T or absorbance), Raman and UV-Vis with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes. Optimisations play back with per-step forces and an energy chart.
@@ -156,6 +180,12 @@ Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotati
 ![Vibrations tab with the broadened IR spectrum and normal-mode table](docs/screenshots/window-vibrations-ir.png)
 
 ![UV-Vis tab with the broadened absorption spectrum and excited-state table](docs/screenshots/window-uvvis.png)
+
+### Excited states
+
+Select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98 %…) and draw it: the **difference density** (green where the excitation adds density, blue where it removes it), the **hole and electron** densities with the distance between their centres (large for charge-transfer states), or the main **natural transition orbitals** with their share of the excitation. Works for TD-DFT/TDA/CIS outputs from Gaussian and ORCA together with their `.fchk` or Molden file; `excited 2 hole` does it from the console.
+
+![Formaldehyde's n→π* state: the difference density next to the UV-Vis spectrum and the state's orbital pairs](docs/screenshots/window-excited-state.png)
 
 ### Atomic charges
 
@@ -167,7 +197,7 @@ Outputs that report atomic charges (Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT,
 
 ## Automate
 
-- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `export image fig.png 4k`, and more (`help` lists them).
+- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `surface ses chain`, `density spin`, `excited 1`, `traj play`, `export image fig.png 4k`, and more (`help` lists them).
 - **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files or start calculations; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
 - **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder.
 
@@ -198,10 +228,10 @@ Optional programs for calculations (viewing and building work without them): xtb
 <summary>Project layout and developer variables</summary>
 
 - `Sources/MolCore`: chemistry model, SMILES, 2D depiction, alignment
-- `Sources/MolIO`: file formats
+- `Sources/MolIO`: file formats, MD trajectories
 - `Sources/MolBuild`: builder tools, SMILES → 3D
 - `Sources/MolRender`: SceneKit rendering
-- `Sources/MolAnalysis`: orbitals, spectra, protein analysis
+- `Sources/MolAnalysis`: orbitals, densities, molecular surfaces, spectra, protein analysis
 - `Sources/MolCompute`: xtb runner, database lookups
 - `Sources/MolCommand`: command-line language
 - `Sources/VibeViewApp`: the app (product `VibeView`)

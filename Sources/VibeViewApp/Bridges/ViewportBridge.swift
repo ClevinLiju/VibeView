@@ -5,6 +5,7 @@ import SceneKit
 import MolCore
 import MolRender
 import MolAnalysis
+import MolIO
 
 /// Keeps one `MoleculeRenderer` in sync with an `EditorModel` (molecule, frames, selection, measurements,
 /// vibrations, render options) and routes viewport clicks to the active tool.
@@ -19,6 +20,8 @@ final class ViewportSync {
     private var fittedRadius = 1.0
 
     private var events: ViewportEventMonitor?
+    /// Fired when the structure on screen changes; the molecular surface follows after a short pause.
+    private let surfaceTrigger = PassthroughSubject<Void, Never>()
 
     init(editor: EditorModel) {
         self.editor = editor
@@ -38,9 +41,21 @@ final class ViewportSync {
         // @Published fires in willSet, so use the delivered values rather than reading the editor back.
         Publishers.CombineLatest4(editor.$molecule, editor.$frameIndex, editor.$result, editor.$chargeScheme)
             .sink { [weak self] m, f, r, scheme in
-                let frame = (f.flatMap { i in r?.steps.indices.contains(i) == true ? r?.steps[i] : nil }) ?? m
+                let md = self?.editor?.mdMolecule(m, frame: self?.editor?.mdFrame)
+                let frame = md ?? (f.flatMap { i in r?.steps.indices.contains(i) == true ? r?.steps[i] : nil }) ?? m
                 let shown = ChargeDisplay.apply(scheme: scheme, result: r, to: frame)
                 self?.refreshStructure(shown, browsing: f != nil)
+            }
+            .store(in: &bag)
+        // MD frames: the delivered values are the new ones (@Published fires before the property changes).
+        Publishers.CombineLatest4(editor.$md.map { $0?.frameCount ?? -1 }.removeDuplicates(), editor.$mdFrame.removeDuplicates(),
+                                  editor.$mdWhole.removeDuplicates(), editor.$mdAlign.removeDuplicates())
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, f, _, _ in
+                guard let self, let ed = self.editor else { return }
+                let base = ed.mdMolecule(ed.molecule, frame: f) ?? ed.displayedMolecule
+                self.refreshStructure(ChargeDisplay.apply(scheme: ed.chargeScheme, result: ed.result, to: base), browsing: f != nil)
             }
             .store(in: &bag)
         editor.$selection.removeDuplicates().sink { [weak self] sel in
@@ -61,7 +76,7 @@ final class ViewportSync {
             r.dragTool = t == .select ? .lasso : t == .move ? .moveSelection : .rotate
         }.store(in: &bag)
         renderer.onSelectionMoved = { [weak self] _, after in
-            guard let self, let ed = self.editor, ed.frameIndex == nil, after.count == ed.molecule.atoms.count else { return }
+            guard let self, let ed = self.editor, ed.frameIndex == nil, ed.mdFrame == nil, after.count == ed.molecule.atoms.count else { return }
             let n = ed.selection.count
             ed.apply(n == 1 ? "Move Atom" : "Move \(n) Atoms") { $0.positions = after }
         }
@@ -71,8 +86,25 @@ final class ViewportSync {
             .store(in: &bag)
         Publishers.CombineLatest3(editor.$activeOrbitalIndex, editor.$orbitalIsovalue.removeDuplicates(), editor.$orbitalLook.removeDuplicates())
             .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.editor?.refreshOrbitalSurface() }
+            .sink { [weak self] _ in
+                guard let ed = self?.editor else { return }
+                if ed.activeOrbitalIndex != nil && ed.densityView != nil { ed.densityView = nil }
+                ed.refreshOrbitalSurface()
+            }
             .store(in: &bag)
+        // Densities (electron, spin, excited states): also redrawn when the wavefunction file arrives.
+        Publishers.CombineLatest4(editor.$densityView.removeDuplicates(), editor.$densityIsovalue.removeDuplicates(),
+                                  editor.$orbitalLook.removeDuplicates(), editor.$wavefunction.map { $0 != nil }.removeDuplicates())
+            .dropFirst()
+            .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.editor?.refreshDensitySurface() }
+            .store(in: &bag)
+        // Molecular surface: rebuilt when its settings change, and after the structure has been still for a moment.
+        editor.$molSurface.removeDuplicates().dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.editor?.refreshMolecularSurface() }.store(in: &bag)
+        surfaceTrigger.debounce(for: .milliseconds(350), scheduler: RunLoop.main)
+            .sink { [weak self] in if self?.editor?.molSurface != nil { self?.editor?.refreshMolecularSurface() } }.store(in: &bag)
         // Overlaid layers and the structure's own opacity.
         editor.$layers.map { $0.map(\.overlay) }.removeDuplicates()
             .sink { [weak self] o in self?.renderer.overlayLayers = o }.store(in: &bag)
@@ -83,6 +115,8 @@ final class ViewportSync {
     }
 
     private func loadProteinRecords(_ url: URL?) {
+        // A trajectory document takes its residues from the structure file found next to it.
+        let url = url.map { MDTrajectoryFormat.isTrajectory($0) ? (MDTrajectoryLoader.findTopology(for: $0) ?? $0) : $0 }
         guard let url, ["pdb", "ent", "cif", "mmcif"].contains(url.pathExtension.lowercased()) else {
             if renderer.proteinRecords != nil { renderer.proteinRecords = nil }
             return
@@ -119,8 +153,10 @@ final class ViewportSync {
                 didFit = true; fittedRadius = target
             }
         }
+        let moved = shownMolecule != m
         shownMolecule = m
         applyOptions(ed.renderOptions, picks: browsing ? [] : ed.measurePicks, monitors: ed.monitors)
+        if moved && ed.molSurface != nil { surfaceTrigger.send() }
     }
 
     private func applyOptions(_ o: RenderOptions, picks: [Int], monitors: [Monitor]) {

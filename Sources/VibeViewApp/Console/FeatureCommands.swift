@@ -5,6 +5,7 @@ import MolIO
 import MolBuild
 import MolCommand
 import MolRender
+import MolAnalysis
 
 // Console commands for SMILES, 2D drawings and layers. They are app commands (they need the window's editor), so
 // they live here rather than in MolCommand's standard set. Agents reach the same commands through MCP.
@@ -219,6 +220,142 @@ extension CommandRegistry {
                 guard e.molecule.atoms.count * a * b * c <= 200_000 else { throw CommandError("that would be more than 200,000 atoms") }
                 e.makeSupercell(a, b, c)
                 return CommandOutput("supercell \(a)×\(b)×\(c): \(e.molecule.atoms.count) atoms")
+            }
+        })
+
+        register(CommandDefinition(name: "traj", aliases: ["md", "trajectory"],
+                                   usage: "traj [load <file> | <frame> | first | last | play | stop | whole on|off | align on|off | use | off]",
+                                   summary: "MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure: load one, go to a frame, play, keep molecules whole, remove drift, or make the frame the structure.") { inv in
+            try onEditor(inv) { e in
+                let args = inv.arguments
+                let a0 = args.first?.lowercased()
+                if a0 == "load" || a0 == "open" {
+                    guard args.count > 1 else { throw CommandError("usage: traj load file.xtc") }
+                    let url = inv.url(args[1])
+                    guard MDTrajectoryFormat.isTrajectory(url) else { throw CommandError("not a trajectory (xtc, trr, dcd, mdcrd)") }
+                    guard FileManager.default.fileExists(atPath: url.path) else { throw CommandError("no such file: \(args[1])") }
+                    if let n = MDTrajectoryLoader.atomCount(url: url), n != e.molecule.atoms.count {
+                        throw CommandError("the trajectory has \(n) atoms but the structure has \(e.molecule.atoms.count)")
+                    }
+                    e.loadTrajectory(url)
+                    return CommandOutput("reading \(url.lastPathComponent)…")
+                }
+                guard let t = e.md else { throw CommandError("no trajectory: traj load file.xtc (or open a trajectory file)") }
+                switch a0 {
+                case nil, "info":
+                    var s = "\(t.frameCount) frames of \(t.atomCount) atoms"
+                    if t.stride > 1 { s += " (every \(t.stride)th frame of the file)" }
+                    if let a = t.times.first, let b = t.times.last, t.times.count == t.frameCount { s += String(format: ", %.1f–%.1f ps", a, b) }
+                    if t.boxes.contains(where: { $0 != nil }) { s += ", periodic box" }
+                    return CommandOutput(s + "\nshowing " + e.mdFrameLabel, value: .number(Double(t.frameCount), unit: "frames"))
+                case "first"?: e.mdFrame = 0
+                case "last"?: e.mdFrame = t.frameCount - 1
+                case "play"?: e.mdPlaying = true; return CommandOutput("playing")
+                case "stop"?, "pause"?: e.mdPlaying = false
+                case "whole"?: e.mdWhole = args.count < 2 || ["on", "yes", "true"].contains(args[1].lowercased())
+                case "align"?, "fit"?: e.mdAlign = args.count < 2 || ["on", "yes", "true"].contains(args[1].lowercased())
+                case "use"?: e.useMDFrame(); return CommandOutput("frame is now the structure")
+                case "off"?, "close"?: e.closeTrajectory(); return CommandOutput("trajectory closed")
+                case let x?:
+                    guard let n = Int(x), (1...t.frameCount).contains(n) else { throw CommandError("frame from 1 to \(t.frameCount)") }
+                    e.mdFrame = n - 1
+                }
+                return CommandOutput(e.mdFrameLabel)
+            }
+        })
+
+        register(CommandDefinition(name: "density", aliases: [], usage: "density total|spin|off [<isovalue>]",
+                                   summary: "Draw the electron density or the spin density (α − β) from the wavefunction (.fchk or Molden), at an optional isovalue in a.u.") { inv in
+            try onEditor(inv) { e in
+                let args = inv.arguments.map { $0.lowercased() }
+                guard let what = args.first else { throw CommandError("usage: density total|spin|off [isovalue]") }
+                if what == "off" || what == "hide" { e.showDensity(nil); return CommandOutput("density hidden") }
+                guard let wf = e.wavefunction else { throw CommandError("needs the wavefunction: open the .fchk or Molden file") }
+                let v: DensityView
+                switch what {
+                case "total", "electron", "rho": v = .total
+                case "spin":
+                    guard WavefunctionSurfaces.hasSpin(wf) else { throw CommandError("closed shell: the spin density is zero") }
+                    v = .spin
+                default: throw CommandError("density: say total, spin or off")
+                }
+                e.showDensity(v)
+                if args.count > 1 {
+                    guard let iso = Double(args[1]), iso > 0, iso < 1 else { throw CommandError("isovalue: a number between 0 and 1") }
+                    e.densityIsovalue = iso
+                }
+                return CommandOutput(String(format: "%@ at %.4g a.u.", v.title, e.densityIsovalue))
+            }
+        })
+
+        register(CommandDefinition(name: "excited", aliases: ["state"], usage: "excited <n> [difference|hole|electron|nto|nto-electron|off] [<isovalue>]",
+                                   summary: "Draw excited state n: the difference density (default), hole and electron densities, or the main natural transition orbitals. Needs the output and its .fchk or Molden file.") { inv in
+            try onEditor(inv) { e in
+                let args = inv.arguments.map { $0.lowercased() }
+                if args.first == "off" || args.first == "hide" { e.showDensity(nil); return CommandOutput("hidden") }
+                let states = e.result?.excitedStates ?? []
+                guard !states.isEmpty else { throw CommandError("no excited states in this result") }
+                guard let n = args.first.flatMap(Int.init), (1...states.count).contains(n) else { throw CommandError("give a state from 1 to \(states.count)") }
+                var pic = ExcitedPicture.difference
+                if args.count > 1 {
+                    switch args[1] {
+                    case "difference", "diff", "delta": pic = .difference
+                    case "hole", "electron", "hole-electron", "holeelectron", "both": pic = .holeElectron
+                    case "nto", "hole-nto", "nto-hole": pic = .holeNTO
+                    case "nto-electron", "electron-nto", "particle": pic = .electronNTO
+                    case "off": e.showDensity(nil); return CommandOutput("hidden")
+                    default: throw CommandError("excited: unknown picture '\(args[1])'")
+                    }
+                }
+                switch e.excitationAnalysis(n - 1) {
+                case .failure(let p): throw CommandError(p.message)
+                case .success(let a):
+                    e.showDensity(.excited(state: n - 1, kind: pic))
+                    if args.count > 2, let iso = Double(args[2]), iso > 0, iso < 1 { e.densityIsovalue = iso }
+                    let s = states[n - 1]
+                    let pairs = a.pairs.prefix(3).map { String(format: "%.0f%%", $0.weight * 100) }.joined(separator: ", ")
+                    return CommandOutput(String(format: "S%d %.3f eV (%.1f nm, f=%.4f): %@; NTO pair weights %@", n, s.energyEV, s.wavelengthNM, s.oscillatorStrength,
+                                                pic.title.lowercased(), pairs))
+                }
+            }
+        })
+
+        register(CommandDefinition(name: "surface", aliases: ["molsurface"],
+                                   usage: "surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh] [selection]",
+                                   summary: "Show a molecular surface: solvent excluded (ses, default), solvent accessible (sas) or van der Waals (vdw), coloured by element, chain, hydrophobicity, electrostatics from the atomic charges, or one colour.") { inv in
+            try onEditor(inv) { e in
+                let args = inv.arguments.map { $0.lowercased() }
+                if args.first == "off" || args.first == "hide" { e.hideSurface(); return CommandOutput("surface off") }
+                guard !e.displayedMolecule.atoms.isEmpty else { throw CommandError("no atoms") }
+                var s = e.molSurface ?? MolSurfaceSettings()
+                for a in args {
+                    switch a {
+                    case "ses", "molecular", "connolly": s.kind = .ses
+                    case "sas", "accessible": s.kind = .sas
+                    case "vdw", "vanderwaals": s.kind = .vdw
+                    case "element", "elements": s.colouring = .element
+                    case "chain", "chains", "molecule": s.colouring = .chain
+                    case "hydrophobicity", "hydropathy", "hydrophobic": s.colouring = .hydrophobicity
+                    case "charge", "charges", "esp", "electrostatics", "potential":
+                        guard !e.activeCharges.isEmpty else { throw CommandError("no atomic charges here (open an output that reports them)") }
+                        s.colouring = .charge
+                    case "uniform", "plain", "white": s.colouring = .uniform
+                    case "solid": s.mode = .solid
+                    case "transparent", "glass": s.mode = .transparent
+                    case "mesh", "wire", "wireframe": s.mode = .wireframe
+                    case "dots", "points": s.mode = .points
+                    case "selection", "selected":
+                        guard !e.selection.isEmpty else { throw CommandError("nothing selected") }
+                        s.atoms = e.selection.sorted()
+                    case "all": s.atoms = nil
+                    case "on", "show": break
+                    default:
+                        if let p = Double(a.replacingOccurrences(of: "probe=", with: "")), a.hasPrefix("probe="), (0...5).contains(p) { s.probe = p; continue }
+                        throw CommandError("surface: unknown option '\(a)'")
+                    }
+                }
+                e.molSurface = s
+                return CommandOutput("\(s.kind.title) surface, coloured by \(s.colouring.title.lowercased())")
             }
         })
     }

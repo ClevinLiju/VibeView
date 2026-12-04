@@ -157,6 +157,7 @@ extension Checks {
         },
         Check("io.dropKind") {
             try expect(DropKind.classify(fileExtension: "vibeview") == .session)
+            try expect(["xtc", "TRR", "dcd", "mdcrd"].allSatisfy { DropKind.classify(fileExtension: $0) == .trajectory } && DropKind.classify(fileExtension: "gro") == .structure)
             try expect(DropKind.classify(fileExtension: "SMI") == .collection && DropKind.classify(fileExtension: "csv") == .collection)
             try expect(DropKind.classify(fileExtension: "log") == .structure && DropKind.classify(fileExtension: "") == .structure)
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vv-drop-\(UUID().uuidString).d")

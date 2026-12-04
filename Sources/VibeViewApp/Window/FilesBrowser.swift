@@ -254,6 +254,7 @@ struct FileKind {
         case .orcaHessian?: (symbol, colour, name) = ("waveform.path", Self.orca, "ORCA Hessian")
         case .poscar?: (symbol, colour, name) = ("cube", .brown, "VASP POSCAR (periodic)")
         case .crystalCIF?: (symbol, colour, name) = ("cube", .brown, "Crystal CIF (periodic)")
+        case .gro?: (symbol, colour, name) = ("scribble.variable", .teal, "GROMACS structure")
         case nil: (symbol, colour, name) = ("doc", .secondary, "File")
         }
     }

@@ -155,6 +155,9 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var showHydrogens: Bool = true
     /// Quality: segment count for spheres/cylinders. Builders reduce it automatically for big molecules.
     public var geometryQuality: Int = 24
+    /// Big structures (above `AtomLayerBuilder.mergeThreshold` atoms) draw their atoms as GPU sphere impostors:
+    /// perfectly round at any zoom and much lighter than tessellated spheres. Off = merged mesh spheres.
+    public var atomImpostors: Bool = true
 
     public var labelMode: LabelMode = .none
     public var labelSize: Double = 0.35            // Å height of label text
@@ -265,7 +268,7 @@ extension RenderOptions {
         d(.style, &style); d(.colorScheme, &colorScheme); d(.atomScale, &atomScale); d(.bondRadius, &bondRadius)
         d(.tubeRadius, &tubeRadius); d(.wireWidth, &wireWidth); d(.splitBondColors, &splitBondColors); d(.bondColor, &bondColor)
         d(.showBondOrders, &showBondOrders); d(.aromaticStyle, &aromaticStyle); d(.dashedBonds, &dashedBonds); d(.showHydrogens, &showHydrogens)
-        d(.geometryQuality, &geometryQuality); d(.labelMode, &labelMode); d(.labelSize, &labelSize); d(.measurements, &measurements)
+        d(.geometryQuality, &geometryQuality); d(.atomImpostors, &atomImpostors); d(.labelMode, &labelMode); d(.labelSize, &labelSize); d(.measurements, &measurements)
         if c.contains(.unitCell) { unitCell = try? c.decodeIfPresent(UnitCell.self, forKey: .unitCell) }
         d(.showUnitCell, &showUnitCell); d(.theme, &theme)
         if c.contains(.backgroundColor) { backgroundColor = try? c.decodeIfPresent(RGBA.self, forKey: .backgroundColor) }

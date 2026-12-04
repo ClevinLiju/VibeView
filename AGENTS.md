@@ -72,6 +72,10 @@ supercell 2 | 2 2 1     repeat the periodic cell
 select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
 label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb (optimise)
 charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb
+surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh] [selection]
+density total|spin|off [iso]   electron or spin density from the .fchk/Molden wavefunction
+excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
+traj load <file> | <frame> | first | last | play | stop | whole on|off | align on|off | use | off   MD trajectories
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
 help [command]
 ```
@@ -140,6 +144,8 @@ XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swif
 | `VIBEVIEW_RESTORE_DIR=dir` | Keeps the window-restore sessions in `dir` instead of `~/Library/Application Support/VibeView/Restore`. Use it for tests so they don't touch the real ones. |
 | `VIBEVIEW_RESTORE_AUTO=restore\|skip` | Answers the "didn't quit normally" question without showing it. |
 | `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
+| `VIBEVIEW_TEST_XTC` / `_DCD` / `_TRR` | Opt-in check `io.md.localFiles`: reads a real trajectory (topology next to it) and prints what it found. |
+| `VIBEVIEW_WRITE_MD_SAMPLE=dir` | With `swift run vibeview-check io.md.local`: writes a demo `hb_demo.pdb` + `hb_demo.xtc` (made-up motion) for trying the MD tab. |
 
 To check UI work end to end: launch `.build/debug/VibeView` with the agent and snapshot variables, drive it
 through `vibeview-mcp`, then look at the snapshot PNG.
@@ -148,11 +154,11 @@ through `vibeview-mcp`, then look at the snapshot PNG.
 
 | Module | Contents |
 |---|---|
-| `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`). Foundation + simd only: it is also compiled into the Quick Look extension. |
-| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
+| `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`), MD frames (`MDTrajectory.swift`: whole molecules, alignment, RMSD). Foundation + simd only: it is also compiled into the Quick Look extension. |
+| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
 | `MolBuild` | Editing operations, fragments, UFF cleanup, calculation setup, **SMILES → 3D** (`SMILES3D.swift`). |
-| `MolAnalysis` | Orbitals, surfaces, spectra, thermochemistry, protein analysis. |
-| `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`). |
+| `MolAnalysis` | Orbitals, densities and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), spectra, thermochemistry, protein analysis. |
+| `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`), GPU sphere impostors for big structures (`AtomImpostors.swift`). |
 | `MolCompute` | xtb runner, database lookups (PubChem, RCSB, ChEMBL…). |
 | `MolCommand` | Command-line language: tokenizer, registry, standard commands. |
 | `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |

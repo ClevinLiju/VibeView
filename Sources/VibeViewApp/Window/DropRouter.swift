@@ -23,6 +23,14 @@ enum DropRouter {
                 if let ow = openWindow { ow(id: "collection", value: u) } else { DocumentOpener.open(u) }
             case .structure:
                 if asLayers, editor != nil { layerFiles.append(u) } else { DocumentOpener.open(u) }
+            case .trajectory:
+                // Onto a window whose structure has the same atoms: play it there. Otherwise open it on its own.
+                if let e = editor, !e.molecule.atoms.isEmpty,
+                   MDTrajectoryLoader.atomCount(url: u).map({ $0 == e.molecule.atoms.count }) ?? (MDTrajectoryFormat.forExtension(u.pathExtension) == .mdcrd) {
+                    e.loadTrajectory(u)
+                } else {
+                    DocumentOpener.open(u)
+                }
             }
         }
         if !folders.isEmpty { addFolders(folders, editor: editor) }

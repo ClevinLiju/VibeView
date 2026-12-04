@@ -4,7 +4,7 @@ import SceneKit
 import Metal
 import MolCore
 import MolAnalysis
-import MolRender
+@testable import MolRender
 
 // Worker A: scene builders (atoms, bonds, materials). Names "render.scene.*".
 
@@ -342,7 +342,7 @@ extension Checks {
             try expect(b.childNodes.count >= 1 && b.childNodes.count <= 32, "bond chunks \(b.childNodes.count)")
             try expect(a.childNodes.allSatisfy { $0.name?.hasPrefix("atoms:merged:") == true }, "atom chunk names")
             try expect(b.childNodes.allSatisfy { $0.name?.hasPrefix("bonds:merged:") == true }, "bond chunk names")
-            try expect(av >= 10648 * 20 && av <= 10648 * 400, "atom vertex count \(av)")
+            try expect(av == 10648 * AtomImpostors.template.count, "impostor vertex count \(av)")
             try expect(bv >= 10648 * 6 && bv <= 10648 * 6 * 40, "bond vertex count \(bv)")
             try expect(dt < 5, "build time \(dt)")
             let t1 = Date()
@@ -358,7 +358,7 @@ extension Checks {
         Check("render.scene.merged.positions") {
             var m = RenderFixtures.lattice(12)  // 1728 > threshold
             try expect(m.atoms.count > AtomLayerBuilder.mergeThreshold, "fixture above threshold")
-            let o = opts()
+            var o = opts(); o.atomImpostors = false   // mesh spheres (impostors: render.scene.impostors)
             let a = buildAtoms(m, o)
             func bbox(_ nodes: [SCNNode]) -> (SIMD3<Float>, SIMD3<Float>) {
                 var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
@@ -396,6 +396,54 @@ extension Checks {
             let (blo, bhi) = bbox(b.childNodes)
             try expect(blo.x >= elo.x - 0.5 && bhi.x <= ehi.x + 0.5 && blo.y >= elo.y - 0.5 && bhi.y <= ehi.y + 0.5, "bond bbox")
             try expect(BondLayerBuilder.updatePositions(b, molecule: m, options: o), "bond update")
+        },
+        Check("render.scene.impostors") {
+            var m = RenderFixtures.lattice(12)
+            var o = opts()
+            let a = buildAtoms(m, o)
+            let V = AtomImpostors.template.count
+            try expect(a.childNodes.allSatisfy(AtomImpostors.isImpostor), "impostor material")
+            let g = a.childNodes[0].geometry!
+            try expect(g.sources(for: .texcoord).count == 2, "two texcoord channels")
+            try expect(g.materials.allSatisfy { $0.shaderModifiers?[.surface]?.contains("discard_fragment") == true }, "surface modifier")
+            // Every vertex of atom 0 sits at its centre; texcoord1.y is its radius.
+            let vs = g.sources(for: .vertex)[0], d = vs.data as NSData
+            let p0 = SIMD3<Float>(m.atoms[0].position)
+            for v in 0..<V {
+                let q = SIMD3<Float>((0..<3).map { d.bytes.loadUnaligned(fromByteOffset: v * vs.dataStride + 4 * $0, as: Float.self) })
+                try expect(simd_length(q - p0) < 1e-5, "centre")
+            }
+            let t1 = g.sources(for: .texcoord)[1], td = t1.data as NSData
+            let r = td.bytes.loadUnaligned(fromByteOffset: 4, as: Float.self)
+            try expect(abs(Double(r) - RenderMetrics.atomRadius(atomicNumber: m.atoms[0].atomicNumber, options: o)) < 1e-5, "radius \(r)")
+            // The rim clears the unit circle (outline never clipped) and the inner ring lies on the sphere.
+            let t = AtomImpostors.template
+            for k in AtomImpostors.rimStart..<t.count {
+                let a0 = t.uv[k], b0 = t.uv[k == t.count - 1 ? AtomImpostors.rimStart : k + 1]
+                let e = b0 - a0, tpar = max(0, min(1, -simd_dot(a0, e) / simd_dot(e, e)))
+                try expect(simd_length(a0 + e * tpar) >= 1, "rim edge inside the outline")
+            }
+            // Triangles are counter-clockwise seen from the camera (+z) and none is degenerate.
+            for tri in stride(from: 0, to: t.indices.count, by: 3) {
+                let p = (0..<3).map { t.uv[Int(t.indices[tri + $0])] }
+                let cross = (p[1] - p[0]).x * (p[2] - p[0]).y - (p[1] - p[0]).y * (p[2] - p[0]).x
+                try expect(cross > 1e-4, "triangle \(tri / 3) winding \(cross)")
+            }
+            for k in 1..<AtomImpostors.rimStart { try expect(abs(simd_length_squared(t.uv[k]) + t.height[k] * t.height[k] - 1) < 1e-5, "ring on sphere") }
+            // Moving atoms rewrites only the centres.
+            for i in m.atoms.indices { m.atoms[i].position += Vec3(1, 2, 3) }
+            try expect(AtomLayerBuilder.updatePositions(a, molecule: m, options: o), "update in place")
+            let ns = a.childNodes[0].geometry!.sources(for: .vertex)[0], nd = ns.data as NSData
+            let q = SIMD3<Float>((0..<3).map { nd.bytes.loadUnaligned(fromByteOffset: 4 * $0, as: Float.self) })
+            try expect(simd_length(q - SIMD3<Float>(m.atoms[0].position)) < 1e-5, "moved centre")
+            try expect(a.childNodes[0].geometry!.sources(for: .texcoord).count == 2, "texcoords kept")
+            // Switching impostors off can't update in place (the layer is rebuilt as mesh spheres).
+            o.atomImpostors = false
+            try expect(!AtomLayerBuilder.updatePositions(a, molecule: m, options: o), "mode change rebuilds")
+            try expect(!buildAtoms(m, o).childNodes.contains(where: AtomImpostors.isImpostor), "mesh when off")
+            // Wireframe never uses impostors.
+            o.atomImpostors = true; o.style = .wireframe
+            try expect(!buildAtoms(m, o).childNodes.contains(where: AtomImpostors.isImpostor), "wireframe")
         },
         Check("render.scene.perf.frameTime") {
             guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {

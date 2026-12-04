@@ -8,6 +8,9 @@ public enum DropKind: Equatable, Sendable {
     case session
     /// SMILES or CSV/TSV list: opens as a collection (grid of 2D drawings).
     case collection
+    /// MD coordinates (XTC, TRR, DCD, mdcrd): played on the window's structure when the atom counts agree,
+    /// otherwise opened with the structure found next to it.
+    case trajectory
     /// Anything else: opened as a structure or calculation document.
     case structure
 
@@ -24,6 +27,7 @@ public enum DropKind: Equatable, Sendable {
         switch ext.lowercased() {
         case "vibeview": return .session
         case "smi", "smiles", "csv", "tsv": return .collection
+        case _ where MDTrajectoryFormat.forExtension(ext) != nil: return .trajectory
         default: return .structure
         }
     }

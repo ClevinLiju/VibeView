@@ -159,6 +159,10 @@ enum MergedGeometry {
     }
 
     static func buildAtoms(_ layer: SCNNode, idx: [Int], molecule: Molecule, options: RenderOptions, colors: [RGBA], materials: MaterialLibrary) {
+        if options.atomImpostors && options.style != .wireframe {
+            AtomImpostors.build(layer, idx: idx, molecule: molecule, options: options, colors: colors, materials: materials)
+            return
+        }
         let (lon, lat) = atomSegments(options, idx.count)
         let tpl = unitSphere(lon: lon, lat: lat)
         let V = tpl.positions.count
@@ -183,6 +187,10 @@ enum MergedGeometry {
 
     static func updateAtoms(_ layer: SCNNode, idx: [Int], molecule: Molecule, options: RenderOptions) -> Bool {
         let children = layer.childNodes
+        if let first = children.first, AtomImpostors.isImpostor(first) {
+            return options.atomImpostors && options.style != .wireframe && AtomImpostors.update(layer, idx: idx, molecule: molecule)
+        }
+        if options.atomImpostors && options.style != .wireframe && !idx.isEmpty { return false }
         guard children.count == (idx.count + atomChunk - 1) / atomChunk else { return false }
         let (lon, lat) = atomSegments(options, idx.count)
         let tpl = unitSphere(lon: lon, lat: lat)

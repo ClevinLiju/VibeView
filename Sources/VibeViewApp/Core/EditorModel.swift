@@ -3,6 +3,7 @@ import SwiftUI
 import MolCore
 import MolIO
 import MolRender
+import MolAnalysis
 
 // SHARED APP CORE (owned by Lead 4). Workers: do not change existing signatures; you may add
 // extensions to EditorModel in your own files.
@@ -41,7 +42,7 @@ public enum BuildPayload: Equatable, Sendable {
 @MainActor
 public final class EditorModel: ObservableObject {
     @Published public var molecule: Molecule
-    @Published public var result: CalculationResult?
+    @Published public var result: CalculationResult? { didSet { excitationCache = [:] } }
     @Published public var selection: Set<Int> = []          // atom indices
     @Published public var selectedBond: Bond? = nil
     @Published public var tool: EditorTool = .rotate
@@ -70,7 +71,7 @@ public final class EditorModel: ObservableObject {
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
-    @Published public var wavefunction: Wavefunction? = nil
+    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:] } }
     /// Long-running background work (xtb, PubChem…) shown in the status bar.
     @Published public var busyMessage: String? = nil
     /// Window chrome toggled from menus / the command palette.
@@ -103,6 +104,27 @@ public final class EditorModel: ObservableObject {
     /// Atomic-charge scheme shown (colours, labels, hover): a canonical name from `result` ("Mulliken", "Löwdin"…);
     /// nil = the first scheme the output has. Display only: the document's charges are not changed.
     @Published var chargeScheme: String?
+    /// Molecular surface on show (nil = none) and its one-line summary (area, volume, or progress).
+    @Published var molSurface: MolSurfaceSettings? = nil
+    @Published var molSurfaceInfo = ""
+    var currentSurfaceCancel: CancelFlag?
+    /// Electron/spin density or excited-state picture on show (instead of an orbital), its isovalue and summary.
+    @Published var densityView: DensityView? = nil
+    @Published var densityIsovalue: Double = 0.02
+    @Published var densityInfo = ""
+    /// NTO analyses by excited state (cleared when the result or wavefunction changes).
+    var excitationCache: [String: ExcitationAnalysis] = [:]
+    /// MD trajectory played over the structure (same atoms), the frame on screen, and how frames are shown.
+    @Published var md: MDTrajectory? = nil { didSet { mdFitCache = nil; mdBonds = nil } }
+    @Published var mdFrame: Int? = nil
+    @Published var mdWhole = true
+    @Published var mdAlign = false
+    @Published var mdPlaying = false
+    var mdFitCache: [Int]?
+    /// Bonds drawn while playing frames: the structure's bonds minus those that come apart during the run.
+    var mdBonds: [Bond]?
+    /// Frame to show once a trajectory being read arrives (session restore).
+    var pendingMDFrame: Int?
     /// Style follows the structure (cartoon for proteins, the default style otherwise) until the user picks one.
     @Published var styleIsAuto = true
     /// Set when a side panel opens or closes; the 3D view refits once its width has changed.
@@ -124,10 +146,12 @@ public final class EditorModel: ObservableObject {
     public var undoActionName: String? { undoStack.last?.0 }
     public var redoActionName: String? { redoStack.last?.0 }
 
-    public init(molecule: Molecule = Molecule(), result: CalculationResult? = nil, wavefunction: Wavefunction? = nil) {
+    public init(molecule: Molecule = Molecule(), result: CalculationResult? = nil, wavefunction: Wavefunction? = nil, trajectory: MDTrajectory? = nil) {
         self.molecule = molecule
         self.result = result
         self.wavefunction = wavefunction
+        self.md = trajectory
+        if trajectory != nil { mdFrame = 0; resultsTab = .md; showResults = true }
         EditorRegistry.all.append(WeakEditor(editor: self))
     }
 
@@ -155,6 +179,7 @@ public final class EditorModel: ObservableObject {
 
     /// The molecule to draw: a browsed frame of the result if one is chosen, else the editable molecule.
     public var displayedMolecule: Molecule {
+        if let m = mdMolecule(molecule, frame: mdFrame) { return m }
         if let f = frameIndex, let steps = result?.steps, steps.indices.contains(f) { return steps[f] }
         return molecule
     }

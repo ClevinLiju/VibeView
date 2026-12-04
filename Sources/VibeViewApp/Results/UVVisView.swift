@@ -4,6 +4,7 @@ import MolCore
 import MolAnalysis
 
 struct UVVisView: View {
+    @ObservedObject var editor: EditorModel
     let result: CalculationResult
 
     @StateObject private var display = SpectrumDisplayStore.electronic()   // widths in eV
@@ -17,6 +18,23 @@ struct UVVisView: View {
 
     var body: some View {
         SplitRow(fixed: .trailing, key: "vibeview.panel.uvvisTable", width: 300, range: 240...520) {
+            ViewThatFits(in: .vertical) {
+                left(fill: true)
+                ScrollView(.vertical) { left(fill: false) }
+            }
+            .padding(10).frame(minWidth: 320)
+            .onAppear { if case .excited(let k, _) = editor.densityView { selected = k } }
+            .onChange(of: editor.densityView) { _, v in if case .excited(let k, _) = v, selected != k { selected = k } }
+            .onChange(of: selected) { _, k in
+                // A picture on show follows the selected state.
+                if case .excited(_, let p) = editor.densityView, let k { editor.showDensity(.excited(state: k, kind: p)) }
+            }
+        } trailing: {
+            table
+        }
+    }
+
+    @ViewBuilder private func left(fill: Bool) -> some View {
             VStack(spacing: 6) {
                 HStack {
                     Text("Absorption").font(.headline)
@@ -24,17 +42,24 @@ struct UVVisView: View {
                     Text("Broadened in energy; peak height = f").font(.caption).foregroundStyle(.secondary)
                 }
                 LineShapeControls(profile: $display.settings.profile, unit: "eV", range: 0.02...1.0, format: "%.2f")
-                chart
+                HStack(alignment: .top, spacing: 12) {
+                    chart
+                    if let k = selected, result.excitedStates.indices.contains(k) {
+                        Divider()
+                        ExcitedStateControls(editor: editor, result: result, state: k).frame(width: 250)
+                    }
+                }
             }
-            .padding(10).frame(minWidth: 320)
-        } trailing: {
+            .frame(minHeight: fill ? nil : 0)
+    }
+
+    private var table: some View {
             Table(rows, selection: $selected) {
                 TableColumn("State") { r in Text("S\(r.id + 1)").monospacedDigit() }.width(40)
                 TableColumn("eV") { r in Text(String(format: "%.3f", r.s.energyEV)).monospacedDigit() }.width(min: 44, ideal: 56)
                 TableColumn("nm") { r in Text(String(format: "%.1f", r.s.wavelengthNM)).monospacedDigit() }.width(min: 44, ideal: 56)
                 TableColumn("f") { r in Text(String(format: "%.4f", r.s.oscillatorStrength)).monospacedDigit() }.width(min: 50, ideal: 64)
             }
-        }
     }
 
     private var chart: some View {

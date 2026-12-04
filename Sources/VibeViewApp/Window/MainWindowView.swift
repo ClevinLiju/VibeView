@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import MolCore
 import MolRender
+import MolIO
 
 struct MainWindowView: View {
     @Binding var document: MoleculeDocument
@@ -23,7 +24,7 @@ struct MainWindowView: View {
         _document = document
         self.fileURL = fileURL
         let d = document.wrappedValue
-        _editor = StateObject(wrappedValue: EditorModel(molecule: d.molecule, result: d.result, wavefunction: d.wavefunction))
+        _editor = StateObject(wrappedValue: EditorModel(molecule: d.molecule, result: d.result, wavefunction: d.wavefunction, trajectory: d.trajectory))
     }
 
     var body: some View {
@@ -46,7 +47,7 @@ struct MainWindowView: View {
                     }
                 }
                 // Without a result the panel holds only the Z-Matrix tab, shown on request (View ▸ Show Z-Matrix).
-                if editor.showResults && (editor.result != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
+                if editor.showResults && (editor.result != nil || editor.md != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
                     PanelDivider(axis: .horizontal) { d in resultsHeight = min(max(resultsHeight - d, 180), 640) }
                     ResultsPanel(editor: editor).frame(height: resultsHeight)
                 }
@@ -93,7 +94,9 @@ struct MainWindowView: View {
             editor.fileURL = fileURL
             if DropRouter.openWindow == nil { DropRouter.openWindow = openWindow }
             WindowRestore.watch(editor)
-            if let u = fileURL { editor.loadCompanions(for: u) }
+            if let u = fileURL {
+                if MDTrajectoryFormat.isTrajectory(u) { editor.openTrajectoryDocument(u) } else { editor.loadCompanions(for: u) }
+            }
             editor.onCommit = { m in document.molecule = m }
             syncTheme()
         }

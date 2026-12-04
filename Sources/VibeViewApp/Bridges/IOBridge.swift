@@ -9,6 +9,8 @@ public struct LoadedFile: Sendable {
     public var result: CalculationResult?
     /// Basis + MO coefficients (from .fchk) for orbital surfaces.
     public var wavefunction: Wavefunction?
+    /// MD frames carried by the file itself (multi-frame GRO).
+    public var trajectory: MDTrajectory? = nil
 }
 
 public enum IOBridgeError: Error, LocalizedError {
@@ -25,6 +27,10 @@ public enum IOBridgeError: Error, LocalizedError {
 public enum IOBridge {
     /// Read any supported file. `ext` is a hint; the content is sniffed when it is ambiguous.
     public static func read(data: Data, ext: String, fileName: String? = nil) throws -> LoadedFile {
+        // Binary MD trajectories hold no atoms: the window finds the topology next to the file once it knows its URL.
+        if MDTrajectoryFormat.forExtension(ext) != nil || fileName.map({ MDTrajectoryFormat.forExtension(($0 as NSString).pathExtension) != nil }) == true {
+            return LoadedFile(molecule: Molecule(title: ((fileName ?? "") as NSString).deletingPathExtension), result: nil)
+        }
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             throw IOBridgeError.parse("not a text file")
         }
@@ -126,6 +132,11 @@ public enum IOBridge {
             return LoadedFile(molecule: try POSCARFormat.parse(text), result: nil)
         case .crystalCIF:
             return LoadedFile(molecule: try CrystalCIFFormat.parse(text), result: nil)
+        case .gro:
+            let g = try GROFormat.parse(text)
+            var f = LoadedFile(molecule: g.molecule, result: nil)
+            f.trajectory = g.trajectory
+            return f
         case .xtbOutput:
             throw IOBridgeError.parse("an xtb log holds no coordinates — open xtbopt.xyz (or the input .xyz) from the same folder instead")
         }
@@ -196,6 +207,7 @@ public enum IOBridge {
         switch MoleculeFileFormat.writeFormat(forExtension: ext) {
         case .poscar?: text = POSCARFormat.write(m)
         case .crystalCIF?: text = CrystalCIFFormat.write(m)
+        case .gro?: text = GROFormat.write(m)
         case .xyz?: text = XYZFormat.write(m)
         case .pdb?: text = PDBFormat.write(m)
         case .mol?: text = MDLMolFormat.write(m)

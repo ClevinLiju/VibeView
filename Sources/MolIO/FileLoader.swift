@@ -116,6 +116,8 @@ public enum MolecularFileLoader {
             return try done([try POSCARFormat.parse(text)])
         case .crystalCIF:
             return try done([try CrystalCIFFormat.parse(text)])
+        case .gro:
+            return try done([try GROFormat.parse(text, maxFrames: 1).molecule])
         case .molden:
             let m = try MoldenFile.parse(text)
             let frames = m.geometries.isEmpty ? [m.molecule] : m.geometries
@@ -134,6 +136,7 @@ public enum MolecularFileLoader {
         case .cml: return CMLFormat.write(molecule)
         case .poscar: return POSCARFormat.write(molecule)
         case .crystalCIF: return CrystalCIFFormat.write(molecule)
+        case .gro: return GROFormat.write(molecule)
         case .gaussianInput:
             // No %mem / %nprocshared: Gaussian's defaults run everywhere, while a fixed %mem=2000MB stops a 32-bit
             // Gaussian 09W right after Link 1.

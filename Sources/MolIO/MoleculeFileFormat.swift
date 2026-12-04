@@ -8,6 +8,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case orcaInput, orcaOutput, orcaHessian, qchemInput, qchemOutput, xtbOutput, molden
     // Periodic structures: VASP POSCAR/CONTCAR and small-molecule (crystallographic) CIF.
     case poscar, crystalCIF
+    // GROMACS structure (several frames in a row make a trajectory).
+    case gro
 
     public var fileExtensions: [String] {
         switch self {
@@ -29,6 +31,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .molden: return ["molden", "mold"]
         case .poscar: return ["vasp", "poscar"]
         case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
+        case .gro: return ["gro"]
         }
     }
 
@@ -52,6 +55,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .molden: return "Molden"
         case .poscar: return "VASP POSCAR"
         case .crystalCIF: return "Crystal CIF"
+        case .gro: return "GROMACS GRO"
         }
     }
 
@@ -123,6 +127,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
             let t = tokens(lines[k])
             if t.count >= 5, t[3] == "I" { return .formattedCheckpoint }
         }
+        if GROFormat.looksLikeGRO(head) { return .gro }
         guard let firstIdx = lines.firstIndex(where: { !$0.allSatisfy({ $0 == " " || $0 == "\t" }) }) else { return nil }
         let first = lines[firstIdx].drop { $0 == " " || $0 == "\t" }
         // Crystal CIF: may open with "#" comment lines before its data_ block.

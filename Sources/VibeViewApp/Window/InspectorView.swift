@@ -2,6 +2,7 @@ import simd
 import SwiftUI
 import MolCore
 import MolRender
+import MolAnalysis
 
 /// Right sidebar: the inspector for the structure and selection, or the Files browser.
 struct InspectorView: View {
@@ -40,6 +41,10 @@ struct InspectorView: View {
                 if !editor.chargeSchemes.isEmpty {
                     Divider().padding(.vertical, 4)
                     ChargesSection(editor: editor)
+                }
+                if !m.atoms.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    SurfaceSection(editor: editor)
                 }
                 if m.cell != nil {
                     Divider().padding(.vertical, 4)
@@ -234,6 +239,76 @@ private struct ChargeLegend: View {
                 Text(String(format: "−%.2f", range)); Spacer(); Text("0"); Spacer(); Text(String(format: "+%.2f", range))
             }
             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Molecular surface: kind, colouring, look; area and volume when done.
+private struct SurfaceSection: View {
+    @ObservedObject var editor: EditorModel
+    var body: some View {
+        let on = editor.molSurface != nil
+        HStack {
+            Text("Surface").font(.headline)
+            Spacer()
+            Toggle("", isOn: Binding(get: { on }, set: { $0 ? editor.showSurface(.ses) : editor.hideSurface() }))
+                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                .help("Show a molecular surface")
+        }
+        if let s = editor.molSurface {
+            Picker("Type", selection: binding(\.kind, s)) {
+                ForEach(MolecularSurfaceKind.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help("Solvent excluded: what a water molecule (1.4 Å probe) touches. Solvent accessible: where its centre can go. Van der Waals: the atoms' spheres.")
+            Picker("Colour", selection: binding(\.colouring, s)) {
+                ForEach(SurfaceColouring.allCases) { c in
+                    Text(c.title).tag(c).disabled(c == .charge && editor.activeCharges.isEmpty)
+                }
+            }
+            .help(s.colouring.help)
+            Picker("Look", selection: binding(\.mode, s)) {
+                Text("Solid").tag(SurfaceDisplayMode.solid)
+                Text("Transparent").tag(SurfaceDisplayMode.transparent)
+                Text("Mesh").tag(SurfaceDisplayMode.wireframe)
+                Text("Dots").tag(SurfaceDisplayMode.points)
+            }
+            if s.mode == .transparent {
+                HStack {
+                    Text("Opacity").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: binding(\.opacity, s), in: 0.15...0.9)
+                }
+            }
+            if s.colouring == .charge { SurfaceLegend(left: "−", right: "+", colours: [.init(red: 0.84, green: 0.10, blue: 0.11), .white, .init(red: 0.13, green: 0.30, blue: 0.86)]) }
+            if s.colouring == .hydrophobicity { SurfaceLegend(left: "hydrophilic", right: "hydrophobic", colours: [.init(red: 0.15, green: 0.62, blue: 0.66), .white, .init(red: 0.93, green: 0.55, blue: 0.16)]) }
+            HStack {
+                if let atoms = s.atoms {
+                    Text("\(atoms.count) selected atoms").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Whole Structure") { editor.molSurface?.atoms = nil }.controlSize(.small)
+                } else {
+                    Button("Selection Only") { editor.molSurface?.atoms = editor.selection.sorted() }
+                        .controlSize(.small).disabled(editor.selection.isEmpty)
+                        .help("Make the surface around the selected atoms only")
+                }
+            }
+            if !editor.molSurfaceInfo.isEmpty { Text(editor.molSurfaceInfo).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+        }
+    }
+
+    private func binding<T>(_ kp: WritableKeyPath<MolSurfaceSettings, T>, _ s: MolSurfaceSettings) -> Binding<T> {
+        Binding(get: { (editor.molSurface ?? s)[keyPath: kp] }, set: { v in editor.molSurface?[keyPath: kp] = v })
+    }
+}
+
+private struct SurfaceLegend: View {
+    let left: String, right: String
+    let colours: [Color]
+    var body: some View {
+        VStack(spacing: 2) {
+            LinearGradient(colors: colours, startPoint: .leading, endPoint: .trailing)
+                .frame(height: 10).clipShape(RoundedRectangle(cornerRadius: 3))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary.opacity(0.4), lineWidth: 0.5))
+            HStack { Text(left); Spacer(); Text(right) }.font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

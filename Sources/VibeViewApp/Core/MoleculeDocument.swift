@@ -21,6 +21,8 @@ public extension UTType {
     static let moldenFile = UTType(exportedAs: "io.github.clevinliju.vibeview.molden", conformingTo: .plainText)
     static let orcaHessian = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-hessian", conformingTo: .plainText)
     static let vaspFile = UTType(exportedAs: "io.github.clevinliju.vibeview.vasp", conformingTo: .plainText)
+    static let groFile = UTType(exportedAs: "io.github.clevinliju.vibeview.gro", conformingTo: .plainText)
+    static let mdTrajectory = UTType(exportedAs: "io.github.clevinliju.vibeview.md-trajectory", conformingTo: .data)
 }
 
 /// One entry per supported format. `ext` is the canonical extension passed to IOBridge.
@@ -46,6 +48,8 @@ public struct MolFormat: Sendable, Hashable {
         MolFormat(name: "Molden", type: .moldenFile, extensions: ["molden"], canWrite: false),
         MolFormat(name: "ORCA Hessian", type: .orcaHessian, extensions: ["hess"], canWrite: false),
         MolFormat(name: "VASP POSCAR", type: .vaspFile, extensions: ["vasp", "poscar"], canWrite: true),
+        MolFormat(name: "GROMACS GRO", type: .groFile, extensions: ["gro"], canWrite: true),
+        MolFormat(name: "MD Trajectory", type: .mdTrajectory, extensions: ["xtc", "trr", "dcd", "mdcrd"], canWrite: false),
     ]
     public static func forType(_ t: UTType) -> MolFormat? { all.first { t.conforms(to: $0.type) } }
     public static func forExtension(_ e: String) -> MolFormat? { all.first { $0.extensions.contains(e.lowercased()) } }
@@ -57,6 +61,8 @@ public struct MoleculeDocument: FileDocument {
     /// Original text of the file (for e.g. showing the source of a log).
     public var sourceFormat: MolFormat?
     public var wavefunction: Wavefunction?
+    /// MD frames carried by the file (multi-frame GRO).
+    public var trajectory: MDTrajectory?
 
     public init(molecule: Molecule = Molecule(title: "Untitled"), result: CalculationResult? = nil) {
         self.molecule = molecule
@@ -85,6 +91,7 @@ public struct MoleculeDocument: FileDocument {
         molecule = loaded.molecule
         result = loaded.result
         wavefunction = loaded.wavefunction
+        trajectory = loaded.trajectory
         sourceFormat = fmt
     }
 

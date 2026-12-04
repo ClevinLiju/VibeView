@@ -22,6 +22,12 @@ struct VibeViewSession: Codable {
     var orbitalIsovalue: Double?
     var frameIndex: Int?
     var chargeScheme: String?
+    /// MD trajectory played on the structure (re-read on restore) and the frame shown.
+    var trajectoryFile: String?
+    var mdFrame: Int?
+    var molSurface: MolSurfaceSettings?
+    var densityView: DensityView?
+    var densityIsovalue: Double?
 }
 
 extension UTType {
@@ -35,7 +41,9 @@ enum SessionStore {
         let s = VibeViewSession(molecule: includeStructure ? e.molecule : Molecule(title: e.molecule.title), sourceFile: e.fileURL?.path, renderOptions: e.renderOptions,
                                 camera: e.viewport.renderer.camera.state, monitors: e.monitors, orbitalLook: e.orbitalLook,
                                 activeOrbitalIndex: e.activeOrbitalIndex, activeModeIndex: e.activeModeIndex,
-                                orbitalIsovalue: e.orbitalIsovalue, frameIndex: e.frameIndex, chargeScheme: e.chargeScheme)
+                                orbitalIsovalue: e.orbitalIsovalue, frameIndex: e.frameIndex, chargeScheme: e.chargeScheme,
+                                trajectoryFile: e.md?.sourcePath, mdFrame: e.mdFrame, molSurface: e.molSurface,
+                                densityView: e.densityView, densityIsovalue: e.densityView == nil ? nil : e.densityIsovalue)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
@@ -117,6 +125,14 @@ enum SessionStore {
         e.activeOrbitalIndex = s.activeOrbitalIndex
         e.activeModeIndex = s.activeModeIndex
         e.chargeScheme = s.chargeScheme
+        e.molSurface = s.molSurface
+        if let d = s.densityView { e.showDensity(d); if let v = s.densityIsovalue { e.densityIsovalue = v } }
+        // The trajectory: already coming (a trajectory document) or re-read onto the structure.
+        if let f = s.mdFrame { e.pendingMDFrame = f }
+        if e.md != nil, let f = s.mdFrame, f < e.md!.frameCount { e.mdFrame = f }
+        else if let p = s.trajectoryFile, e.md == nil, p != s.sourceFile, FileManager.default.fileExists(atPath: p) {
+            e.loadTrajectory(URL(fileURLWithPath: p))
+        }
         if let c = s.camera { e.viewport.renderer.camera.setState(c, animated: false) }
         e.statusMessage = "Session restored"
     }

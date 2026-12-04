@@ -345,6 +345,13 @@ enum AgentHandler {
             if !schemes.isEmpty { calc["charge_schemes"] = schemes; calc["charge_scheme"] = e.activeChargeScheme ?? "" }
             s["calculation"] = calc
         }
+        if let t = e.md {
+            var md: [String: Any] = ["frames": t.frameCount, "frame": (e.mdFrame ?? 0) + 1, "stride": t.stride]
+            if let p = t.sourcePath { md["file"] = p }
+            s["trajectory"] = md
+        }
+        if let ms = e.molSurface { s["surface"] = ["type": ms.kind.rawValue, "colouring": ms.colouring.rawValue, "summary": e.molSurfaceInfo] }
+        if let d = e.densityView { s["density"] = d.title }
         return s
     }
 }

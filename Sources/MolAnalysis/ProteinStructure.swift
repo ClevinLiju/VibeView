@@ -232,8 +232,16 @@ public enum ProteinAnalysis {
         var groups = [ProteinResidue?](repeating: nil, count: records.isEmpty ? 0 : runs + 1)
         var names = [[String]](repeating: [], count: groups.count)
         var waters = [Bool](repeating: false, count: m.atoms.count)
+        // MD frames move every atom away from the file's coordinates: when hardly any atom matches by position but
+        // the counts and elements line up, the records are taken in order.
+        var byIndex = false
+        if records.count == m.atoms.count {
+            let sample = Array(stride(from: 0, to: m.atoms.count, by: max(1, m.atoms.count / 200)))
+            let hits = sample.filter { byPos[posKey(m.atoms[$0].position)] != nil }.count
+            byIndex = hits * 2 < sample.count
+        }
         for (i, a) in m.atoms.enumerated() {
-            guard let k = byPos[posKey(a.position)] else { continue }
+            guard let k = byIndex ? i : byPos[posKey(a.position)] else { continue }
             let rec = records[k]
             if waterNames.contains(rec.resName.uppercased()) { waters[i] = true; continue }
             let g = run[k]

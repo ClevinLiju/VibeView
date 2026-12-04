@@ -66,6 +66,7 @@ struct OrbitalsView: View {
                         .frame(width: 40, alignment: .trailing)
                 }
                 OrbitalLookControls(editor: editor)
+                DensityControls(editor: editor)
                 if !editor.orbitalStatus.isEmpty {
                     Text(editor.orbitalStatus).font(.caption).foregroundStyle(.secondary)
                 }

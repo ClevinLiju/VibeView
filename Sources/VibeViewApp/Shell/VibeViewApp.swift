@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import MolCore
 import MolRender
+import MolAnalysis
 import MolIO
 
 final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
@@ -189,6 +190,9 @@ struct VibeViewCommands: Commands {
             Button("Add Layer…") { editor?.chooseLayerFiles() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(editor == nil)
+            Button("Load MD Trajectory…") { editor?.chooseTrajectoryFile() }
+                .help("Play an XTC, TRR, DCD or AMBER trajectory on the open structure (same atoms)")
+                .disabled(!hasAtoms)
             Button("Save Session…") { if let e = editor { SessionStore.save(e) } }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(editor == nil)
@@ -278,6 +282,22 @@ struct VibeViewCommands: Commands {
                     }
                 }
             }
+            Menu("Molecular Surface") {
+                ForEach(MolecularSurfaceKind.allCases, id: \.self) { k in
+                    Toggle(k.title, isOn: Binding(get: { editor?.molSurface?.kind == k }, set: { on in on ? editor?.showSurface(k) : editor?.hideSurface() }))
+                }
+                Divider()
+                ForEach(SurfaceColouring.allCases) { c in
+                    Toggle("Colour by \(c.title)", isOn: Binding(get: { editor?.molSurface?.colouring == c }, set: { _ in
+                        if editor?.molSurface == nil { editor?.showSurface(.ses) }
+                        editor?.molSurface?.colouring = c
+                    }))
+                    .disabled(c == .charge && (editor?.activeCharges.isEmpty ?? true))
+                }
+                Divider()
+                Button("Hide Surface") { editor?.hideSurface() }.disabled(editor?.molSurface == nil)
+            }
+            .disabled(editor == nil)
             Toggle("Ambient Occlusion", isOn: Binding(get: { editor?.renderOptions.ambientOcclusion ?? false }, set: { _ in editor?.toggleAmbientOcclusion() }))
             Toggle("Depth Cueing", isOn: Binding(get: { editor?.renderOptions.depthCueing ?? false }, set: { _ in editor?.toggleDepthCue() }))
             Toggle("Orthographic Projection", isOn: Binding(get: { editor?.renderOptions.projection == .orthographic }, set: { _ in editor?.toggleProjection() }))

@@ -335,7 +335,7 @@ public struct PickEvent: Sendable {
             || old.atomScale != options.atomScale || old.bondRadius != options.bondRadius || old.tubeRadius != options.tubeRadius
             || old.wireWidth != options.wireWidth || old.splitBondColors != options.splitBondColors || old.bondColor != options.bondColor
             || old.showBondOrders != options.showBondOrders || old.aromaticStyle != options.aromaticStyle || old.dashedBonds != options.dashedBonds
-            || old.showHydrogens != options.showHydrogens || old.geometryQuality != options.geometryQuality
+            || old.showHydrogens != options.showHydrogens || old.geometryQuality != options.geometryQuality || old.atomImpostors != options.atomImpostors
             || old.cartoonColoring != options.cartoonColoring || old.cartoonHidesWater != options.cartoonHidesWater
         if old.material != options.material { geometryChanged = true }
         if geometryChanged {

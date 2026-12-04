@@ -768,7 +768,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 18)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF
+            try expect(MoleculeFileFormat.allCases.count == 19)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })

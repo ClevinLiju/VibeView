@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import MolRender
+import MolAnalysis
 
 /// Every action reachable from the command palette (menus mirror these).
 @MainActor
@@ -55,6 +56,23 @@ enum AppCommandCatalog {
         }
         for s in e.chargeSchemes {
             out.append(c("charges." + s, "Charges: " + s, "plusminus", "View", kw: ["partial", "population", "colour", "color", "atomic"]) { e.showCharges(s) })
+        }
+        for k in MolecularSurfaceKind.allCases {
+            out.append(c("surface." + k.rawValue, "Surface: " + k.title, "drop.halffull", "View",
+                         kw: ["molecular surface", "connolly", "sas", "ses", "vdw", "accessible", "excluded"], enabled: has) { e.showSurface(k) })
+        }
+        if e.molSurface != nil { out.append(c("surface.off", "Hide Surface", "drop", "View") { e.hideSurface() }) }
+        if let wf = e.wavefunction {
+            out.append(c("density.total", "Show Electron Density", "aqi.medium", "Results", kw: ["rho", "total density"]) { e.showDensity(.total) })
+            if WavefunctionSurfaces.hasSpin(wf) {
+                out.append(c("density.spin", "Show Spin Density", "arrow.up.arrow.down", "Results", kw: ["alpha", "beta", "unpaired", "radical"]) { e.showDensity(.spin) })
+            }
+            if e.densityView != nil { out.append(c("density.off", "Hide Density", "aqi.low", "Results") { e.showDensity(nil) }) }
+        }
+        out.append(c("traj.load", "Load MD Trajectory…", "film", "File", kw: ["xtc", "trr", "dcd", "mdcrd", "dynamics", "gromacs", "namd", "amber"], enabled: has) { e.chooseTrajectoryFile() })
+        if e.md != nil {
+            out.append(c("traj.play", e.mdPlaying ? "Pause Trajectory" : "Play Trajectory", e.mdPlaying ? "pause" : "play", "Results") { e.mdPlaying.toggle() })
+            out.append(c("traj.close", "Close Trajectory", "film.stack", "Results") { e.closeTrajectory() })
         }
         for l in LabelMode.menuCases {
             out.append(c("labels." + l.rawValue, "Labels: " + l.title, "textformat", "View") { e.setLabels(l) })

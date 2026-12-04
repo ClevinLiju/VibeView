@@ -526,8 +526,14 @@ struct GaussianLogParser {
         idx = 1
         for e in o.betaOccupied { r.orbitals.append(.init(index: idx, energy: e, occupied: true, spin: .beta)); idx += 1 }
         for e in o.betaVirtual { r.orbitals.append(.init(index: idx, energy: e, occupied: false, spin: .beta)); idx += 1 }
-        r.excitedStates = log.excitedStates.map {
-            ExcitedState(energyEV: $0.energyEV, wavelengthNM: $0.wavelengthNM, oscillatorStrength: $0.oscillatorStrength)
+        r.excitedStates = log.excitedStates.map { d in
+            var s = ExcitedState(energyEV: d.energyEV, wavelengthNM: d.wavelengthNM, oscillatorStrength: d.oscillatorStrength)
+            s.multiplicity = d.multiplicity
+            let amps = d.transitions.filter { !$0.isDeexcitation }.map {
+                ExcitationAmplitude(from: $0.from, to: $0.to, coefficient: $0.coefficient, spin: $0.spin.map { $0 == .beta ? .beta : .alpha })
+            }
+            if !amps.isEmpty { s.amplitudes = amps }
+            return s
         }
         r.mullikenCharges = log.mullikenCharges
         r.dipole = log.dipole

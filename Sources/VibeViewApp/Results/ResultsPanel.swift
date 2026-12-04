@@ -2,11 +2,11 @@ import SwiftUI
 import MolCore
 
 enum ResultsTab: String, CaseIterable, Identifiable {
-    case trajectory, vibrations, orbitals, uvvis, zmatrix, summary
+    case md, trajectory, vibrations, orbitals, uvvis, zmatrix, summary
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
+        case .md: "MD"; case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
         case .uvvis: "UV-Vis"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
         }
     }
@@ -32,7 +32,7 @@ struct ResultsPanel: View {
     @ObservedObject var editor: EditorModel
 
     var body: some View {
-        let tabs = ResultsTab.available(result: editor.result, atomCount: editor.molecule.atoms.count)
+        let tabs = (editor.md != nil ? [ResultsTab.md] : []) + ResultsTab.available(result: editor.result, atomCount: editor.molecule.atoms.count)
         if !tabs.isEmpty {
             let current = tabs.contains(editor.resultsTab) ? editor.resultsTab : tabs[0]
             VStack(spacing: 0) {
@@ -45,13 +45,15 @@ struct ResultsPanel: View {
                 Group {
                     if current == .zmatrix {
                         ZMatrixView(editor: editor)
+                    } else if current == .md {
+                        MDView(editor: editor)
                     } else if let r = editor.result {
                         switch current {
                         case .trajectory: TrajectoryView(editor: editor, result: r)
                         case .vibrations: VibrationsView(editor: editor, result: r)
                         case .orbitals: OrbitalsView(editor: editor, result: r)
-                        case .uvvis: UVVisView(result: r)
-                        case .zmatrix, .summary: SummaryView(result: r)
+                        case .uvvis: UVVisView(editor: editor, result: r)
+                        case .zmatrix, .summary, .md: SummaryView(result: r)
                         }
                     }
                 }
