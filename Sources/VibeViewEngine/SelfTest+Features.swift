@@ -192,6 +192,30 @@ extension SelfTest {
               && sf["result"]?["source"]?.stringValue == "file" && sf["result"]?["residueSource"]?.stringValue == "file"
               && sf["result"]?["seq"]?.arrayValue?.first?.intValue == 1 && sf["result"]?["chain"]?.arrayValue?.first?.stringValue == "A",
               (sf["result"]?["ss"]?.stringValue ?? "") + err(sf) + err(fo))
+        // Residue groups of every atom (residue hover names, residue focus): a water before the 16 GLY residues.
+        let tmpW = FileManager.default.temporaryDirectory.appendingPathComponent("vibeview-selftest-w-\(ProcessInfo.processInfo.processIdentifier).pdb")
+        let hoh = "HETATM  999  O   HOH A 101      30.000  30.000  30.000  1.00  0.00           O\n"
+        try? (hoh + backbonePDB(residues: 16, phi: -57, psi: -47)).write(to: tmpW, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tmpW) }
+        let fw = await call("doc.open", ["path": .string(tmpW.path)])
+        let sg = await call("analysis.secondaryStructure", ["docId": .string(fw["result"]?["docId"]?.stringValue ?? "")])
+        let gr = sg["result"]?["groups"]
+        let ag = gr?["atomGroup"]?.arrayValue?.compactMap(\.intValue) ?? []
+        check("analysis.secondaryStructure residue groups", sg["result"]?["residueCount"]?.intValue == 16
+              && gr?["name"]?.arrayValue?.count == 17 && gr?["name"]?.arrayValue?.first?.stringValue == "HOH"
+              && gr?["water"]?.arrayValue?.first?.boolValue == true && gr?["water"]?.arrayValue?.last?.boolValue == false
+              && gr?["seq"]?.arrayValue?.first?.intValue == 101 && gr?["chain"]?.arrayValue?.last?.stringValue == "A"
+              && ag.count == sg["result"]?["atomCount"]?.intValue && ag.first == 0 && ag.last == 16 && !ag.contains(-1),
+              "groups \(gr?["name"]?.arrayValue?.count ?? -1) atomGroup \(ag.prefix(6)) \(err(sg)) \(err(fw))")
+        // xtb output option "delete .log files after a successful run" (Methods+XTBOutput.swift).
+        let logDir = FileManager.default.temporaryDirectory.appendingPathComponent("vibeview-selftest-xtblogs-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: logDir) }
+        for f in ["xtb.out", "xtbopt.log", "xtbopt.xyz", "xtbsiman.LOG"] { try? "x".write(to: logDir.appendingPathComponent(f), atomically: true, encoding: .utf8) }
+        let removed = XTBOutput.removeLogs(in: logDir)
+        let left = ((try? FileManager.default.contentsOfDirectory(atPath: logDir.path)) ?? []).sorted()
+        check("xtb output: removeLogs keeps xtb.out and the geometry", removed == ["xtbopt.log", "xtbsiman.LOG"] && left == ["xtb.out", "xtbopt.xyz"],
+              "removed \(removed) left \(left)")
         let sc = await call("analysis.secondaryStructure", ["docId": .string(foId), "source": "computed"])
         check("analysis.secondaryStructure source computed", sc["result"]?["source"]?.stringValue == "computed"
               && (sc["result"]?["ss"]?.stringValue ?? "").filter { $0 == "H" }.count >= 10, err(sc))

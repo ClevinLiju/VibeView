@@ -353,6 +353,8 @@ export function buildLayers(app) {
 
   app.layers = {
     chooseFiles, addFiles, addSnapshot, addFrames, align, removeAll,
+    /** Layers the engine already added (structure.fromSMILES / the 2D editor / console `smiles X layer`). */
+    addEngineLayers: (list, d = app.active) => { if (!d || !list?.length) return; merge(d, list); panelOpen = true; if (d === app.active) { sync(); vp.ensureVisible(); } app.status?.(`Added ${list.length} layer${list.length === 1 ? '' : 's'}`); },
     togglePanel: () => { panelOpen = !panelOpen; render(); },
     showPanel: () => { panelOpen = true; render(); },
     /** Smoke test: open the + menu ('menu') or the first layer's tint palette ('tints'). */

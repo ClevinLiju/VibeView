@@ -11,6 +11,9 @@ Licensed under the MIT License (see `LICENSE`).
 ## Features
 
 - **Sketching:** element tiles, a periodic table, and functional groups for each element, sorted by hybridization. A fragment library, and building a molecule from a Z-matrix.
+  - A 2D editor (Ctrl+Alt+K) with rings, chains, wedges and hashes; Render 3D builds the drawing in 3D.
+  - Structure from SMILES (Ctrl+Alt+M), offline: @/@@ and / \ stereo is kept when building 3D.
+  - Copy, cut and paste fragments (Ctrl+C/X/V). With a terminal atom selected, Paste (or Ctrl+Shift+V) puts the copied fragment in its place: copy a TMS group and paste it over a hydrogen.
 - **Editing:** link, gauge (distance, angle and dihedral monitors, each with a slider that changes the value live) and selection tools. All edits can be undone.
 - **Name lookup:** name → structure (search by name, CAS number, SMILES or CID) and structure → name (IUPAC name, common name, SMILES, InChIKey, CAS) through PubChem.
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem, with or without a molecule in the viewer (paste a geometry or import a .txt, .xyz or input file).
@@ -27,11 +30,17 @@ Licensed under the MIT License (see `LICENSE`).
   - Light gray background by default, as on macOS.
   - Hydrogen bonds and other contacts drawn as dashed lines.
   - Symmetry elements (axes, mirror planes, inversion centre) drawn in 3D, each with its own checkbox.
-  - A 2D structure panel with SMILES and SVG/CDXML/MOL export.
+  - A 2D structure panel with stereo wedges, SMILES and SVG/CDXML/MOL export.
+  - A sidebar colour wash (slate blue by default, set in the inspector).
+- **Collections:** File ▸ Open Collection… shows an SDF, SMILES or CSV file as a grid or table, with search and a substructure filter; double-click opens an entry in 3D.
+- **Energy diagrams** (Ctrl+Alt+E): order output files into a reaction profile, with automatic TS detection, E/ZPE/H/G, units, and PNG/PDF/SVG export.
+- **Files browser:** the right sidebar has an Inspector | Files switch; add folders, click a file to open it, right-click for Open as Layer or Show in Explorer.
+- **Proteins:** click a residue, ligand or water to focus on it with its neighbours and dashed polar contacts; residue names on hover; waters as spheres.
 - **Layers:** overlay conformers, optimisation frames or poses from another program (Ctrl+Alt+O). Each layer has its own opacity and tint. Align superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 - **Analysis:** vibrations and IR/Raman spectra, point-group detection, hydrogen bonds and a Z-matrix view.
 - **Export:** XYZ, PDB, MOL/SDF, CML, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations.
 - **Command line:** a built-in console with history and Tab completion.
+- **AI agents (MCP):** Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor, LM Studio and other MCP clients can drive VibeView through the bundled `vibeview-mcp` server (see [Driving VibeView from an AI agent](#driving-vibeview-from-an-ai-agent-mcp)).
 
 ## Screenshots
 
@@ -44,11 +53,20 @@ Licensed under the MIT License (see `LICENSE`).
 ![Crambin (PDB 1CRN) drawn as a protein cartoon](docs/screenshots/protein.png)
 *Proteins: crambin (PDB 1CRN) as a cartoon with helices and sheets.*
 
+![Haemoglobin focused on a heme group with dashed polar contacts](docs/screenshots/protein-focus.png)
+*Protein focus: a heme of haemoglobin (PDB 4HHB) with its neighbouring residues and dashed polar contacts with distances.*
+
 ![Two toluene conformers overlaid as layers and aligned, with their RMSD](docs/screenshots/layers-rmsd.png)
 *Layers: two toluene conformers with shuffled atom order, matched through the bonds, aligned on heavy atoms and shown with their RMSD.*
 
 ![Caffeine with its 2D structure enlarged, SMILES and export buttons](docs/screenshots/structure-2d.png)
-*2D structure: the depiction of caffeine with its SMILES, enlarged from the inspector section, ready to copy or save as SVG, CDXML or MOL.*
+*2D structure: the depiction of caffeine with its SMILES, ready to copy or save as SVG, CDXML or MOL.*
+
+![The 2D editor with L-alanine drawn with a wedge](docs/screenshots/sketch-editor.png)
+*2D editor: L-alanine with its stereo wedge; Render 3D builds it in the viewer.*
+
+![Toluene with a TMS group pasted in place of the para hydrogen](docs/screenshots/clipboard-tms.png)
+*Fragments: a TMS group copied from phenyltrimethylsilane and pasted over the para hydrogen of toluene.*
 
 ![Benzene with its D6h symmetry elements drawn in 3D and listed with checkboxes](docs/screenshots/symmetry-elements.png)
 *Symmetry: the D6h elements of benzene (C6, C2 axes, mirror planes, inversion centre, S6), each with its own checkbox.*
@@ -57,10 +75,29 @@ Licensed under the MIT License (see `LICENSE`).
 *Gauge: every measurement has a slider that changes the bond, angle or dihedral live; here the H–C–C–O dihedral was set to 60°.*
 
 ![Acetic acid dimer with its two hydrogen bonds drawn as dashed lines](docs/screenshots/hydrogen-bonds.png)
-*Hydrogen bonds: the acetic acid dimer, with its two O–H···O bonds drawn dashed on the light gray background.*
+*Hydrogen bonds: the acetic acid dimer, with its two O–H···O bonds drawn dashed.*
+
+![A SMILES collection shown as a grid of 2D drawings](docs/screenshots/collection.png)
+*Collections: a SMILES file as a grid, with search, substructure filter and a preview of the selected entry.*
+
+![Energy diagram for the HCN to HNC isomerisation](docs/screenshots/energy-diagram.png)
+*Energy diagram: HCN → TS → HNC from three Gaussian outputs, ΔG in kcal/mol, the transition state found from its imaginary frequency.*
+
+![The Files browser in the right sidebar with an ORCA folder open](docs/screenshots/files-browser.png)
+*Files browser: folders in the right sidebar; click an output to open it.*
 
 ![Calculation Setup dialog with an editable ORCA input for ethanol](docs/screenshots/calculation.png)
 *Calculations: ORCA job setup for ethanol, with the input file you can edit before it runs.*
+
+## Driving VibeView from an AI agent (MCP)
+
+VibeView ships an MCP server, `vibeview-mcp`, so an AI agent can build molecules from SMILES, open files, run console commands, take screenshots, draw 2D structures, read the structure as XYZ/MOL/SDF/PDB/CML/GJF/SMILES/CDXML and compare conformers by RMSD.
+
+1. Turn it on in **Edit ▸ AI Agents…** ("Allow AI agents to control VibeView"). The dialog shows the server path and copies ready-made configs for Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor and LM Studio.
+2. Choose what agents can do: **View & build** (the default; saving, exporting, calculations and closing documents are refused) or **Full control**.
+3. Every agent action shows up in the console as `agent › …` and in the status bar.
+
+The app listens only on a named pipe for your Windows user, with a token in your profile; nothing listens on the network. If VibeView is not running, the MCP server starts it. Tools, commands and the wire protocol are in [AGENTS.md](AGENTS.md).
 
 ## Install
 

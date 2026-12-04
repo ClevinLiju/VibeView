@@ -59,11 +59,13 @@ enum SecondaryStructure {
         var atomChainID = [String?](repeating: nil, count: m.atoms.count)
         var orphanAtoms: [Int] = []
         var assembly: PDBAssembly? = nil
+        var fileRecords: [AtomRecord]? = nil   // residue groups (Methods+ResidueGroups.swift)
         if let path = pdbPath, let parsed = PDBCache.shared.get(path) {
             ranges = parsed.ranges
             assembly = parsed.assemblies.first
             if !parsed.models.isEmpty {
-                (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: parsed.models[min(model, parsed.models.count - 1)])
+                fileRecords = parsed.models[min(model, parsed.models.count - 1)]
+                (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: fileRecords!)
                 if !residues.isEmpty { residueSource = "file" }
             }
         }
@@ -174,6 +176,7 @@ enum SecondaryStructure {
             "polymerAtoms": polymer.indices.filter { polymer[$0] },
             "waterAtoms": isWater.indices.filter { isWater[$0] },
             "helixCount": helices, "strandCount": strands,
+            "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, residues: residues),
         ])
     }
 

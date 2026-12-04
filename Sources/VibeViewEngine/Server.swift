@@ -201,6 +201,9 @@ final class Engine: @unchecked Sendable {
         case "doc.setSelection": return try await docSetSelection(p)
         // editing / building
         case "edit.apply": return try await editApply(p)
+        case "edit.copyFragment": return try await editCopyFragment(p)     // Methods+Clipboard.swift
+        case "edit.pasteFragment": return try await editPasteFragment(p)
+        case "edit.parseFragment": return try await editParseFragment(p)
         case "geometry.modifyPreview": return try await geometryModifyPreview(p)   // Methods+Modify.swift
         case "geometry.chain": return try await geometryChain(p)
         // overlay layers + alignment / RMSD (Methods+Layers.swift)
@@ -252,6 +255,17 @@ final class Engine: @unchecked Sendable {
         case "lookup.identify": return try await lookupIdentify(p)   // Methods+Naming.swift
         case "drawing.depict": return try await drawingDepict(p)     // Methods+Drawing.swift (2D structure)
         case "drawing.export": return try await drawingExport(p)
+        case "structure.fromSMILES": return try await structureFromSMILES(p)   // Methods+SMILES.swift (offline SMILES → 3D)
+        case "structure.fromSketch": return try await structureFromSketch(p)   // 2D sketch editor
+        // collections + energy diagram (Methods+Collections.swift)
+        case "collection.open": return try await collectionOpen(p)
+        case "collection.rows": return try await collectionRows(p)
+        case "collection.depict": return try await collectionDepict(p)
+        case "collection.filter": return try await collectionFilter(p)
+        case "collection.entry": return try await collectionEntry(p)
+        case "collection.close": return try await collectionClose(p)
+        case "energy.read": return try await energyRead(p)
+        case "energy.diagram": return try await energyDiagramRender(p)
         // console
         case "command.execute": return try await commandExecute(p)
         case "command.complete": return try await commandComplete(p)
@@ -259,6 +273,7 @@ final class Engine: @unchecked Sendable {
         // sessions
         case "session.save": return try await sessionSave(p)
         case "session.load": return try await sessionLoad(p)
+        case "files.list": return try await filesList(p)           // Methods+Files.swift (Files browser)
         default:
             throw RPCError.badRequest("unknown method '\(method)'")
         }

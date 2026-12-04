@@ -47,6 +47,8 @@ export class App {
       if (saved.uiTheme) this.settings.uiTheme = saved.uiTheme;
       if (Array.isArray(saved.recentElements)) this.settings.recentElements = saved.recentElements;
       if (saved.programPaths && typeof saved.programPaths === 'object') this.settings.programPaths = { ...saved.programPaths };
+      if (saved.files && typeof saved.files === 'object') this.settings.files = { ...saved.files };   // Files browser (files-browser.js)
+      if (typeof saved.sidebarTint === 'string') this.settings.sidebarTint = saved.sidebarTint;   // sidebar colour (sidebar-tint.js)
     }
     this.viewport = new Viewport($('#viewport'), $('#overlay'));
     this.viewport.setOptions(this.settings.view);
@@ -710,6 +712,7 @@ export class App {
     }
     if (pick?.kind === 'atom') items.push(...colorMenuItems(this, d, pick.index)); // atom-colors.js
     if (this.modify) items.push(...this.modify.menuItems(pick)); // Modify Bond/Angle/Dihedral… (modify.js)
+    if (this.clipboard) items.push(...this.clipboard.menuItems(pick)); // Copy / Cut / Paste / Replace with Copied Fragment (clipboard.js)
     showContextMenu(e.clientX, e.clientY, items);
   }
 
@@ -806,6 +809,7 @@ export class App {
     if (Array.isArray(v.selection) && d) this.setSelection(v.selection);
     if (Array.isArray(v.measurements)) for (const atoms of v.measurements) if (atoms.length >= 2 && atoms.length <= 4) this.addMeasurement(atoms);
     if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
+    if (v.drawing || v.layers) this.emit('smiles-view', v); // console `draw`, `smiles X layer` (smiles-build.js)
     for (const r of v.rotate || []) {
       const axis = new THREE.Vector3(r.axis === 'x' ? 1 : 0, r.axis === 'y' ? 1 : 0, r.axis === 'z' ? 1 : 0);
       vp.orientation.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -THREE.MathUtils.degToRad(r.degrees || 0))).normalize();

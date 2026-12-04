@@ -1,0 +1,61 @@
+ Entering Gaussian System, Link 0=g16
+ Input=hcn_hnc_ts.gjf
+ Output=hcn_hnc_ts.log
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                03-Dec-2026 
+ ******************************************
+ ----------------------
+ #p b3lyp/6-31g(d) opt=(ts,calcfc,noeigentest) freq
+ ----------------------
+ -----
+ hcn_hnc_ts (synthetic fixture for the energy diagram checks; values are illustrative, not computed)
+ -----
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+                         Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0      1.050000    0.000000    0.100000
+      2          6           0      0.000000    0.000000   -0.580000
+      3          7           0      0.000000    0.000000    0.600000
+ ---------------------------------------------------------------------
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0      1.050000    0.000000    0.100000
+      2          6           0      0.000000    0.000000   -0.580000
+      3          7           0      0.000000    0.000000    0.600000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RB3LYP) =  -93.3498000000     A.U. after   10 cycles
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ activities (A**4/AMU), depolarization ratios for plane and unpolarized
+ incident light, reduced masses (AMU), force constants (mDyne/A),
+ and normal coordinates:
+                     1                     2                     3
+                     A                     A                     A
+ Frequencies --  -1135.6000              2045.8000              2611.9000
+ Red. masses --      1.2000                 1.2000                 1.2000
+ Frc consts  --      1.0000                 1.0000                 1.0000
+ IR Inten    --     10.0000                10.0000                10.0000
+  Atom  AN      X      Y      Z        X      Y      Z        X      Y      Z
+     1   1   0.10   0.20   0.00   0.10   0.20   0.00   0.10   0.20   0.00
+     2   6   0.10   0.20   0.00   0.10   0.20   0.00   0.10   0.20   0.00
+     3   7   0.10   0.20   0.00   0.10   0.20   0.00   0.10   0.20   0.00
+ 
+ - Thermochemistry -
+ -------------------
+ Temperature   298.150 Kelvin.  Pressure   1.00000 Atm.
+ Zero-point correction=                           0.010540 (Hartree/Particle)
+ Thermal correction to Energy=                    0.013420
+ Thermal correction to Enthalpy=                  0.014364
+ Thermal correction to Gibbs Free Energy=         -0.011650
+ Sum of electronic and zero-point Energies=          -93.339260
+ Sum of electronic and thermal Energies=             -93.336380
+ Sum of electronic and thermal Enthalpies=           -93.335436
+ Sum of electronic and thermal Free Energies=        -93.361450
+ Normal termination of Gaussian 16 at Thu Dec  3 10:00:00 2026.

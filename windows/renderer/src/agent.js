@@ -1,0 +1,392 @@
+// AI agents (MCP): the renderer half of the agent bridge (macOS Agents/AgentServer.swift AgentHandler + AgentPrefs).
+//
+// main/agent-server.js listens on a named pipe for windows/mcp/vibeview-mcp.js, checks the token and the permission
+// level (View & build refuses save/export/xtb/close/draw <file>), and forwards each request here as
+// {reqId, method, params, permission}. Requests act on the documents ("windows" in the MCP tools are the document
+// tabs: index 0 = the active one first, then the others in tab order). Every agent action is echoed in the console
+// as `agent › …` and in the status bar as `Agent: …`, so the user sees what happened.
+//
+// Edit ▸ AI Agents… (openAgentSettings) turns the bridge on or off, sets the permission level and shows the MCP
+// server path with copy buttons for Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor and LM Studio.
+import { h, modal, segmented, toast } from './dom.js';
+import { api, request } from './api.js';
+
+const SAFE_TEXT = 'Agents can open files, build structures (SMILES, layers, 2D), change the display, measure and take screenshots, but can\'t save or export files, start calculations or close documents.';
+const FULL_TEXT = 'Agents can do everything the command line can, including saving and exporting files, starting calculations and closing documents.';
+const FRONTEND_COMMANDS = [
+  ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
+  ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
+];
+
+let agentInfo = null;
+
+/** Documents in agent order: the active one first, then the other tabs. */
+function docsInOrder(app) {
+  const a = app.active;
+  return a ? [a, ...app.docs.filter((d) => d !== a)] : [...app.docs];
+}
+
+function agentError(code, message) { const e = new Error(message); e.code = code; return e; }
+
+export function installAgent(app) {
+  const echo = (what, cls = 'cmd') => {
+    app.consolePrint?.(`agent › ${what}`, cls);
+    app.status(`Agent: ${what.length > 80 ? what.slice(0, 77) + '…' : what}`);
+  };
+  app.agentEcho = echo;
+
+  async function docFor(p, { activate = false, create = true } = {}) {
+    const list = docsInOrder(app);
+    if (p.window != null) {
+      const w = Number(p.window);
+      if (!Number.isInteger(w) || w < 0 || w >= list.length) throw agentError('no_window', `no window ${p.window}; see vibeview_status`);
+      if (activate && list[w] !== app.active) app.activate(list[w]);
+      return list[w];
+    }
+    if (!list.length) {
+      if (!create) throw agentError('no_window', 'no document is open');
+      await app.newDocument();
+      if (!app.active) throw agentError('no_window', 'could not create a document');
+    }
+    return app.active;
+  }
+
+  /** Runs console lines as the agent; returns {success, output}. Lines are split at ';' (outside quotes) so the
+   *  front-end commands (layer, rmsd…) work inside a multi-command line too. */
+  async function runLine(line) {
+    const parts = splitCommands(line);
+    const output = [];
+    let success = true;
+    app.status(`Agent: ${line.length > 80 ? line.slice(0, 77) + '…' : line}`);
+    for (const part of parts) {
+      const prev = app.consoleTap;
+      app.consoleTap = (text, cls) => {
+        prev?.(text, cls);
+        if (cls === 'cmd' || cls === 'dim') return;
+        if (cls === 'error') success = false;
+        output.push((cls === 'error' ? 'error: ' : cls === 'warning' ? 'warning: ' : '') + text);
+      };
+      try {
+        if (app.consoleRun) await app.consoleRun(part, { prefix: 'agent ›' });
+        else throw agentError('internal', 'the console is not available');
+      } finally { app.consoleTap = prev; }
+    }
+    return { success, output: output.join('\n') };
+  }
+
+  async function summary(d, index) {
+    const m = d.molecule; const s = d.summary || {};
+    const out = {
+      window: index, title: d.name, file: d.path || null, active: d === app.active,
+      atoms: m.atoms.length, formula: m.atoms.length ? s.formula || '' : '',
+      charge: m.charge ?? 0, multiplicity: s.multiplicity ?? m.multiplicity ?? 1,
+      selection: [...(d.selection || [])].sort((a, b) => a - b).map((i) => i + 1),
+      style: app.viewport.options?.style,
+      frame: d.frame != null ? d.frame + 1 : null,
+    };
+    const heavy = m.atoms.filter((a) => a.z !== 1).length;
+    if (m.atoms.length && heavy <= 300) {
+      try { const r = await request('drawing.export', { docId: d.docId, format: 'mol' }); if (r.smiles) out.smiles = r.smiles; } catch { /* no SMILES */ }
+    }
+    out.layers = (d.layers || []).map((l, k) => {
+      const o = { layer: k + 1, name: l.name, atoms: l.molecule?.atoms?.length ?? l.atomCount ?? null, opacity: l.opacity, visible: l.visible };
+      if (l.fit) { o.rmsd = l.fit.rmsd; if (l.fit.heavyRMSD != null) o.heavy_rmsd = l.fit.heavyRMSD; if (l.fit.atoms) o.aligned_on = l.fit.atoms; if (l.fit.matched != null) o.matched_atoms = l.fit.matched; }
+      if (l.problem) o.problem = l.problem;
+      return o;
+    });
+    if (s.hasResult || s.frameCount > 1 || s.modeCount || s.orbitalCount) {
+      out.calculation = { program: s.program || null, frames: s.frameCount || 1, normal_modes: s.modeCount || 0, orbitals: s.orbitalCount || 0, excited_states: s.excitedStateCount || 0 };
+    }
+    return out;
+  }
+
+  const handlers = {
+    async state(_p, permission) {
+      const list = docsInOrder(app);
+      const windows = [];
+      for (const [i, d] of list.entries()) windows.push(await summary(d, i));
+      return {
+        app: 'VibeView', version: (await api.appInfo()).version, platform: 'windows',
+        agent_permission: permission === 'full' ? 'full control' : 'view & build (no saving files, exports, calculations or closing documents)',
+        windows,
+      };
+    },
+
+    async commands() {
+      const d = await docFor({});
+      const r = await request('command.execute', { docId: d.docId, line: 'help' });
+      const lines = [];
+      for (const res of r.results || []) for (const m of res.messages || []) lines.push(...String(m.text).split('\n'));
+      // `help` lists names and summaries; `help <name>` gives the usage line.
+      const commands = await Promise.all(lines.filter((l) => l.trim()).map(async (l) => {
+        const [, name, sum] = l.trim().match(/^(\S+)\s*(.*)$/) || [];
+        let usage = name;
+        try {
+          const u = await request('command.execute', { docId: d.docId, line: `help ${name}` });
+          const t = (u.results?.[0]?.messages || []).map((m) => m.text).join('\n').split('\n')[0];
+          if (t) usage = t.replace(/^usage:\s*/i, '').trim();
+        } catch { /* keep the name */ }
+        return { name, usage, summary: sum };
+      }));
+      for (const [usage, sum] of FRONTEND_COMMANDS) commands.push({ usage, summary: sum });
+      return { commands };
+    },
+
+    async run(p) {
+      await docFor(p, { activate: true });
+      return runLine(p.command);
+    },
+
+    async refused(p) {
+      if (app.docs.length) await docFor(p, { activate: true }).catch(() => {});
+      echo(p.command);
+      app.consolePrint?.(p.message, 'warning');
+      app.status(`Agent: blocked ${p.command.length > 60 ? p.command.slice(0, 57) + '…' : p.command}`);
+      return {};
+    },
+
+    async load_smiles(p) {
+      const smi = String(p.smiles || '').trim();
+      if (!smi) throw agentError('bad_request', 'give a SMILES');
+      const target = ['replace', 'new', 'layer'].includes(p.target) ? p.target : 'replace';
+      if (target === 'new') { await app.newDocument(); } else await docFor(p, { activate: true });
+      const d = app.active;
+      const before = (d.layers || []).length;
+      const quoted = `'${smi.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+      const r = await runLine(`smiles ${quoted} ${target === 'layer' ? 'layer' : 'replace'}`);
+      if (/unknown command/i.test(r.output)) throw agentError('unavailable', 'SMILES → 3D is not available in this VibeView engine (no `smiles` command)');
+      if (!r.success) throw agentError('bad_smiles', r.output || 'not a valid SMILES');
+      const cur = app.active;
+      if (target === 'layer') {
+        const l = (cur.layers || [])[before];
+        return { built: l ? l.formula || null : null, atoms: l?.molecule?.atoms?.length ?? null, where: 'layer', output: r.output };
+      }
+      app.viewport.fit();
+      return { built: cur.summary?.formula || '', atoms: cur.molecule.atoms.length, where: target === 'new' ? 'new window' : 'replace', output: r.output };
+    },
+
+    async open(p) {
+      const name = p.path.split(/[\\/]/).pop();
+      if (p.as_layer === true) {
+        const d = await docFor(p, { activate: true });
+        echo(`layer add ${p.path}`);
+        if (!app.layers) throw agentError('unavailable', 'layers are not available');
+        const n = await app.layers.addFiles([p.path], d);
+        return { added: n, layers: (app.active.layers || []).length };
+      }
+      echo(`open ${p.path}`);
+      const d = await app.openPath(p.path);
+      if (!d) throw agentError('read_failed', `could not open ${name}`);
+      return { opened: p.path, window: 0, atoms: d.molecule.atoms.length, formula: d.summary?.formula || '' };
+    },
+
+    async screenshot(p) {
+      await docFor(p, { activate: true });
+      const vp = app.viewport;
+      const w = Math.min(Math.max(Math.round(Number(p.width) || 1000), 64), 4096);
+      const aspect = vp.width > 0 && vp.height > 0 ? vp.width / vp.height : 4 / 3;
+      const hgt = Math.min(Math.max(Math.round(Number(p.height) || w / aspect), 64), 4096);
+      echo(`screenshot ${w}×${hgt}`);
+      vp.dirty = true;
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      const url = vp.exportPNG(w, hgt);
+      return { png_base64: url.split(',')[1], width: w, height: hgt };
+    },
+
+    async draw(p) {
+      const params = { atomNumbers: p.atom_numbers === true, colorByElement: true, bondLength: 30 };
+      if (typeof p.smiles === 'string' && p.smiles.trim()) {
+        params.smiles = p.smiles.trim();
+        echo(`draw '${params.smiles}'`);
+      } else {
+        const d = await docFor(p);
+        if (!d.molecule.atoms.length) throw agentError('empty', 'the window has no structure');
+        params.docId = d.docId;
+        if (d.frame != null) params.frame = d.frame;
+        echo('draw (2D structure)');
+      }
+      const r = await request('drawing.depict', params);
+      if (r.status !== 'ok' || !r.svg) throw agentError(r.status || 'empty', r.message || 'nothing to draw');
+      const out = { svg: r.svg, smiles: r.smiles || '' };
+      try { out.png_base64 = await svgToPngBase64(r.svg, 2); } catch { /* SVG only */ }
+      return out;
+    },
+
+    async structure(p) {
+      const d = await docFor(p);
+      if (!d.molecule.atoms.length) throw agentError('empty', 'the window has no structure');
+      const fmt = String(p.format || 'xyz').toLowerCase();
+      echo(`get structure (${fmt})`);
+      const frame = d.frame != null ? { frame: d.frame } : {};
+      switch (fmt) {
+        case 'smiles': {
+          const r = await request('drawing.export', { docId: d.docId, format: 'mol', ...frame });
+          if (r.status !== 'ok') throw agentError(r.status || 'empty', r.message || 'no SMILES for this structure');
+          return { format: 'smiles', text: r.smiles || '' };
+        }
+        case 'cdxml': case 'chemdraw': case 'mol2d': {
+          const r = await request('drawing.export', { docId: d.docId, format: fmt === 'mol2d' ? 'mol' : 'cdxml', ...frame });
+          if (r.status !== 'ok' || !r.text) throw agentError(r.status || 'empty', r.message || 'nothing to draw');
+          return { format: fmt === 'chemdraw' ? 'cdxml' : fmt, text: r.text };
+        }
+        case 'xyz': case 'mol': case 'sdf': case 'pdb': case 'cml': case 'gjf': case 'com': {
+          const r = await request('doc.exportAs', { docId: d.docId, format: fmt, frames: d.frame != null ? [d.frame] : 'current' });
+          return { format: fmt, text: r.text };
+        }
+        default: throw agentError('bad_format', 'formats: xyz, mol, sdf, pdb, cml, gjf, smiles, cdxml, mol2d');
+      }
+    },
+
+    async compare(p) {
+      const d = await docFor(p, { activate: true });
+      if (!app.layers) throw agentError('unavailable', 'layers are not available');
+      const mode = p.align_on === 'all' ? 'all' : 'heavy';
+      echo(`layer add ${p.paths.map((x) => x.split(/[\\/]/).pop()).join(' ')}; layer align ${mode}`);
+      const n = await app.layers.addFiles(p.paths, d);
+      const cur = app.active;
+      cur.layerAtoms = mode;
+      if ((cur.layers || []).length) await app.layers.align(null, cur);
+      const lines = [`0  structure (${cur.name}) reference`];
+      (cur.layers || []).forEach((l, k) => lines.push(`${k + 1}  ${l.name}  ${l.fit ? `RMSD ${l.fit.summary || l.fit.rmsd.toFixed(3) + ' Å'}` : l.problem ? `(${l.problem})` : 'not aligned'}`));
+      for (const s of lines) app.consolePrint?.(s);
+      return { added: n, output: lines.join('\n'), layers: (await summary(cur, 0)).layers };
+    },
+  };
+
+  let lastRequest = 0;
+  let busy = 0;
+  api.onAgentRequest(async ({ reqId, method, params, permission }) => {
+    lastRequest = Date.now(); busy++;
+    let payload;
+    try {
+      const fn = handlers[method];
+      if (!fn) throw agentError('unknown_method', `unknown method ${method}`);
+      payload = { result: await fn(params || {}, permission) };
+    } catch (e) {
+      payload = { error: { code: e.code || 'internal', message: e.message || String(e) } };
+    } finally { busy--; lastRequest = Date.now(); }
+    api.agentReply(reqId, payload);
+  });
+  app.agentActivity = () => ({ lastRequest, busy });
+
+  // Status bar: a small "Agents" pill while the bridge listens (click: settings).
+  const pill = h('button.agent-pill', { hidden: true, title: 'AI agents can control VibeView (click for settings)', onclick: () => openAgentSettings(app) }, 'Agents');
+  document.querySelector('#statusbar')?.append(pill);
+  const showStatus = (info) => {
+    agentInfo = info;
+    pill.hidden = !info?.running;
+    pill.classList.toggle('full', info?.permission === 'full');
+    pill.textContent = info?.permission === 'full' ? 'Agents: full control' : 'Agents';
+  };
+  api.onAgentStatus(showStatus);
+  api.agentInfo().then(showStatus).catch(() => {});
+}
+
+/** Splits a command line at ';' outside quotes (the engine splits the same way). */
+export function splitCommands(line) {
+  const parts = []; let cur = ''; let q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '\\' && i + 1 < line.length) { cur += c + line[++i]; continue; } if (c === q) q = null; cur += c; continue; }
+    if (c === '"' || c === '\'') { q = c; cur += c; continue; }
+    if (c === ';' || c === '\n') { if (cur.trim()) parts.push(cur.trim()); cur = ''; continue; }
+    cur += c;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function svgToPngBase64(svgText, scale = 2) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/png').split(',')[1]);
+    };
+    img.onerror = () => reject(new Error('the SVG could not be rendered'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+  });
+}
+
+// ---------- configs for MCP clients ----------
+const jsonStr = (s) => JSON.stringify(s);
+export function clientConfigs(info) {
+  const exe = info.exe; const script = info.script;
+  const json = JSON.stringify({ mcpServers: { vibeview: { command: exe, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2);
+  return {
+    claudeCode: `claude mcp add vibeview -e ELECTRON_RUN_AS_NODE=1 -- "${exe}" "${script}"`,
+    json,
+    codex: `[mcp_servers.vibeview]\ncommand = ${jsonStr(exe)}\nargs = [${jsonStr(script)}]\nenv = { ELECTRON_RUN_AS_NODE = "1" }`,
+  };
+}
+
+/** Edit ▸ AI Agents…: the macOS Settings ▸ Agents pane. */
+export async function openAgentSettings(app) {
+  let info = await api.agentInfo();
+  const enabled = h('input', { type: 'checkbox', checked: info.enabled, disabled: info.envForced, onchange: () => apply({ enabled: enabled.checked }) });
+  const desc = h('div.agent-note');
+  const status = h('span.agent-status');
+  const perm = segmented([{ value: 'safe', label: 'View & build' }, { value: 'full', label: 'Full control' }], info.permission, (v) => apply({ permission: v }));
+  const pathBox = h('pre.preview.selectable.agent-path');
+  const copy = (text, what) => { navigator.clipboard.writeText(text).then(() => { app.status(`${what} copied`); toast(`${what} copied`, { kind: 'ok' }); }, (e) => toast(`Copy failed: ${e.message}`, { kind: 'error' })); };
+  const render = () => {
+    enabled.checked = info.enabled;
+    perm.setValue(info.permission);
+    perm.classList.toggle('disabled', !info.enabled);
+    desc.textContent = info.permission === 'full' ? FULL_TEXT : SAFE_TEXT;
+    status.textContent = info.running ? `Listening on ${info.pipe}` : info.error ? `Not running: ${info.error}` : 'Off';
+    status.className = 'agent-status' + (info.running ? ' on' : info.error ? ' err' : '');
+    pathBox.textContent = `${info.launcher}\n\nor run with ELECTRON_RUN_AS_NODE=1:\n"${info.exe}" "${info.script}"`;
+  };
+  async function apply(s) { info = await api.agentConfigure(s); render(); }
+  const c = () => clientConfigs(info);
+  const body = h('div.agent-settings', {},
+    h('label.check', {}, enabled, h('b', {}, 'Allow AI agents to control VibeView (MCP)')),
+    info.envForced ? h('div.agent-note', {}, 'Turned on by the VIBEVIEW_AGENTS=1 environment variable.') : null,
+    h('div.row', { style: { marginTop: '8px' } }, h('label', { style: { width: '90px' } }, 'Agents can'), perm),
+    desc,
+    h('div.agent-note', {}, 'What agents run shows up in the console as "agent › …" and in the status bar. Only programs running as your Windows user can connect; nothing listens on the network.'),
+    h('div.row', { style: { marginTop: '8px' } }, h('label', { style: { width: '90px' } }, 'Status'), status),
+    h('div', { style: { fontSize: '12px', color: 'var(--text-2)', margin: '10px 0 3px' } }, 'MCP server'),
+    pathBox,
+    h('div.agent-copy', {},
+      h('button.btn', { title: 'Run this in a terminal', onclick: () => copy(c().claudeCode, 'Claude Code command') }, 'Copy Claude Code Command'),
+      h('button.btn', { title: 'Claude Desktop, Gemini CLI, Cursor, LM Studio…', onclick: () => copy(c().json, 'JSON config') }, 'Copy JSON Config'),
+      h('button.btn', { title: 'Codex CLI (config.toml)', onclick: () => copy(c().codex, 'Codex config') }, 'Copy Codex Config')),
+    h('table.agent-clients', {},
+      [['Claude Code', 'run the copied command in a terminal'],
+        ['Claude Desktop', '%APPDATA%\\Claude\\claude_desktop_config.json (JSON config)'],
+        ['Gemini CLI', '%USERPROFILE%\\.gemini\\settings.json (JSON config)'],
+        ['Codex CLI', '%USERPROFILE%\\.codex\\config.toml (Codex config)'],
+        ['Cursor', '%USERPROFILE%\\.cursor\\mcp.json (JSON config)'],
+        ['LM Studio', 'Program ▸ Install ▸ Edit mcp.json (JSON config)'],
+      ].map(([k, v]) => h('tr', {}, h('td', {}, k), h('td.selectable', {}, v)))),
+    h('div.agent-note', {}, 'If VibeView is not running, the MCP server starts it and waits up to 10 s. See AGENTS.md for the tools and commands.'));
+  const off = api.onAgentStatus((i) => { info = i; render(); });
+  render();
+  const dlg = modal('AI Agents', body, { width: 640, onClose: () => off(), footer: [h('button.btn.primary', { onclick: () => dlg.close() }, 'Done')] });
+  return dlg;
+}
+
+/**
+ * Smoke-test hook (VIBEVIEW_SMOKE_AGENT): "<seconds>[|settings]" keeps the smoke run alive while an MCP client drives
+ * the app (until 4 s after the last agent request, at most <seconds>), then optionally opens the AI Agents dialog
+ * for the screenshot.
+ */
+export async function smokeAgent(app, spec, log) {
+  const [secs, ui] = String(spec).split('|');
+  const limit = Date.now() + Math.max(1, Number(secs) || 30) * 1000;
+  const act = () => app.agentActivity?.() || { lastRequest: 0, busy: 0 };
+  while (Date.now() < limit) {
+    const a = act();
+    if (a.lastRequest && !a.busy && Date.now() - a.lastRequest > 4000) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  log(`agent: last request ${act().lastRequest ? new Date(act().lastRequest).toISOString() : 'none'}`);
+  if (ui === 'settings') await openAgentSettings(app);
+  return { ok: !!act().lastRequest || ui === 'settings' };
+}

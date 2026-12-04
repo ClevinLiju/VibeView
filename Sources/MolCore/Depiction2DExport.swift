@@ -54,7 +54,13 @@ extension Depiction {
             case .aromatic: order = " Order=\"1.5\""
             case .single: order = ""
             }
-            out += "<b id=\"\(bondBase + k)\" Z=\"\(molecule.atoms.count + k + 1)\" B=\"\(nodeBase + b.a)\" E=\"\(nodeBase + b.b)\"\(order)/>\n"
+            // Wedges: ChemDraw draws them from B (narrow) to E.
+            var from = b.a, to = b.b, display = ""
+            if let w = wedges[k] {
+                from = w.from; to = w.from == b.a ? b.b : b.a
+                display = w.kind == .solid ? " Display=\"WedgeBegin\"" : " Display=\"WedgedHashBegin\""
+            }
+            out += "<b id=\"\(bondBase + k)\" Z=\"\(molecule.atoms.count + k + 1)\" B=\"\(nodeBase + from)\" E=\"\(nodeBase + to)\"\(order)\(display)/>\n"
         }
         out += "</fragment>\n</page>\n</CDXML>\n"
         return out
@@ -75,7 +81,10 @@ extension Depiction {
         for (k, b) in molecule.bonds.enumerated() {
             let o: Int
             switch displayOrders[k] { case .single: o = 1; case .double: o = 2; case .triple: o = 3; case .aromatic: o = 4 }
-            out += pad("\(b.a + 1)", 3) + pad("\(b.b + 1)", 3) + pad("\(o)", 3) + "  0  0  0  0\n"
+            // stereo field: 1 = wedge, 6 = hash, from the first atom (the stereocentre)
+            var first = b.a, second = b.b, st = 0
+            if let w = wedges[k] { first = w.from; second = w.from == b.a ? b.b : b.a; st = w.kind == .solid ? 1 : 6 }
+            out += pad("\(first + 1)", 3) + pad("\(second + 1)", 3) + pad("\(o)", 3) + pad("\(st)", 3) + "  0  0  0\n"
         }
         let charged = formalCharge.enumerated().filter { $0.element != 0 }
         for chunk in stride(from: 0, to: charged.count, by: 8) {

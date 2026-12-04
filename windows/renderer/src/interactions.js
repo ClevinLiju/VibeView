@@ -116,6 +116,21 @@ export function weakBondFlags(mol) {
 const T = { M: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), u: new THREE.Vector3(), a: new THREE.Vector3(), mid: new THREE.Vector3() };
 const RADIUS = 0.04, DASH_PERIOD = 0.13; // macOS: radius 0.035, period max(3.6 r, 0.05), dash 10–68 %
 
+/** Unlit material for dashed cylinders: CylinderGeometry(1, 1, 1, 8, 1, true) instances with a per-instance
+ *  'dashCount' attribute (dash from 10 % to 68 % of each period, cut in the fragment shader). Also used by
+ *  residue-focus.js for polar contacts. */
+export function dashedMaterial(color) {
+  const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute float dashCount;\nvarying float vDash;\n'
+      + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDash = uv.y * dashCount;');
+    sh.fragmentShader = 'varying float vDash;\n'
+      + sh.fragmentShader.replace('void main() {', 'void main() {\n  float dashF = fract(vDash);\n  if (dashF < 0.1 || dashF > 0.68) discard;');
+  };
+  mat.customProgramCacheKey = () => 'vv-dashed-hbond';
+  return mat;
+}
+
 /** Viewport layer: the dashed hydrogen-bond instances (in molGroup; built by rebuild, moved by updateMatrices). */
 export class InteractionLayer {
   constructor(vp) {
@@ -124,14 +139,7 @@ export class InteractionLayer {
     this.mesh = null; this.list = []; this.cap = 0;
     this.detectedVersion = -1; this.detectedAt = 0;
     this.geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); // uv.y runs along the axis (0 bottom, 1 top)
-    this.mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.25, 0.65, 1.0, THREE.SRGBColorSpace), toneMapped: false });
-    this.mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'attribute float dashCount;\nvarying float vDash;\n'
-        + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDash = uv.y * dashCount;');
-      sh.fragmentShader = 'varying float vDash;\n'
-        + sh.fragmentShader.replace('void main() {', 'void main() {\n  float dashF = fract(vDash);\n  if (dashF < 0.1 || dashF > 0.68) discard;');
-    };
-    this.mat.customProgramCacheKey = () => 'vv-dashed-hbond';
+    this.mat = dashedMaterial(new THREE.Color().setRGB(0.25, 0.65, 1.0, THREE.SRGBColorSpace));
   }
 
   /** Weak-bond flags of the current molecule (cached per molecule object). */

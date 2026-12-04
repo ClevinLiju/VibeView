@@ -582,7 +582,7 @@ extension Engine {
     }
 
     /// Starts an xtb run on a document (also used by the console `xtb opt`). Returns the job id and directory.
-    func startXTB(docId: String, settings: XTBSettings, directory: URL?) async throws -> (String, URL) {
+    func startXTB(docId: String, settings: XTBSettings, directory: URL?, deleteLogs: Bool = false) async throws -> (String, URL) {
         let d = try await store.get(docId)
         let mol = d.molecule
         guard !mol.atoms.isEmpty else { throw RPCError.badRequest("the document has no atoms") }
@@ -629,6 +629,8 @@ extension Engine {
                 payload["exitCode"] = Int(r.exitCode).json
                 payload["ok"] = .bool(ok)
                 payload["error"] = err.json
+                // Optional clean-up after a successful run (Methods+XTBOutput.swift): xtbopt.log, xtbsiman.log…
+                if ok && deleteLogs { payload["removedLogs"] = XTBOutput.removeLogs(in: dir).json }
                 payload["summary"] = (try? await self.store.summary(docId)) ?? .null
                 payload["energy"] = .number(r.energy)
                 payload["gradientNorm"] = r.gradientNorm.json
@@ -660,7 +662,8 @@ extension Engine {
             do { settings = try sj.decode(XTBSettings.self) } catch { throw RPCError.badRequest("invalid xtb settings: \(error)") }
         }
         let (jobId, dir) = try await startXTB(docId: docId, settings: settings,
-                                              directory: p.optString("directory").map { URL(fileURLWithPath: $0, isDirectory: true) })
+                                              directory: p.optString("directory").map { URL(fileURLWithPath: $0, isDirectory: true) },
+                                              deleteLogs: p.optBool("deleteLogs") ?? false)
         return obj(["jobId": jobId, "directory": dir.path])
     }
 }

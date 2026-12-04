@@ -1,0 +1,155 @@
+# AGENTS.md (Windows)
+
+A guide for AI agents (and people) who **drive** VibeView for Windows from an MCP client. For working on the code,
+see [docs/WINDOWS.md](docs/WINDOWS.md) and [windows/README.md](windows/README.md).
+
+---
+
+## Driving VibeView from an AI agent (MCP)
+
+VibeView ships an MCP server, `vibeview-mcp` (stdio). Any MCP client can use it: Claude Code, Claude Desktop,
+Gemini CLI, Codex CLI, Cursor, LM Studio (local open-weight models), and others. The server forwards tool calls
+to the running app.
+
+### Setup
+
+1. In VibeView, open **Edit ▸ AI Agents…** and turn on **Allow AI agents to control VibeView (MCP)**. The dialog
+   also shows the server path and has copy buttons for the configs below. While the bridge is on, the status bar
+   shows an **Agents** pill (click it to reopen the dialog).
+2. Point your client at the server. It is a Node script run by VibeView's own executable in Node mode:
+
+   - Installed app: `%LOCALAPPDATA%\Programs\VibeView\resources\mcp\vibeview-mcp.js`, run with
+     `%LOCALAPPDATA%\Programs\VibeView\VibeView.exe` and the environment variable `ELECTRON_RUN_AS_NODE=1`.
+     `resources\mcp\vibeview-mcp.cmd` does both, for clients that can start a `.cmd`.
+   - Development: `windows\mcp\vibeview-mcp.js`, run with `windows\node_modules\electron\dist\electron.exe`
+     (or any Node 18+), or `windows\mcp\vibeview-mcp.cmd`.
+
+   The paths below assume the default per-user install; the dialog shows the real ones.
+
+| Client | How |
+|---|---|
+| Claude Code | `claude mcp add vibeview -e ELECTRON_RUN_AS_NODE=1 -- "%LOCALAPPDATA%\Programs\VibeView\VibeView.exe" "%LOCALAPPDATA%\Programs\VibeView\resources\mcp\vibeview-mcp.js"` (use the expanded paths: **Copy Claude Code Command**) |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` → the JSON block below (**Copy JSON Config**) |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` → same `mcpServers` block |
+| Codex CLI | `%USERPROFILE%\.codex\config.toml` → the TOML block below (**Copy Codex Config**) |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` → same `mcpServers` block |
+| LM Studio | Program ▸ Install ▸ Edit `mcp.json` → same `mcpServers` block |
+| ChatGPT (web/desktop) | Only connects to *remote* MCP servers. `vibeview-mcp` is local by design; use Codex CLI or another local client instead. |
+
+```json
+{
+  "mcpServers": {
+    "vibeview": {
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\VibeView\\VibeView.exe",
+      "args": ["C:\\Users\\you\\AppData\\Local\\Programs\\VibeView\\resources\\mcp\\vibeview-mcp.js"],
+      "env": { "ELECTRON_RUN_AS_NODE": "1" }
+    }
+  }
+}
+```
+
+```toml
+[mcp_servers.vibeview]
+command = "C:\\Users\\you\\AppData\\Local\\Programs\\VibeView\\VibeView.exe"
+args = ["C:\\Users\\you\\AppData\\Local\\Programs\\VibeView\\resources\\mcp\\vibeview-mcp.js"]
+env = { ELECTRON_RUN_AS_NODE = "1" }
+```
+
+If VibeView isn't running, the server starts it and waits up to 10 s for the agent pipe. (The setting is saved, so
+an app started this way listens straight away.)
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `vibeview_status` | Open documents and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results, and the permission level. **Call this first.** |
+| `vibeview_run_command` | Runs any console command (see the reference below). Separate several commands with `;`. |
+| `vibeview_help` | Lists every command with its usage. |
+| `vibeview_load_smiles` | Builds 3D from SMILES (offline, UFF-cleaned). `target`: `replace`, `new` or `layer`. |
+| `vibeview_open_file` | Opens a file in a new document tab, or `as_layer: true` to overlay it on the active one. |
+| `vibeview_screenshot` | PNG of the 3D view. |
+| `vibeview_draw_2d` | 2D skeletal drawing (PNG + SVG) of the structure, or of a given SMILES. |
+| `vibeview_get_structure` | The structure as text: `xyz`, `mol`, `sdf`, `pdb`, `cml` or `gjf` (3D), or `smiles`, `cdxml` (ChemDraw) or `mol2d`. |
+| `vibeview_compare_structures` | Adds files as layers, aligns them (`heavy`/`all`) and reports each RMSD. |
+
+Every tool takes an optional `window`: on Windows this is a document tab, an index from `vibeview_status`
+(0 = the active document, then the other tabs). Whatever an agent runs is echoed in the console as `agent › …` and in
+the status bar as `Agent: …`, so the user can see what happened.
+
+### Command reference (most useful)
+
+Atom numbers in commands are **1-based** (`3`, `1-5`, `C`, `H`, `all`). Quote any SMILES that contains `\` or spaces.
+
+```
+open <files>            save <file> [format]     undo / redo
+smiles                  print the structure's SMILES
+smiles 'CCO' [replace|new|layer]               build 3D from SMILES (keeps @/@@ and / \ stereo)
+draw                    show the 2D panel;  draw 'c1ccccc1'  preview a SMILES
+draw fig.svg|cdxml|mol ['SMILES'] [numbers] [mono]   save a 2D drawing (cdxml = ChemDraw, mol = 2D molfile)
+layer add <files>       overlay structures (XYZ/SDF ensembles add one layer per frame)
+layer snapshot          copy the current structure into a layer
+layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
+layer list | show N | hide N | opacity N|all 0.5 | tint N red|element | remove N|all
+rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
+select <atoms>          color <atoms> <colour>   style ball|stick|spacefill|wire|cartoon
+label on|off [atoms|charges]   measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
+orbital homo|lumo|<n>   vibration <n>            symmetry [show|hide]
+export image fig.png [width 2000] [transparent]  help [command]
+```
+
+`layer …` and `rmsd …` paths with spaces: use `vibeview_compare_structures` or `vibeview_open_file` with
+`as_layer: true` instead.
+
+### Security model
+
+- The app listens on a named pipe, `\\.\pipe\vibeview-agent-<your user name>`. Nothing listens on the network.
+- The pipe exists only while the setting is on (or `VIBEVIEW_AGENTS=1` is set). Every time it opens, the app writes
+  a fresh random token to `%APPDATA%\VibeView\agent-token` (your profile folder, readable only by you and
+  administrators); requests without that token are refused, so only programs running as your Windows user can drive
+  the app.
+- **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
+  files or start work: `save` (`write`), `export`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a
+  note in the console. **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`.
+  The check runs in the main process before the request reaches the window.
+
+### Wire protocol (if you build your own client)
+
+One JSON object per line over the pipe.
+
+- Request: `{"id": 1, "method": "<m>", "params": {...}, "token": "<contents of agent-token>"}`
+- Reply: `{"id": 1, "result": {...}}` or `{"id": 1, "error": {"code": "...", "message": "..."}}`
+
+Methods:
+
+- `ping`, `state`, `commands`
+- `run {command, window?}` → `success`, `output`
+- `load_smiles {smiles, target?, window?}`
+- `open {path, as_layer?, window?}`
+- `screenshot {width?, height?, window?}` → `png_base64`
+- `draw {smiles?, atom_numbers?, window?}` → `svg`, `png_base64`, `smiles`
+- `structure {format?, window?}` → `text`
+- `compare {paths, align_on?, window?}` → `output`, `layers`
+
+The code is in `windows/main/agent-server.js` (pipe, token, permission check), `windows/renderer/src/agent.js`
+(requests against the documents, the AI Agents dialog) and `windows/mcp/vibeview-mcp.js` (MCP side).
+
+### Running under test
+
+| Variable | Effect |
+|---|---|
+| `VIBEVIEW_AGENTS=1` | Turns the agent pipe on regardless of the setting. |
+| `VIBEVIEW_AGENT_PERMISSION=safe\|full` | Overrides the permission level. |
+| `VIBEVIEW_PIPE=name` | Overrides the pipe name. Set the same variable for `vibeview-mcp`. |
+| `VIBEVIEW_APP=path` | The program `vibeview-mcp` starts when the app isn't running. |
+| `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
+
+End to end (from `windows/`):
+
+```sh
+VIBEVIEW_AGENTS=1 VIBEVIEW_SMOKE_AGENT=80 VIBEVIEW_SMOKE_CONSOLE=info \
+  npx electron . --smoke-test ../Sources/MolChecks/TestData/io/orca/water_optfreq.out --screenshot ../.scratch/agent/app.png &
+node dev/mcp-test.js ../.scratch/agent --smiles     # MCP conversation: tools/list, status, open, SMILES, screenshot, …
+```
+
+Conventions match the macOS app: atom indices are 0-based in code and 1-based in commands and the UI; positions are
+in Å.

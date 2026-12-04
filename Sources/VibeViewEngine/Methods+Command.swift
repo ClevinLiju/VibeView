@@ -30,6 +30,10 @@ final class EngineCommandContext: CommandContext {
     var closeRequested = false
     var selectionChanged = false
     var symmetry: JSON?   // `symmetry show|hide` (Methods+Symmetry.swift)
+    // `smiles X new|layer`, `draw` (Methods+SMILES.swift)
+    var smilesBuilds: [(molecule: Molecule, target: SMILESBuildTarget, name: String)] = []
+    var drawing: JSON?
+    var layersAdded: [JSON] = []
     // follow-up work for the engine
     var openURLs: [URL] = []
     var xtbOptions: [String]?
@@ -146,13 +150,15 @@ final class EngineCommandContext: CommandContext {
         if !rotations.isEmpty { o["rotate"] = .array(rotations) }
         if selectionChanged { o["selection"] = model.selection.sorted.json }
         if let sym = symmetry { o["symmetry"] = sym }
+        if let dr = drawing { o["drawing"] = dr }
+        if !layersAdded.isEmpty { o["layers"] = obj(["added": JSON.array(layersAdded)]) }
         return .object(o)
     }
 
     var hasViewChange: Bool {
         style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || vibration != nil || hydrogens != nil
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
-            || closeRequested || selectionChanged || symmetry != nil
+            || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty
     }
 }
 
@@ -210,6 +216,8 @@ extension Engine {
                                   "messages": [obj(["level": "error", "text": "\(u.lastPathComponent): \(RPCError.from(error).message)"])]]))
             }
         }
+        let built = await smilesCommandFollowUps(ctx, docId: id)   // Methods+SMILES.swift
+        opened += built.opened; extra += built.errors
         var jobIds: [String] = []
         if let opts = ctx.xtbOptions {
             do {

@@ -113,6 +113,8 @@ export function buildStatusBar(app) {
   const renderDoc = () => {
     const d = app.active;
     const m = d?.molecule;
+    // Molecule facts are shown once (macOS 0.6.0): in the inspector, here only while the inspector is hidden.
+    counts.hidden = !!app.settings.panels?.inspector && app.settings.files?.tab !== 'files';   // Files tab (files-browser.js): inspector facts not on screen
     counts.textContent = m && m.atoms.length ? `${d.summary.formula} · ${m.atoms.length} atoms · ${m.bonds.length} bonds · charge ${m.charge}, mult ${m.multiplicity}` : '';
     if (!msg.textContent) msg.textContent = hintFor(app);
   };
@@ -122,7 +124,7 @@ export function buildStatusBar(app) {
   };
   const renderView = () => { view.textContent = app.viewport.options.projection === 'orthographic' ? 'Orthographic' : 'Perspective'; };
   app.on('engine-status', renderEngine); app.on('engine-info', renderEngine);
-  app.on('doc', renderDoc); app.on('molecule', renderDoc); app.on('selection', renderSel); app.on('options', renderView);
+  app.on('doc', renderDoc); app.on('molecule', renderDoc); app.on('panels', renderDoc); app.on('right-tab', renderDoc); app.on('selection', renderSel); app.on('options', renderView);
   app.on('tool', () => { msg.textContent = hintFor(app); });
   renderEngine(); renderView();
 }

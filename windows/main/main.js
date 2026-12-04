@@ -5,6 +5,8 @@ const fs = require('fs');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
 const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
+const { AgentBridge } = require('./agent-server');
+const { FolderWatcher } = require('./folder-watch');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const OPENABLE = ['xyz', 'pdb', 'cif', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
@@ -156,7 +158,15 @@ function main() {
     if (!isAbsPath(p) || typeof text !== 'string' || !userChosen.has(norm(p))) throw new Error('write refused: path was not chosen in a Save dialog');
     fs.writeFileSync(p, text, 'utf8'); return true;
   });
+  // Copy / paste of fragments (renderer clipboard.js): plain text + an HTML flavour carrying the fragment JSON;
+  // edit roles (copy/cut/paste) for text fields, since the Edit menu items route through the renderer.
+  ipcMain.handle('clipboard:write', (_e, d = {}) => { const { clipboard } = require('electron'); clipboard.write({ text: String(d.text || ''), ...(d.html ? { html: String(d.html) } : {}) }); return true; });
+  ipcMain.handle('clipboard:read', () => { const { clipboard } = require('electron'); return { text: clipboard.readText(), html: clipboard.readHTML() }; });
+  ipcMain.handle('edit:role', (e, role) => { if (['copy', 'cut', 'paste'].includes(role)) e.sender[role](); });
   ipcMain.handle('shell:reveal', (_e, p) => { if (isAbsPath(p)) shell.showItemInFolder(p); });
+  // Files browser (renderer files-browser.js): watch the added folders; the renderer lists them again on a change.
+  const folderWatcher = new FolderWatcher((folder) => { if (win) win.webContents.send('folders-changed', folder); });
+  ipcMain.handle('folders:watch', (_e, list) => folderWatcher.set(list));
   // Only folders (job directories): shell.openPath on a file would run it with its default handler.
   ipcMain.handle('shell:openPath', (_e, p) => {
     try { if (isAbsPath(p) && fs.statSync(p).isDirectory()) return shell.openPath(p); } catch { /* missing */ }
@@ -185,11 +195,13 @@ function main() {
   ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
   ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   ipcMain.handle('window:setTitle', (_e, t) => { if (win && typeof t === 'string') win.setTitle(t.slice(0, 300)); });
+  // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
+  const agents = new AgentBridge({ userDir, getWindow: () => win, isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors }));
   ipcMain.on('renderer:ready', () => {
     rendererReady = true;
     const files = pendingOpen.splice(0);
-    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null });
+    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null });
     else for (const f of files) win.webContents.send('open-file', f);
   });
   ipcMain.handle('smoke:done', async (_e, { ok, message, viewportPngB64 }) => {
@@ -271,7 +283,8 @@ function main() {
     engine.start();
     refreshMenu();
     createWindow();
+    agents.sync();
   });
   app.on('window-all-closed', () => { engine.stop(); app.quit(); });
-  app.on('before-quit', () => engine.stop());
+  app.on('before-quit', () => { engine.stop(); agents.stop(); folderWatcher.stop(); });
 }

@@ -17,15 +17,18 @@ export function buildConsole(app) {
   let hIdx = history.length;
   let comps = []; let compIdx = 0; let compFrom = 0;
 
-  const print = (text, cls = '') => { out.append(h('div' + (cls ? '.' + cls : ''), {}, text)); out.scrollTop = out.scrollHeight; };
+  const print = (text, cls = '') => { out.append(h('div' + (cls ? '.' + cls : ''), {}, text)); out.scrollTop = out.scrollHeight; app.consoleTap?.(text, cls); };
   print('VibeView console. Commands act on the active document; try "help".', 'dim');
 
-  async function run(line) {
+  // opts.prefix: echo marker (agent.js runs AI-agent lines as 'agent ›', kept out of the history).
+  async function run(line, opts = {}) {
     if (!line.trim()) return;
-    history = [...history.filter((x) => x !== line), line].slice(-200);
-    try { localStorage.setItem('vibeview.console.history', JSON.stringify(history)); } catch { /* storage off */ }
-    hIdx = history.length;
-    print(`› ${line}`, 'cmd');
+    if (!opts.prefix) {
+      history = [...history.filter((x) => x !== line), line].slice(-200);
+      try { localStorage.setItem('vibeview.console.history', JSON.stringify(history)); } catch { /* storage off */ }
+      hIdx = history.length;
+    }
+    print(`${opts.prefix || '›'} ${line}`, 'cmd');
     // Front-end commands (layers.js: `layer …`, `rmsd …`) answer before the engine sees the line.
     if (app.consoleIntercept && await app.consoleIntercept(line, print)) return;
     const d = app.active;
@@ -99,4 +102,5 @@ export function buildConsole(app) {
   input.addEventListener('blur', () => setTimeout(hideComps, 100));
   app.consoleFocus = () => setTimeout(() => input.focus(), 0);
   app.consoleRun = run;
+  app.consolePrint = print; // agent.js echoes agent actions here
 }

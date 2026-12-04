@@ -268,6 +268,8 @@ extension CommandRegistry {
             return CommandOutput(lines.map { CommandMessage(.info, $0) }, value: .text(lines.joined(separator: "\n")))
         }
         r.register(symmetryCommand)   // SymmetryCommand.swift
+        r.register(smilesCommand)     // SMILESCommand.swift
+        r.register(drawCommand)
         return r
     }()
 }

@@ -33,6 +33,17 @@ public struct StructureDrawing: Sendable, Equatable {
         }
     }
 
+    /// A stereo bond: narrow at `a` (the stereocentre), wide at `b`.
+    public struct Wedge: Sendable, Equatable {
+        public var a: Vec2
+        public var b: Vec2
+        public var hashed: Bool
+        public var atomA: Int
+        public var atomB: Int
+        /// The four corners/ends: narrow point, then the wide end's two corners.
+        public var halfWidth: Double { 0.13 }
+    }
+
     /// Small annotations such as atom numbers.
     public struct Note: Sendable, Equatable {
         public var at: Vec2
@@ -52,6 +63,7 @@ public struct StructureDrawing: Sendable, Equatable {
     }
 
     public var lines: [Line] = []
+    public var wedges: [Wedge] = []
     public var labels: [Label] = []
     public var notes: [Note] = []
     public var options = Options()
@@ -105,6 +117,12 @@ public struct StructureDrawing: Sendable, Equatable {
             guard len > 1e-6 else { continue }
             let u = dir / len
             let normal = Vec2(-u.y, u.x)
+            if let w = d.wedges[k], order == .single {
+                let fromI = w.from == i
+                wedges.append(Wedge(a: fromI ? a : b, b: fromI ? b : a, hashed: w.kind == .hashed,
+                                    atomA: fromI ? i : j, atomB: fromI ? j : i))
+                continue
+            }
             switch order {
             case .single:
                 lines.append(Line(a: a, b: b, atomA: i, atomB: j))
@@ -214,6 +232,21 @@ public struct StructureDrawing: Sendable, Equatable {
         out += "<g stroke=\"\(o.foreground)\" stroke-width=\"\(f(o.lineWidth))\" stroke-linecap=\"round\">\n"
         for l in lines {
             out += "<line x1=\"\(f(X(l.a)))\" y1=\"\(f(Y(l.a)))\" x2=\"\(f(X(l.b)))\" y2=\"\(f(Y(l.b)))\"\(l.dashed ? " stroke-dasharray=\"3,3\"" : "")/>\n"
+        }
+        for w in wedges {
+            let dir = w.b - w.a, len = simd_length(dir)
+            guard len > 1e-6 else { continue }
+            let nrm = Vec2(-dir.y, dir.x) / len * w.halfWidth
+            if w.hashed {
+                for k in 1...6 {
+                    let t = Double(k) / 6.5
+                    let c = w.a + dir * t, h = nrm * t
+                    out += "<line x1=\"\(f(X(c + h)))\" y1=\"\(f(Y(c + h)))\" x2=\"\(f(X(c - h)))\" y2=\"\(f(Y(c - h)))\" stroke-width=\"\(f(o.lineWidth * 0.8))\"/>\n"
+                }
+            } else {
+                let p1 = w.b + nrm, p2 = w.b - nrm
+                out += "<polygon points=\"\(f(X(w.a))),\(f(Y(w.a))) \(f(X(p1))),\(f(Y(p1))) \(f(X(p2))),\(f(Y(p2)))\" fill=\"\(o.foreground)\" stroke=\"none\"/>\n"
+            }
         }
         out += "</g>\n<g font-family=\"\(o.fontFamily)\" font-size=\"\(f(fs))\">\n"
         for l in labels {

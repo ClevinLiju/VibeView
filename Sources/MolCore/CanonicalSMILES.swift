@@ -1,6 +1,8 @@
 import Foundation
 
-// Canonical SMILES (no stereo marks) for structure -> name identification (engine `lookup.identify`).
+// Canonical SMILES for structure -> name identification (engine `lookup.identify`) and the 2D panel. Stereo marks
+// (@/@@, / \) are read from the 3D coordinates (or a given StereoSpec) after the canonical renumbering, so they
+// depend only on the configuration; flat structures get none.
 // Atoms are ranked by an iterative Morgan-style refinement of graph invariants, ties are broken one atom at a
 // time, and the molecule is renumbered by rank before `SMILES.write`, whose output then depends only on the graph.
 // Aromatic rings are written in lowercase, charges come from `formalCharges()`.
@@ -93,9 +95,10 @@ extension SMILES {
         return rank
     }
 
-    /// Canonical SMILES of a molecule (connectivity, bond orders, aromaticity and charges; no stereo).
+    /// Canonical SMILES of a molecule (connectivity, bond orders, aromaticity, charges and, with `stereo`, the
+    /// configuration read from 3D coordinates or from `spec`, whose indices are those of `mol`).
     /// Pass `prepared: true` when `mol` already comes from `identificationCopy`.
-    public static func canonical(_ mol: Molecule, prepared: Bool = false) -> String {
+    public static func canonical(_ mol: Molecule, prepared: Bool = false, stereo: Bool = true, spec: StereoSpec? = nil) -> String {
         let m = prepared ? mol : identificationCopy(mol)
         let n = m.atoms.count
         guard n > 0 else { return "" }
@@ -122,11 +125,19 @@ extension SMILES {
         }
         bonds.sort { ($0.a, $0.b) < ($1.a, $1.b) }
         let out = Molecule(atoms: atoms, bonds: bonds, charge: m.charge, multiplicity: m.multiplicity, title: "")
-        return write(out, formalCharges: charges)
+        var newSpec: StereoSpec? = nil
+        if let spec {
+            newSpec = StereoSpec(
+                tetrahedral: spec.tetrahedral.filter { ([$0.center] + $0.neighbors).allSatisfy { $0 < n } }.map {
+                    TetraStereo(center: newIndex[$0.center], neighbors: $0.neighbors.map { newIndex[$0] }, anticlockwise: $0.anticlockwise) },
+                doubleBonds: spec.doubleBonds.filter { [$0.a, $0.b, $0.refA, $0.refB].allSatisfy { $0 < n } }.map {
+                    DoubleBondStereo(a: newIndex[$0.a], b: newIndex[$0.b], refA: newIndex[$0.refA], refB: newIndex[$0.refB], cis: $0.cis) })
+        }
+        return write(out, formalCharges: charges, stereo: stereo, spec: newSpec)
     }
 }
 
 extension Molecule {
-    /// Canonical SMILES without stereo marks. See `SMILES.canonical`.
+    /// Canonical SMILES (stereo from the 3D coordinates). See `SMILES.canonical`.
     public var canonicalSMILES: String { SMILES.canonical(self) }
 }

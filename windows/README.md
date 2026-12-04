@@ -75,6 +75,8 @@ renderer/
   src/symmetry-layer.js  symmetry elements: inspector checklist + axes/planes/inversion centre in 3D
   src/layers.js      Layers panel: overlay structures, Align (heavy/all atoms), RMSD, console layer/rmsd
   src/layer-overlay.js  three.js drawing of the layers (opacity, tint, visibility)
+  src/clipboard.js   Cut/Copy/Paste of atom fragments (molfile + SMILES text, fragment JSON in an HTML flavour),
+                     Paste Replacing Atom (Ctrl+Shift+V / right-click ▸ Replace with Copied Fragment)
   src/results.js     Summary, Orbitals, Vibrations + IR/Raman, UV-Vis, Trajectory tabs
   src/chart.js       canvas spectra, profiles and orbital level diagrams (no chart library)
   src/export.js      File > Export: structure formats (doc.exportAs), PNG/JPEG, GIF/WebM/MP4 animations, CSV tables

@@ -3,7 +3,8 @@ import MolSIMD
 
 // Owned by Lead 1. SMILES writer and parser (OpenSMILES subset: organic subset, bracket atoms
 // with H count / charge / isotope / class, bonds - = # $ :, branches, ring closures incl. %nn,
-// dot-disconnected fragments). Stereo marks (@, /, \) are parsed and ignored.
+// dot-disconnected fragments). Stereo marks (@, @@, @TH1/2, /, \) are parsed into `SMILESParseResult.stereo`
+// and written from 3D coordinates (Stereo.swift) or from a given StereoSpec.
 // The writer is deterministic but NOT canonical.
 
 public enum SMILESError: Error, CustomStringConvertible, Equatable {
@@ -32,6 +33,8 @@ public struct SMILESParseResult: Sendable {
     public var formalCharges: [Int]
     /// Per atom: true if written as an aromatic (lowercase) atom.
     public var aromatic: [Bool]
+    /// Tetrahedral centres (@ / @@) and double-bond geometry (/ \) as written.
+    public var stereo = StereoSpec()
 }
 
 public enum SMILES {
@@ -66,17 +69,28 @@ public enum SMILES {
         var prev: Int? = nil
         var pendingBond: BondOrder? = nil
         var pendingPos = 0
-        var rings: [Int: (atom: Int, order: BondOrder?)] = [:]
+        var rings: [Int: (atom: Int, order: BondOrder?, up: Bool?)] = [:]
         var i = 0
+        // Stereo bookkeeping (OpenSMILES): neighbour order per atom as written (-1 = implicit H, <= -100 = open
+        // ring digit), chirality (0 none, 1 @, 2 @@), and directional single bonds (/ \).
+        var nbrOrder: [[Int]] = []
+        var chiral: [Int] = []
+        var bondDirs: [(from: Int, to: Int, up: Bool)] = []
+        var pendingUp: Bool? = nil
 
-        func addAtom(_ z: Int, aromatic: Bool, h: Int?, charge: Int) {
+        func addAtom(_ z: Int, aromatic: Bool, h: Int?, charge: Int, chirality: Int = 0) {
             let idx = atomsZ.count
             atomsZ.append(z); arom.append(aromatic); explicitH.append(h); charges.append(charge)
+            nbrOrder.append([]); chiral.append(chirality)
             if let p = prev {
                 let order = pendingBond ?? ((aromatic && arom[p]) ? .aromatic : .single)
                 bonds.append((p, idx, order, pendingBond != nil))
+                nbrOrder[p].append(idx); nbrOrder[idx].append(p)
+                if let up = pendingUp { bondDirs.append((p, idx, up)) }
             }
-            pendingBond = nil
+            // A bracket hydrogen follows the "from" atom (or comes first when there is none).
+            if let h, h > 0 { nbrOrder[idx].append(contentsOf: [Int](repeating: -1, count: h)) }
+            pendingBond = nil; pendingUp = nil
             prev = idx
         }
 
@@ -101,7 +115,7 @@ public enum SMILES {
             case "#": pendingBond = .triple; pendingPos = i; i += 1
             case "$": pendingBond = .triple; pendingPos = i; i += 1  // quadruple not representable
             case ":": pendingBond = .aromatic; pendingPos = i; i += 1
-            case "/", "\\": pendingBond = pendingBond ?? .single; pendingPos = i; i += 1
+            case "/", "\\": pendingBond = pendingBond ?? .single; pendingUp = c == "/"; pendingPos = i; i += 1
             case "%", "0"..."9":
                 var num: Int
                 if c == "%" {
@@ -113,10 +127,15 @@ public enum SMILES {
                 if let open = rings.removeValue(forKey: num) {
                     let order = pendingBond ?? open.order ?? ((arom[p] && arom[open.atom]) ? .aromatic : .single)
                     bonds.append((open.atom, p, order, pendingBond != nil || open.order != nil))
+                    nbrOrder[p].append(open.atom)
+                    if let slot = nbrOrder[open.atom].firstIndex(of: -100 - num) { nbrOrder[open.atom][slot] = p }
+                    if let up = pendingUp { bondDirs.append((p, open.atom, up)) }
+                    else if let up = open.up { bondDirs.append((open.atom, p, up)) }
                 } else {
-                    rings[num] = (p, pendingBond)
+                    rings[num] = (p, pendingBond, pendingUp)
+                    nbrOrder[p].append(-100 - num)
                 }
-                pendingBond = nil
+                pendingBond = nil; pendingUp = nil
             case "[":
                 guard let close = chars[i...].firstIndex(of: "]") else { throw SMILESError.unclosedBracket(position: i) }
                 let body = Array(chars[(i + 1)..<close])
@@ -132,7 +151,10 @@ public enum SMILES {
                 }
                 if sym.first!.isLowercase { aromatic = true }
                 guard let z = elementZ(sym) else { throw SMILESError.unknownElement(sym, position: i) }
-                while j < body.count, body[j] == "@" { j += 1 }
+                var ats = 0
+                while j < body.count, body[j] == "@" { j += 1; ats += 1 }
+                // @TH1 / @TH2 are read as @ / @@; other chirality classes are ignored.
+                if j + 2 < body.count, body[j] == "T", body[j + 1] == "H", let k = body[j + 2].wholeNumberValue { ats = k; j += 3 }
                 var h = 0
                 if j < body.count, body[j] == "H" {
                     j += 1; h = 1
@@ -149,7 +171,7 @@ public enum SMILES {
                     charge += sign * (Int(digits) ?? 1)
                 }
                 // atom class ":n" ignored
-                addAtom(z, aromatic: aromatic, h: h, charge: charge)
+                addAtom(z, aromatic: aromatic, h: h, charge: charge, chirality: min(ats, 2))
                 i = close + 1
             case "*":
                 addAtom(0, aromatic: false, h: 0, charge: 0); i += 1
@@ -192,6 +214,7 @@ public enum SMILES {
             if seen.insert(Int64(bond.a) << 32 | Int64(bond.b)).inserted { mol.bonds.append(bond) }
         }
         var fc = charges, ar = arom
+        var hydrogensOf = [[Int]](repeating: [], count: heavyCount)
         if addHydrogens {
             for a in 0..<heavyCount {
                 for _ in 0..<hCounts[a] {
@@ -199,12 +222,54 @@ public enum SMILES {
                     mol.atoms.append(Atom(id: idx, atomicNumber: 1, position: .zero))
                     mol.bonds.append(Bond(a, idx))
                     fc.append(0); ar.append(false)
+                    hydrogensOf[a].append(idx)
                 }
             }
         }
         mol.charge = charges.reduce(0, +)
         layout(&mol)
-        return SMILESParseResult(molecule: mol, formalCharges: fc, aromatic: ar)
+        var result = SMILESParseResult(molecule: mol, formalCharges: fc, aromatic: ar)
+        if addHydrogens {
+            result.stereo = stereoSpec(heavyCount: heavyCount, nbrOrder: nbrOrder, chiral: chiral,
+                                       hydrogensOf: hydrogensOf, bonds: mol.bonds, bondDirs: bondDirs)
+        }
+        return result
+    }
+
+    /// Stereo elements from the parser's bookkeeping (needs explicit hydrogens for "[C@H]"-type centres).
+    static func stereoSpec(heavyCount: Int, nbrOrder: [[Int]], chiral: [Int], hydrogensOf: [[Int]],
+                           bonds: [Bond], bondDirs: [(from: Int, to: Int, up: Bool)]) -> StereoSpec {
+        var spec = StereoSpec()
+        for c in 0..<heavyCount where chiral[c] > 0 {
+            var hs = hydrogensOf[c]
+            var order: [Int] = []
+            for v in nbrOrder[c] {
+                if v == -1 { if !hs.isEmpty { order.append(hs.removeFirst()) } }
+                else if v >= 0 { order.append(v) }
+            }
+            // organic-subset implicit H on a chiral atom isn't in nbrOrder; it can't be, since chirality needs brackets
+            guard order.count == 4 else { continue }   // lone-pair centres (3 neighbours) are not handled
+            spec.tetrahedral.append(TetraStereo(center: c, neighbors: order, anticlockwise: chiral[c] == 1))
+        }
+        // u(A, N): +1 for "/" written A→N, −1 for "/" written N→A ("\\" the reverse). cis ⇔ equal signs.
+        func u(_ a: Int, _ nb: Int) -> Int? {
+            for d in bondDirs {
+                if d.from == a && d.to == nb { return d.up ? 1 : -1 }
+                if d.to == a && d.from == nb { return d.up ? -1 : 1 }
+            }
+            return nil
+        }
+        for b in bonds where b.order == .double && b.a < heavyCount && b.b < heavyCount {
+            let na = nbrOrder[b.a].filter { $0 >= 0 && $0 != b.b }
+            let nb = nbrOrder[b.b].filter { $0 >= 0 && $0 != b.a }
+            var refA: (Int, Int)? = nil, refB: (Int, Int)? = nil
+            for x in na { if let s = u(b.a, x) { refA = (x, s); break } }
+            for y in nb { if let s = u(b.b, y) { refB = (y, s); break } }
+            if let ra = refA, let rb = refB {
+                spec.doubleBonds.append(DoubleBondStereo(a: b.a, b: b.b, refA: ra.0, refB: rb.0, cis: ra.1 == rb.1))
+            }
+        }
+        return spec
     }
 
     /// Simple BFS layout: each atom placed at bond length from its parent, children fanned out
@@ -230,8 +295,8 @@ public enum SMILES {
                     let ang = degToRad(spread[k % spread.count]) + base + (k >= spread.count ? 0.2 : 0)
                     let d = Vec3(cos(ang), sin(ang), 0)
                     let len = max(0.7, mol.atoms[u].element.covalentRadius + mol.atoms[v].element.covalentRadius)
-                    // small z jitter by depth keeps rings from collapsing exactly onto atoms
-                    let p = mol.atoms[u].position + d * len + Vec3(0, 0, Double(head % 3) * 0.05)
+                    // Flat (z = 0): a placeholder sketch, never read as 3D (stereo comes from the SMILES itself).
+                    let p = mol.atoms[u].position + d * len
                     mol.atoms[v].position = p
                     dir[v] = d
                     placed[v] = true
@@ -248,7 +313,10 @@ public enum SMILES {
     /// Writes a SMILES string. Hydrogens bonded to exactly one heavy atom are folded into
     /// implicit/bracket H counts. Bonds with `.aromatic` order are written with lowercase atoms.
     /// `formalCharges` (index-aligned) adds bracket charges; default all 0.
-    public static func write(_ mol: Molecule, formalCharges: [Int]? = nil) -> String {
+    /// `stereo`: write @ / @@ for tetrahedral centres and / \\ for double bonds, read from the 3D coordinates
+    /// (flat or zero coordinates give none). `spec` (indices of `mol`, e.g. from `SMILES.parse`) is written instead of
+    /// the geometry when given. Structures over 5000 atoms are written without stereo.
+    public static func write(_ mol: Molecule, formalCharges: [Int]? = nil, stereo: Bool = true, spec: StereoSpec? = nil) -> String {
         let n = mol.atoms.count
         guard n > 0 else { return "" }
         let adj = mol.adjacency()
@@ -289,6 +357,8 @@ public enum SMILES {
         }
         var rank = [Int](repeating: 0, count: n)
         for (r, a) in visitOrder.enumerated() { rank[a] = r }
+        var parentOf = [Int](repeating: -1, count: n)
+        for u in 0..<n { for v in children[u] { parentOf[v] = u } }
         var seenBack = Set<Int64>()
         for u in 0..<n where !folded[u] {
             for v in adj[u] where !folded[v] && !treeEdge.contains(key(u, v)) {
@@ -318,7 +388,67 @@ public enum SMILES {
         }
         _ = closures
 
+        // ---- Stereo from geometry ----
+        var chiralTag = [String](repeating: "", count: n)
+        var dirMark: [Int64: (from: Int, up: Bool)] = [:]        // tree edge → mark as written from `from`
+        if stereo, n <= 5000, spec.map({ !$0.isEmpty }) ?? true {
+            let ranks = Stereo.ranks(mol)
+            let pos = mol.atoms.map(\.position)
+            // a given spec is written only where the graph allows stereo (no marks on two equal substituents)
+            let candidates = Stereo.candidateCenters(mol, ranks: ranks)
+            let centres = spec.map { s in s.tetrahedral.map(\.center).filter { candidates.contains($0) } } ?? candidates
+            for c in centres where !folded[c] {
+                // neighbour order as written: parent, hydrogens, ring closures (as emitted), branches
+                var w: [Int] = []
+                if parentOf[c] >= 0 { w.append(parentOf[c]) }
+                w += adj[c].filter { folded[$0] }
+                w += (closeEvents[c] ?? []).map(\.0) + openAt[c].map(\.0) + children[c]
+                guard w.count == 4 else { continue }
+                let parity: Bool?
+                if let spec { parity = spec.tetrahedral.first { $0.center == c }?.parity(for: w) }
+                else { parity = Stereo.anticlockwise(w.map { pos[$0] }, tolerance: 0.05) }
+                guard let ac = parity else { continue }
+                chiralTag[c] = ac ? "@" : "@@"
+            }
+            let candidateDoubles = Stereo.candidateDoubleBonds(mol, ranks: ranks)
+            let doubles = spec.map { s in s.doubleBonds.filter { d in candidateDoubles.contains { ($0.a == d.a && $0.b == d.b) || ($0.a == d.b && $0.b == d.a) } }
+                .map { (a: $0.a, b: $0.b) } } ?? candidateDoubles
+            for (a, b) in doubles {
+                // references: substituents joined to the double-bond atom by a written tree edge
+                func refs(_ x: Int, _ other: Int) -> [Int] {
+                    adj[x].filter { $0 != other && !folded[$0] && (parentOf[$0] == x || parentOf[x] == $0) }
+                }
+                guard let ra = refs(a, b).first, let rb = refs(b, a).first else { continue }
+                let cis: Bool
+                if let db = spec?.doubleBonds.first(where: { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) }) {
+                    cis = db.a == a ? db.cis(refA: ra, refB: rb) : db.cis(refA: rb, refB: ra)
+                } else {
+                    let d = mol.dihedral(ra, a, b, rb)
+                    guard d.isFinite, abs(abs(d) - 90) > 20 else { continue }
+                    cis = abs(d) < 90
+                }
+                // written direction relative to the double-bond atom: +1 if written A→N
+                func dir(_ x: Int, _ nb: Int) -> Int { parentOf[nb] == x ? 1 : -1 }
+                func mark(_ x: Int, _ nb: Int) -> Int? { dirMark[key(x, nb)].map { ($0.up ? 1 : -1) * ($0.from == x ? 1 : -1) } }
+                // u(x, nb) = (up ? 1 : -1) * (written from x ? 1 : -1); cis ⇔ u(a, ra) == u(b, rb)
+                func setMark(_ x: Int, _ nb: Int, u: Int) {
+                    let from = dir(x, nb) == 1 ? x : nb
+                    dirMark[key(x, nb)] = (from, u * (from == x ? 1 : -1) > 0)
+                }
+                let u1 = mark(a, ra) ?? 1
+                let want2 = cis ? u1 : -u1
+                if let u2 = mark(b, rb), u2 != want2 { continue }   // conflicts with an earlier double bond
+                if mark(a, ra) == nil { setMark(a, ra, u: u1) }
+                if mark(b, rb) == nil { setMark(b, rb, u: want2) }
+            }
+        }
+
         func bondSymbol(_ i: Int, _ j: Int) -> String {
+            if let m = dirMark[key(i, j)], order(i, j) == .single {
+                // written from i to j here; the stored mark is relative to `m.from`
+                let up = m.from == i ? m.up : !m.up
+                return up ? "/" : "\\"
+            }
             switch order(i, j) {
             case .single: return (aromaticAtom[i] && aromaticAtom[j]) ? "-" : ""
             case .aromatic: return ""
@@ -340,11 +470,11 @@ public enum SMILES {
             }
             let canArom = [5, 6, 7, 8, 15, 16].contains(z)
             let symText = (arom && (canArom || z == 34 || z == 33)) ? sym.lowercased() : sym
-            if z != 0, charge == 0, SMILES.organicValences[z] != nil, (!arom || canArom),
+            if z != 0, charge == 0, chiralTag[i].isEmpty, SMILES.organicValences[z] != nil, (!arom || canArom),
                implicitHydrogens(z: z, bondSum: sum, aromatic: arom && canArom) == hCount[i] {
                 return symText
             }
-            var s = "[" + symText
+            var s = "[" + symText + chiralTag[i]
             if hCount[i] == 1 { s += "H" } else if hCount[i] > 1 { s += "H\(hCount[i])" }
             if charge > 0 { s += charge == 1 ? "+" : "+\(charge)" }
             if charge < 0 { s += charge == -1 ? "-" : "-\(-charge)" }

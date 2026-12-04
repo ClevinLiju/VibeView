@@ -57,6 +57,9 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `doc.result` | `{ docId }` | `{ "energies": [num], "normalTermination": bool, "dipole": [x,y,z]\|null, "routeSection": str, "info": { "levelOfTheory": str\|null, "rows": [ {label, value} ] }, "thermo": {...}\|null, "charges": { scheme: [num] } }` |
 | `doc.frames` | `{ docId }` | `{ "count": int, "energies": [num], "profile": { "coordinates": [num], "relativeKcal": [num] }\|null }` |
 | `edit.apply` | `{ docId, "op": EditOp }` | `{ "summary": DocSummary, "molecule": Molecule }` (one undo step) |
+| `edit.copyFragment` | `{ docId, "atoms": [int], "frame"?: int }` | `{ "fragment": Fragment, "atoms": [int] (copied: selection + its terminal H), "text": molfile (cut bonds capped with H, SMILES in the comment line), "xyz", "smiles", "formula", "atomCount", "attachments": int }` (document unchanged). `Fragment` = `{ "format": "vibeview.fragment", "version": 1, "molecule": Molecule, "attachments": [ { "atom", "direction": [x,y,z] (towards the atom left behind), "element", "order" } ], "smiles", "formula" }` |
+| `edit.pasteFragment` | `{ docId, "fragment": Fragment | "text": str (Fragment JSON, SMILES, XYZ, MOL/SDF, PDB…), "replaceAtom"?: int, "attachHydrogen"?: int, "direction"?: [x,y,z], "relax"?: bool, "capHydrogens"?: bool=true }` | `{ "summary", "molecule", "newAtoms": [int], "message", "source" }` (one undo step). Without `replaceAtom`: added beside the structure along `direction`; with it: that terminal atom is replaced, the fragment attached along the old bond (rules: MolBuild/ClipboardFragment.swift). Non-terminal atom → `bad_request` |
+| `edit.parseFragment` | `{ "text" }` | `{ "fragment", "source", "formula", "smiles", "atomCount" }` |
 | `build.fragments` | – | `{ "fragments": [ { "id": str, "name": str, "category": str, "molecule": Molecule } ] }` |
 | `analysis.measure` | `{ docId, "atoms": [int] }` (2, 3 or 4 atoms) | `{ "kind": "distance"\|"angle"\|"dihedral", "value": num }` |
 | `analysis.symmetry` | `{ docId, "tolerance": num=0.1 }` | `{ "pointGroup": str, "elements": [str] }` |
@@ -251,7 +254,10 @@ is either a clarification of something the table leaves open, or an additive fie
   is the text with the fixable problems repaired (missing title section, missing blank line after a section or at the end,
   %mem above the limit), null when nothing is fixable. Other programs return no issues.
   When `errors` isn't empty, `input` is "".
-- `calc.run`/`xtb.run`: `directory` defaults to `~/VibeView Jobs/<program>-<yyyyMMdd-HHmmss>`. `calc.run` also takes
+- `calc.run`/`xtb.run`: `directory` defaults to `~/VibeView Jobs/<program>-<yyyyMMdd-HHmmss>` (xtb Settings > Output can name
+  another folder: the renderer passes `<folder>\<name>-xtb-<stamp>`). `xtb.run` also takes `deleteLogs: bool` (default false):
+  after a successful run the `.log` files of the run folder (xtbopt.log, xtbsiman.log…) are deleted and `job.finished`
+  lists them in `removedLogs`. `calc.run` also takes
   `baseName` (default "job") and returns `commandLine`, `inputFile` and `outputFile`. A missing program is answered at once
   with `not_installed`. Invalid specs or settings give `bad_request`. For Gaussian, `calc.run` also returns `warnings`,
   `repairs` (fixes applied to `inputText`, which is otherwise written as given) and `check` (InputIssue list of the file
@@ -410,6 +416,11 @@ is either a clarification of something the table leaves open, or an additive fie
   the atom has no record. `assembly`: biological assembly 1 from the file's REMARK 350 (null without one, or when the residues
   are not from the file); operators are row-major 3×4 matrices `[r11 r12 r13 t1 r21 … t3]` in Å applied to the part's chains.
   The front end shows only the assembly's chains in cartoon mode and draws the non-identity operators as copies.
+- `groups` (Methods+ResidueGroups.swift; residue hover names and residue focus, renderer residue-focus.js):
+  `{name: [str], chain: [str], seq: [int], iCode: [str], water: [bool], atomGroup: [int]}`, one entry per residue group of
+  every kind (amino acids, ligands, waters). From file records a group is a run of consecutive ATOM/HETATM records with the
+  same chain, number, insertion code and name; otherwise the perceived residues. `atomGroup[i]` indexes the arrays, -1 when
+  the atom has no residue (e.g. hydrogens added later).
 
 **PDB reading** (`MolIO.PDBFormat`). Only one alternate location per residue is kept (the altLoc label with the highest summed
 occupancy, ties to the first label; blank altLoc atoms always kept). A multi-MODEL file opens on model 1, the other models are
@@ -496,6 +507,26 @@ document atom index shown in that row. Every edit is one undo step.
 - `drawing.export { …same as drawing.depict…, format: "svg"|"cdxml"|"mol" }` → `{ status, format, text, extension,
   mime, subset, message, smiles }`. CDXML uses the ACS Document 1996 settings (opens editable in ChemDraw); the 2D
   molfile is V2000 with the drawing's coordinates (1.5 Å bonds) and `M  CHG` lines.
+  Stereo (0.6.0, agent "stereo"): `drawing.depict` also returns `atomZ`, `atomCharge`, `bondOrders` (1/2/3) and
+  `wedges: [[bondIndex, narrowAtom, 1 (wedge) | 6 (hash)]]`; tetrahedral centres are drawn as wedges/hashes (read from the
+  3D coordinates, or from @/@@ of a `smiles`), E/Z double bonds keep their geometry, and `smiles` includes @/@@ and / .
+  The SVG draws wedges (polygon) and hashes, CDXML uses `Display="WedgeBegin"|"WedgedHashBegin"`, the molfile stereo
+  field 1/6.
+
+**SMILES → 3D and the 2D editor** (agent "stereo", `Sources/VibeViewEngine/Methods+SMILES.swift`; MolBuild `SMILES3D`,
+ MolCore `Stereo.swift`; additive)
+- `structure.fromSMILES { smiles, target: "none"|"replace"|"new"|"layer" = "none", docId?, name? }` → `{ molecule,
+  formula, atomCount, smiles (canonical, with stereo), stereo: { centres, doubleBonds }, target, summary? (replace: the
+  document; new: the new document), layer? }`. Offline: the 2D depiction is lifted into 3D and relaxed with UFF; @/@@ and
+  /  are kept. Limit 250 heavy atoms. `replace` is one undo step ("Structure from SMILES").
+- `structure.fromSketch { atoms: [{ z, x, y, charge? }], bonds: [{ a, b, order: 1|2|3, stereo?: "wedge"|"hash" }],
+  build=false, layout=false, target?, docId?, name? }` → `{ smiles, formula, stereo, hydrogens: [int] }` plus `points`
+  (layout: clean-up coordinates) and, with `build`, the structure.fromSMILES fields. Wedges start at `a` (the
+  stereocentre); E/Z comes from the drawn double bonds. Used by the 2D editor (sketch-editor.js).
+- Console: `smiles` prints the canonical SMILES (with stereo); `smiles 'SMILES' [replace|new|layer]` builds it (new
+  documents come back in `opened`, layers in view change `layers: { added: [layer] }`); `draw` → view change
+  `drawing: { action: "panel" }`, `draw edit` / `draw 'SMILES'` → `{ action: "edit", smiles? }`; `draw file.svg|cdxml|mol
+  ['SMILES'] [numbers] [mono]` writes a 2D drawing.
 
 **Symmetry elements** (agent "symmetry", `Sources/VibeViewEngine/Methods+Symmetry.swift`; MolCore
 `PointGroup+Display.swift`, `Symmetry.refined` ported from the macOS app; additive)
@@ -553,3 +584,31 @@ macOS app; additive)
   display state; relative paths are taken from the document's folder.
 - UI: File > Add Layer… (Ctrl+Alt+O), View > Layers, palette entries, Shift+drop of files (or a drop on the panel) adds
   them as layers. Smoke test: `VIBEVIEW_SMOKE_LAYER="<file>[|heavy|all][|auto|order|graph][|menu|tints]"`.
+
+### Collections and energy diagrams (0.6.0, Methods+Collections.swift)
+- `collection.open { path }` → `{ collectionId, fileName, path, kind: "sdf"|"smiles"|"csv", count, columns: [str],
+  truncated, failed, smilesColumn }`. SDF (broken records kept as entries without a structure), SMILES ("SMILES [name]"
+  per line, `#` comments, an unparsable header skipped), CSV/TSV/semicolon tables with a SMILES column (found by name,
+  else by content); up to 100 000 entries, parsed on all cores.
+- `collection.rows { collectionId, indices: [int] | offset, limit }` → `{ rows: [{ index, name, smiles, formula, mass,
+  valid, problem, threeD, atomCount, properties: [[name, value]] }] }`.
+- `collection.depict { collectionId, indices (≤400), bondLength=20 }` → `{ items: [{ index, svg|null, width, height,
+  message }] }` (2D drawings computed on demand, cached; transparent background).
+- `collection.filter { collectionId, text, substructure, sort: "index"|"name"|"formula"|"mass"|"smiles"|"prop:<column>",
+  descending }` → `{ indices, count, total, substructureStatus, queryValid }`. Cancellable. Substructure: SMILES on heavy
+  atoms with aromaticity perceived on both sides; `*` any atom, `[#N]` atom by number, `~` any bond.
+- `collection.entry { collectionId, index, open=true }` → `{ summary, how: "file3D"|"smiles3D", name }` (a new document;
+  SDF 3D coordinates kept, otherwise MolBuild SMILES3D), or `{ molecule, how }` with `open: false`.
+- `collection.close { collectionId }`.
+- `energy.read { paths }` → `{ entries: [{ path, fileName, label, energies: { electronic, zpe, enthalpy, gibbs } (Eh),
+  imaginaryModes, imaginaryFrequencies, isTransitionState (exactly one imaginary mode), hasFrequencies,
+  thermoSource: "printed"|"computed"|"none", temperature, formula }], problems: [str] }`. Without printed
+  thermochemistry, ZPE/H/G are computed from the frequencies (RRHO, 298.15 K, 1 atm).
+- `energy.diagram { levels: [{ label, energy (Eh), ts }], unit: "kcal"|"kJ"|"eV"|"hartree", kind:
+  "electronic"|"zpe"|"enthalpy"|"gibbs", reference, decimals, title, showValues, showAxis, highlightTS, width=760,
+  height=460, format: "svg"|"pdf", colors?: { accent, foreground, muted, background|null } }` → `{ svg | pdfB64,
+  relative, formatted, unit, width, height }` (MolAnalysis/EnergyDiagram.swift; PNG is rasterised by the front end).
+- UI: File > Open Collection… (collections.js; grid / table, virtual scrolling, opening an entry hides the window behind
+  a pill in the corner), Calculate > Energy Diagram… (Ctrl+Alt+E, energy-diagram.js). Smoke tests:
+  `VIBEVIEW_SMOKE_COLLECTION="<file>[|substructure[|table|open]]"`,
+  `VIBEVIEW_SMOKE_ENERGY="<f1>,<f2>,…[|label1;label2;…[|title[|unit]]]"`.

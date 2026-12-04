@@ -7,6 +7,7 @@ import { buildNamingSection } from './naming.js';
 import { buildAtomColorRow } from './atom-colors.js';
 import { buildSymmetrySection } from './symmetry-layer.js';
 import { buildDrawingSection } from './drawing2d.js';
+import { buildSidebarTintRow } from './sidebar-tint.js';
 
 const STYLES = [
   { value: 'ballAndStick', label: 'Ball & stick' }, { value: 'tube', label: 'Tube' },
@@ -61,6 +62,7 @@ export function buildInspector(app) {
   const cartoonColor = select(CARTOON_COLORS, o().cartoonColoring || 'auto', (v) => set({ cartoonColoring: v }));
   const cartoonAssembly = select(CARTOON_ASSEMBLY, o().cartoonAssembly || 'assembly', (v) => { set({ cartoonAssembly: v }); vp.fit(); });
   const assemblyRow = h('div.row', { title: 'PDB files: show the biological assembly (REMARK 350, as on rcsb.org) or every chain of the file (asymmetric unit)' }, h('label', { style: { width: '74px' } }, 'Show'), h('div.grow', {}, cartoonAssembly));
+  const waterRow = h('div', {}, check('Hide water', 'cartoonHidesWater', 'Cartoon: hide water molecules instead of drawing their oxygens as small blue spheres')); // residue-focus.js / cartoon.js
   const cartoonRow = h('div.row', { style: { marginTop: '8px' }, title: 'Protein residues are drawn as a cartoon; ligands as ball and stick' }, h('label', { style: { width: '74px' } }, 'Cartoon'), h('div.grow', {}, cartoonColor));
   const selInfo = h('div', { style: { fontSize: '12px', color: 'var(--text-2)' } });
   const measures = h('div.measure-list');
@@ -68,7 +70,7 @@ export function buildInspector(app) {
   root.append(
     buildNamingSection(app),
     buildDrawingSection(app),   // drawing2d.js: 2D skeletal structure
-    h('div.section', {}, h('h3', {}, 'Style'), styleGrid, cartoonRow, assemblyRow,
+    h('div.section', {}, h('h3', {}, 'Style'), styleGrid, cartoonRow, assemblyRow, waterRow,
       h('div', { style: { marginTop: '8px' } },
         check('Hydrogens', 'showHydrogens'), check('Bond orders', 'showBondOrders', 'Draw double, triple and aromatic bonds'),
         aromaticRow, check('Two-colour bonds', 'splitBondColors'),
@@ -84,7 +86,8 @@ export function buildInspector(app) {
       proj,
       h('div', { style: { marginTop: '6px' } }, check('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)'), check('Axes', 'showAxes'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' }, title: 'Length bar at the bottom right of the view (at the depth of the rotation centre)' }, check('Scale bar', 'showScaleBar'), scaleUnit)),
-      h('div.field', { style: { marginTop: '6px' } }, h('span.field-label', {}, 'Interface'), uiTheme)),
+      h('div.field', { style: { marginTop: '6px' } }, h('span.field-label', {}, 'Interface'), uiTheme),
+      buildSidebarTintRow(app)),   // sidebar-tint.js: sidebar colour wash
     h('div.section', {}, h('h3', {}, 'Molecule'), molInfo,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Charge'), chargeIn, h('label', {}, 'Mult.'), multIn),
       h('div.row', {}, h('label', {}, 'Point group'), pg, h('span.grow'), h('button.btn.small', { onclick: () => app.command('analysis.symmetry') }, 'Detect'), h('button.btn.small', { onclick: () => app.command('build.symmetrize'), title: 'Symmetrize to the detected point group' }, 'Symmetrize')),
@@ -96,6 +99,7 @@ export function buildInspector(app) {
   const refreshOptions = () => {
     cartoonRow.hidden = o().style !== 'cartoon';
     assemblyRow.hidden = o().style !== 'cartoon';
+    waterRow.hidden = o().style !== 'cartoon';
     cartoonColor.value = o().cartoonColoring || 'auto'; cartoonAssembly.value = o().cartoonAssembly || 'assembly';
     for (const c of styleGrid.children) c.classList.toggle('on', c.dataset.style === o().style);
     for (const i of root.querySelectorAll('input[data-key]')) {

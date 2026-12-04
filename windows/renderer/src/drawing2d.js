@@ -6,6 +6,7 @@ import { h, clear, toast, modal } from './dom.js';
 import { api, request } from './api.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
+const EDIT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/></svg>';
 const ENLARGE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
 const FOLD_KEY = 'vibeview.drawing2d.folded';
 const HL_FILL = '#3B82F6';
@@ -122,7 +123,9 @@ export function buildDrawingSection(app) {
   const copySvg = h('button.btn.small', { title: 'Copy the drawing as SVG text (paste into Inkscape, PowerPoint, web pages)', onclick: () => { if (last?.svg) { navigator.clipboard.writeText(last.svg); app.status('SVG copied'); } } }, 'Copy SVG');
   const saveBtns = Object.entries(FORMATS).map(([k, f]) => h('button.btn.small', { title: `Save as ${f.name}…`, onclick: () => app.active && exportAs(app, app.active, k) }, f.ext.toUpperCase()));
   const actions = h('div.d2-actions', {}, copySvg, h('span.grow'), h('span.d2-save-label', {}, 'Save'), ...saveBtns);
-  const body = h('div.section-body', {}, h('div.d2-card-wrap', {}, card, enlarge), note, smilesRow, actions);
+  // 2D editor (sketch-editor.js): change the drawing and render it back in 3D.
+  const editBtn = h('button.icon-btn.d2-enlarge.d2-edit', { title: 'Edit in the 2D editor (Ctrl+Alt+K), then Render 3D', innerHTML: EDIT_SVG, onclick: (e) => { e.stopPropagation(); app.command('build.sketch', { fromStructure: true }); } });
+  const body = h('div.section-body', {}, h('div.d2-card-wrap', {}, card, editBtn, enlarge), note, smilesRow, actions);
   const arrow = h('button.fold-arrow', { type: 'button', 'aria-label': 'Show or hide the 2D structure' });
   const head = h('h3.foldable', {}, h('span.fold-title', {}, '2D Structure'), h('span.grow'), arrow);
   const root = h('div.section.drawing2d', { dataset: { fold: 'drawing2d' } }, head, body);
@@ -148,12 +151,12 @@ export function buildDrawingSection(app) {
     const r = last;
     if (!d || !d.molecule.atoms.length) {
       card.classList.add('empty'); card.append(h('span.d2-empty', {}, 'No structure'));
-      note.textContent = ''; smilesRow.hidden = true; actions.hidden = true; enlarge.hidden = true; return;
+      note.textContent = ''; smilesRow.hidden = true; actions.hidden = true; enlarge.hidden = true; editBtn.hidden = true; return;
     }
-    if (!r) { card.classList.add('empty'); card.append(h('span.spinner')); enlarge.hidden = true; return; }
+    if (!r) { card.classList.add('empty'); card.append(h('span.spinner')); enlarge.hidden = true; editBtn.hidden = true; return; }
     const ok = r.status === 'ok' && r.svg;
     smilesRow.hidden = !r.smiles; smilesText.textContent = r.smiles || ''; smilesText.title = r.smiles || '';
-    actions.hidden = !ok; enlarge.hidden = !ok;
+    actions.hidden = !ok; enlarge.hidden = !ok; editBtn.hidden = !ok;
     note.textContent = r.message || '';
     note.classList.toggle('warn', r.status !== 'ok');
     if (!ok) { card.classList.add('empty'); card.append(h('span.d2-empty', {}, r.status === 'tooLarge' ? 'Too large to draw' : 'Nothing to draw')); return; }
@@ -201,9 +204,12 @@ export function buildDrawingSection(app) {
 }
 
 /** View ▸ 2D Structure (Ctrl+Alt+D): shows the inspector and the section, or folds it. */
-export function toggleDrawingSection(app) {
+export function toggleDrawingSection(app, { show = false } = {}) {
   if (!section) return;
-  if (app.settings.panels.inspector === false) {
+  if (show) {   // console `draw`: show, never hide
+    if (app.settings.panels.inspector === false) { app.settings.panels.inspector = true; app.saveSettingsSoon?.(); app.emit('panels'); }
+    section.setFolded(false);
+  } else if (app.settings.panels.inspector === false) {
     app.settings.panels.inspector = true; app.saveSettingsSoon?.(); app.emit('panels');
     section.setFolded(false);
   } else section.setFolded(!section.isFolded());
@@ -255,6 +261,7 @@ export function openEnlarged(app) {
   const footer = [
     h('button.btn', { title: 'Copy the drawing as a PNG picture (paste into Word, PowerPoint…)', onclick: copyImage }, 'Copy image'),
     h('button.btn', { onclick: () => { if (current?.svg) { navigator.clipboard.writeText(current.svg); app.status('SVG copied'); } } }, 'Copy SVG'),
+    h('button.btn', { title: 'Change the drawing in the 2D editor, then Render 3D (Ctrl+Alt+K)', onclick: () => { m.close(); app.command('build.sketch', { fromStructure: true }); } }, 'Edit in 2D…'),
     h('span.grow'),
     ...Object.entries(FORMATS).map(([k, f]) => h('button.btn', { title: `Save as ${f.name}…`, onclick: () => exportAs(app, d, k, opts) }, `Save ${f.ext.toUpperCase()}…`)),
   ];

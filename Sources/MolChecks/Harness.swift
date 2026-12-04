@@ -26,7 +26,8 @@ func testDataURL(_ name: String) -> URL {
 
 enum Checks {}
 
-let allChecks: [Check] = ([
+// Typed array literal (not `as` cast) so the type checker stays fast as teams add lines.
+let registeredChecks: [[Check]] = [
     // TEAM REGISTRATION — add one line each, e.g.  Checks.core,
     Checks.core,
     Checks.io,
@@ -40,7 +41,11 @@ let allChecks: [Check] = ([
     Checks.symmetryElements,   // CoreChecks+Symmetry.swift (symmetry elements for display)
     Checks.alignment,   // CoreChecks+Alignment.swift (layers: Kabsch, RMSD, atom matching)
     Checks.interactions,   // CoreChecks+Interactions.swift (contacts never perceived as bonds; gauge ring rule)
-] as [[Check]]).flatMap { $0 }  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
+    Checks.buildClipboard,   // BuildChecks+Clipboard.swift (copy/paste fragments, replace atom with fragment)
+    Checks.stereo,   // CoreChecks+Stereo.swift (@/@@, / \, SMILES -> 3D, wedges)
+    Checks.collections,   // CoreChecks+Collections.swift (substructure, collection files, energy diagrams)
+]  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
+let allChecks: [Check] = registeredChecks.flatMap { $0 }
 
 @main
 struct CheckRunner {

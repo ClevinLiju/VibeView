@@ -233,6 +233,8 @@ final class DocumentQueue: @unchecked Sendable {
     static let orderedMethods: Set<String> = [
         "doc.close", "doc.save", "doc.export", "doc.molecule", "doc.summary", "doc.undo", "doc.redo",
         "doc.setSelection", "edit.apply", "command.execute",
+        "structure.fromSMILES", "structure.fromSketch",   // Methods+SMILES.swift
+        "edit.copyFragment", "edit.pasteFragment",   // Methods+Clipboard.swift
         "doc.exportAs",
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
     ]

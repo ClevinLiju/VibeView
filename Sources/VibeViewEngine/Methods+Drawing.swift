@@ -100,6 +100,13 @@ extension Engine {
             out["atomX"] = xs
             out["atomY"] = ys
             out["bondAtoms"] = bondAtoms
+            // For the sketch editor (sketch-editor.js "Edit"): drawn elements, charges, orders and wedges.
+            out["atomZ"] = dep.molecule.atoms.map(\.atomicNumber)
+            out["atomCharge"] = dep.formalCharge
+            out["bondOrders"] = dep.displayOrders.map { o -> Int in
+                switch o { case .single: return 1; case .double: return 2; case .triple: return 3; case .aromatic: return 4 }
+            }
+            out["wedges"] = dep.wedges.sorted { $0.key < $1.key }.map { [$0.key, $0.value.from, $0.value.kind == .solid ? 1 : 6] }
             out["formula"] = dep.molecule.formula
             out["drawnAtomCount"] = dep.molecule.atoms.count
             out["title"] = r.molecule.title
@@ -143,12 +150,13 @@ extension Engine {
             out.subset = "smiles"
             do {
                 let parsed = try SMILES.parse(smi, addHydrogens: true)
-                var d = Depictor.depict(parsed.molecule, formalCharges: parsed.formalCharges, keepHydrogens: r.explicitHydrogens)
+                var d = Depictor.depict(parsed.molecule, formalCharges: parsed.formalCharges, keepHydrogens: r.explicitHydrogens,
+                                        stereo: parsed.stereo)
                 d.molecule.title = smi
                 out.depiction = d
                 out.source = d.sourceIndex
                 out.heavyAtomCount = parsed.molecule.atoms.filter { $0.atomicNumber > 1 }.count
-                out.smiles = SMILES.canonical(parsed.molecule)
+                out.smiles = SMILES.canonical(parsed.molecule, spec: parsed.stereo)
             } catch {
                 out.status = "error"; out.message = "Not a valid SMILES: \(error)"
             }

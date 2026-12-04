@@ -214,6 +214,10 @@ enum SelfTest {
         await runLayers(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Layers.swift
         await runDrawing(call: call, check: check, err: err)     // SelfTest+Drawing.swift (2D structure)
         await runSymmetry(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Symmetry.swift
+        await runClipboard(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Clipboard.swift
+        await runSMILES(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+SMILES.swift (SMILES → 3D, sketch, stereo)
+        await runCollections(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Collections.swift
+        await runFiles(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Files.swift
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

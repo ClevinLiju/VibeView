@@ -10,6 +10,8 @@ import { buildConsole } from './console.js';
 import { installCommands } from './commands.js';
 import { runSmokeExports } from './export.js';
 import { installCartoon } from './cartoon.js';
+import { installResidueFocus, smokeFocus } from './residue-focus.js';
+import { installViewRefit } from './view-refit.js';
 import { smokeCalcDialog } from './calc-setup.js';
 import { smokeLookup } from './dialogs.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
@@ -19,6 +21,14 @@ import { smokeZMatrix } from './zmatrix.js';
 import { smokeColors } from './atom-colors.js';
 import { smokeDrawing } from './drawing2d.js';
 import { buildLayers, smokeLayer } from './layers.js';
+import { buildFilesBrowser, smokeFiles } from './files-browser.js';
+import { applySidebarTint } from './sidebar-tint.js';
+import { buildClipboard, smokeClipboard } from './clipboard.js';
+import { installAgent, smokeAgent } from './agent.js';
+import { installSMILESView, smokeSMILES } from './smiles-build.js';
+import { smokeSketch } from './sketch-editor.js';
+import { smokeCollection } from './collections.js';
+import { smokeEnergy } from './energy-diagram.js';
 
 // Numbers always use a decimal point: a ',' typed or pasted into a number field becomes '.'.
 const isNumberInput = (t) => t instanceof HTMLInputElement && (t.type === 'number' || t.dataset.decimal === '1');
@@ -34,21 +44,28 @@ async function start() {
   window.__vibeview = app; // for DevTools debugging
   await app.init();
   app.applyUITheme();
+  applySidebarTint(app); // sidebar colour wash (sidebar-tint.js)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => app.applyUITheme());
   buildToolbar(app);
   buildDocTabs(app);
   buildSidebar(app);
   buildInspector(app);
+  buildFilesBrowser(app); // right sidebar Inspector | Files switch (files-browser.js)
   buildResults(app);
   buildConsole(app);
   buildMeasurePanel(app);
   buildModify(app); // right-click Modify Bond/Angle/Dihedral
   buildLayers(app); // overlay layers + alignment / RMSD (layers.js)
+  buildClipboard(app); // copy / paste fragments, replace atom with fragment (clipboard.js)
   buildStatusBar(app);
   installSplitters(app);
   installDragDrop(app);
   installCommands(app);
   installCartoon(app);
+  installViewRefit(app); // refit after a side panel opens or closes (view-refit.js)
+  installResidueFocus(app); // residue names, click-to-focus, `focus` console command (after buildLayers: chains consoleIntercept)
+  installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
+  installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
 
   // empty-state hint + busy pill
   const hint = $('#empty-hint');
@@ -73,7 +90,7 @@ async function start() {
   api.ready();
 }
 
-async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing }) {
+async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy }) {
   const log = (s) => api.smokeLog(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; let message = '';
@@ -102,9 +119,17 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (measure?.startsWith('colour')) { const r = await smokeColors(app, measure, log); ok = ok && r.ok; message += `colour ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // atom-colors.js
     if (measure?.startsWith('modify')) { const r = await smokeModify(app, measure, log); ok = ok && r.ok; message += `modify ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
     else if (measure) { const r = smokeMeasure(app, measure, log); ok = ok && r.ok; message += `measure ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
+    if (focus) { const r = await smokeFocus(app, focus, log); ok = ok && r.ok; message += `focus ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // residue-focus.js
     if (layer) { const r = await smokeLayer(app, layer, log); ok = ok && r.ok; message += `layers ${r.count ?? 0} ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); }
     if (lookup) { const r = await smokeLookup(app, lookup, log); ok = ok && r.ok; message += `lookup ${r.ok ? 'ok' : 'FAILED'}; `; await wait(1500); }
+    if (collection) { const r = await smokeCollection(app, collection, log); ok = ok && r.ok; message += `collection ${r.count ?? 0} ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // collections.js
+    if (energy) { const r = await smokeEnergy(app, energy, log); ok = ok && r.ok; message += `energy diagram ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // energy-diagram.js
+    if (filesSpec) { const r = await smokeFiles(app, filesSpec, log); ok = ok && r.ok; message += `files ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // files-browser.js
+    if (smiles) { const r = await smokeSMILES(app, smiles, log); ok = ok && r.ok; message += `smiles ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // smiles-build.js
     if (drawing) { const r = await smokeDrawing(app, drawing, log); ok = ok && r.ok; message += `drawing2d ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // drawing2d.js
+    if (agent) { const r = await smokeAgent(app, agent, log); ok = ok && r.ok; message += `agent ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // agent.js
+    if (clipboard) { const r = await smokeClipboard(app, clipboard, log); ok = ok && r.ok; message += `clipboard ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // clipboard.js
+    if (sketch) { const r = await smokeSketch(app, sketch, log); ok = ok && r.ok; message += `sketch ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // sketch-editor.js
     if (exportSpec) { const r = await runSmokeExports(app, exportSpec, log); ok = ok && r.ok; message += `exports ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; }
     app.viewport.dirty = true;
     await wait(300);

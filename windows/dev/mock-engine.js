@@ -738,6 +738,20 @@ const handlers = {
   },
   'session.save': () => ({}),
   'session.load': () => { throw err('not_found', 'sessions are not supported by the mock engine'); },
+  // Files browser (real engine: MolIO FolderListing via Methods+Files.swift)
+  'files.list': (p) => {
+    if (typeof p.folder !== 'string' || !p.folder) throw err('bad_request', 'missing string parameter \'folder\'');
+    const OPEN = new Set(['gjf', 'com', 'gau', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'xyz', 'pdb', 'ent', 'cif', 'mmcif', 'mol', 'sdf', 'sd', 'cml', 'inp', 'orcaout', 'hess',
+      'qcin', 'in', 'qcout', 'xtbout', 'molden', 'mold', 'wfn', 'wfx', 'gukout', 'diracout', 'gamout', 'nwout', 'input', 'vibeview']);
+    let ents = [];
+    try { ents = fs.readdirSync(p.folder, { withFileTypes: true }); } catch { return { folder: p.folder, exists: false, readable: false, entries: [] }; }
+    const cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+    const vis = ents.filter((e) => !e.name.startsWith('.'));
+    const dirs = vis.filter((e) => e.isDirectory()).map((e) => e.name).sort(cmp);
+    const files = vis.filter((e) => e.isFile() && OPEN.has(path.extname(e.name).slice(1).toLowerCase())).map((e) => e.name).sort(cmp);
+    return { folder: p.folder, exists: true, readable: true,
+      entries: [...dirs.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: true, format: null })), ...files.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: false, format: null }))] };
+  },
   cancel: () => ({}),
 };
 

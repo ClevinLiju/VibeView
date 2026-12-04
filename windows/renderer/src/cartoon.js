@@ -8,7 +8,8 @@
 // (strands). Everything is merged into one BufferGeometry, rebuilt from scratch on every build (never added twice);
 // new displayed positions (trajectory frames, vibrations) only refill its vertex buffers (CartoonGeometry.update).
 //
-// RCSB/Mol*-like defaults: colour "auto" (one chain: rainbow N→C; several chains: one colour per chain), waters hidden,
+// RCSB/Mol*-like defaults: colour "auto" (one chain: rainbow N→C; several chains: one colour per chain), waters as
+// blue oxygen spheres (option cartoonHidesWater hides them, as macOS 0.5.2 does),
 // ligands as ball and stick with their carbons tinted by chain, only the chains of biological assembly 1 shown (its
 // symmetry copies are drawn as transformed copies of the same meshes), chain gaps (missing residues, i.e. a jump in
 // the residue numbering) as dashes; a C-terminus (OXT) ends a segment, and real breaks are left open.
@@ -28,6 +29,8 @@ export const CARTOON_ASSEMBLY = [
 ];
 
 const SS_COLORS = { helix: 0xe0457b, strand: 0xf2c230, loop: 0xc8ccd2 };
+/** Water oxygens shown with the cartoon (macOS CartoonLayerBuilder.waterColor). */
+export const WATER_COLOR = new THREE.Color().setRGB(0.30, 0.52, 0.80, THREE.SRGBColorSpace);
 // Mol* "chain-id" look (ColorBrewer Dark2, then Paired-like extras).
 const CHAIN_COLORS = [0x7570b3, 0x1b9e77, 0xd95f02, 0xe7298a, 0x66a61e, 0xe6ab02, 0xa6761d, 0x1f78b4, 0xb2df8a, 0xfb9a99, 0x6a3d9a, 0x33a02c];
 // Rainbow stops (blue → cyan → green → yellow → orange → red), as in the RCSB sequence-id previews.
@@ -135,7 +138,13 @@ export class CartoonLayer {
   }
 
   /** Atom drawn by the cartoon (or a water / an atom of a chain outside the assembly, hidden in cartoon mode). */
-  hides(i) { return this.ready() && !!this.covered[i]; }
+  hides(i) {
+    if (!this.ready() || !this.covered[i]) return false;
+    // Water: just the oxygen as a sphere (hydrogens hidden), unless cartoonHidesWater.
+    if (this.covered[i] === 2 && !this.vp.options.cartoonHidesWater && this.vp.molecule.atoms[i].z !== 1) return false;
+    // Residue focus (residue-focus.js): the focused residue and its neighbours are drawn as atoms.
+    return !this.vp.residueFocus?.reveals(i);
+  }
 
   /** Waters and chains outside the assembly don't count for zoom-to-fit. */
   excludesFromFit(i) { return this.ready() && this.covered[i] >= 2; }
@@ -143,10 +152,13 @@ export class CartoonLayer {
   /** CA atom standing in for a cartoon residue (picking, selection highlight). */
   isPickable(i) { return this.ready() && this.caIndex.has(i); }
 
-  /** Cartoon-mode colour of a ligand carbon: its element colour tinted with its chain colour (null = unchanged). */
+  /** Cartoon-mode colour of an atom (null = unchanged): water oxygens blue; carbons (ligands, and side chains shown
+   *  by a residue focus) their element colour tinted with their chain colour. */
   ligandCarbonColor(i, base) {
     const d = this.data;
-    if (!d || !d.atomChain || !this.active() || (this.vp.options.colorScheme || 'element') !== 'element') return null;
+    if (!d || !this.active() || (this.vp.options.colorScheme || 'element') !== 'element') return null;
+    if (this.ready() && this.covered[i] === 2) return WATER_COLOR.clone();
+    if (!d.atomChain || this.vp.molecule.atoms[i].z !== 6) return null;
     const c = d.atomChain[i];
     if (c == null || c < 0) return null;
     return base.clone().lerp(new THREE.Color(CHAIN_COLORS[c % CHAIN_COLORS.length]), 0.45);
@@ -174,7 +186,7 @@ export class CartoonLayer {
     if (!this.ready()) return;
     const t0 = performance.now();
     const vp = this.vp;
-    this.geom = new CartoonGeometry(this.data, vp.positions, vp.options, this.drawn, vp.molecule);
+    this.geom = new CartoonGeometry(this.data, vp.positions, vp.options, this.drawn, vp.molecule, vp.residueFocus?.cartoonDim(this.data));
     const geo = this.geom.geometry;
     if (geo) {
       let mat;
@@ -313,7 +325,7 @@ const CA_STEP = 3.8; // Å between consecutive CA atoms (trans peptide)
  * and normal into the same buffers, allocation-free, so trajectory frames and vibrations only cost that refill.
  */
 class CartoonGeometry {
-  constructor(data, positions, options, drawn, mol) {
+  constructor(data, positions, options, drawn, mol, dim = null) {
     this.geometry = null;
     const term = terminalResidues(data, mol?.atoms);
     const segments = cartoonSegments(data, term).filter(([s]) => !drawn || drawn[s]);
@@ -322,6 +334,8 @@ class CartoonGeometry {
     const S = total > 6000 ? 4 : total > 2000 ? 6 : 10; // samples per residue
     const M = this.M = total > 6000 ? 10 : 16; // vertices per ring
     const { colors, smoothColors } = residueColors(data, options, drawn);
+    // Residue focus: residues outside it faded toward the background (dim = {keep(r), dim(color)}).
+    if (dim) for (let r = 0; r < colors.length; r++) if (colors[r] && !dim.keep(r)) colors[r] = dim.dim(colors[r]);
     this.cosA = new Float64Array(M); this.sinA = new Float64Array(M);
     for (let k = 0; k < M; k++) { const a = (k / M) * Math.PI * 2; this.cosA[k] = Math.cos(a); this.sinA[k] = Math.sin(a); }
     const items = this.items = [];

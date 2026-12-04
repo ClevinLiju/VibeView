@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('vibeview', {
   writeFileBase64: (p, b64) => ipcRenderer.invoke('file:writeBase64', p, b64),
   writeTextFile: (p, text) => ipcRenderer.invoke('file:writeText', p, text),
   revealInExplorer: (p) => ipcRenderer.invoke('shell:reveal', p),
+  watchFolders: (list) => ipcRenderer.invoke('folders:watch', list),   // Files browser (files-browser.js)
+  onFoldersChanged: (fn) => on('folders-changed', fn),
   openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
   openLogsFolder: () => ipcRenderer.invoke('shell:openLogs'),
   openTextFile: (p) => ipcRenderer.invoke('shell:openTextFile', p),
@@ -51,7 +53,16 @@ contextBridge.exposeInMainWorld('vibeview', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
   ready: () => ipcRenderer.send('renderer:ready'),
+  clipboardWrite: (d) => ipcRenderer.invoke('clipboard:write', d),   // clipboard.js (fragments)
+  clipboardRead: () => ipcRenderer.invoke('clipboard:read'),
+  editRole: (role) => ipcRenderer.invoke('edit:role', role),
   smokeDone: (r) => ipcRenderer.invoke('smoke:done', r),
   smokeLog: (line) => ipcRenderer.send('smoke:log', String(line)),
   smokeWriteFile: (name, b64) => ipcRenderer.invoke('smoke:writeFile', name, b64),
+  // AI agents (main/agent-server.js, renderer/src/agent.js)
+  onAgentRequest: (fn) => on('agent-request', fn),
+  agentReply: (reqId, payload) => ipcRenderer.invoke('agent:reply', reqId, payload),
+  agentInfo: () => ipcRenderer.invoke('agent:info'),
+  agentConfigure: (s) => ipcRenderer.invoke('agent:configure', s),
+  onAgentStatus: (fn) => on('agent-status', fn),
 });

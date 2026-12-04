@@ -11,6 +11,7 @@ import { element, cssColor } from './elements.js';
 import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
 import { InteractionLayer } from './interactions.js';
+import { ResidueFocus } from './residue-focus.js';
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -66,6 +67,7 @@ export const DEFAULT_OPTIONS = {
   style: 'ballAndStick', // ballAndStick | tube | wireframe | spaceFilling | cartoon
   cartoonColoring: 'auto', // auto | chain | ss | rainbow | uniform (cartoon.js; auto = RCSB look)
   cartoonAssembly: 'assembly', // assembly (biological assembly 1 of a PDB file) | asymmetric (every chain in the file)
+  cartoonHidesWater: false, // cartoon: waters hidden instead of drawn as blue oxygen spheres
   atomScale: 0.25, bondRadius: 0.12, tubeRadius: 0.18, wireWidth: 1.5,
   showBondOrders: true, showHydrogens: true, splitBondColors: true,
   aromaticStyle: 'kekule', // kekule | dashed (macOS RenderOptions.aromaticStyle)
@@ -317,6 +319,7 @@ export class Viewport {
     this.hidden = new Set(); // atoms hidden by console commands
     this.cartoon = new CartoonLayer(this); // protein cartoon (style 'cartoon')
     this.interactions = new InteractionLayer(this); // dashed hydrogen bonds and weak bonds (interactions.js)
+    this.residueFocus = new ResidueFocus(this); // focused residue: neighbours, polar contacts (residue-focus.js)
     this.colorOverrides = new Map(); // atom index -> css colour (console "color")
     this.arrows = null;
     this.vibration = null;
@@ -852,6 +855,7 @@ export class Viewport {
     this.hover = null;
     this.measurements = this.measurements.filter((m) => m.atoms.every((i) => i < this.positions.length));
     this.vibration = null;
+    this.residueFocus.moleculeChanged(mol);
     this.rebuild();
     if (fit) this.fit();
   }
@@ -882,16 +886,17 @@ export class Viewport {
 
   atomColors() {
     const base = this.schemeColors();
-    // Cartoon mode: ligand carbons take a tint of their chain colour (RCSB/Mol* look).
+    // Cartoon mode: ligand carbons take a tint of their chain colour (RCSB/Mol* look); water oxygens blue.
     if (this.cartoon.active()) {
       const atoms = this.molecule.atoms;
       for (let i = 0; i < atoms.length; i++) {
-        if (atoms[i].z !== 6 || !base[i] || atoms[i].color) continue; // a user colour wins over the tint
+        if (!base[i] || atoms[i].color) continue; // a user colour wins over the tint
         const t = this.cartoon.ligandCarbonColor(i, base[i]);
         if (t) base[i] = t;
       }
     }
     for (const [i, c] of this.colorOverrides) if (base[i]) base[i] = new THREE.Color(c);
+    this.residueFocus.dimColors(base); // atoms outside a residue focus fade toward the background
     return base;
   }
 
@@ -952,6 +957,7 @@ export class Viewport {
     this.matrixStamp = 0;
     this.cartoon.build(this.molGroup);
     this.interactions.build(this.molGroup);
+    this.residueFocus.build(this.molGroup);
     this.updateMatrices();
   }
 
@@ -1085,6 +1091,7 @@ export class Viewport {
     }
     this.cartoon.sync();
     this.interactions.sync();
+    this.residueFocus.sync();
     if (!animated || this.selection.size || this.pendingPicks.length || this.hover || this.measurements.length) this.updateHighlights();
     if (animated) this.noteMotion();
     this.dirty = true;
