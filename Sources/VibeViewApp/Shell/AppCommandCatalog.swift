@@ -64,11 +64,23 @@ enum AppCommandCatalog {
         if e.molSurface != nil { out.append(c("surface.off", "Hide Surface", "drop", "View") { e.hideSurface() }) }
         if let wf = e.wavefunction {
             out.append(c("density.total", "Show Electron Density", "aqi.medium", "Results", kw: ["rho", "total density"]) { e.showDensity(.total) })
+            out.append(c("density.esp", "Show ESP on the Density", "bolt.circle", "Results", kw: ["electrostatic potential", "mep", "esp map"]) { e.showDensity(.esp) })
+            out.append(c("wfn.analyse", "Wavefunction Analysis", "function", "Results",
+                         kw: ["mulliken", "lowdin", "löwdin", "becke", "mayer", "wiberg", "bond order", "population", "dipole"]) {
+                e.analyseWavefunction(); e.resultsTab = .summary; e.showResults = true
+            })
             if WavefunctionSurfaces.hasSpin(wf) {
                 out.append(c("density.spin", "Show Spin Density", "arrow.up.arrow.down", "Results", kw: ["alpha", "beta", "unpaired", "radical"]) { e.showDensity(.spin) })
             }
             if e.densityView != nil { out.append(c("density.off", "Hide Density", "aqi.low", "Results") { e.showDensity(nil) }) }
         }
+        if let n = e.result?.nmr, !n.shieldings.isEmpty {
+            out.append(c("nmr.show", "Show NMR Spectrum", "waveform", "Results", kw: ["shift", "shielding", "spectrum", "coupling"]) {
+                e.resultsTab = .nmr; e.showResults = true
+            })
+        }
+        out.append(c("name.identify", "Identify Structure on PubChem", "magnifyingglass", "Tools",
+                     kw: ["name", "iupac", "cas", "inchikey", "what is this"], enabled: has) { e.identifyStructure(force: true); e.showInspector = true })
         out.append(c("traj.load", "Load MD Trajectory…", "film", "File", kw: ["xtc", "trr", "dcd", "mdcrd", "dynamics", "gromacs", "namd", "amber"], enabled: has) { e.chooseTrajectoryFile() })
         if e.md != nil {
             out.append(c("traj.play", e.mdPlaying ? "Pause Trajectory" : "Play Trajectory", e.mdPlaying ? "pause" : "play", "Results") { e.mdPlaying.toggle() })

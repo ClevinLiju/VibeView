@@ -43,7 +43,10 @@ extension EditorModel {
     }
 
     private func mergeCompanionData(_ file: LoadedMolecularFile) {
-        if wavefunction == nil, let wf = file.wavefunction { wavefunction = wf }
+        // A companion .fchk/Molden/.wfn beats orbitals rebuilt from coefficients printed in the log.
+        if let wf = file.wavefunction, wavefunction == nil || companions.contains(where: { $0.used && $0.role == .wavefunction }) {
+            wavefunction = wf
+        }
         guard let extra = file.result else { return }
         guard var r = result else {
             // Only adopt a result whose geometry matches the open structure.

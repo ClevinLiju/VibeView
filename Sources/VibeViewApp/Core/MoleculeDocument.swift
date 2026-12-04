@@ -22,6 +22,7 @@ public extension UTType {
     static let orcaHessian = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-hessian", conformingTo: .plainText)
     static let vaspFile = UTType(exportedAs: "io.github.clevinliju.vibeview.vasp", conformingTo: .plainText)
     static let groFile = UTType(exportedAs: "io.github.clevinliju.vibeview.gro", conformingTo: .plainText)
+    static let aimWavefunction = UTType(exportedAs: "io.github.clevinliju.vibeview.aim-wavefunction", conformingTo: .plainText)
     static let mdTrajectory = UTType(exportedAs: "io.github.clevinliju.vibeview.md-trajectory", conformingTo: .data)
 }
 
@@ -46,6 +47,7 @@ public struct MolFormat: Sendable, Hashable {
         MolFormat(name: "CML", type: .cmlFile, extensions: ["cml"], canWrite: true),
         MolFormat(name: "ORCA Input", type: .orcaInput, extensions: ["inp"], canWrite: false),
         MolFormat(name: "Molden", type: .moldenFile, extensions: ["molden"], canWrite: false),
+        MolFormat(name: "AIM Wavefunction", type: .aimWavefunction, extensions: ["wfn", "wfx"], canWrite: false),
         MolFormat(name: "ORCA Hessian", type: .orcaHessian, extensions: ["hess"], canWrite: false),
         MolFormat(name: "VASP POSCAR", type: .vaspFile, extensions: ["vasp", "poscar"], canWrite: true),
         MolFormat(name: "GROMACS GRO", type: .groFile, extensions: ["gro"], canWrite: true),

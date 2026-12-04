@@ -3,7 +3,7 @@ import Foundation
 /// Atomic-charge schemes found in calculation outputs, under one spelling each so the UI can list and pick them.
 public enum ChargeScheme {
     /// Display order: population analyses first, then density-based, natural, fitted and program-specific.
-    public static let order = ["Mulliken", "Löwdin", "Hirshfeld", "CM5", "NBO", "APT", "ChelpG", "MK", "ESP", "xtb"]
+    public static let order = ["Mulliken", "Löwdin", "Hirshfeld", "Becke", "CM5", "NBO", "APT", "ChelpG", "MK", "ESP", "xtb"]
 
     /// "mulliken" → "Mulliken", "Loewdin"/"lowdin" → "Löwdin", "natural" → "NBO", "chelpg" → "ChelpG"…
     public static func canonical(_ key: String) -> String {
@@ -35,6 +35,9 @@ public enum ChargeScheme {
         case "MK": return "Fitted to the electrostatic potential (Merz–Kollman)"
         case "ESP": return "Fitted to the electrostatic potential"
         case "xtb": return "xtb charges (GFN2 Mulliken-type, or EEQ for GFN-FF)"
+        case "Becke": return "Becke charges: the density integrated over fuzzy atomic cells (computed from the wavefunction)"
+        case "Mulliken (wavefunction)": return "Mulliken charges computed by VibeView from the wavefunction"
+        case "Löwdin (wavefunction)": return "Löwdin charges computed by VibeView from the wavefunction"
         default: return scheme
         }
     }

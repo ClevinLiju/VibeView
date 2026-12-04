@@ -9,6 +9,8 @@ import MolAnalysis
 enum DensityView: Hashable, Codable {
     case total
     case spin
+    /// The electron density coloured by the electrostatic potential (red negative … blue positive).
+    case esp
     /// `state` is 0-based into `result.excitedStates`.
     case excited(state: Int, kind: ExcitedPicture)
 
@@ -16,6 +18,7 @@ enum DensityView: Hashable, Codable {
         switch self {
         case .total: ResultDefaults.double(ResultDefaults.totalIsoKey)
         case .spin: ResultDefaults.double(ResultDefaults.spinIsoKey)
+        case .esp: ResultDefaults.double(ResultDefaults.espIsoKey)
         case .excited(_, let k): k.defaultIsovalue
         }
     }
@@ -23,6 +26,7 @@ enum DensityView: Hashable, Codable {
         switch self {
         case .total: "Electron density"
         case .spin: "Spin density"
+        case .esp: "Electrostatic potential on the density"
         case .excited(let s, let k): "S\(s + 1) \(k.title.lowercased())"
         }
     }
@@ -82,7 +86,7 @@ extension EditorModel {
 
     /// Picks a density (or nil to hide it); an orbital on show is hidden.
     func showDensity(_ v: DensityView?) {
-        if let v, v != densityView { densityIsovalue = v.defaultIsovalue }
+        if let v, v != densityView { densityIsovalue = v.defaultIsovalue; densityNeedsFit = v == .esp || v == .total }
         if v != nil { activeOrbitalIndex = nil }
         densityView = v
     }
@@ -136,6 +140,14 @@ extension EditorModel {
                 var m = MarchingCubes.extract(grid: g, isovalue: iso); m.sign = .positive
                 var s = Isosurface(id: Self.densityID, meshes: [m]); s.positiveColor = RGBA(0.35, 0.55, 0.92)
                 surfaces = [s]
+            case .esp:
+                guard let g = await grid("total", { WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: spec, progress: prog) }) else { return }
+                guard let out = DensitySurface.surface(wf, kind: .esp, density: g, isovalue: iso, isCancelled: { prog.isCancelled }) else { return }
+                var s = Isosurface(id: Self.densityID, meshes: out.meshes); s.positiveColor = RGBA(1, 1, 1)
+                surfaces = [s]
+                if let lo = out.espMin, let hi = out.espMax {
+                    extra = String(format: " · ESP %.3f to %.3f a.u. (%.0f to %.0f kcal/mol; red negative, blue positive)", lo, hi, lo * 627.5095, hi * 627.5095)
+                }
             case .spin:
                 guard let g = await grid("spin", { WavefunctionSurfaces.fileDensityGrid(wf, spin: true, grid: spec, progress: prog) }) else { return }
                 var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
@@ -181,6 +193,7 @@ extension EditorModel {
                     r.setIsosurface(s)
                 }
                 MoleculeRenderer.releaseFreedMemory()
+                if self.densityNeedsFit { self.densityNeedsFit = false; self.fitView() }
                 let tri = shown.reduce(0) { $0 + $1.meshes.reduce(0) { $0 + $1.indices.count / 3 } }
                 self.densityInfo = tri == 0 ? "\(view.title): nothing at \(iso) — try a smaller isovalue"
                                             : String(format: "%@ at %.4g a.u.", view.title, iso) + note

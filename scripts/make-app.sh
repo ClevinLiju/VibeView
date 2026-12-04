@@ -69,6 +69,7 @@ FORMATS=(
   "Calculation Output|io.github.clevinliju.vibeview.gaussian-output|Viewer|public.plain-text|log out"
   "ORCA Input|io.github.clevinliju.vibeview.orca-input|Viewer|public.plain-text|inp"
   "Molden File|io.github.clevinliju.vibeview.molden|Viewer|public.plain-text|molden"
+  "AIM Wavefunction|io.github.clevinliju.vibeview.aim-wavefunction|Viewer|public.plain-text|wfn wfx"
   "ORCA Hessian|io.github.clevinliju.vibeview.orca-hessian|Viewer|public.plain-text|hess"
   "Formatted Checkpoint|io.github.clevinliju.vibeview.fchk|Viewer|public.plain-text|fchk fch"
   "Cube File|io.github.clevinliju.vibeview.cube|Viewer|public.plain-text|cube cub"

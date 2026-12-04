@@ -14,6 +14,14 @@ enum ChargeDisplay {
         for i in out.atoms.indices { out.atoms[i].charge = q[i] }
         return out
     }
+
+    /// `m` with display-only labels (NMR shifts…) in place of the atoms' own, for the `.custom` label mode.
+    static func labelled(_ m: Molecule, _ labels: [Int: String]?) -> Molecule {
+        guard let labels, !labels.isEmpty else { return m }
+        var out = m
+        for i in out.atoms.indices { out.atoms[i].label = labels[i] ?? "" }
+        return out
+    }
 }
 
 extension EditorModel {

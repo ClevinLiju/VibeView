@@ -46,7 +46,7 @@ public enum CompanionFiles {
     /// Compound suffixes recognized when computing a file's base name, longest first.
     static let compoundSuffixes: [String] = [
         ".molden.input", "_trj.xyz", ".trj.xyz", ".molden", ".engrad", ".hess", ".fchk", ".fch", ".chk",
-        ".gbw", ".cube", ".cub", ".out", ".log", ".inp", ".gjf", ".com", ".xyz", ".in", ".txt",
+        ".gbw", ".cube", ".cub", ".out", ".log", ".inp", ".gjf", ".com", ".xyz", ".in", ".txt", ".wfn", ".wfx",
     ]
 
     /// Base name shared by the files of one calculation: "job.molden.input" -> "job", "job_trj.xyz" -> "job",
@@ -64,7 +64,7 @@ public enum CompanionFiles {
     static func role(of fileName: String, base: String) -> CompanionFile.Role? {
         let lower = fileName.lowercased(), b = base.lowercased()
         func ends(_ s: String) -> Bool { lower == b + s }
-        if ends(".molden.input") || ends(".molden") || ends(".fchk") || ends(".fch") { return .wavefunction }
+        if ends(".molden.input") || ends(".molden") || ends(".fchk") || ends(".fch") || ends(".wfn") || ends(".wfx") { return .wavefunction }
         if ends(".hess") { return .hessian }
         if ends(".engrad") { return .gradient }
         if ends("_trj.xyz") || ends(".trj.xyz") { return .trajectory }
@@ -124,6 +124,11 @@ public enum CompanionFiles {
     @discardableResult
     public static func merge(into loaded: inout LoadedMolecularFile, primaryURL url: URL) -> [CompanionFile] {
         var report: [CompanionFile] = []
+        // Orbitals rebuilt from coefficients printed in a log (5-6 decimals) are a fallback: a companion .fchk,
+        // Molden or .wfn of the same run is preferred (GaussianLogOrbitals / OrcaOutputOrbitals).
+        var printed: Wavefunction? = nil
+        if loaded.format == .gaussianOutput || loaded.format == .orcaOutput { printed = loaded.wavefunction; loaded.wavefunction = nil }
+        defer { if loaded.wavefunction == nil { loaded.wavefunction = printed } }
         let atomCount = loaded.molecule.atoms.count
         func compatible(_ n: Int) -> Bool { atomCount == 0 || n == atomCount }
         var cubes = 0
@@ -148,6 +153,9 @@ public enum CompanionFiles {
                     if isFchk {
                         let fc = try FormattedCheckpoint.read(url: u)
                         wf = fc.wavefunction; orbs = fc.calculationResult.orbitals; n = fc.molecule.atoms.count
+                    } else if l.hasSuffix(".wfn") || l.hasSuffix(".wfx") {
+                        let a = try AIMWavefunctionFile.read(url: u)
+                        wf = a.wavefunction; orbs = a.orbitals; n = a.nuclei.count
                     } else {
                         let m = try MoldenFile.read(url: u)
                         wf = m.wavefunction; orbs = m.orbitals; n = m.molecule.atoms.count

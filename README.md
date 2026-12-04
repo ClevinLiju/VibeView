@@ -79,6 +79,8 @@ File ▸ **Open Collection…** opens an SDF, SMILES or CSV/TSV file (with a SMI
 
 Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS by name, CAS number, SMILES or ID; Auto picks the database from what you type. Insert a small molecule into your structure or open it; PDB entries open as their own document.
 
+The other way round, Inspector ▸ **Name** ▸ Identify asks PubChem what the structure on screen is: common and IUPAC name, CAS number, formula, InChIKey and SMILES, with a link to the record. Only the structure is sent; hydrogens are added first to structures that have none. The console has `name`.
+
 <p align="center"><img src="docs/screenshots/lookup-pdb.png" width="62%" alt="Find a Structure searching the RCSB PDB for hemoglobin, with entry images"></p>
 
 ## View and compare
@@ -154,11 +156,11 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL, SDF and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, AIM `.wfn`/`.wfx`, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL, SDF and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 
-Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, wireframe or point surfaces, with an energy-level diagram.
+Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, wireframe or point surfaces, with an energy-level diagram. Orbitals come from the `.fchk`, Molden, `.wfn`/`.wfx` or cube file, or straight from an output that prints its MO coefficients (Gaussian `pop=full`, with `gfinput` or a standard basis set; ORCA `Print[P_MOs]` with `PrintBasis`), so no checkpoint is needed. A companion file of the same run is preferred when there is one, since printed coefficients have only 5–6 decimals.
 
 ![VibeView showing the HOMO of formaldehyde with the orbital list](docs/screenshots/window-orbitals.png)
 
@@ -171,9 +173,17 @@ Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, tr
 
 ### Electron and spin density
 
-Orbitals ▸ **Density** draws the total electron density, or for open-shell structures the **spin density** (α − β: blue where α electrons are in excess, orange for β), from the `.fchk` or Molden file. The file's own density matrix is used when it has one (correct for ROHF and post-HF densities), otherwise the occupied orbitals. The console has `density spin 0.004`.
+Orbitals ▸ **Density** draws the total electron density, the density coloured by the **electrostatic potential** (red negative, blue positive, with the range on the surface in a.u. and kcal/mol), or for open-shell structures the **spin density** (α − β: blue where α electrons are in excess, orange for β), from the `.fchk` or Molden file. The file's own density matrix is used when it has one (correct for ROHF and post-HF densities), otherwise the occupied orbitals. The console has `density spin 0.004` and `density esp`.
 
 ![Spin density of the OH radical, with the Density picker in the Orbitals tab](docs/screenshots/window-spin-density.png)
+
+![Formaldehyde's electron density coloured by the electrostatic potential: negative at the oxygen, positive at the hydrogens](docs/screenshots/window-esp.png)
+
+### Wavefunction analysis
+
+With a wavefunction loaded, Summary ▸ **Wavefunction** works out the electron count (Tr PS and a numerical integral), frontier orbitals, ⟨S²⟩ for unrestricted runs, the dipole moment, **Mulliken, Löwdin and Becke charges** (plus spin populations for open shells) and **Mayer or Wiberg bond orders**. Click a row to select its atoms, copy the tables, or colour the atoms by any of the computed charges (they join the inspector's Atomic Charges schemes). The console has `wfn` and `wfn charges becke`.
+
+![Summary tab with the wavefunction analysis of formaldehyde beside the calculation overview](docs/screenshots/window-wavefunction.png)
 
 ### Vibrations and spectra
 
@@ -188,6 +198,12 @@ Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotati
 Select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98 %…) and draw it: the **difference density** (green where the excitation adds density, blue where it removes it), the **hole and electron** densities with the distance between their centres (large for charge-transfer states), or the main **natural transition orbitals** with their share of the excitation. Works for TD-DFT/TDA/CIS outputs from Gaussian and ORCA together with their `.fchk` or Molden file; `excited 2 hole` does it from the console.
 
 ![Formaldehyde's n→π* state: the difference density next to the UV-Vis spectrum and the state's orbital pairs](docs/screenshots/window-excited-state.png)
+
+### NMR
+
+Outputs with NMR shieldings (Gaussian `NMR`, with `spinspin` for couplings; ORCA `NMR` with the SSCC block) open on the **NMR** tab. Shifts are δ = σ_ref − σ, using reference shieldings computed at the same level (B3LYP/def2-SVP and B3LYP/pcSseg-1 are built in, picked from the output's level of theory), generic values, a typed σ_ref, or the output of a reference calculation such as TMS (From File…). Equivalent nuclei (rotating methyls, or all constitutionally equivalent atoms) are averaged, and computed J couplings split the signals into first-order multiplets at a chosen spectrometer frequency. The spectrum reads right to left and zooms in on a signal; click a peak or a row to select its nuclei, show δ as labels on the atoms, or copy or export the table as CSV. The console has `nmr`, `nmr C` and `nmr labels`.
+
+![NMR tab for ethanol: ¹H spectrum, shift table and δ labels on the atoms](docs/screenshots/window-nmr.png)
 
 ### Atomic charges
 

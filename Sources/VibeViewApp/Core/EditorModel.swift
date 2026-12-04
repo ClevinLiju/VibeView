@@ -42,7 +42,7 @@ public enum BuildPayload: Equatable, Sendable {
 @MainActor
 public final class EditorModel: ObservableObject {
     @Published public var molecule: Molecule
-    @Published public var result: CalculationResult? { didSet { excitationCache = [:] } }
+    @Published public var result: CalculationResult? { didSet { excitationCache = [:]; if result?.nmr == nil { labelOverrides = nil } } }
     @Published public var selection: Set<Int> = []          // atom indices
     @Published public var selectedBond: Bond? = nil
     @Published public var tool: EditorTool = .rotate
@@ -71,7 +71,7 @@ public final class EditorModel: ObservableObject {
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
-    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:] } }
+    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil } }
     /// Long-running background work (xtb, PubChem…) shown in the status bar.
     @Published public var busyMessage: String? = nil
     /// Window chrome toggled from menus / the command palette.
@@ -112,8 +112,20 @@ public final class EditorModel: ObservableObject {
     @Published var densityView: DensityView? = nil
     @Published var densityIsovalue: Double = 0.02
     @Published var densityInfo = ""
+    /// Set when a large density surface (total, ESP) is picked: the view refits once it is drawn.
+    var densityNeedsFit = false
     /// Long computations in progress (status bar).
     @Published var activities: [Activity] = []
+    /// Population analysis, bond orders and dipole of `wavefunction` (Summary ▸ Wavefunction); nil until computed.
+    @Published var wavefunctionAnalysis: WavefunctionAnalysis? = nil
+    @Published var wavefunctionAnalysisRunning = false
+    /// Structure → name from PubChem (Inspector ▸ Name), valid while `identityKey` matches the structure.
+    @Published var identity: StructureIdentity? = nil
+    @Published var identifying = false
+    var identityKey = ""
+    /// Labels shown instead of the atoms' own (e.g. NMR shifts), by atom index; display only, the molecule is not
+    /// changed. Set with the label mode `.custom`; cleared when the structure changes size.
+    @Published var labelOverrides: [Int: String]? = nil
     /// NTO analyses by excited state (cleared when the result or wavefunction changes).
     var excitationCache: [String: ExcitationAnalysis] = [:]
     /// MD trajectory played over the structure (same atoms), the frame on screen, and how frames are shown.
@@ -154,6 +166,7 @@ public final class EditorModel: ObservableObject {
         self.wavefunction = wavefunction
         self.md = trajectory
         if trajectory != nil { mdFrame = 0; resultsTab = .md; showResults = true }
+        else if let n = result?.nmr, !n.shieldings.isEmpty { resultsTab = .nmr }
         EditorRegistry.all.append(WeakEditor(editor: self))
     }
 

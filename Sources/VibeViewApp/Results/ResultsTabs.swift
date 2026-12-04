@@ -3,10 +3,31 @@ import MolCore
 
 /// Always-present overview of a result.
 struct SummaryView: View {
+    @ObservedObject var editor: EditorModel
     let result: CalculationResult
 
     var body: some View {
-        ScrollView {
+        if editor.wavefunction != nil {
+            // The wavefunction analysis beside the overview when the panel is wide, below it otherwise.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView { overview.padding(12) }.frame(minWidth: 420, maxWidth: 560)
+                    Divider()
+                    ScrollView { WavefunctionSection(editor: editor).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(minWidth: 380)
+                }
+                ScrollView {
+                    overview.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    Divider().padding(.horizontal, 12)
+                    WavefunctionSection(editor: editor).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } else {
+            ScrollView { overview.padding(12).frame(maxWidth: .infinity, alignment: .leading) }
+        }
+    }
+
+    private var overview: some View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 let setup = CalculationInfoRows(result: result).rows
                 if !setup.isEmpty {
@@ -29,9 +50,6 @@ struct SummaryView: View {
                 row("Orbitals", "\(result.orbitals.count)")
                 row("Excited states", "\(result.excitedStates.count)")
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private func row(_ k: String, _ v: String) -> some View {

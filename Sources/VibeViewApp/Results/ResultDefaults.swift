@@ -7,6 +7,7 @@ enum ResultDefaults {
     static let orbitalIsoKey = "vibeview.defaults.orbitalIsovalue"
     static let totalIsoKey = "vibeview.defaults.iso.total"
     static let spinIsoKey = "vibeview.defaults.iso.spin"
+    static let espIsoKey = "vibeview.defaults.iso.esp"
     static let excitedIsoKey = "vibeview.defaults.iso.excited"
     static let ntoIsoKey = "vibeview.defaults.iso.nto"
     static let surfaceKey = "vibeview.defaults.surface"
@@ -16,7 +17,7 @@ enum ResultDefaults {
     /// Memory for trajectory frames, MB (0 = no limit: every frame is kept).
     static let mdBudgetKey = "vibeview.defaults.md.budgetMB"
 
-    static let factory: [String: Double] = [orbitalIsoKey: 0.03, totalIsoKey: 0.02, spinIsoKey: 0.004, excitedIsoKey: 0.002, ntoIsoKey: 0.04, mdSpeedKey: 15]
+    static let factory: [String: Double] = [orbitalIsoKey: 0.03, totalIsoKey: 0.02, spinIsoKey: 0.004, espIsoKey: 0.002, excitedIsoKey: 0.002, ntoIsoKey: 0.04, mdSpeedKey: 15]
 
     static func double(_ key: String) -> Double {
         let v = UserDefaults.standard.double(forKey: key)
@@ -43,7 +44,7 @@ enum ResultDefaults {
 
     /// Everything on this page back to how VibeView ships.
     static func reset() {
-        for k in [orbitalIsoKey, totalIsoKey, spinIsoKey, excitedIsoKey, ntoIsoKey, surfaceKey, mdWholeKey, mdAlignKey, mdSpeedKey, mdBudgetKey] {
+        for k in [orbitalIsoKey, totalIsoKey, spinIsoKey, espIsoKey, excitedIsoKey, ntoIsoKey, surfaceKey, mdWholeKey, mdAlignKey, mdSpeedKey, mdBudgetKey] {
             UserDefaults.standard.removeObject(forKey: k)
         }
         OrbitalLook().save()

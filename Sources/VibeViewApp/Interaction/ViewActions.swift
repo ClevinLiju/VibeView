@@ -34,7 +34,11 @@ extension EditorModel {
         if renderOptions.style != want { renderOptions.style = want }
     }
 
-    func setLabels(_ l: LabelMode) { renderOptions.labelMode = l }
+    func setLabels(_ l: LabelMode) {
+        // Picking another label kind ends display-only labels such as NMR shifts.
+        if l != .custom { labelOverrides = nil }
+        renderOptions.labelMode = l
+    }
     func setMaterial(_ m: MaterialPreset) {
         renderOptions.material = m
         UserDefaults.standard.set(m.rawValue, forKey: ViewKeys.material)

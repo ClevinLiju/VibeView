@@ -2,12 +2,12 @@ import SwiftUI
 import MolCore
 
 enum ResultsTab: String, CaseIterable, Identifiable {
-    case md, trajectory, vibrations, orbitals, uvvis, zmatrix, summary
+    case md, trajectory, vibrations, orbitals, uvvis, nmr, zmatrix, summary
     var id: String { rawValue }
     var title: String {
         switch self {
         case .md: "MD"; case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
-        case .uvvis: "UV-Vis"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
+        case .uvvis: "UV-Vis"; case .nmr: "NMR"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
         }
     }
     static func available(for r: CalculationResult) -> [ResultsTab] {
@@ -16,6 +16,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
         if !r.normalModes.isEmpty { t.append(.vibrations) }
         if !r.orbitals.isEmpty { t.append(.orbitals) }
         if !r.excitedStates.isEmpty { t.append(.uvvis) }
+        if let n = r.nmr, !n.shieldings.isEmpty { t.append(.nmr) }
         t.append(.zmatrix)
         t.append(.summary)
         return t
@@ -53,7 +54,8 @@ struct ResultsPanel: View {
                         case .vibrations: VibrationsView(editor: editor, result: r)
                         case .orbitals: OrbitalsView(editor: editor, result: r)
                         case .uvvis: UVVisView(editor: editor, result: r)
-                        case .zmatrix, .summary, .md: SummaryView(result: r)
+                        case .nmr: NMRView(editor: editor, result: r)
+                        case .zmatrix, .summary, .md: SummaryView(editor: editor, result: r)
                         }
                     }
                 }

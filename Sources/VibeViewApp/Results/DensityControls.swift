@@ -22,19 +22,20 @@ struct DensityControls: View {
     @ObservedObject var editor: EditorModel
 
     var body: some View {
-        let ground: DensityView? = editor.densityView == .total || editor.densityView == .spin ? editor.densityView : nil
+        let ground: DensityView? = [.total, .spin, .esp].contains(editor.densityView) ? editor.densityView : nil
         let spin = editor.wavefunction.map(WavefunctionSurfaces.hasSpin) ?? false
         HStack {
             Text("Density").font(.caption).foregroundStyle(.secondary)
             Picker("", selection: Binding(get: { ground }, set: { editor.showDensity($0) })) {
                 Text("None").tag(DensityView?.none)
                 Text("Electron density").tag(DensityView?.some(.total))
+                Text("ESP on the density").tag(DensityView?.some(.esp))
                 if spin { Text("Spin density").tag(DensityView?.some(.spin)) }
             }
             .labelsHidden().fixedSize()
             .disabled(editor.wavefunction == nil)
             .help(editor.wavefunction == nil ? "Needs the .fchk or Molden file of the calculation"
-                  : "Draw the total electron density, or the spin density (α − β: blue α excess, orange β excess) of an open-shell structure")
+                  : "Draw the total electron density, the density coloured by the electrostatic potential (red negative, blue positive), or the spin density (α − β: blue α excess, orange β excess) of an open-shell structure")
         }
         if ground != nil {
             DensityIsovalueSlider(editor: editor)

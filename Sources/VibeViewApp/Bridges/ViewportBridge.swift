@@ -39,11 +39,12 @@ final class ViewportSync {
 
         // Structure: either the browsed frame or the editable molecule.
         // @Published fires in willSet, so use the delivered values rather than reading the editor back.
-        Publishers.CombineLatest4(editor.$molecule, editor.$frameIndex, editor.$result, editor.$chargeScheme)
-            .sink { [weak self] m, f, r, scheme in
+        Publishers.CombineLatest4(editor.$molecule, editor.$frameIndex, editor.$result,
+                                  Publishers.CombineLatest(editor.$chargeScheme, editor.$labelOverrides))
+            .sink { [weak self] m, f, r, deco in
                 let md = self?.editor?.mdMolecule(m, frame: self?.editor?.mdFrame)
                 let frame = md ?? (f.flatMap { i in r?.steps.indices.contains(i) == true ? r?.steps[i] : nil }) ?? m
-                let shown = ChargeDisplay.apply(scheme: scheme, result: r, to: frame)
+                let shown = ChargeDisplay.labelled(ChargeDisplay.apply(scheme: deco.0, result: r, to: frame), deco.1)
                 self?.refreshStructure(shown, browsing: f != nil)
             }
             .store(in: &bag)
@@ -55,7 +56,8 @@ final class ViewportSync {
             .sink { [weak self] _, f, _, _ in
                 guard let self, let ed = self.editor else { return }
                 let base = ed.mdMolecule(ed.molecule, frame: f) ?? ed.displayedMolecule
-                self.refreshStructure(ChargeDisplay.apply(scheme: ed.chargeScheme, result: ed.result, to: base), browsing: f != nil)
+                self.refreshStructure(ChargeDisplay.labelled(ChargeDisplay.apply(scheme: ed.chargeScheme, result: ed.result, to: base), ed.labelOverrides),
+                                      browsing: f != nil)
             }
             .store(in: &bag)
         editor.$selection.removeDuplicates().sink { [weak self] sel in
@@ -133,7 +135,7 @@ final class ViewportSync {
     private func refreshStructure(_ m: Molecule, browsing: Bool) {
         guard let ed = editor else { return }
         let sameTopology = m.atoms.count == shownMolecule.atoms.count && m.bonds == shownMolecule.bonds
-            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor }
+            && zip(m.atoms, shownMolecule.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && $0.charge == $1.charge && $0.customColor == $1.customColor && $0.label == $1.label }
         if sameTopology && !m.atoms.isEmpty {
             if m.atoms.map(\.position) != shownMolecule.atoms.map(\.position) { renderer.updatePositions(m.positions) }
         } else {

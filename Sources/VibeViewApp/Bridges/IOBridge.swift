@@ -80,7 +80,8 @@ public enum IOBridge {
             var r = log.result
             if r.routeSection.isEmpty { r.routeSection = log.firstRoute }
             let m = r.steps.last ?? log.inputOrientations.last ?? Molecule()
-            return LoadedFile(molecule: m, result: r)
+            // pop=full coefficients: orbitals without the checkpoint (a companion .fchk/Molden replaces them)
+            return LoadedFile(molecule: m, result: r, wavefunction: GaussianLogOrbitals.read(text)?.wavefunction)
         case .formattedCheckpoint:
             let f = try FormattedCheckpoint.parse(text)
             var m = f.molecule
@@ -108,7 +109,7 @@ public enum IOBridge {
             return multiFrame(try CMLFormat.parse(text))
         case .orcaOutput:
             let r = try OrcaOutput.parse(text).result
-            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: OrcaOutputOrbitals.read(text)?.wavefunction)
         case .qchemOutput:
             let r = try QChemOutput.parse(text).result
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
@@ -120,6 +121,9 @@ public enum IOBridge {
         case .molden:
             let f = try MoldenFile.parse(text)
             return LoadedFile(molecule: f.geometries.last ?? f.molecule, result: f.result, wavefunction: f.wavefunction)
+        case .aimWavefunction:
+            let w = try AIMWavefunctionFile.parse(text)
+            return LoadedFile(molecule: w.molecule, result: w.result, wavefunction: w.wavefunction)
         case .orcaHessian:
             let h = try OrcaHessian.parse(text)
             var r = CalculationResult()

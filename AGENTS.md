@@ -73,7 +73,10 @@ select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|
 label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb (optimise)
 charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb
 surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh] [selection]
-density total|spin|off [iso]   electron or spin density from the .fchk/Molden wavefunction
+density total|esp|spin|off [iso]   electron density, ESP-mapped density or spin density from the wavefunction
+wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond orders, dipole (colour atoms by them)
+nmr [H|C…] [labels|off] chemical shifts from computed shieldings (NMR tab); labels writes δ on the atoms
+name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
 traj load <file> | <frame> | first | last | play | stop | whole on|off | align on|off | use | off   MD trajectories
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
@@ -125,7 +128,7 @@ Use full Xcode's toolchain. The Command Line Tools lack SwiftUI's macro plugins,
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build                          # app, checks and MCP server
-swift run vibeview-check             # all checks (~750); pass a substring to filter: swift run vibeview-check depict
+swift run vibeview-check             # all checks (~830); pass a substring to filter: swift run vibeview-check depict
 swift run vibeview-check live        # network checks (PubChem etc.), only when asked for by name
 scripts/make-app.sh [out-dir]        # release VibeView.app (bundles vibeview-mcp, Quick Look), ad-hoc signed
 ```
@@ -155,11 +158,11 @@ through `vibeview-mcp`, then look at the snapshot PNG.
 | Module | Contents |
 |---|---|
 | `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`), MD frames (`MDTrajectory.swift`: whole molecules, alignment, RMSD). Foundation + simd only: it is also compiled into the Quick Look extension. |
-| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
+| `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), orbitals from printed MO coefficients (`GaussianLogOrbitals.swift`, `OrcaOutputOrbitals.swift`, basis library `StandardBasisLibrary.swift`), NMR shieldings/couplings (`NMROutputParsing.swift`), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
 | `MolBuild` | Editing operations, fragments, UFF cleanup, calculation setup, **SMILES → 3D** (`SMILES3D.swift`). |
-| `MolAnalysis` | Orbitals, densities and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), spectra, thermochemistry, protein analysis. |
+| `MolAnalysis` | Orbitals, densities and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), population analysis and bond orders (`WavefunctionAnalysis.swift`, `AOIntegrals.swift`), ESP-mapped density (`DensitySurfaces.swift`), NMR shifts and multiplets (`NMRShifts.swift`), spectra, thermochemistry, protein analysis. |
 | `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`), GPU sphere impostors for big structures (`AtomImpostors.swift`). |
-| `MolCompute` | xtb runner, database lookups (PubChem, RCSB, ChEMBL…). |
+| `MolCompute` | xtb runner, database lookups (PubChem, RCSB, ChEMBL…), structure → name (`PubChemIdentify.swift`). |
 | `MolCommand` | Command-line language: tokenizer, registry, standard commands. |
 | `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |
 | `VibeViewMCP` | `vibeview-mcp`. Foundation only. |

@@ -98,6 +98,9 @@ public struct CalculationResult: Sendable, Codable, Equatable {
     /// Round 2 (additive, optional so old JSON decodes): charges by scheme, thermochemistry,
     /// gradients, program name. See CalculationResultExtras.swift.
     public var extras: CalculationExtras? = nil
+    /// NMR shieldings / spin-spin couplings when the output has them (additive, optional so old JSON decodes).
+    /// See NMRData.swift.
+    public var nmr: NMRData? = nil
 
     public init() {}
 

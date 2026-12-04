@@ -264,20 +264,21 @@ extension CommandRegistry {
             }
         })
 
-        register(CommandDefinition(name: "density", aliases: [], usage: "density total|spin|off [<isovalue>]",
-                                   summary: "Draw the electron density or the spin density (α − β) from the wavefunction (.fchk or Molden), at an optional isovalue in a.u.") { inv in
+        register(CommandDefinition(name: "density", aliases: [], usage: "density total|esp|spin|off [<isovalue>]",
+                                   summary: "Draw the electron density, the density coloured by the electrostatic potential, or the spin density (α − β) from the wavefunction (.fchk, Molden, .wfn or printed orbitals), at an optional isovalue in a.u.") { inv in
             try onEditor(inv) { e in
                 let args = inv.arguments.map { $0.lowercased() }
-                guard let what = args.first else { throw CommandError("usage: density total|spin|off [isovalue]") }
+                guard let what = args.first else { throw CommandError("usage: density total|esp|spin|off [isovalue]") }
                 if what == "off" || what == "hide" { e.showDensity(nil); return CommandOutput("density hidden") }
                 guard let wf = e.wavefunction else { throw CommandError("needs the wavefunction: open the .fchk or Molden file") }
                 let v: DensityView
                 switch what {
                 case "total", "electron", "rho": v = .total
+                case "esp", "potential", "mep": v = .esp
                 case "spin":
                     guard WavefunctionSurfaces.hasSpin(wf) else { throw CommandError("closed shell: the spin density is zero") }
                     v = .spin
-                default: throw CommandError("density: say total, spin or off")
+                default: throw CommandError("density: say total, esp, spin or off")
                 }
                 e.showDensity(v)
                 if args.count > 1 {
@@ -285,6 +286,81 @@ extension CommandRegistry {
                     e.densityIsovalue = iso
                 }
                 return CommandOutput(String(format: "%@ at %.4g a.u.", v.title, e.densityIsovalue))
+            }
+        })
+
+        register(CommandDefinition(name: "wfn", aliases: ["population"], usage: "wfn [charges mulliken|lowdin|becke]",
+                                   summary: "Analyse the wavefunction: charges (Mulliken, Löwdin, Becke), bond orders and dipole; `wfn charges <scheme>` colours the atoms by them.") { inv in
+            try onEditor(inv) { e in
+                guard e.wavefunction != nil else { throw CommandError("needs the wavefunction: open the .fchk, Molden or .wfn file") }
+                let args = inv.arguments.map { $0.lowercased() }
+                guard let a = e.wavefunctionAnalysis else {
+                    e.analyseWavefunction()
+                    e.resultsTab = .summary; e.showResults = true
+                    return CommandOutput("analysing the wavefunction; run `wfn` again for the numbers")
+                }
+                if args.first == "charges" {
+                    let s: WavefunctionAnalysis.ChargeScheme = switch args.dropFirst().first {
+                    case "lowdin"?, "löwdin"?, "loewdin"?: .lowdin
+                    case "becke"?: .becke
+                    default: .mulliken
+                    }
+                    e.useWavefunctionCharges(s)
+                    return CommandOutput("atoms coloured by \(EditorModel.wavefunctionSchemeName(s)) charges")
+                }
+                let d = a.dipoleDebye
+                var lines = [String(format: "electrons %d (Tr PS %.4f), dipole %.3f D", a.electronCount, a.electronsFromDensity,
+                                    (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot())]
+                for k in 0..<a.atomCount {
+                    let q = WavefunctionAnalysis.ChargeScheme.allCases.compactMap { s in a.charges[s].map { String(format: "%@ %+.4f", s.title, $0[k]) } }
+                    lines.append("\(Elements.symbol(a.atomicNumbers[k]))\(k + 1): " + q.joined(separator: "  "))
+                }
+                for (i, j) in a.bondedPairs(threshold: 0.5) {
+                    lines.append(String(format: "bond %@%d-%@%d Mayer %.3f", Elements.symbol(a.atomicNumbers[i]), i + 1, Elements.symbol(a.atomicNumbers[j]), j + 1, a.bondOrder(i, j)))
+                }
+                return CommandOutput(lines.joined(separator: "\n"))
+            }
+        })
+
+        register(CommandDefinition(name: "nmr", aliases: [], usage: "nmr [H|C|N|F|P|Si] [labels|off]",
+                                   summary: "Chemical shifts from the computed shieldings (reference chosen for the level of theory); `nmr labels` writes δ on the atoms.") { inv in
+            try onEditor(inv) { e in
+                guard let n = e.result?.nmr, !n.shieldings.isEmpty else { throw CommandError("no NMR shieldings in this result") }
+                let args = inv.arguments.map { $0.lowercased() }
+                let ref = NMRReferenceSet.bestMatch(levelOfTheory: n.levelOfTheory)
+                let m = e.result?.steps.last ?? e.molecule
+                let t = NMRShiftTable(shieldings: n.shieldings, molecule: m, reference: ref.values, equivalence: .topological)
+                if args.contains("off") { e.setLabels(.none); return CommandOutput("NMR labels off") }
+                if args.contains("labels") {
+                    var map: [Int: String] = [:]
+                    for x in t.entries { if let d = t.signals[x.signal].delta { map[x.atomIndex] = String(format: "%.2f", d) } }
+                    e.labelOverrides = map
+                    e.renderOptions.labelMode = .custom
+                }
+                let want = args.first.flatMap { a in (1...118).first { Elements.symbol($0).lowercased() == a } }
+                e.resultsTab = .nmr; e.showResults = true
+                var lines = ["reference: \(ref.title)" + (n.levelOfTheory.map { ", shieldings at \($0)" } ?? "")]
+                for s in t.signals where want == nil || s.element == want {
+                    let atoms = s.atoms.map { "\($0 + 1)" }.joined(separator: ",")
+                    lines.append("\(NMRIsotope.forElement(s.element).label) " + (s.delta.map { String(format: "δ %.2f", $0) } ?? "δ –")
+                                 + String(format: " (σ %.2f) ×%d  atoms %@", s.sigma, s.count, atoms))
+                }
+                return CommandOutput(lines.joined(separator: "\n"))
+            }
+        })
+
+        register(CommandDefinition(name: "name", aliases: ["identify"], usage: "name",
+                                   summary: "Look the structure up on PubChem: name, IUPAC name, CAS number, InChIKey (only the structure is sent).") { inv in
+            try onEditor(inv) { e in
+                if let id = e.currentIdentity, !e.identifying {
+                    if let p = id.pubchem {
+                        return CommandOutput([p.title, p.iupacName.map { "IUPAC: \($0)" }, p.casNumber.map { "CAS: \($0)" },
+                                              p.inchiKey.map { "InChIKey: \($0)" }, "PubChem CID \(p.cid)"].compactMap { $0 }.joined(separator: "\n"))
+                    }
+                    return CommandOutput(id.message ?? "not identified")
+                }
+                e.identifyStructure(force: true)
+                return CommandOutput("asking PubChem; run `name` again for the answer")
             }
         })
 

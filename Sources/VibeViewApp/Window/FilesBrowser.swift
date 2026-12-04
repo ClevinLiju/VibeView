@@ -250,6 +250,7 @@ struct FileKind {
         case .xtbOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.xtb, "xtb output")
         case .formattedCheckpoint?: (symbol, colour, name) = ("circle.hexagongrid.fill", Self.gaussian, "Formatted checkpoint")
         case .molden?: (symbol, colour, name) = ("circle.hexagongrid", .yellow, "Molden orbitals")
+        case .aimWavefunction?: (symbol, colour, name) = ("circle.hexagongrid", .orange, "AIM wavefunction")
         case .cube?: (symbol, colour, name) = ("cube.transparent", .indigo, "Cube grid")
         case .orcaHessian?: (symbol, colour, name) = ("waveform.path", Self.orca, "ORCA Hessian")
         case .poscar?: (symbol, colour, name) = ("cube", .brown, "VASP POSCAR (periodic)")

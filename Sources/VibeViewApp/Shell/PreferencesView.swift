@@ -178,6 +178,7 @@ private struct ResultsPrefs: View {
     @AppStorage(ResultDefaults.orbitalIsoKey) private var orbitalIso = 0.03
     @AppStorage(ResultDefaults.totalIsoKey) private var totalIso = 0.02
     @AppStorage(ResultDefaults.spinIsoKey) private var spinIso = 0.004
+    @AppStorage(ResultDefaults.espIsoKey) private var espIso = 0.002
     @AppStorage(ResultDefaults.excitedIsoKey) private var excitedIso = 0.002
     @AppStorage(ResultDefaults.ntoIsoKey) private var ntoIso = 0.04
     @AppStorage(ResultDefaults.mdWholeKey) private var mdWhole = true
@@ -201,6 +202,7 @@ private struct ResultsPrefs: View {
             Section("Densities") {
                 IsoRow(title: "Electron density", value: $totalIso, lo: 0.0005, hi: 0.1)
                 IsoRow(title: "Spin density", value: $spinIso, lo: 0.0002, hi: 0.05)
+                IsoRow(title: "ESP-mapped density", value: $espIso, lo: 0.0002, hi: 0.05)
                 IsoRow(title: "Difference, hole and electron", value: $excitedIso, lo: 0.0002, hi: 0.05)
                 IsoRow(title: "Natural transition orbitals", value: $ntoIso, lo: 0.005, hi: 0.1)
                 Caption("The isovalue a density starts at when it is first shown (a.u.).")
@@ -237,7 +239,7 @@ private struct ResultsPrefs: View {
                 Button("Restore Defaults") {
                     ResultDefaults.reset()
                     look = OrbitalLook(); surface = MolSurfaceSettings()
-                    orbitalIso = 0.03; totalIso = 0.02; spinIso = 0.004; excitedIso = 0.002; ntoIso = 0.04
+                    orbitalIso = 0.03; totalIso = 0.02; spinIso = 0.004; espIso = 0.002; excitedIso = 0.002; ntoIso = 0.04
                     mdWhole = true; mdAlign = false; mdSpeed = 15; mdBudget = 1024
                 }
             }

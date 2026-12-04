@@ -54,6 +54,10 @@ struct InspectorView: View {
                     Divider().padding(.vertical, 4)
                     SymmetrySection(editor: editor)
                 }
+                if !m.atoms.isEmpty && m.cell == nil {
+                    Divider().padding(.vertical, 4)
+                    NamingSection(editor: editor)
+                }
 
             }
             .padding(12)
