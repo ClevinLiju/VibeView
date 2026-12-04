@@ -92,7 +92,6 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     public static func detect(url: URL) -> MoleculeFileFormat? {
         let ext = url.pathExtension.lowercased()
         if POSCARFormat.matchesFileName(url.lastPathComponent) { return .poscar }
-        if !ambiguousExtensions.contains(ext), let f = format(forExtension: ext) { return f }
         var head = ""
         if let h = try? FileHandle(forReadingFrom: url) {
             defer { try? h.close() }
@@ -101,6 +100,9 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                 // a UTF-8 sequence cut at the 4 KB boundary decodes to a replacement char: harmless
             }
         }
+        // A program's banner beats the extension: deMon writes Gaussian-style output for Molden as ".mol".
+        if let f = sniff(head), f.isCalculationOutput { return f }
+        if !ambiguousExtensions.contains(ext), let f = format(forExtension: ext) { return f }
         if let f = detect(contents: head) { return f }
         return format(forExtension: ext)
     }

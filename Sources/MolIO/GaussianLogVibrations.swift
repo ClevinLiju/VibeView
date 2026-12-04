@@ -49,7 +49,9 @@ extension GaussianLogParser {
         var header: Substring? = nil
         while j < n {
             let u = glTrim(lines[j])
-            if u.hasPrefix("Atom") && tokens(u).dropFirst().first == "AN" { header = u; break }
+            // "Atom  AN  X Y Z" (Gaussian 03+) or "Atom Atomic  X Y Z" over "Number" (Gaussian 94 layout, also
+            // written by deMon for Molden).
+            if u.hasPrefix("Atom"), let second = tokens(u).dropFirst().first, second == "AN" || second == "Atomic" { header = u; break }
             if u.hasPrefix("Coord Atom Element:") { header = u; break }
             if u.hasPrefix("Red. masses") { redMass = try numbers(j, u) }
             else if u.hasPrefix("Frc consts") { frc = try numbers(j, u) }
@@ -58,6 +60,7 @@ extension GaussianLogParser {
             else if u.hasPrefix("Depolar (P)") { depP = try numbers(j, u) }
             else if u.hasPrefix("Depolar (U)") { depU = try numbers(j, u) }
             else if u.contains(" --") { /* ignore */ }   // other per-mode properties (Rot. str., ...)
+            else if u.allSatisfy({ $0 == "-" }) { /* rule above the table header */ }
             else if u.isEmpty { /* skip */ }
             else { throw err(j, "unexpected line inside frequency block") }
             j += 1
@@ -76,19 +79,29 @@ extension GaussianLogParser {
         var disp = [[Vec3]](repeating: [], count: k)
 
         if !isHP {
-            var rows = 0
+            // The Gaussian 94 layout has a "Number" line and a rule between the header and the rows.
+            while j < n, case let u = glTrim(lines[j]), u == "Number" || (!u.isEmpty && u.allSatisfy { $0 == "-" }) { j += 1 }
+            // Rows by atom number: deMon leaves out atoms that don't move, which then get zero displacement.
+            var byAtom: [Int: [Vec3]] = [:]
+            var rows = 0, lastAtom = 0
             while j < n {
                 let tk = glNumberTokens(lines[j])
-                guard tk.count == 2 + 3 * k, Int(tk[0]) != nil, Int(tk[1]) != nil else { break }
+                guard tk.count == 2 + 3 * k, let ai = Int(tk[0]), Int(tk[1]) != nil, ai > lastAtom else { break }
+                var v: [Vec3] = []
                 for m in 0..<k {
                     guard let x = Double(tk[2 + 3 * m]), let y = Double(tk[3 + 3 * m]), let z = Double(tk[4 + 3 * m]) else {
                         throw err(j, "non-numeric displacement")
                     }
-                    disp[m].append(Vec3(x, y, z))
+                    v.append(Vec3(x, y, z))
                 }
+                byAtom[ai] = v
+                lastAtom = ai
                 rows += 1; j += 1
             }
-            if rows == 0 || (expectedAtoms > 0 && rows < expectedAtoms) { return j }   // partial block: drop
+            if rows == 0 || (expectedAtoms > 0 && lastAtom < expectedAtoms) { return j }   // partial block: drop
+            for a in 1...max(lastAtom, expectedAtoms) {
+                for m in 0..<k { disp[m].append(byAtom[a]?[m] ?? Vec3(0, 0, 0)) }
+            }
         } else {
             var xyz = [[Double]](repeating: [], count: k)
             var rows = 0
