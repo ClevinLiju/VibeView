@@ -32,3 +32,5 @@
 # Check fixtures are compared byte for byte (ORCA/Gaussian/Q-Chem outputs, cube files, ...):
 # never convert line endings or treat them as text diffs. Must stay last so it wins over the rules above.
 Sources/MolChecks/TestData/** -text
+*.cmd text eol=crlf
+*.bat text eol=crlf
