@@ -15,7 +15,10 @@ private func integral(_ g: VolumeGrid) -> Double {
 }
 
 extension Checks {
-    static let analysisExcited: [Check] = [
+    // Two arrays: Xcode 16's type checker gives up on one literal holding all of these closures.
+    static var analysisExcited: [Check] { analysisExcitedA + analysisExcitedB }
+
+    static let analysisExcitedA: [Check] = [
         Check("analysis.excited.orcaAmplitudes") {
             let out = try OrcaOutput.parse(String(contentsOf: orca("h2co_tddft.out"), encoding: .utf8))
             let s = out.result.excitedStates
@@ -63,6 +66,9 @@ extension Checks {
             // Out-of-range MOs are refused rather than crashing.
             try expect(ExcitedStateDensities.analyse(wf, amplitudes: [ExcitationAmplitude(from: 8, to: 9999, coefficient: 1)]) == nil, "bad MO")
         },
+    ]
+
+    static let analysisExcitedB: [Check] = [
         Check("analysis.progress") {
             // Grid work reports progress up to 100 % and stops early (nil) when cancelled through it.
             guard let wf = try MoldenFile.read(url: orca("h2co_tddft.molden.input")).wavefunction else { throw CheckFailure(description: "no wf") }

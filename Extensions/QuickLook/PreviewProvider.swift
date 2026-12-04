@@ -71,6 +71,9 @@ enum QuickLookRenderer {
             m = try QChemInputFile.parse(text).jobs.compactMap(\.molecule).first ?? Molecule()
         case .molden?:
             let f = try MoldenFile.parse(text); m = f.geometries.last ?? f.molecule
+        case .aimWavefunction?:
+            let w = try AIMWavefunctionFile.parse(text); m = w.molecule
+            details.append(("Orbitals", "\(w.orbitals.count)"))
         case .orcaHessian?:
             m = try OrcaHessian.parse(text).molecule
         case .poscar?, .crystalCIF?:
