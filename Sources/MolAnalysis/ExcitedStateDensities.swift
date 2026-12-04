@@ -52,12 +52,24 @@ public enum ExcitedStateDensities {
             for a in amps { T[io[a.from]! * nv + iv[a.to]!] += a.coefficient / total.squareRoot() }
             // A = T Tᵀ (no × no): eigenvectors u, eigenvalues σ².
             var A = [Double](repeating: 0, count: no * no)
-            for i in 0..<no { for j in 0..<no { var s = 0.0; for k in 0..<nv { s += T[i * nv + k] * T[j * nv + k] }; A[i * no + j] = s } }
+            for i in 0..<no {
+                for j in 0..<no {
+                    var sum = 0.0
+                    for k in 0..<nv { sum += T[i * nv + k] * T[j * nv + k] }
+                    A[i * no + j] = sum
+                }
+            }
             let (vals, vecs) = jacobiEigen(A, n: no)
             for (k, lam) in vals.enumerated() where lam > 1e-6 {
                 let u = (0..<no).map { vecs[$0 * no + k] }
                 let s = lam.squareRoot()
-                let v = (0..<nv).map { a in (0..<no).reduce(0.0) { $0 + T[$1 * nv + a] * u[$1] } / s }
+                // v = Tᵀ u / σ (written out: one long closure is too much for older type checkers).
+                var v = [Double](repeating: 0, count: nv)
+                for col in 0..<nv {
+                    var sum = 0.0
+                    for row in 0..<no { sum += T[row * nv + col] * u[row] }
+                    v[col] = sum / s
+                }
                 var hole = [Double](repeating: 0, count: nbf), elec = [Double](repeating: 0, count: nbf)
                 for (i, mo) in occ.enumerated() where u[i] != 0 { let c = set.orbital(mo - 1); for mu in 0..<nbf { hole[mu] += u[i] * c[c.startIndex + mu] } }
                 for (a, mo) in vir.enumerated() where v[a] != 0 { let c = set.orbital(mo - 1); for mu in 0..<nbf { elec[mu] += v[a] * c[c.startIndex + mu] } }
