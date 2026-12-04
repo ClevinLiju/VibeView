@@ -37,7 +37,10 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         AgentServer.shared.sync()
         // Give Finder / `open` requests a moment to arrive, then reopen the last run's windows (or offer recovery).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            MainActor.assumeIsolated { WindowRestore.start(openedFiles: self?.receivedFileRequest ?? false) }
+            MainActor.assumeIsolated {
+                WindowRestore.start(openedFiles: self?.receivedFileRequest ?? false)
+                CrashReporting.checkAtLaunch()   // after the restore question, which is modal
+            }
         }
         Task { @MainActor in
             GalleryJobs.registerGallery()
@@ -375,6 +378,7 @@ struct VibeViewCommands: Commands {
         CommandGroup(before: .help) {
             Button("Keyboard Shortcuts") { openWindow(id: "shortcuts") }
                 .keyboardShortcut("/", modifiers: .command)
+            Button("Report a Problem…") { CrashReporting.reportProblem() }
             Divider()
         }
         CommandMenu("Calculate") {

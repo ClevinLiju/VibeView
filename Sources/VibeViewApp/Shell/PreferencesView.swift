@@ -96,6 +96,7 @@ private struct GeneralPrefs: View {
     @AppStorage(AppSettings.backgroundColorKey) private var bgHex = ""
     @AppStorage(SidebarTint.key) private var sidebarHex = SidebarTint.defaultHex
     @AppStorage(WindowRestore.reopenKey) private var reopenWindows = true
+    @AppStorage(CrashReporting.offerKey) private var offerCrashReports = true
 
     var body: some View {
         Form {
@@ -131,6 +132,10 @@ private struct GeneralPrefs: View {
             Section("Windows") {
                 Toggle("Reopen windows when VibeView starts", isOn: $reopenWindows)
                 Caption("Windows open at quit come back, with their view and any unsaved changes. After a crash VibeView always offers to restore them.")
+            }
+            Section("Crashes") {
+                Toggle("Offer to report crashes on GitHub", isOn: $offerCrashReports)
+                Caption("After VibeView quits unexpectedly, the next launch offers to open a GitHub issue with the version, macOS and where it crashed filled in. Nothing is sent until you submit it. Help ▸ Report a Problem… works any time.")
             }
         }
         .formStyle(.grouped)
