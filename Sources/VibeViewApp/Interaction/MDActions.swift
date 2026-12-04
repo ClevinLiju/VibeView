@@ -20,14 +20,16 @@ extension EditorModel {
         var out = m
         var p = t.positions(f)
         let box = t.box(f)
-        if mdWhole, let box { MDFrames.makeWhole(&p, bonds: m.bonds, box: box) }
+        let wb = mdWholeBonds ?? m.bonds
+        if mdWhole, let box { MDFrames.makeWhole(&p, bonds: wb, box: box) }
         if mdAlign, f > 0 {
             var ref = t.positions(0)
-            if mdWhole, let b0 = t.box(0) { MDFrames.makeWhole(&ref, bonds: m.bonds, box: b0) }
+            if mdWhole, let b0 = t.box(0) { MDFrames.makeWhole(&ref, bonds: wb, box: b0) }
             p = MDFrames.aligned(p, onto: ref, atoms: mdFitAtoms)
         }
         out.positions = p
-        out.bonds = mdBonds ?? m.bonds
+        // Bonds across the box only make sense once molecules are whole.
+        out.bonds = mdWhole ? (mdBonds ?? m.bonds) : m.bonds
         if box != nil && !mdAlign { out.cell = box }
         return out
     }
@@ -71,7 +73,10 @@ extension EditorModel {
     func attachTrajectory(_ t: MDTrajectory) {
         frameIndex = nil
         md = t
-        mdBonds = MDFrames.persistentBonds(molecule, t)
+        var withPBC = molecule
+        if let b0 = t.box(0) { withPBC.bonds = MDFrames.periodicBonds(molecule, positions: t.positions(0), box: b0) }
+        mdWholeBonds = withPBC.bonds
+        mdBonds = MDFrames.persistentBonds(withPBC, t)
         mdFrame = pendingMDFrame.map { min(max($0, 0), t.frameCount - 1) } ?? 0
         pendingMDFrame = nil
         resultsTab = .md

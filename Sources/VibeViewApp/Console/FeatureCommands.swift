@@ -224,7 +224,7 @@ extension CommandRegistry {
         })
 
         register(CommandDefinition(name: "traj", aliases: ["md", "trajectory"],
-                                   usage: "traj [load <file> | <frame> | first | last | play | stop | whole on|off | align on|off | use | off]",
+                                   usage: "traj [load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off]",
                                    summary: "MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure: load one, go to a frame, play, keep molecules whole, remove drift, or make the frame the structure.") { inv in
             try onEditor(inv) { e in
                 let args = inv.arguments
@@ -239,6 +239,11 @@ extension CommandRegistry {
                     }
                     e.loadTrajectory(url)
                     return CommandOutput("reading \(url.lastPathComponent)…")
+                }
+                if a0 == "speed" || a0 == "fps" {
+                    guard args.count > 1, let v = Double(args[1]), v >= 1, v <= 60 else { throw CommandError("speed: frames per second from 1 to 60") }
+                    UserDefaults.standard.set(v.rounded(), forKey: ResultDefaults.mdSpeedKey)
+                    return CommandOutput("playing at \(Int(v.rounded())) frames/s")
                 }
                 guard let t = e.md else { throw CommandError("no trajectory: traj load file.xtc (or open a trajectory file)") }
                 switch a0 {

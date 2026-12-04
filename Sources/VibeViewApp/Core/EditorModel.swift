@@ -129,7 +129,9 @@ public final class EditorModel: ObservableObject {
     /// NTO analyses by excited state (cleared when the result or wavefunction changes).
     var excitationCache: [String: ExcitationAnalysis] = [:]
     /// MD trajectory played over the structure (same atoms), the frame on screen, and how frames are shown.
-    @Published var md: MDTrajectory? = nil { didSet { mdFitCache = nil; mdBonds = nil } }
+    @Published var md: MDTrajectory? = nil { didSet { mdFitCache = nil; mdBonds = nil; mdWholeBonds = nil } }
+    /// Bonds used to keep molecules whole: the structure's plus those crossing the periodic box.
+    var mdWholeBonds: [Bond]?
     @Published var mdFrame: Int? = nil
     @Published var mdWhole = ResultDefaults.bool(ResultDefaults.mdWholeKey, true)
     @Published var mdAlign = ResultDefaults.bool(ResultDefaults.mdAlignKey, false)

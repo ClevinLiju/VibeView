@@ -73,6 +73,53 @@ public enum MDFrames {
         }
     }
 
+    /// `m`'s bonds plus those that cross the periodic box at `positions` (structures written with molecules split
+    /// across the box, as GROMACS often does). Bonds are perceived on the wrapped atoms and their images near the
+    /// faces, then mapped back to atom pairs; bonds already in `m` keep their order.
+    public static func periodicBonds(_ m: Molecule, positions: [Vec3], box: UnitCell, tolerance: Double = 0.45) -> [Bond] {
+        let n = m.atoms.count
+        guard n == positions.count, n > 1, box.volume > 1e-6 else { return m.bonds }
+        let mat = box.matrix, inv = mat.inverse
+        let a = mat.columns.0, b = mat.columns.1, c = mat.columns.2
+        let vol = abs(simd_dot(a, simd_cross(b, c)))
+        let heights = Vec3(vol / simd_length(simd_cross(b, c)), vol / simd_length(simd_cross(c, a)), vol / simd_length(simd_cross(a, b)))
+        let maxR = m.atoms.map { $0.atomicNumber > 0 ? $0.element.covalentRadius : 0 }.max() ?? 0
+        let cutoff = min(2 * maxR + tolerance, 4.0)
+        let margin = Vec3(repeating: cutoff) / heights
+        guard margin.x < 0.5, margin.y < 0.5, margin.z < 0.5 else { return m.bonds }   // box too small to matter
+        var aug = Molecule()
+        aug.atoms.reserveCapacity(n + n / 4)
+        var origin = [Int]()
+        origin.reserveCapacity(n + n / 4)
+        var frac = [Vec3](repeating: .zero, count: n)
+        for i in 0..<n {
+            var f = inv * positions[i]
+            f -= Vec3(f.x.rounded(.down), f.y.rounded(.down), f.z.rounded(.down))
+            frac[i] = f
+            var at = m.atoms[i]; at.position = mat * f
+            aug.atoms.append(at); origin.append(i)
+        }
+        for i in 0..<n {
+            let f = frac[i]
+            let near = (0..<3).map { k in f[k] < margin[k] ? 1 : f[k] > 1 - margin[k] ? -1 : 0 }
+            guard near.contains(where: { $0 != 0 }) else { continue }
+            for sx in [0, near[0]] { for sy in [0, near[1]] { for sz in [0, near[2]] where sx != 0 || sy != 0 || sz != 0 {
+                var at = m.atoms[i]; at.position = mat * (f + Vec3(Double(sx), Double(sy), Double(sz)))
+                aug.atoms.append(at); origin.append(i)
+            } } }
+        }
+        var have = Set<Int64>()
+        var out = m.bonds
+        for bd in m.bonds { have.insert(Int64(min(bd.a, bd.b)) << 32 | Int64(max(bd.a, bd.b))) }
+        for bd in aug.perceivedBonds(tolerance: tolerance) where bd.a < n || bd.b < n {
+            let i = origin[bd.a], j = origin[bd.b]
+            guard i != j else { continue }
+            let key = Int64(min(i, j)) << 32 | Int64(max(i, j))
+            if have.insert(key).inserted { out.append(Bond(min(i, j), max(i, j))) }
+        }
+        return out
+    }
+
     /// `p` superposed on `reference` over `atoms` (all when empty), the whole frame moved by that fit.
     public static func aligned(_ p: [Vec3], onto reference: [Vec3], atoms: [Int]) -> [Vec3] {
         let idx = atoms.isEmpty ? Array(p.indices) : atoms

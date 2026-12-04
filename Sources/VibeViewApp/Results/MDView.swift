@@ -69,10 +69,13 @@ struct MDView: View {
             Slider(value: Binding(get: { Double(current) }, set: { go(Int($0.rounded())) }), in: 0...Double(max(count - 1, 1)), step: 1)
             Text("\(current + 1) / \(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .trailing)
             Toggle(isOn: $loop) { Image(systemName: "repeat") }.toggleStyle(.button).help("Loop")
-            Menu {
-                ForEach([5.0, 15.0, 30.0, 60.0], id: \.self) { s in Button { speed = s } label: { Text("\(Int(s)) frames/s") } }
-            } label: { Image(systemName: "speedometer") }
-                .menuStyle(.borderlessButton).fixedSize().help("Playback speed")
+            HStack(spacing: 4) {
+                Image(systemName: "speedometer").foregroundStyle(.secondary)
+                Slider(value: Binding(get: { log(max(speed, 1)) / log(60) }, set: { speed = max(1, min(60, pow(60, $0).rounded())) }), in: 0...1)
+                    .frame(width: 90)
+                Text("\(Int(speed)) fps").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(width: 42, alignment: .leading)
+            }
+            .help("Playback speed in frames per second (1–60); the default is in Settings ▸ Results")
         }
         .buttonStyle(.borderless)
     }
@@ -129,7 +132,7 @@ struct MDView: View {
     private func compute() async {
         guard let t = editor.md, t.frameCount > 1 else { series = []; return }
         computing = true
-        let atoms = editor.mdFitAtoms, m = editor.molecule, whole = editor.mdWhole, which = measure
+        let atoms = editor.mdFitAtoms, bonds = editor.mdWholeBonds ?? editor.molecule.bonds, whole = editor.mdWhole, which = measure
         let every = max(1, t.frameCount / 1500)
         let pts: [Point] = await Task.detached(priority: .utility) {
             var out: [Point] = []
@@ -138,7 +141,7 @@ struct MDView: View {
             while f < t.frameCount {
                 if Task.isCancelled { return [] }
                 var p = t.positions(f)
-                if whole, let b = t.box(f) { MDFrames.makeWhole(&p, bonds: m.bonds, box: b) }
+                if whole, let b = t.box(f) { MDFrames.makeWhole(&p, bonds: bonds, box: b) }
                 let sel = atoms.map { p[$0] }
                 let y: Double
                 if which == .rmsd {

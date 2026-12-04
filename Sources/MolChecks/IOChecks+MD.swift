@@ -152,6 +152,25 @@ extension Checks {
             let thinned = try MDTrajectoryLoader.read(url: dir.appendingPathComponent("prod.xtc"), atoms: 30, every: 2)
             try expect(thinned.frameCount == 1 && thinned.stride == 2 && thinned.positions(0) == loaded.positions(0), "kept frames unchanged")
         },
+        Check("io.md.periodicBondsTriclinic") {
+            // A rhombic-dodecahedron box (as GROMACS writes) with a propane chain split across the y face: the
+            // file's own geometry has no bond across the gap, periodic perception finds it and makeWhole rejoins.
+            let box = UnitCell(a: Vec3(30, 0, 0), b: Vec3(0, 30, 0), c: Vec3(15, 15, 21.213))
+            var m = Molecule()
+            let chain = [Vec3(10, 28.6, 5), Vec3(10, 30.1, 5.3), Vec3(10, 31.6, 5)]   // C–C 1.53 Å
+            for (k, p) in chain.enumerated() {
+                let wrapped = k == 0 ? p : p - box.b      // atoms 2 and 3 written on the other side of the box
+                m.atoms.append(Atom(id: k, atomicNumber: 6, position: wrapped))
+            }
+            m.bonds = m.perceivedBonds()
+            try expect(m.bonds.count == 1, "only the C2–C3 bond is visible in the file: \(m.bonds)")
+            let pb = MDFrames.periodicBonds(m, positions: m.atoms.map(\.position), box: box)
+            try expect(pb.count == 2 && pb.contains { Set([$0.a, $0.b]) == Set([0, 1]) }, "\(pb)")
+            var p = m.atoms.map(\.position)
+            MDFrames.makeWhole(&p, bonds: pb, box: box)
+            try expect(abs(simd_length(p[0] - p[1]) - simd_length(chain[0] - chain[1])) < 1e-9, "rejoined")
+            try expect(abs(simd_length(p[0] - p[2]) - simd_length(chain[0] - chain[2])) < 1e-9)
+        },
         Check("io.md.wholeAlignRmsd") {
             // A water split across the box is put back together.
             let box = UnitCell(a: 10, b: 10, c: 10, alpha: 90, beta: 90, gamma: 90)
