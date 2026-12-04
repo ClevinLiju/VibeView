@@ -1,6 +1,6 @@
 import Foundation
 import MolCore
-import MolIO
+@testable import MolIO
 
 // MARK: helpers (fileprivate, unique to this file)
 
@@ -600,12 +600,55 @@ extension Checks {
             let sr = try MDLMolFormat.parse(sd)
             try expect(sr.count == 1 && sr[0].molecule.atoms[0].atomicNumber == 2 && sr[0].molecule.title == "")
         },
-        Check("io.mol.v3000Unsupported") {
-            let s = "x\n\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  END\n"
-            do { _ = try MDLMolFormat.parse(s); throw CheckFailure(description: "V3000 parsed") }
-            catch let e as MolIOError {
-                if case .unsupported = e {} else { throw CheckFailure(description: "wrong error \(e)") }
-            }
+        Check("io.mol.v3000") {
+            // A V3000 record as ChemDraw / RDKit write it: continuation lines, CHG=, a query atom, a data item.
+            let s = """
+            acetate
+              ChemDraw12042614252D
+
+              0  0  0     0  0            999 V3000
+            M  V30 BEGIN CTAB
+            M  V30 COUNTS 5 4 0 0 0
+            M  V30 BEGIN ATOM
+            M  V30 1 C 0.0000 0.0000 0.0000 0
+            M  V30 2 C 1.5000 0.0000 0.0000 0
+            M  V30 3 O 2.1000 1.1000 0.0000 0
+            M  V30 4 O 2.1000 -1.1000 0.0000 0 -
+            M  V30 CHG=-1
+            M  V30 5 R# -1.0000 0.5000 0.0000 0 RGROUPS=(1 1)
+            M  V30 END ATOM
+            M  V30 BEGIN BOND
+            M  V30 1 1 1 2
+            M  V30 2 2 2 3
+            M  V30 3 1 2 4
+            M  V30 4 8 1 5
+            M  V30 END BOND
+            M  V30 END CTAB
+            M  END
+            > <NAME>
+            acetate
+
+            $$$$
+
+            """
+            let r = try MDLMolFormat.parse(s)
+            try expect(r.count == 1, "\(r.count) records")
+            let m = r[0].molecule
+            try expect(m.title == "acetate" && m.atoms.map(\.atomicNumber) == [6, 6, 8, 8, 0], "\(m.atoms.map(\.atomicNumber))")
+            try expect(m.charge == -1, "charge \(m.charge)")
+            try expect(m.bonds.count == 4 && m.bonds[1].order == .double && m.bonds[3].order == .single, "\(m.bonds)")
+            try expect(abs(m.atoms[3].position.y + 1.1) < 1e-9, "continued atom line")
+            try expect(r[0].value(for: "NAME") == "acetate")
+            try expect(MDLMolFormat.v3000Fields(#"1 C 0 0 0 0 ATTCHORD=(2 3 4) FIELDDISP="  a b""#).count == 8)
+            // An empty V3000 table is still an error.
+            try fmtThrowsIOError("empty V3000") { _ = try MDLMolFormat.parse("x\n\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  END\n") }
+        },
+        Check("io.mol.queryAtomsAndBonds") {
+            // ChemDraw-style V2000 with an R group and a query bond: read, not rejected.
+            let mol = try fmtFixture("mol_ethanol.mol")
+            let r = try MDLMolFormat.parse(mol.replacingOccurrences(of: " O   0", with: " R#  0").replacingOccurrences(of: "  3  9  1  0", with: "  3  9  8  0"))
+            try expect(r[0].molecule.atoms.contains { $0.atomicNumber == 0 }, "R# as a dummy atom")
+            try expect(MDLMolFormat.atomicNumber("D") == 1 && MDLMolFormat.atomicNumber("A") == 0 && MDLMolFormat.queryBondOrder(6) == .aromatic)
         },
         Check("io.mol.malformedThrows") {
             let mol = try fmtFixture("mol_ethanol.mol")
@@ -613,12 +656,10 @@ extension Checks {
             try fmtThrowsIOError("only blank") { _ = try MDLMolFormat.parse("\n\n\n") }
             try fmtThrowsIOError("short header") { _ = try MDLMolFormat.parse("a\nb\n") }
             try fmtThrowsIOError("bad counts") { _ = try MDLMolFormat.parse("a\nb\nc\nxx yy\n") }
-            try fmtThrowsIOError("unknown symbol") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: " O   0", with: " Qq  0")) }
             try fmtThrowsIOError("bad coordinate") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "1.3000", with: "1.3x00")) }
             try fmtThrowsIOError("bond index out of range") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "  3  9  1  0", with: "  3 19  1  0")) }
             try fmtThrowsIOError("bond index zero") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "  3  9  1  0", with: "  0  9  1  0")) }
             try fmtThrowsIOError("self bond") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "  3  9  1  0", with: "  3  3  1  0")) }
-            try fmtThrowsIOError("bad bond type") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "  3  9  1  0", with: "  3  9  8  0")) }
             try fmtThrowsIOError("missing M  END") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "M  END\n", with: "")) }
             try fmtThrowsIOError("bad M CHG") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "M  END", with: "M  CHG  1   99   1\nM  END")) }
             try fmtThrowsIOError("M CHG count") { _ = try MDLMolFormat.parse(mol.replacingOccurrences(of: "M  END", with: "M  CHG  3   1   1\nM  END")) }

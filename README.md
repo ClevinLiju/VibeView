@@ -156,7 +156,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, AIM `.wfn`/`.wfx`, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL, SDF and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, AIM `.wfn`/`.wfx`, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL and SDF (V2000 and V3000) and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 

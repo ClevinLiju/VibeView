@@ -217,9 +217,11 @@ public final class EditorModel: ObservableObject {
         if !merge { undoStack.append((actionName, molecule)) }
         trimUndo()
         redoStack.removeAll()
-        molecule = m
+        // Trim what refers to atoms first: views observing `molecule` may redraw with the new one at once.
         selection = selection.filter { $0 < m.atoms.count }
         measurePicks = measurePicks.filter { $0 < m.atoms.count }
+        if let b = selectedBond, max(b.a, b.b) >= m.atoms.count { selectedBond = nil }
+        molecule = m
         pruneMonitors(m)
         frameIndex = nil
         onCommit?(m)
@@ -255,9 +257,10 @@ public final class EditorModel: ObservableObject {
         if modify != nil { cancelModify() }
         guard let (name, prev) = undoStack.popLast() else { return }
         redoStack.append((name, molecule))
-        molecule = prev
         selection = selection.filter { $0 < prev.atoms.count }
         measurePicks = []
+        if let b = selectedBond, max(b.a, b.b) >= prev.atoms.count { selectedBond = nil }
+        molecule = prev
         pruneMonitors(prev)
         onCommit?(prev)
     }
@@ -266,9 +269,10 @@ public final class EditorModel: ObservableObject {
         if modify != nil { cancelModify() }
         guard let (name, next) = redoStack.popLast() else { return }
         undoStack.append((name, molecule))
-        molecule = next
         selection = selection.filter { $0 < next.atoms.count }
         measurePicks = []
+        if let b = selectedBond, max(b.a, b.b) >= next.atoms.count { selectedBond = nil }
+        molecule = next
         pruneMonitors(next)
         onCommit?(next)
     }

@@ -87,7 +87,12 @@ private struct NumberField: View {
 private struct AtomSection: View {
     @ObservedObject var editor: EditorModel
     let index: Int
+    // This view can re-render with the new molecule before its parent drops a selection the molecule no longer
+    // has (undo removing atoms), so the index is checked here too.
     var body: some View {
+        if editor.molecule.atoms.indices.contains(index) { content }
+    }
+    @ViewBuilder private var content: some View {
         let m = editor.molecule
         let a = m.atoms[index]
         Text("Atom \(index + 1)").font(.headline)
@@ -124,6 +129,9 @@ private struct BondSection: View {
     @ObservedObject var editor: EditorModel
     let a: Int, b: Int
     var body: some View {
+        if editor.molecule.atoms.indices.contains(max(a, b)) { content }   // see AtomSection
+    }
+    @ViewBuilder private var content: some View {
         let m = editor.molecule
         let order = m.bond(between: a, and: b)?.order ?? .single
         Text("Bond \(a + 1) – \(b + 1)").font(.headline)
