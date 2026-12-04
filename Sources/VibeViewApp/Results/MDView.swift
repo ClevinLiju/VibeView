@@ -7,7 +7,7 @@ import MolIO
 /// radius-of-gyration chart (click it to jump).
 struct MDView: View {
     @ObservedObject var editor: EditorModel
-    @State private var speed = 15.0
+    @AppStorage(ResultDefaults.mdSpeedKey) private var speed = 15.0
     @State private var loop = true
     @State private var series: [Point] = []
     @State private var measure: Measure = .rmsd

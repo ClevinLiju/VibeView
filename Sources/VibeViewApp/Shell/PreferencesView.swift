@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import MolBuild
 import MolRender
+import MolAnalysis
 
 /// Settings: a sidebar of sections with grouped rows, searchable.
 struct PreferencesView: View {
@@ -27,6 +28,7 @@ struct PreferencesView: View {
                 case .general: GeneralPrefs()
                 case .viewer: ViewerPrefs()
                 case .proteins: ProteinPrefs()
+                case .results: ResultsPrefs()
                 case .calculations: CalcPrefs()
                 case .xtb: XTBPrefs()
                 case .programs: ProgramsPrefs()
@@ -40,17 +42,17 @@ struct PreferencesView: View {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case general, viewer, proteins, calculations, xtb, programs, agents
+    case general, viewer, proteins, results, calculations, xtb, programs, agents
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .general: "General"; case .viewer: "Viewer"; case .proteins: "Proteins"; case .calculations: "Calculations"
+        case .general: "General"; case .viewer: "Viewer"; case .proteins: "Proteins"; case .results: "Results"; case .calculations: "Calculations"
         case .xtb: "xtb"; case .programs: "Programs"; case .agents: "AI Agents"
         }
     }
     var symbol: String {
         switch self {
-        case .general: "gearshape"; case .viewer: "cube"; case .proteins: "scribble.variable"; case .calculations: "function"
+        case .general: "gearshape"; case .viewer: "cube"; case .proteins: "scribble.variable"; case .results: "circle.hexagongrid"; case .calculations: "function"
         case .xtb: "bolt"; case .programs: "terminal"; case .agents: "sparkles"
         }
     }
@@ -60,6 +62,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector", "restore", "reopen", "windows", "crash", "recover"]
         case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default"]
         case .proteins: ["cartoon", "chain", "water", "focus", "residue", "pdb", "secondary"]
+        case .results: ["orbital", "isovalue", "density", "spin", "excited", "nto", "surface", "probe", "hydrophobicity", "trajectory", "md", "playback", "quality", "grid", "default"]
         case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
         case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
         case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
@@ -141,6 +144,7 @@ private struct ViewerPrefs: View {
     @AppStorage(ViewKeys.showAxes) private var axes = true
     @AppStorage(ViewKeys.depthCue) private var depthCue = false
     @AppStorage(AppSettings.showLabelsKey) private var labels = false
+    @AppStorage(ViewKeys.atomImpostors) private var impostors = true
 
     var body: some View {
         Form {
@@ -157,8 +161,121 @@ private struct ViewerPrefs: View {
                 Toggle("Depth cueing", isOn: $depthCue)
                 Caption("Changing the style, material or effects in a window also updates these defaults.")
             }
+            Section("Large structures") {
+                Toggle("Fast sphere drawing", isOn: $impostors)
+                    .onChange(of: impostors) { _, on in for e in EditorRegistry.live { e.renderOptions.atomImpostors = on } }
+                Caption("Above 1,200 atoms, atoms are drawn by the GPU as exact spheres: round at any zoom and much lighter than meshed spheres. Where atoms overlap closely (space filling, zoomed right in) the seams can look slightly faceted; turn this off to use meshed spheres instead. Applies to open windows too.")
+            }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Defaults for orbitals, densities, molecular surfaces and MD playback. Changes reach open windows too, except
+/// values a window has already been given (its current isovalue, its surface).
+private struct ResultsPrefs: View {
+    @State private var look = OrbitalLook.load()
+    @AppStorage(ResultDefaults.orbitalIsoKey) private var orbitalIso = 0.03
+    @AppStorage(ResultDefaults.totalIsoKey) private var totalIso = 0.02
+    @AppStorage(ResultDefaults.spinIsoKey) private var spinIso = 0.004
+    @AppStorage(ResultDefaults.excitedIsoKey) private var excitedIso = 0.002
+    @AppStorage(ResultDefaults.ntoIsoKey) private var ntoIso = 0.04
+    @AppStorage(ResultDefaults.mdWholeKey) private var mdWhole = true
+    @AppStorage(ResultDefaults.mdAlignKey) private var mdAlign = false
+    @AppStorage(ResultDefaults.mdSpeedKey) private var mdSpeed = 15.0
+    @AppStorage(ResultDefaults.mdBudgetKey) private var mdBudget = 1024
+    @State private var surface = ResultDefaults.surface
+
+    var body: some View {
+        Form {
+            Section("Orbitals") {
+                IsoRow(title: "Isovalue", value: $orbitalIso, lo: 0.005, hi: 0.1)
+                Picker("Look", selection: $look.mode) { ForEach(OrbitalLook.modes, id: \.self) { Text($0.title).tag($0) } }
+                Picker("Grid quality", selection: $look.quality) {
+                    ForEach(OrbitalGridQuality.allCases, id: \.self) { q in Text("\(q.title) · \(String(format: "%.2f", q.spacing)) Å").tag(q) }
+                }
+                colours("Occupied", \.occupied)
+                colours("Virtual", \.virtual)
+                Caption("Used by new windows; a window's own look and quality controls change these too. Finer grids give smoother surfaces but take longer.")
+            }
+            Section("Densities") {
+                IsoRow(title: "Electron density", value: $totalIso, lo: 0.0005, hi: 0.1)
+                IsoRow(title: "Spin density", value: $spinIso, lo: 0.0002, hi: 0.05)
+                IsoRow(title: "Difference, hole and electron", value: $excitedIso, lo: 0.0002, hi: 0.05)
+                IsoRow(title: "Natural transition orbitals", value: $ntoIso, lo: 0.005, hi: 0.1)
+                Caption("The isovalue a density starts at when it is first shown (a.u.).")
+            }
+            Section("Molecular surface") {
+                Picker("Type", selection: $surface.kind) { ForEach(MolecularSurfaceKind.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Picker("Colour", selection: $surface.colouring) { ForEach(SurfaceColouring.allCases) { Text($0.title).tag($0) } }
+                Picker("Look", selection: $surface.mode) {
+                    Text("Solid").tag(SurfaceDisplayMode.solid); Text("Transparent").tag(SurfaceDisplayMode.transparent)
+                    Text("Mesh").tag(SurfaceDisplayMode.wireframe); Text("Dots").tag(SurfaceDisplayMode.points)
+                }
+                if surface.mode == .transparent {
+                    LabeledContent("Opacity") { Slider(value: $surface.opacity, in: 0.15...0.9).frame(width: 200) }
+                }
+                LabeledContent("Probe radius") {
+                    HStack {
+                        Slider(value: $surface.probe, in: 0.5...3, step: 0.1).frame(width: 160)
+                        Text(String(format: "%.1f Å", surface.probe)).monospacedDigit().frame(width: 48, alignment: .trailing)
+                    }
+                }
+                Caption("How a surface first appears. 1.4 Å is a water molecule; the probe only matters for the solvent excluded and accessible types. Electrostatic colouring falls back to element colours when the file has no charges.")
+            }
+            Section("MD trajectories") {
+                Toggle("Keep molecules whole", isOn: $mdWhole)
+                Toggle("Remove drift (superpose on the first frame)", isOn: $mdAlign)
+                Picker("Playback speed", selection: $mdSpeed) { ForEach([5.0, 15.0, 30.0, 60.0], id: \.self) { Text("\(Int($0)) frames/s").tag($0) } }
+                Picker("Memory for frames", selection: $mdBudget) {
+                    Text("512 MB").tag(512); Text("1 GB").tag(1024); Text("2 GB").tag(2048); Text("4 GB").tag(4096); Text("8 GB").tag(8192)
+                    Text("No limit (every frame)").tag(0)
+                }
+                Caption("A trajectory bigger than this keeps every 2nd, 3rd… frame. The frames kept are exact, nothing is compressed; you lose time resolution, not accuracy. Each frame takes 12 bytes per atom: 1,000 frames of 50,000 atoms is 600 MB. With no limit, a huge file can use all your memory.")
+            }
+            Section {
+                Button("Restore Defaults") {
+                    ResultDefaults.reset()
+                    look = OrbitalLook(); surface = MolSurfaceSettings()
+                    orbitalIso = 0.03; totalIso = 0.02; spinIso = 0.004; excitedIso = 0.002; ntoIso = 0.04
+                    mdWhole = true; mdAlign = false; mdSpeed = 15; mdBudget = 1024
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: look) { _, l in
+            l.save()
+            for e in EditorRegistry.live where e.orbitalLook != l { e.orbitalLook = l }
+        }
+        .onChange(of: surface) { _, s in ResultDefaults.surface = s }
+        .onAppear { look = OrbitalLook.load(); surface = ResultDefaults.surface }
+    }
+
+    private func colours(_ title: String, _ kp: WritableKeyPath<OrbitalLook, OrbitalColorScheme>) -> some View {
+        LabeledContent("\(title) colours") {
+            HStack(spacing: 6) {
+                ColorPicker("+", selection: Binding(get: { look[keyPath: kp].positive.color }, set: { look[keyPath: kp].positive = RGBA($0) }), supportsOpacity: false)
+                    .labelsHidden().help("Positive lobe")
+                ColorPicker("−", selection: Binding(get: { look[keyPath: kp].negative.color }, set: { look[keyPath: kp].negative = RGBA($0) }), supportsOpacity: false)
+                    .labelsHidden().help("Negative lobe")
+            }
+        }
+    }
+}
+
+/// A log-scaled isovalue slider with its value.
+private struct IsoRow: View {
+    let title: String
+    @Binding var value: Double
+    let lo: Double, hi: Double
+    var body: some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: Binding(get: { log(max(value, lo) / lo) / log(hi / lo) }, set: { value = lo * pow(hi / lo, $0) }), in: 0...1)
+                    .frame(width: 160)
+                Text(String(format: value < 0.01 ? "%.4f" : "%.3f", value)).monospacedDigit().frame(width: 52, alignment: .trailing)
+            }
+        }
     }
 }
 

@@ -35,7 +35,7 @@ If VibeView isn't running, the server launches it and waits up to 10 s for the a
 
 | Tool | What it does |
 |---|---|
-| `vibeview_status` | Open windows and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results. **Call this first.** |
+| `vibeview_status` | Open windows and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results, trajectory, surface, and `busy` (computations still running, with progress). **Call this first.** |
 | `vibeview_run_command` | Runs any command-line command (see the reference below). Separate several commands with `;`. |
 | `vibeview_help` | Lists every command with its usage. |
 | `vibeview_load_smiles` | Builds 3D from SMILES (offline, UFF-cleaned). `target`: `replace`, `new` or `layer`. |

@@ -146,6 +146,11 @@ extension Checks {
             do { _ = try MDTrajectoryLoader.read(url: dir.appendingPathComponent("prod.xtc"), atoms: 27); throw CheckFailure(description: "accepted wrong atom count") }
             catch let e as MDFormatError { try expect(e == .atomCount(file: 30, topology: 27)) }
             try expect(MDTrajectoryLoader.suggestedStride(url: dir.appendingPathComponent("prod.xtc"), atoms: 30) == 1)
+            // A tight memory limit keeps fewer frames; the frames read with that stride are still exact.
+            let tight = MDTrajectoryLoader.suggestedStride(url: dir.appendingPathComponent("prod.xtc"), atoms: 30, budget: 400)
+            try expect(tight >= 2, "stride under a small budget: \(tight)")
+            let thinned = try MDTrajectoryLoader.read(url: dir.appendingPathComponent("prod.xtc"), atoms: 30, every: 2)
+            try expect(thinned.frameCount == 1 && thinned.stride == 2 && thinned.positions(0) == loaded.positions(0), "kept frames unchanged")
         },
         Check("io.md.wholeAlignRmsd") {
             // A water split across the box is put back together.

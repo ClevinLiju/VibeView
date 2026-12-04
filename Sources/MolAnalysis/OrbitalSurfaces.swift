@@ -114,19 +114,21 @@ extension OrbitalEvaluator {
 
     /// Fast single-orbital grid evaluation (no BLAS): per grid line, each shell is clipped to the sub-segment inside its
     /// cutoff sphere, contributions are accumulated with vectorized exp. Parallel over x-slabs. `nil` if cancelled.
-    public func evaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil) -> VolumeGrid? {
+    public func evaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
         var values = [Float](repeating: 0, count: nx * ny * nz)
         let b2a = PhysConst.angstromToBohr
         let o = grid.origin * b2a, a0 = grid.axes[0] * b2a, a1 = grid.axes[1] * b2a, a2 = grid.axes[2] * b2a
         let osh = orbitalShells(coefficients)
         let cancelled = ManagedAtomicFlag()
+        progress?.begin(nx)
         let A = simd_dot(a2, a2)
         values.withUnsafeMutableBufferPointer { vbuf in
             let vptr = vbuf.baseAddress!
             DispatchQueue.concurrentPerform(iterations: nx) { i in
                 if cancelled.value { return }
                 if let isCancelled, isCancelled() { cancelled.set(); return }
+                defer { progress?.step() }
                 let n = nz
                 let line = UnsafeMutablePointer<Double>.allocate(capacity: n)
                 let r2 = UnsafeMutablePointer<Double>.allocate(capacity: n)

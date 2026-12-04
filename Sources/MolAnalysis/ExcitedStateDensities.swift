@@ -91,21 +91,24 @@ public enum ExcitedStateDensities {
 
     /// Hole, electron or difference density (e/Bohr³ per excitation) on a grid.
     public static func densityGrid(_ a: ExcitationAnalysis, _ wf: Wavefunction, kind: Kind, grid: GridSpec,
-                                   isCancelled: (@Sendable () -> Bool)? = nil) -> VolumeGrid? {
+                                   isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         var orbs: [[Double]] = [], w: [Double] = []
         for p in a.pairs {
             if kind != .electron { orbs.append(p.hole); w.append(kind == .difference ? -p.weight : p.weight) }
             if kind != .hole { orbs.append(p.electron); w.append(p.weight) }
         }
-        return OrbitalEvaluator(wavefunction: wf).evaluate(.orbitalDensity(orbitals: orbs, weights: w), on: grid, isCancelled: isCancelled)
+        let cancel = isCancelled ?? progress.map { p in { p.isCancelled } }
+        return OrbitalEvaluator(wavefunction: wf).evaluate(.orbitalDensity(orbitals: orbs, weights: w), on: grid, isCancelled: cancel, progress: progress)
     }
 
     /// One NTO (hole or electron of pair `k`) on a grid.
-    public static func ntoGrid(_ a: ExcitationAnalysis, _ wf: Wavefunction, pair k: Int, electron: Bool, grid: GridSpec) -> VolumeGrid? {
+    public static func ntoGrid(_ a: ExcitationAnalysis, _ wf: Wavefunction, pair k: Int, electron: Bool, grid: GridSpec, progress: GridProgress? = nil) -> VolumeGrid? {
         guard a.pairs.indices.contains(k) else { return nil }
         let ev = OrbitalEvaluator(wavefunction: wf)
         let c = electron ? a.pairs[k].electron : a.pairs[k].hole
-        return ev.evaluateOrbitalFast(c, on: grid) ?? ev.evaluate(.orbital(c), on: grid)
+        let cancel: (@Sendable () -> Bool)? = progress.map { p in { p.isCancelled } }
+        if let g = ev.evaluateOrbitalFast(c, on: grid, isCancelled: cancel, progress: progress) { return g }
+        return progress?.isCancelled == true ? nil : ev.evaluate(.orbital(c), on: grid)
     }
 
     /// Centroid (Å) of the positive part of a grid.
@@ -160,17 +163,18 @@ public enum ExcitedStateDensities {
 extension WavefunctionSurfaces {
     /// Total or spin density grid, from the file's density matrix when it has one (correct for ROHF and
     /// post-HF densities), else from the occupied MOs.
-    public static func fileDensityGrid(_ wf: Wavefunction, spin: Bool, grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil) -> VolumeGrid? {
+    public static func fileDensityGrid(_ wf: Wavefunction, spin: Bool, grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
+        let isCancelled = isCancelled ?? progress.map { p in { p.isCancelled } }
         let ev = OrbitalEvaluator(wavefunction: wf)
         let n = wf.basis.functionCount
         if let packed = spin ? wf.spinDensity : wf.totalDensity, packed.count == n * (n + 1) / 2 {
             var full = [Double](repeating: 0, count: n * n)
             var k = 0
             for i in 0..<n { for j in 0...i { full[i * n + j] = packed[k]; full[j * n + i] = packed[k]; k += 1 } }
-            return ev.evaluate(.densityMatrix(full), on: grid, isCancelled: isCancelled)
+            return ev.evaluate(.densityMatrix(full), on: grid, isCancelled: isCancelled, progress: progress)
         }
         let (o, w) = weightedOrbitals(wf, spin ? .spin : .total)
-        return ev.evaluate(.orbitalDensity(orbitals: o, weights: w), on: grid, isCancelled: isCancelled)
+        return ev.evaluate(.orbitalDensity(orbitals: o, weights: w), on: grid, isCancelled: isCancelled, progress: progress)
     }
 
     /// True when the wavefunction has unpaired electrons (a spin density is worth drawing).

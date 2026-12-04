@@ -48,7 +48,7 @@ extension EditorModel {
     func loadTrajectory(_ url: URL) {
         let atoms = molecule.atoms.count
         guard atoms > 0 else { statusMessage = "Open the structure (PDB, GRO…) first, then add its trajectory."; return }
-        let every = MDTrajectoryLoader.suggestedStride(url: url, atoms: atoms)
+        let every = ResultDefaults.mdBudgetBytes.map { MDTrajectoryLoader.suggestedStride(url: url, atoms: atoms, budget: $0) } ?? 1
         busyMessage = "Reading \(url.lastPathComponent)…"
         Task.detached(priority: .userInitiated) {
             do {
@@ -77,7 +77,7 @@ extension EditorModel {
         resultsTab = .md
         showResults = true
         let name = t.sourcePath.map { ($0 as NSString).lastPathComponent } ?? "trajectory"
-        statusMessage = "\(name): \(t.frameCount) frames" + (t.stride > 1 ? " (every \(t.stride)th kept to save memory)" : "")
+        statusMessage = "\(name): \(t.frameCount) frames" + (t.stride > 1 ? " (every \(t.stride)th frame kept to stay within the memory limit in Settings ▸ Results)" : "")
     }
 
     /// A trajectory opened as a document: find the structure that goes with it, show it, then play the frames.

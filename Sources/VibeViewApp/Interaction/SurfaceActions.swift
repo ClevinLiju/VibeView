@@ -60,7 +60,7 @@ extension EditorModel {
 
     /// Shows a surface of `kind` (keeps the colouring and look of the one already shown).
     func showSurface(_ kind: MolecularSurfaceKind, selectionOnly: Bool = false) {
-        var s = molSurface ?? MolSurfaceSettings()
+        var s = molSurface ?? ResultDefaults.surface
         s.kind = kind
         s.atoms = selectionOnly && !selection.isEmpty ? selection.sorted() : nil
         if s.colouring == .charge && activeCharges.isEmpty { s.colouring = .element }
@@ -76,6 +76,7 @@ extension EditorModel {
         let gen = jobs.next(self)
         currentSurfaceCancel?.set()
         guard let s = molSurface else {
+            for a in activities where a.key == "surface" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: Self.surfaceID); molSurfaceInfo = ""; return
         }
         let m = ChargeDisplay.apply(scheme: chargeScheme, result: result, to: displayedMolecule)
@@ -94,10 +95,14 @@ extension EditorModel {
         let flag = CancelFlag()
         currentSurfaceCancel = flag
         molSurfaceInfo = "Computing the \(s.kind.title.lowercased()) surface…"
+        let prog = beginActivity("Computing the \(s.kind.title.lowercased()) surface (\(pick.count) atoms)…", key: "surface")
         Task.detached(priority: .userInitiated) {
             guard let res = MolecularSurface.compute(positions: pos, radii: radii, kind: s.kind, probe: s.probe,
-                                                     isCancelled: { flag.isSet }) else {
-                await MainActor.run { if jobs.isCurrent(self, gen) { self.molSurfaceInfo = "The structure is too large for a surface." } }
+                                                     isCancelled: { flag.isSet || prog.isCancelled }, progress: prog) else {
+                await MainActor.run {
+                    self.endActivity(prog)
+                    if jobs.isCurrent(self, gen) && !prog.isCancelled && !flag.isSet { self.molSurfaceInfo = "The structure is too large for a surface." }
+                }
                 return
             }
             var mesh = res.mesh
@@ -106,7 +111,8 @@ extension EditorModel {
                                                    molecule: m, charges: charges)
             let shown = mesh
             await MainActor.run {
-                guard jobs.isCurrent(self, gen), self.molSurface == s else { return }
+                self.endActivity(prog)
+                guard jobs.isCurrent(self, gen), self.molSurface == s, !prog.isCancelled else { return }
                 var iso = Isosurface(id: Self.surfaceID, meshes: [shown])
                 iso.mode = s.mode
                 iso.opacity = 1

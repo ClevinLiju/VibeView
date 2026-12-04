@@ -289,7 +289,7 @@ struct VibeViewCommands: Commands {
                 Divider()
                 ForEach(SurfaceColouring.allCases) { c in
                     Toggle("Colour by \(c.title)", isOn: Binding(get: { editor?.molSurface?.colouring == c }, set: { _ in
-                        if editor?.molSurface == nil { editor?.showSurface(.ses) }
+                        if editor?.molSurface == nil { editor?.showSurface(ResultDefaults.surface.kind) }
                         editor?.molSurface?.colouring = c
                     }))
                     .disabled(c == .charge && (editor?.activeCharges.isEmpty ?? true))

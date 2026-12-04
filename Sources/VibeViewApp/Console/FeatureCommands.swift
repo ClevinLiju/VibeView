@@ -327,7 +327,7 @@ extension CommandRegistry {
                 let args = inv.arguments.map { $0.lowercased() }
                 if args.first == "off" || args.first == "hide" { e.hideSurface(); return CommandOutput("surface off") }
                 guard !e.displayedMolecule.atoms.isEmpty else { throw CommandError("no atoms") }
-                var s = e.molSurface ?? MolSurfaceSettings()
+                var s = e.molSurface ?? ResultDefaults.surface
                 for a in args {
                     switch a {
                     case "ses", "molecular", "connolly": s.kind = .ses

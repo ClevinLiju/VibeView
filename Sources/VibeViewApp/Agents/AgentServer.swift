@@ -352,6 +352,13 @@ enum AgentHandler {
         }
         if let ms = e.molSurface { s["surface"] = ["type": ms.kind.rawValue, "colouring": ms.colouring.rawValue, "summary": e.molSurfaceInfo] }
         if let d = e.densityView { s["density"] = d.title }
+        if !e.activities.isEmpty {
+            s["busy"] = e.activities.map { a -> [String: Any] in
+                var d: [String: Any] = ["task": a.title]
+                if let f = a.progress.fraction { d["progress"] = (f * 100).rounded() / 100 }
+                return d
+            }
+        }
         return s
     }
 }

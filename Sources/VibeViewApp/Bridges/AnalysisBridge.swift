@@ -17,6 +17,8 @@ final class OrbitalSurfaceCache {
     private var order: [String] = []
     private(set) var bytes = 0
     var generation = 0
+    /// Separate counter for density pictures, so a density refresh never discards an orbital still being drawn.
+    var densityGeneration = 0
 
     /// The orbital surface currently on screen per editor: the grid it came from and how it was drawn.
     struct Shown {
@@ -57,6 +59,7 @@ extension EditorModel {
     func refreshOrbitalSurface() {
         let r = viewport.renderer
         guard let mo = activeOrbitalIndex else {
+            for a in activities where a.key == "orbital" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: "orbital"); orbitalStatus = ""; return
         }
         let iso = orbitalIsovalue
@@ -83,12 +86,15 @@ extension EditorModel {
         let key = "\(ObjectIdentifier(self).hashValue)-\(spinBeta ? "b" : "a")\(mo)-\(quality.rawValue)"
         if let g = cache.grid(key) { show(grid: g, iso: iso, gen: gen, label: "MO \(mo)"); return }
         orbitalStatus = "Computing orbital \(mo) (\(quality.title.lowercased()) grid)…"
+        let prog = beginActivity("Computing orbital \(mo) (\(quality.title.lowercased()) grid)…", key: "orbital")
         Task.detached(priority: .userInitiated) {
             let t0 = CFAbsoluteTimeGetCurrent()
-            let g = WavefunctionSurfaces.orbitalGrid(wf, mo: mo - 1, spin: spinBeta ? .beta : .alpha,
-                                                     grid: GridSpec.adaptive(wf, quality: quality))
+            let g0 = WavefunctionSurfaces.orbitalGrid(wf, mo: mo - 1, spin: spinBeta ? .beta : .alpha,
+                                                      grid: GridSpec.adaptive(wf, quality: quality), progress: prog)
             let took = CFAbsoluteTimeGetCurrent() - t0
             await MainActor.run {
+                self.endActivity(prog)
+                guard let g = g0 else { return }
                 PerfProbe.log("orbital \(mo) grid \(g.counts.map(String.init).joined(separator: "x")) in \(String(format: "%.1f ms", took * 1000))")
                 cache.store(key, g)
                 guard cache.generation == gen else { return }
@@ -106,11 +112,14 @@ extension EditorModel {
             PerfProbe.log("\(label) surface already shown")
             return
         }
+        let prog = beginActivity("Building the \(label) surface…", key: "orbital")
         Task.detached(priority: .userInitiated) {
             let t0 = CFAbsoluteTimeGetCurrent()
             let lobes = MarchingCubes.orbitalLobes(grid: g, isovalue: iso)
             let took = CFAbsoluteTimeGetCurrent() - t0
             await MainActor.run {
+                self.endActivity(prog)
+                guard !prog.isCancelled else { return }
                 guard OrbitalSurfaceCache.shared.generation == gen else { return }
                 PerfProbe.log("\(label) surface (marching cubes + post) in \(String(format: "%.1f ms", took * 1000))")
                 let occ = self.result?.orbitals.first { $0.index == self.activeOrbitalIndex }?.occupied ?? true

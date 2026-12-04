@@ -251,7 +251,7 @@ private struct SurfaceSection: View {
         HStack {
             Text("Surface").font(.headline)
             Spacer()
-            Toggle("", isOn: Binding(get: { on }, set: { $0 ? editor.showSurface(.ses) : editor.hideSurface() }))
+            Toggle("", isOn: Binding(get: { on }, set: { $0 ? editor.showSurface(ResultDefaults.surface.kind) : editor.hideSurface() }))
                 .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 .help("Show a molecular surface")
         }

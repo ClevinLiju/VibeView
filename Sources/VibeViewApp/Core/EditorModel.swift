@@ -60,7 +60,7 @@ public final class EditorModel: ObservableObject {
     @Published public var activeModeIndex: Int? = nil        // normal mode being animated
     @Published public var vibrationAmplitude: Double = 0.5
     @Published public var activeOrbitalIndex: Int? = nil     // 1-based orbital index for display
-    @Published public var orbitalIsovalue: Double = 0.03      // |isovalue| (a.u.) for orbital surfaces
+    @Published public var orbitalIsovalue: Double = ResultDefaults.orbitalIsovalue      // |isovalue| (a.u.) for orbital surfaces
     @Published public var orbitalStatus: String = ""
     /// Orbital surface look (persisted app-wide in UserDefaults by `OrbitalLook`).
     @Published public var orbitalLook: OrbitalLook = .load()          // e.g. "Computing…", "Needs a .fchk file"
@@ -112,13 +112,15 @@ public final class EditorModel: ObservableObject {
     @Published var densityView: DensityView? = nil
     @Published var densityIsovalue: Double = 0.02
     @Published var densityInfo = ""
+    /// Long computations in progress (status bar).
+    @Published var activities: [Activity] = []
     /// NTO analyses by excited state (cleared when the result or wavefunction changes).
     var excitationCache: [String: ExcitationAnalysis] = [:]
     /// MD trajectory played over the structure (same atoms), the frame on screen, and how frames are shown.
     @Published var md: MDTrajectory? = nil { didSet { mdFitCache = nil; mdBonds = nil } }
     @Published var mdFrame: Int? = nil
-    @Published var mdWhole = true
-    @Published var mdAlign = false
+    @Published var mdWhole = ResultDefaults.bool(ResultDefaults.mdWholeKey, true)
+    @Published var mdAlign = ResultDefaults.bool(ResultDefaults.mdAlignKey, false)
     @Published var mdPlaying = false
     var mdFitCache: [Int]?
     /// Bonds drawn while playing frames: the structure's bonds minus those that come apart during the run.
@@ -163,6 +165,7 @@ public final class EditorModel: ObservableObject {
         o.ambientOcclusion = d.object(forKey: ViewKeys.ambientOcclusion) as? Bool ?? true
         o.showAxes = d.object(forKey: ViewKeys.showAxes) as? Bool ?? true
         o.depthCueing = d.object(forKey: ViewKeys.depthCue) as? Bool ?? false
+        o.atomImpostors = d.object(forKey: ViewKeys.atomImpostors) as? Bool ?? true
         if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }
         if let c = d.string(forKey: ViewKeys.cartoonColoring), let cc = CartoonColoring(rawValue: c) { o.cartoonColoring = cc }
         o.cartoonHidesWater = d.bool(forKey: ViewKeys.cartoonHidesWater)
@@ -275,6 +278,8 @@ public extension Notification.Name {
 
 /// UserDefaults keys for viewport defaults (Lead C; AppSettings belongs to the calc/jobs worker).
 enum ViewKeys {
+    /// Big structures draw atoms as GPU sphere impostors (on by default).
+    static let atomImpostors = "vibeview.view.atomImpostors"
     static let style = "vibeview.view.style"
     static let material = "vibeview.view.material"
     // New key (0.5.4): ambient occlusion now defaults to on, including for people who had it off before.

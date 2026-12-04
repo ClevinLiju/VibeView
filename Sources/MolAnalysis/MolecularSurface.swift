@@ -50,7 +50,8 @@ public enum MolecularSurface {
 
     public static func compute(positions: [Vec3], radii: [Double], kind: MolecularSurfaceKind, probe: Double = waterProbe,
                                spacing: Double? = nil, maxPoints: Int = 8_000_000,
-                               isCancelled: (@Sendable () -> Bool)? = nil) -> MolecularSurfaceResult? {
+                               isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> MolecularSurfaceResult? {
+        let isCancelled = isCancelled ?? progress.map { p in { p.isCancelled } }
         let n = positions.count
         guard n > 0, radii.count == n else { return nil }
         let p = kind == .vdw ? 0 : max(0, probe)
@@ -79,11 +80,13 @@ public enum MolecularSurface {
             let i = Int(((c.x - lo.x) / h).rounded())
             bySlab[max(0, min(nx - 1, i))].append(Int32(a))
         }
+        progress?.stage(from: 0, to: kind == .ses ? 0.45 : 0.8, units: nx)
         f.withUnsafeMutableBufferPointer { fb in
             let base = fb.baseAddress!
             nonisolated(unsafe) let fp = base
             DispatchQueue.concurrentPerform(iterations: nx) { i in
                 if isCancelled?() == true { return }
+                defer { progress?.step() }
                 let x = lo.x + Double(i) * h
                 for s in max(0, i - reach)...min(nx - 1, i + reach) {
                     for a32 in bySlab[s] {
@@ -121,7 +124,8 @@ public enum MolecularSurface {
         case .vdw, .sas:
             for q in 0..<total { field[q] = -f[q] }
         case .ses:
-            guard let (d2, seed) = distanceTransform(outside: f, nx: nx, ny: ny, nz: nz, isCancelled: isCancelled) else { return nil }
+            progress?.stage(from: 0.45, to: 0.8, units: 3)
+            guard let (d2, seed) = distanceTransform(outside: f, nx: nx, ny: ny, nz: nz, isCancelled: isCancelled, progress: progress) else { return nil }
             let pf = Float(p), hf = Float(h)
             for q in 0..<total {
                 if f[q] >= 0 { field[q] = -pf - f[q]; continue }
@@ -132,9 +136,12 @@ public enum MolecularSurface {
         }
         if isCancelled?() == true { return nil }
         let grid = VolumeGrid(origin: lo, axes: [Vec3(h, 0, 0), Vec3(0, h, 0), Vec3(0, 0, h)], counts: [nx, ny, nz], values: field)
+        progress?.stage(from: 0.8, to: 1, units: 2)
         var mesh = MarchingCubes.extract(grid: grid, isovalue: 0)
+        progress?.step()
         mesh.sign = .positive
         let near = nearestAtoms(mesh.vertices, positions: positions, radii: radii, probe: kind == .vdw ? 0 : p, sas: kind == .sas)
+        progress?.step()
         return MolecularSurfaceResult(mesh: mesh, nearestAtom: near, area: MarchingCubes.surfaceArea(mesh),
                                       volume: abs(MarchingCubes.enclosedVolume(mesh)), spacing: h)
     }
@@ -142,7 +149,7 @@ public enum MolecularSurface {
     /// Squared distance (grid units) from every point to the nearest point with `f >= 0`, and that point's index.
     /// Separable exact EDT (lower envelope of parabolas per axis) carrying the nearest seed along.
     static func distanceTransform(outside f: [Float], nx: Int, ny: Int, nz: Int,
-                                  isCancelled: (@Sendable () -> Bool)?) -> ([Float], [Int32])? {
+                                  isCancelled: (@Sendable () -> Bool)?, progress: GridProgress? = nil) -> ([Float], [Int32])? {
         let total = nx * ny * nz
         let inf: Float = 1e20
         var g = [Float](repeating: inf, count: total)
@@ -184,10 +191,13 @@ public enum MolecularSurface {
             } }
         }
         pass(lines: nx * ny, len: nz, stride: 1) { L in L * nz }
+        progress?.step()
         if isCancelled?() == true { return nil }
         pass(lines: nx * nz, len: ny, stride: nz) { L in (L / nz) * ny * nz + (L % nz) }
+        progress?.step()
         if isCancelled?() == true { return nil }
         pass(lines: ny * nz, len: nx, stride: ny * nz) { L in L }
+        progress?.step()
         return (g, seed)
     }
 

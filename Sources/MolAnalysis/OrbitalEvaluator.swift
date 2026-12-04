@@ -123,7 +123,7 @@ public struct OrbitalEvaluator: Sendable {
     }
 
     /// Evaluates `field` on `grid` (Å). Returns `nil` if `isCancelled` became true.
-    public func evaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil) -> VolumeGrid? {
+    public func evaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
         let nbf = functionCount
         var values = [Float](repeating: 0, count: nx * ny * nz)
@@ -150,6 +150,7 @@ public struct OrbitalEvaluator: Sendable {
         let isOrbital: Bool = { if case .orbital = field { return true }; return false }()
         let isPmat = !pmat.isEmpty
         guard ncol > 0 else { return grid.volumeGrid(values: values) }
+        progress?.begin(nx)
 
         let cancelled = ManagedAtomicFlag()
         values.withUnsafeMutableBufferPointer { vbuf in
@@ -157,6 +158,7 @@ public struct OrbitalEvaluator: Sendable {
             DispatchQueue.concurrentPerform(iterations: nx) { i in
                 if cancelled.value { return }
                 if let isCancelled, isCancelled() { cancelled.set(); return }
+                defer { progress?.step() }
                 let n = nz
                 var xs = [Double](repeating: 0, count: n), ys = xs, zs = xs
                 var bvals = [Double](repeating: 0, count: n * nbf)

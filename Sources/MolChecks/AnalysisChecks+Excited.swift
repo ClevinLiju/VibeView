@@ -63,6 +63,26 @@ extension Checks {
             // Out-of-range MOs are refused rather than crashing.
             try expect(ExcitedStateDensities.analyse(wf, amplitudes: [ExcitationAmplitude(from: 8, to: 9999, coefficient: 1)]) == nil, "bad MO")
         },
+        Check("analysis.progress") {
+            // Grid work reports progress up to 100 % and stops early (nil) when cancelled through it.
+            guard let wf = try MoldenFile.read(url: orca("h2co_tddft.molden.input")).wavefunction else { throw CheckFailure(description: "no wf") }
+            let grid = WavefunctionSurfaces.defaultGrid(wf, padding: 4, spacing: 0.2)
+            let p = GridProgress()
+            try expect(p.fraction == nil, "no fraction before work starts")
+            let g = WavefunctionSurfaces.orbitalGrid(wf, mo: 7, grid: grid, progress: p)
+            try expect(g != nil && p.fraction == 1, "orbital grid reaches 100 % (\(String(describing: p.fraction)))")
+            let d = GridProgress()
+            _ = WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: grid, progress: d)
+            try expect(d.fraction == 1, "density grid reaches 100 %")
+            let c = GridProgress(); c.cancel()
+            try expect(WavefunctionSurfaces.orbitalGrid(wf, mo: 7, grid: grid, progress: c) == nil, "cancelled orbital")
+            try expect(WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: grid, progress: c) == nil, "cancelled density")
+            // Surfaces: staged progress ends at 100 %; cancelled returns nil.
+            let s = GridProgress()
+            let res = MolecularSurface.compute(positions: [Vec3(-1, 0, 0), Vec3(1, 0, 0)], radii: [1.6, 1.6], kind: .ses, progress: s)
+            try expect(res != nil && abs((s.fraction ?? 0) - 1) < 1e-9, "surface reaches 100 % (\(String(describing: s.fraction)))")
+            try expect(MolecularSurface.compute(positions: [.zero], radii: [1.7], kind: .ses, progress: c) == nil, "cancelled surface")
+        },
         Check("analysis.excited.jacobi") {
             let m: [Double] = [4, 1, 0.5, 1, 3, 0.2, 0.5, 0.2, 1]
             let (vals, vecs) = ExcitedStateDensities.jacobiEigen(m, n: 3)

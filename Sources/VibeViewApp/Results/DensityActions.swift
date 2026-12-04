@@ -14,8 +14,8 @@ enum DensityView: Hashable, Codable {
 
     var defaultIsovalue: Double {
         switch self {
-        case .total: 0.02
-        case .spin: 0.004
+        case .total: ResultDefaults.double(ResultDefaults.totalIsoKey)
+        case .spin: ResultDefaults.double(ResultDefaults.spinIsoKey)
         case .excited(_, let k): k.defaultIsovalue
         }
     }
@@ -48,7 +48,7 @@ enum ExcitedPicture: String, CaseIterable, Codable, Identifiable {
         case .electronNTO: "The main natural transition orbital the electron moves into."
         }
     }
-    var defaultIsovalue: Double { self == .holeNTO || self == .electronNTO ? 0.04 : 0.002 }
+    var defaultIsovalue: Double { ResultDefaults.double(isOrbital ? ResultDefaults.ntoIsoKey : ResultDefaults.excitedIsoKey) }
     var isOrbital: Bool { self == .holeNTO || self == .electronNTO }
 }
 
@@ -90,9 +90,10 @@ extension EditorModel {
     func refreshDensitySurface() {
         let r = viewport.renderer
         let cache = OrbitalSurfaceCache.shared
-        cache.generation += 1
-        let gen = cache.generation
+        cache.densityGeneration += 1
+        let gen = cache.densityGeneration
         guard let view = densityView else {
+            for a in activities where a.key == "density" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2); densityInfo = ""; return
         }
         guard let wf = wavefunction else {
@@ -117,11 +118,13 @@ extension EditorModel {
         let base = "\(ObjectIdentifier(self).hashValue)-density-\(quality.rawValue)-"
         densityInfo = "Computing \(view.title.lowercased())…"
         let a = analysis
+        let prog = beginActivity("Computing the \(view.title.lowercased()) (\(quality.title.lowercased()) grid)…", key: "density")
         Task.detached(priority: .userInitiated) {
+            defer { Task { @MainActor in self.endActivity(prog) } }
             let spec = GridSpec.adaptive(wf, quality: quality)
             func grid(_ tag: String, _ make: () -> VolumeGrid?) async -> VolumeGrid? {
                 if let g = await MainActor.run(body: { cache.grid(base + tag) }) { return g }
-                guard let g = make() else { return nil }
+                guard let g = make(), !prog.isCancelled else { return nil }
                 await MainActor.run { cache.store(base + tag, g) }
                 return g
             }
@@ -129,12 +132,12 @@ extension EditorModel {
             var extra = ""
             switch view {
             case .total:
-                guard let g = await grid("total", { WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: spec) }) else { return }
+                guard let g = await grid("total", { WavefunctionSurfaces.fileDensityGrid(wf, spin: false, grid: spec, progress: prog) }) else { return }
                 var m = MarchingCubes.extract(grid: g, isovalue: iso); m.sign = .positive
                 var s = Isosurface(id: Self.densityID, meshes: [m]); s.positiveColor = RGBA(0.35, 0.55, 0.92)
                 surfaces = [s]
             case .spin:
-                guard let g = await grid("spin", { WavefunctionSurfaces.fileDensityGrid(wf, spin: true, grid: spec) }) else { return }
+                guard let g = await grid("spin", { WavefunctionSurfaces.fileDensityGrid(wf, spin: true, grid: spec, progress: prog) }) else { return }
                 var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
                 s.positiveColor = RGBA(0.20, 0.45, 0.95); s.negativeColor = RGBA(0.95, 0.60, 0.15)
                 surfaces = [s]
@@ -144,13 +147,13 @@ extension EditorModel {
                 extra = String(format: " · main NTO pair %.0f%%", p0.weight * 100)
                 switch kind {
                 case .difference:
-                    guard let g = await grid("diff\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .difference, grid: spec) }) else { return }
+                    guard let g = await grid("diff\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .difference, grid: spec, progress: prog) }) else { return }
                     var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
                     s.positiveColor = RGBA(0.20, 0.72, 0.40); s.negativeColor = RGBA(0.22, 0.42, 0.92)
                     surfaces = [s]
                 case .holeElectron:
-                    guard let h = await grid("hole\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .hole, grid: spec) }),
-                          let e = await grid("elec\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .electron, grid: spec) }) else { return }
+                    guard let h = await grid("hole\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .hole, grid: spec, progress: prog) }),
+                          let e = await grid("elec\(k)", { ExcitedStateDensities.densityGrid(a, wf, kind: .electron, grid: spec, progress: prog) }) else { return }
                     var mh = MarchingCubes.extract(grid: h, isovalue: iso); mh.sign = .positive
                     var me = MarchingCubes.extract(grid: e, isovalue: iso); me.sign = .positive
                     var sh = Isosurface(id: Self.densityID, meshes: [mh]); sh.positiveColor = RGBA(0.22, 0.42, 0.92)
@@ -161,7 +164,7 @@ extension EditorModel {
                     }
                 case .holeNTO, .electronNTO:
                     let el = kind == .electronNTO
-                    guard let g = await grid("nto\(k)\(el)", { ExcitedStateDensities.ntoGrid(a, wf, pair: 0, electron: el, grid: spec) }) else { return }
+                    guard let g = await grid("nto\(k)\(el)", { ExcitedStateDensities.ntoGrid(a, wf, pair: 0, electron: el, grid: spec, progress: prog) }) else { return }
                     let s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso),
                                        colors: look.scheme(occupied: !el))
                     surfaces = [s]
@@ -170,7 +173,7 @@ extension EditorModel {
             }
             let shown = surfaces, note = extra
             await MainActor.run {
-                guard cache.generation == gen else { return }
+                guard cache.densityGeneration == gen, !prog.isCancelled else { return }
                 r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
                 for var s in shown {
                     s.mode = look.mode
