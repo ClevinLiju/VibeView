@@ -72,7 +72,13 @@ public struct WavefunctionAnalysis: Sendable {
     /// Mayer total valence V_A = Σ_{B≠A} B_AB.
     public var mayerValences: [Double] {
         let n = atomicNumbers.count
-        return (0..<n).map { a in (0..<n).reduce(0) { $1 == a ? $0 : $0 + mayerBondOrders[a * n + $1] } }
+        var v = [Double](repeating: 0, count: n)
+        for a in 0..<n {
+            var sum = 0.0
+            for b in 0..<n where b != a { sum += mayerBondOrders[a * n + b] }
+            v[a] = sum
+        }
+        return v
     }
     /// Dipole moment in atomic units (e·Bohr) and its parts, about `dipoleOrigin` (Bohr).
     public var dipoleAU: Vec3

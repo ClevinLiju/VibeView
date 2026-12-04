@@ -77,9 +77,13 @@ extension SMILES {
             }
         }
         // Terminal atoms first, then lighter elements; =O before -OH and [O-] (higher bond order sum first).
-        var classes = assign { i in
-            [keptNeighbors[i].count, m.atoms[i].atomicNumber, -keptNeighbors[i].reduce(0) { $0 + (bondCode(i, $1) == 4 ? 3 : 2 * bondCode(i, $1)) },
-             hCount[i], fc[i] + 16, aromatic[i] ? 1 : 0, ring[i] ? 1 : 0]
+        // Split into simple statements: Xcode 16's type checker gives up on the one-expression form.
+        var classes = assign { (i: Int) -> [Int] in
+            var orderSum = 0
+            for j in keptNeighbors[i] { let c = bondCode(i, j); orderSum += c == 4 ? 3 : 2 * c }
+            let flags: Int = (aromatic[i] ? 2 : 0) + (ring[i] ? 1 : 0)
+            let key: [Int] = [keptNeighbors[i].count, m.atoms[i].atomicNumber, -orderSum, hCount[i], fc[i] + 16, flags >> 1, flags & 1]
+            return key
         }
         classes = refine(classes)
         while classes < kept.count {
