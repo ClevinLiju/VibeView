@@ -106,6 +106,15 @@ extension GaussianLogParser {
         return r.next
     }
 
+    /// "ESP charges:" table (Pop=CHelpG / MK / CHelp), same layout as the Mulliken table.
+    mutating func handleESP(_ i: Int) throws -> Int {
+        recognized = true
+        let r = try atomRows(i + 1, minValues: 1)
+        guard r.complete, !r.rows.isEmpty else { return max(r.next, i + 1) }
+        log.espCharges = r.rows.map { $0[0] }
+        return r.next
+    }
+
     mutating func handleAPT(_ i: Int) throws -> Int {
         recognized = true
         let r = try atomRows(i + 1, minValues: 1)

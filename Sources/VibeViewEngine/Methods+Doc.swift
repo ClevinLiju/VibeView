@@ -101,8 +101,12 @@ extension Engine {
 
     static func writableFormat(_ name: String?, path: String?) throws -> MoleculeFileFormat {
         var f: MoleculeFileFormat?
-        if let n = name { f = MoleculeFileFormat(rawValue: n) ?? MoleculeFileFormat.format(forExtension: n) }
-        else if let p = path { f = MoleculeFileFormat.format(forExtension: (p as NSString).pathExtension) }
+        if let n = name { f = MoleculeFileFormat(rawValue: n) ?? MoleculeFileFormat.writeFormat(forExtension: n) }
+        else if let p = path {
+            // .cif writes a crystal CIF (P1); POSCAR/CONTCAR (no extension) write VASP.
+            f = MoleculeFileFormat.writeFormat(forExtension: (p as NSString).pathExtension)
+                ?? (POSCARFormat.matchesFileName((p as NSString).lastPathComponent) ? .poscar : nil)
+        }
         guard let fmt = f else {
             throw RPCError.badRequest("unknown format \(name ?? "(from extension)"); writable: " + MolecularFileLoader.writableFormats.map(\.rawValue).joined(separator: ", "))
         }
@@ -190,7 +194,10 @@ extension Engine {
             "info": obj(["levelOfTheory": x?.info?.levelOfTheory,
                          "rows": JSON.array(InfoRows.rows(r).map { obj(["label": $0.0, "value": $0.1]) })]),
             "thermo": thermo,
-            "charges": JSON.object(SchemeNames.normalized(r.chargesByScheme).mapValues { $0.json }),
+            // Charges by canonical scheme name (MolCore ChargeSchemes.swift); chargeSchemes lists those with one value
+            // per atom of the shown structure, in display order (Methods+Charges.swift).
+            "charges": JSON.object(r.atomicCharges().mapValues { $0.json }),
+            "chargeSchemes": Engine.chargeSchemesJSON(r, atomCount: d.molecule.atoms.count),
             "spinDensities": JSON.object(SchemeNames.normalized(x?.spinDensities ?? [:]).mapValues { $0.json }),
             "program": x?.program, "programVersion": x?.programVersion, "finalEnergy": x?.finalEnergy,
             "homoLumoGapEV": x?.homoLumoGapEV, "optimizationConverged": x?.optimizationConverged,

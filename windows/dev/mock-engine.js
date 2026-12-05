@@ -155,7 +155,7 @@ function summary(d) {
   return {
     docId: d.id, title: m.title, path: d.path, format: d.format, program: d.program, formula: formula(m), atomCount: m.atoms.length,
     frameCount: d.frames.length, canUndo: d.undo.length > 0, canRedo: d.redo.length > 0, hasWavefunction: !!d.program,
-    volumeNames: [], modeCount: d.freqs.length, orbitalCount: d.program ? 24 : 0, excitedStateCount: 0, companions: d.companions || [], formchkPending: !!d.formchkPending,
+    volumeNames: [], modeCount: d.freqs.length, orbitalCount: d.program ? 24 : 0, excitedStateCount: 0, nmrNucleusCount: 0, companions: d.companions || [], formchkPending: !!d.formchkPending,
   };
 }
 function clone(m) { return JSON.parse(JSON.stringify(m)); }
@@ -555,7 +555,8 @@ const handlers = {
     const d = getDoc(p);
     return { energies: d.energies, normalTermination: true, dipole: [0, 0.78, 0], routeSection: '! B3LYP def2-SVP Opt Freq',
       info: { levelOfTheory: d.program ? 'B3LYP/def2-SVP (mock)' : null, rows: [{ label: 'Program', value: d.program || '-' }, { label: 'Final energy', value: d.energies.length ? `${d.energies[d.energies.length - 1].toFixed(8)} Eh` : '-' }, { label: 'Dipole', value: '1.92 D' }] },
-      thermo: null, charges: { Mulliken: d.molecule.atoms.map((a) => (a.z === 1 ? 0.32 : -0.64)) } };
+      thermo: null, charges: { Mulliken: d.molecule.atoms.map((a) => (a.z === 1 ? 0.32 : -0.64)), 'Löwdin': d.molecule.atoms.map((a) => (a.z === 1 ? 0.21 : -0.42)) },
+      chargeSchemes: [{ name: 'Mulliken', help: 'Mulliken population analysis (basis-set dependent)' }, { name: 'Löwdin', help: 'Löwdin population analysis (orthogonalised basis)' }] };
   },
   'doc.frames': (p) => { const d = getDoc(p); const e = d.energies.slice(0, d.frames.length); const e0 = Math.min(...e); return { count: d.frames.length, energies: e, profile: e.length > 1 ? { coordinates: e.map((_, i) => i), relativeKcal: e.map((x) => (x - e0) * 627.5095) } : null }; },
   'edit.apply': (p) => applyEdit(getDoc(p), p.op),
@@ -592,6 +593,7 @@ const handlers = {
     return { meshes: [sphereMesh([c[0], c[1] + 0.9, c[2]], 0.8, 1), sphereMesh([c[0], c[1] - 0.9, c[2]], 0.8, -1)], energy: -0.3, isOccupied: p.orbital < 5, isHOMO: p.orbital === 4, isLUMO: p.orbital === 5 };
   },
   'analysis.densitySurface': (p) => { const m = getDoc(p).molecule; return { meshes: [sphereMesh(m.atoms[0]?.pos || [0, 0, 0], 2, 1)] }; },
+  'analysis.wavefunction': () => { throw err('not_found', 'no wavefunction in mock'); },
   'analysis.volumeSurface': () => { throw err('not_found', 'no volumes in mock'); },
   'analysis.modes': (p) => ({ modes: modesFor(getDoc(p)) }),
   'analysis.spectrum': (p) => {
@@ -608,6 +610,8 @@ const handlers = {
     if (p.kind === 'ir' && p.transmittance) out = toTransmittance(out, sticks);
     return strip(out);
   },
+  'analysis.nmr': () => ({ hasNMR: false, elements: [], signals: [], entries: [], referenceSets: [], spectra: {} }),
+  'analysis.nmrReference': () => { throw err('bad_request', 'no NMR shieldings in mock'); },
   'analysis.thermo': () => ({ rows: [{ label: 'Zero-point energy', hartree: 0.0213, kcal: 13.37 }, { label: 'Gibbs free energy', hartree: -76.3, kcal: null }] }),
   'calc.programs': () => ({ xtb: null, orca: null, gaussian: null, qchem: null, formchk: null }),
   'calc.preview': (p) => {
@@ -752,6 +756,7 @@ const handlers = {
     return { folder: p.folder, exists: true, readable: true,
       entries: [...dirs.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: true, format: null })), ...files.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: false, format: null }))] };
   },
+  'files.convert': () => { throw err('bad_request', 'file conversion needs the real engine (MolIO FileConversion)'); },
   cancel: () => ({}),
 };
 

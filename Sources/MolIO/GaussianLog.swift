@@ -209,6 +209,8 @@ public struct GaussianLog: Sendable, Codable, Equatable {
     public var naturalCharges: [Double] = []
     public var hirshfeldCharges: [Double] = []
     public var cm5Charges: [Double] = []
+    /// Charges fitted to the electrostatic potential (Pop=CHelpG, MK or CHelp).
+    public var espCharges: [Double] = []
     public var hirshfeldSpinDensities: [Double] = []
     /// Debye.
     public var dipole: Vec3?
@@ -236,6 +238,10 @@ public struct GaussianLog: Sendable, Codable, Equatable {
         if var x = log.result.extras {
             x.info = runInfo(text: text)
             log.result.extras = x
+        }
+        if var n = NMROutputParser.gaussian(text) {
+            n.levelOfTheory = log.result.extras?.info?.levelOfTheory
+            log.result.nmr = n
         }
         return log
     }
@@ -313,7 +319,8 @@ struct GaussianLogParser {
             case "#":
                 i = handleRoute(i, t)
             case "E":
-                if t.hasPrefix("Entering Gaussian System") { recognized = true; enteringCount += 1; startJob(); i += 1 }
+                if t == "ESP charges:" { i = try handleESP(i) }
+                else if t.hasPrefix("Entering Gaussian System") { recognized = true; enteringCount += 1; startJob(); i += 1 }
                 else if t.hasPrefix("Error termination") { recognized = true; ensureJob(); jobError[jobError.count - 1] = true
                     if jobErrorLine[jobErrorLine.count - 1] == nil || t.hasPrefix("Error termination via") { jobErrorLine[jobErrorLine.count - 1] = String(t) }
                     i += 1 }
@@ -523,8 +530,14 @@ struct GaussianLogParser {
         idx = 1
         for e in o.betaOccupied { r.orbitals.append(.init(index: idx, energy: e, occupied: true, spin: .beta)); idx += 1 }
         for e in o.betaVirtual { r.orbitals.append(.init(index: idx, energy: e, occupied: false, spin: .beta)); idx += 1 }
-        r.excitedStates = log.excitedStates.map {
-            ExcitedState(energyEV: $0.energyEV, wavelengthNM: $0.wavelengthNM, oscillatorStrength: $0.oscillatorStrength)
+        r.excitedStates = log.excitedStates.map { d in
+            var s = ExcitedState(energyEV: d.energyEV, wavelengthNM: d.wavelengthNM, oscillatorStrength: d.oscillatorStrength)
+            s.multiplicity = d.multiplicity
+            let amps = d.transitions.filter { !$0.isDeexcitation }.map {
+                ExcitationAmplitude(from: $0.from, to: $0.to, coefficient: $0.coefficient, spin: $0.spin.map { $0 == .beta ? .beta : .alpha })
+            }
+            if !amps.isEmpty { s.amplitudes = amps }
+            return s
         }
         r.mullikenCharges = log.mullikenCharges
         r.dipole = log.dipole
@@ -541,7 +554,8 @@ struct GaussianLogParser {
         x.programVersion = log.programVersion
         x.finalEnergy = log.scfEnergies.last?.energy
         let schemes: [(String, [Double])] = [("Mulliken", log.mullikenCharges), ("APT", log.aptCharges), ("NBO", log.naturalCharges),
-                                             ("Hirshfeld", log.hirshfeldCharges), ("CM5", log.cm5Charges)]
+                                             ("Hirshfeld", log.hirshfeldCharges), ("CM5", log.cm5Charges),
+                                             (GaussianLog.espSchemeName(route: log.firstRoute), log.espCharges)]
         for (name, q) in schemes where !q.isEmpty { x.charges[name] = q }
         if !log.mullikenSpinDensities.isEmpty { x.spinDensities["Mulliken"] = log.mullikenSpinDensities }
         if !log.hirshfeldSpinDensities.isEmpty { x.spinDensities["Hirshfeld"] = log.hirshfeldSpinDensities }
@@ -628,4 +642,14 @@ func glKeyedValues(_ t: Substring) -> [String: Double] {
         } else { k += 1 }
     }
     return out
+}
+
+extension GaussianLog {
+    /// Which fit produced "ESP charges:": CHelpG and Merz–Kollman are named after their route keyword.
+    public static func espSchemeName(route: String) -> String {
+        let r = route.lowercased()
+        if r.contains("chelpg") { return "ChelpG" }
+        if r.contains("mk") || r.contains("merz") { return "MK" }
+        return "ESP"
+    }
 }

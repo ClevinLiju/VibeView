@@ -3,7 +3,7 @@
 // atom numbers, explicit hydrogens and colour options). Selected atoms are highlighted.
 // Engine: drawing.depict / drawing.export (Methods+Drawing.swift). Ported from the macOS DrawingPanel (flat view).
 import { h, clear, toast, modal } from './dom.js';
-import { api, request } from './api.js';
+import { api, request, copyText } from './api.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
 const EDIT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/></svg>';
@@ -101,7 +101,7 @@ function svgToPngBlob(svgText, scale = 2) {
 function copyButton(app, getText, what) {
   return h('button.icon-btn.d2-copy', {
     title: `Copy ${what}`, innerHTML: COPY_SVG,
-    onclick: (e) => { e.stopPropagation(); const t = getText(); if (!t) return; navigator.clipboard.writeText(t); app.status(`${what} copied`); },
+    onclick: (e) => { e.stopPropagation(); const t = getText(); if (!t) return; copyText(t); app.status(`${what} copied`); },
   });
 }
 
@@ -120,7 +120,7 @@ export function buildDrawingSection(app) {
   const note = h('div.d2-note');
   const smilesText = h('span.d2-smiles.selectable.mono');
   const smilesRow = h('div.d2-smiles-row', {}, h('span.k', {}, 'SMILES'), smilesText, copyButton(app, () => last?.smiles, 'SMILES'));
-  const copySvg = h('button.btn.small', { title: 'Copy the drawing as SVG text (paste into Inkscape, PowerPoint, web pages)', onclick: () => { if (last?.svg) { navigator.clipboard.writeText(last.svg); app.status('SVG copied'); } } }, 'Copy SVG');
+  const copySvg = h('button.btn.small', { title: 'Copy the drawing as SVG text (paste into Inkscape, PowerPoint, web pages)', onclick: () => { if (last?.svg) { copyText(last.svg); app.status('SVG copied'); } } }, 'Copy SVG');
   const saveBtns = Object.entries(FORMATS).map(([k, f]) => h('button.btn.small', { title: `Save as ${f.name}…`, onclick: () => app.active && exportAs(app, app.active, k) }, f.ext.toUpperCase()));
   const actions = h('div.d2-actions', {}, copySvg, h('span.grow'), h('span.d2-save-label', {}, 'Save'), ...saveBtns);
   // 2D editor (sketch-editor.js): change the drawing and render it back in 3D.
@@ -260,7 +260,7 @@ export function openEnlarged(app) {
       check('Colour', 'colorByElement', 'Colour heteroatom labels by element')));
   const footer = [
     h('button.btn', { title: 'Copy the drawing as a PNG picture (paste into Word, PowerPoint…)', onclick: copyImage }, 'Copy image'),
-    h('button.btn', { onclick: () => { if (current?.svg) { navigator.clipboard.writeText(current.svg); app.status('SVG copied'); } } }, 'Copy SVG'),
+    h('button.btn', { onclick: () => { if (current?.svg) { copyText(current.svg); app.status('SVG copied'); } } }, 'Copy SVG'),
     h('button.btn', { title: 'Change the drawing in the 2D editor, then Render 3D (Ctrl+Alt+K)', onclick: () => { m.close(); app.command('build.sketch', { fromStructure: true }); } }, 'Edit in 2D…'),
     h('span.grow'),
     ...Object.entries(FORMATS).map(([k, f]) => h('button.btn', { title: `Save as ${f.name}…`, onclick: () => exportAs(app, d, k, opts) }, `Save ${f.ext.toUpperCase()}…`)),

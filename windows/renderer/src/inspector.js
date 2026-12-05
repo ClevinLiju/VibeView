@@ -8,6 +8,10 @@ import { buildAtomColorRow } from './atom-colors.js';
 import { buildSymmetrySection } from './symmetry-layer.js';
 import { buildDrawingSection } from './drawing2d.js';
 import { buildSidebarTintRow } from './sidebar-tint.js';
+import { buildRestoreRow } from './window-restore.js';
+import { buildChargesSection } from './charges.js';
+import { buildSurfaceSection } from './surfaces.js';
+import { buildUnitCellSection } from './unit-cell.js';
 
 const STYLES = [
   { value: 'ballAndStick', label: 'Ball & stick' }, { value: 'tube', label: 'Tube' },
@@ -81,17 +85,21 @@ export function buildInspector(app) {
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Atoms'), h('div.grow', {}, colors)), uniformRow,
       buildAtomColorRow(app),
       h('div.row', {}, h('label', { style: { width: '74px' } }, 'Material'), h('div.grow', {}, material))),
+    buildChargesSection(app),   // charges.js: atomic charge schemes, legend, comparison
+    buildSurfaceSection(app),   // surfaces.js: molecular surface (type, colour, look, probe)
     h('div.section', {}, h('h3', {}, 'Scene'), theme,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Background'), bg, bgReset),
       proj,
       h('div', { style: { marginTop: '6px' } }, check('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)'), check('Axes', 'showAxes'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' }, title: 'Length bar at the bottom right of the view (at the depth of the rotation centre)' }, check('Scale bar', 'showScaleBar'), scaleUnit)),
       h('div.field', { style: { marginTop: '6px' } }, h('span.field-label', {}, 'Interface'), uiTheme),
-      buildSidebarTintRow(app)),   // sidebar-tint.js: sidebar colour wash
+      buildSidebarTintRow(app),   // sidebar-tint.js: sidebar colour wash
+      buildRestoreRow(app)),   // window-restore.js: reopen documents at start
     h('div.section', {}, h('h3', {}, 'Molecule'), molInfo,
       h('div.row', { style: { marginTop: '6px' } }, h('label', {}, 'Charge'), chargeIn, h('label', {}, 'Mult.'), multIn),
       h('div.row', {}, h('label', {}, 'Point group'), pg, h('span.grow'), h('button.btn.small', { onclick: () => app.command('analysis.symmetry') }, 'Detect'), h('button.btn.small', { onclick: () => app.command('build.symmetrize'), title: 'Symmetrize to the detected point group' }, 'Symmetrize')),
       buildSymmetrySection(app)),   // symmetry-layer.js: element checklist + 3D elements
+    buildUnitCellSection(app),   // unit-cell.js: crystals (CIF, POSCAR, extended XYZ); hidden without a cell
     h('div.section', {}, h('h3', {}, 'Selection'), selInfo),
     // Measurements live in a panel at the top right of the viewer (measurepanel.js).
   );
@@ -126,8 +134,10 @@ export function buildInspector(app) {
   };
   const refreshSel = () => {
     const d = app.active;
-    if (!d || !d.selection.size) { selInfo.textContent = 'Nothing selected. Click atoms with the Select tool.'; return; }
-    const idx = [...d.selection].sort((a, b) => a - b);
+    // Only atoms the molecule still has (macOS cae9762: undo removing the selected atom must not break the inspector,
+    // whichever of the molecule and selection events arrives first).
+    const idx = d ? [...d.selection].filter((i) => i >= 0 && i < d.molecule.atoms.length).sort((a, b) => a - b) : [];
+    if (!idx.length) { selInfo.textContent = 'Nothing selected. Click atoms with the Select tool.'; return; }
     const syms = idx.slice(0, 12).map((i) => `${d.molecule.atoms[i].symbol}${i + 1}`).join(', ');
     clear(selInfo).append(`${idx.length} atom${idx.length > 1 ? 's' : ''}: ${syms}${idx.length > 12 ? '…' : ''}`);
     if (idx.length >= 2 && idx.length <= 4) {

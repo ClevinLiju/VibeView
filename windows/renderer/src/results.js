@@ -1,11 +1,16 @@
 // Results panel: Summary, Orbitals, Vibrations (+ IR/Raman), UV-Vis and Trajectory tabs.
 import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal } from './dom.js';
-import { request, api } from './api.js';
+import { request, api, requestWithProgress } from './api.js';
 import { XYChart, LevelDiagram } from './chart.js';
 import { ICONS } from './icons.js';
 import { hasResultData } from './shell.js';
 import { buildZMatrixTab } from './zmatrix.js';
 import { sendFormchkPath } from './dialogs.js';
+import { buildChargesSummary } from './charges.js';
+import { buildWavefunctionPane } from './wavefunction.js';
+import { buildMDTab } from './md.js';
+import { buildNMRTab, installNMRCommands } from './nmr.js';
+import { buildDensityRow, buildExcitedPanel, cancelDensity, installDensityCommands } from './densities.js';
 
 const HARTREE_EV = 27.211386;
 
@@ -15,11 +20,15 @@ export function buildResults(app) {
   const body = h('div.tab-body');
   root.append(tabsEl, body);
   const state = { tab: 'summary' };
+  installDensityCommands(app); // console `density` / `excited` (densities.js)
+  installNMRCommands(app); // console `nmr`, δ labels per document (nmr.js)
   const tabs = [
+    { id: 'md', label: 'MD', show: (d) => !!d.md, build: buildMDTab }, // MD trajectory on the structure (md.js)
     { id: 'summary', label: 'Summary', show: (d) => hasResultData(d), build: buildSummary },
     { id: 'orbitals', label: 'Orbitals', show: (d) => d.summary.orbitalCount > 0 || d.summary.hasWavefunction || (d.summary.volumeNames || []).length > 0, build: buildOrbitals },
     { id: 'vibrations', label: 'Vibrations', show: (d) => d.summary.modeCount > 0, build: buildVibrations },
     { id: 'uvvis', label: 'UV-Vis', show: (d) => d.summary.excitedStateCount > 0, build: buildUVVis },
+    { id: 'nmr', label: 'NMR', show: (d) => d.summary.nmrNucleusCount > 0, build: buildNMRTab }, // nmr.js
     { id: 'trajectory', label: 'Trajectory', show: (d) => d.summary.frameCount > 1, build: buildTrajectory },
     { id: 'zmatrix', label: 'Z-Matrix', show: (d) => true, build: buildZMatrixTab }, // zmatrix.js
   ];
@@ -28,7 +37,7 @@ export function buildResults(app) {
   const render = () => {
     const d = app.active;
     clear(tabsEl);
-    if (!d || !(hasResultData(d) || app.zmatrixOpen)) { clear(body); current?.dispose?.(); current = null; builtFor = null; return; }
+    if (!d || !(hasResultData(d) || app.zmatrixOpen || d.md)) { clear(body); current?.dispose?.(); current = null; builtFor = null; return; }
     const visible = tabs.filter((t) => t.show(d));
     const frames = d.summary.frameCount || 1;
     const isCalcOutput = !!d.summary.program && d.summary.format !== 'pdb';
@@ -37,7 +46,8 @@ export function buildResults(app) {
     if (!seen.has(d.docId)) {
       seen.add(d.docId);
       if (isCalcOutput && visible.some((t) => t.id === 'summary')) {
-        state.tab = 'summary';
+        // An output with NMR shieldings opens on its NMR tab (macOS EditorModel).
+        state.tab = d.summary.nmrNucleusCount > 0 && visible.some((t) => t.id === 'nmr') ? 'nmr' : 'summary';
         if (!app.settings.panels.results) { app.settings.panels.results = true; queueMicrotask(() => app.emit('panels')); }
       }
     }
@@ -59,7 +69,7 @@ export function buildResults(app) {
     }
     tabsEl.append(h('button.icon-btn', { title: 'Hide results (Ctrl+Alt+R)', innerHTML: '&#x2715;', onclick: () => app.command('panel.results') }));
     const s = d.summary;
-    const key = `${d.docId}:${state.tab}:${s.modeCount}:${s.orbitalCount}:${s.frameCount}:${s.excitedStateCount}:${s.atomCount}:${!!s.hasWavefunction}:${!!s.formchkPending}`;
+    const key = `${d.docId}:${state.tab}:${s.modeCount}:${s.orbitalCount}:${s.frameCount}:${s.excitedStateCount}:${s.atomCount}:${!!s.hasWavefunction}:${!!s.formchkPending}:${d.md ? d.md.info.path : ''}`;
     if (builtFor === key) return;
     current?.dispose?.();
     clear(body);
@@ -192,6 +202,8 @@ function buildSummary(app, d, body) {
   const left = h('div.pane');
   const right = h('div.pane');
   body.append(left, right);
+  const wfn = d.summary.hasWavefunction ? buildWavefunctionPane(app, d) : null; // Summary ▸ Wavefunction (wavefunction.js)
+  if (wfn) right.append(wfn.el);
   left.append(h('div.empty', {}, 'Loading…'));
   (async () => {
     let r;
@@ -221,15 +233,9 @@ function buildSummary(app, d, body) {
       for (const c of comp) t.append(h('tr', {}, h('td', {}, c.fileName), h('td', {}, c.role), h('td', {}, c.used ? 'yes' : 'no'), h('td', {}, c.note || '')));
       left.append(t);
     }
-    // charges
-    const schemes = Object.keys(r.charges || {});
-    if (schemes.length) {
-      const sel = select([{ value: '', label: 'File charges' }, ...schemes.map((x) => ({ value: x, label: x }))], '', (v) => {
-        if (v) { const q = r.charges[v]; d.molecule.atoms.forEach((a, i) => { a.charge = q[i] ?? 0; }); }
-        app.viewport.setOptions({ colorScheme: 'charge', labelMode: app.viewport.options.labelMode === 'none' ? 'charge' : app.viewport.options.labelMode });
-      });
-      right.append(h('div.row', {}, h('label', {}, 'Partial charges'), sel, h('button.btn.small', { onclick: () => app.viewport.setOptions({ colorScheme: 'charge' }) }, 'Colour by charge')));
-    }
+    // atomic charges by scheme (charges.js)
+    const chargeRow = buildChargesSummary(app, d);
+    if (chargeRow) right.append(chargeRow);
     // thermochemistry
     if (s.modeCount > 0) {
       const T = h('input', { type: 'number', value: 298.15, step: 1, style: { width: '80px' } });
@@ -249,8 +255,10 @@ function buildSummary(app, d, body) {
         h('div.row', {}, h('label', {}, 'T (K)'), T, h('label', {}, 'p (atm)'), P, h('label', {}, 'Freq. scale'), sc), out);
       run();
     }
+    if (wfn) right.append(wfn.el); // after the charges and thermochemistry
     if (!right.children.length) right.append(h('div.empty', {}, 'No further results in this file.'));
   })();
+  return wfn;
 }
 
 // ---------- Orbitals ----------
@@ -306,6 +314,7 @@ function buildOrbitals(app, d, body) {
   const vols = d.summary.volumeNames || [];
   const volSel = vols.length ? select(vols, vols[0], () => {}) : null;
   const lab = (t) => h('label', { style: { width: '64px', flex: 'none' } }, t);
+  const densityRow = buildDensityRow(app, d);
   right.append(...[
     info,
     h('div.row', {}, lab('Isovalue'), h('div.grow', {}, iso), isoVal),
@@ -313,11 +322,9 @@ function buildOrbitals(app, d, body) {
     h('div.row', {}, lab('Display'), h('div.grow', {}, mode)),
     h('div.row', {}, lab('Opacity'), h('div.grow', {}, opacity)),
     h('div.row', {}, lab('Occupied'), colorIn('occupied', 'positive'), colorIn('occupied', 'negative'), h('label', { style: { marginLeft: '12px' } }, 'Virtual'), colorIn('virtual', 'positive'), colorIn('virtual', 'negative')),
+    densityRow, // electron / ESP-mapped / spin density with its isovalue (densities.js)
     h('div.btn-row', { style: { marginTop: '6px' } },
-      d.summary.hasWavefunction ? [
-        h('button.btn', { onclick: () => density('total') }, 'Total density'), h('button.btn', { onclick: () => density('total', true) }, 'ESP-mapped density'),
-        d.summary.multiplicity > 1 || d.summary.isUnrestricted ? h('button.btn', { onclick: () => density('spin') }, 'Spin density') : null] : null,
-      h('button.btn', { onclick: () => { cancelPending(); app.viewport.clearSurfaces(); d.surfaces = []; info.textContent = 'Surfaces cleared.'; } }, 'Clear surfaces')),
+      h('button.btn', { onclick: () => { cancelPending(); cancelDensity(app, d); app.viewport.clearSurfaces(); d.surfaces = []; info.textContent = 'Surfaces cleared.'; } }, 'Clear surfaces')),
     volSel ? h('div.row', { style: { marginTop: '8px' } }, h('label', {}, 'Volume'), volSel, h('button.btn.small', { onclick: () => volume(volSel.value) }, 'Show')) : null,
   ].filter(Boolean)); // Element.append would print a literal "null"
 
@@ -443,9 +450,10 @@ function buildOrbitals(app, d, body) {
   const lookFor = (occupied) => ({ ...look[occupied ? 'occupied' : 'virtual'], opacity: look.opacity, mode: look.mode });
   let lastOcc = true;
   function restyle(full) {
-    if (full) { // rebuild with the new display mode
+    // Densities keep their own colours (densities.js): the cheap path would paint every surface alike.
+    if (full || d.surfaces.some((s) => s.colors)) { // rebuild with the new display mode
       const surf = d.surfaces; app.viewport.clearSurfaces();
-      for (const s of surf) { s.look = { ...lookFor(s.occupied) }; app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
+      for (const s of surf) { s.look = { ...lookFor(s.occupied), ...(s.colors || {}) }; app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
     } else {
       for (const s of d.surfaces) s.look = lookFor(s.occupied);
       app.viewport.restyleSurfaces(lookFor(lastOcc));
@@ -457,10 +465,12 @@ function buildOrbitals(app, d, body) {
   /** Returns the result, null when superseded or cancelled; throws engine errors (callers decide how to report). */
   async function runSurface(method, params, label, occupied) {
     if (running?.token != null) api.cancel(running.token);
+    cancelDensity(app, d); // an orbital or volume takes the place of a density (densities.js)
     const my = ++seq; const cur = running = { token: null };
-    app.setBusy(`Computing ${label}…`, () => { if (cur.token != null) api.cancel(cur.token); });
+    // Status-bar activity with progress, elapsed time and Cancel (activity.js; engine request.progress).
+    const grid = params.quality && method !== 'analysis.volumeSurface' ? ` (${params.quality} grid)` : '';
     try {
-      const res = await request(method, { docId: d.docId, ...params }, { cancellable: true, onToken: (t) => { cur.token = t; } });
+      const res = await requestWithProgress(method, { docId: d.docId, ...params }, { label: `Computing ${label}${grid}…`, app, onToken: (t) => { cur.token = t; } });
       if (my !== seq || disposed || app.active !== d) return null;
       lastOcc = occupied;
       const lk = lookFor(occupied);
@@ -477,7 +487,7 @@ function buildOrbitals(app, d, body) {
       return res;
     } catch (e) {
       if (my !== seq) return null;
-      if (e.code === 'cancelled') { app.status('Cancelled'); return null; }
+      if (e.code === 'cancelled') { info.textContent = 'Cancelled.'; return null; } // the activity reports it in the status bar
       throw e;
     } finally {
       if (my === seq) { running = null; app.setBusy(null); }
@@ -516,12 +526,6 @@ function buildOrbitals(app, d, body) {
       if (lv) { choose({ orbital: kind === 'HOMO' ? lv.orbitalIndices[lv.orbitalIndices.length - 1] : lv.orbitalIndices[0], spin: col.spin === 'beta' ? 'beta' : 'alpha', level: lv }, { now: true }); return; }
     }
     app.status(`No ${kind} found`);
-  }
-  async function density(kind, esp = false) {
-    try {
-      const r = await runSurface('analysis.densitySurface', { kind, isovalue: 0.002, quality: look.quality, esp }, `${kind} density`, true);
-      if (r) info.textContent = `${kind === 'spin' ? 'Spin' : 'Total'} density${esp ? ' mapped with the electrostatic potential' : ''}.`;
-    } catch (e) { app.error(`${kind} density failed`, e); }
   }
   async function volume(name) {
     try {
@@ -570,11 +574,20 @@ function buildOrbitals(app, d, body) {
     }
   })();
   const off = app.on('show-orbital', (o) => { if (d.cache.orbitals) { app.pendingOrbital = null; showIndex(o); } });
+  // A density drawn (densities.js) replaces the orbital: a pending orbital request stops.
+  const offDensity = app.on('density-shown', (doc) => { if (doc === d && running) cancelPending(); });
+  // Settings ▸ Results changed the orbital look (settings-dialog.js): controls and surfaces follow.
+  const offLook = app.on('orbital-look', () => {
+    mode.setValue(look.mode); quality.setValue(look.quality); opacity.value = look.opacity;
+    const cols = right.querySelectorAll('input[type=color]');
+    [look.occupied.positive, look.occupied.negative, look.virtual.positive, look.virtual.negative].forEach((c, i) => { if (cols[i]) cols[i].value = c; });
+    restyle(true);
+  });
   return {
     dispose() {
       if (running) cancelPending(); else clearTimeout(showTimer);
       disposed = true;
-      diagram.dispose(); off();
+      diagram.dispose(); off(); offLook(); offDensity(); densityRow.dispose?.();
       // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
       // leave the 3D view and are kept on the document until the tab is shown again.
       if (d.surfaces.length) {
@@ -856,7 +869,11 @@ function buildUVVis(app, d, body) {
   right.append(h('div.chart-tools', {}, axis, shapeTools), canvas);
   const chart = new XYChart(canvas, { onPick: (s) => mark(s.sourceIndex) });
   const table = h('table.list'); left.append(table);
-  function mark(i) { chart.select(i); for (const tr of table.querySelectorAll('tr[data-i]')) tr.classList.toggle('on', Number(tr.dataset.i) === i); }
+  // The selected state's orbital pairs and pictures (difference density, hole/electron, NTOs; densities.js).
+  const excited = buildExcitedPanel(app, d);
+  body.insertBefore(excited.el, right);
+  const offExcited = app.on('excited-state-select', (i) => mark(i));
+  function mark(i) { chart.select(i); for (const tr of table.querySelectorAll('tr[data-i]')) tr.classList.toggle('on', Number(tr.dataset.i) === i); excited.select(i); }
   /**
    * Plot window from the state wavelengths (as the macOS panel does: 60 nm below the shortest, 120 nm above the
    * longest), converted to the chosen axis. Without it the engine pads by 12 FWHM for Lorentzian-type shapes, which
@@ -888,10 +905,11 @@ function buildUVVis(app, d, body) {
         table.append(h('tr', { dataset: { i: k.sourceIndex }, onclick: () => mark(k.sourceIndex) }, h('td', {}, k.label || k.sourceIndex + 1),
           h('td.num', {}, k.x.toFixed(unit === 'eV' ? 3 : 1)), h('td.num', {}, es ? fmt(es.energyEV, 3) : '–'), h('td.num', {}, es ? fmt(es.oscillatorStrength, 4) : '–')));
       });
+      if (excited.selected != null) mark(excited.selected); // the state whose picture is on show stays selected
     } catch (e) { chart.set(null); clear(table).append(h('tr', {}, h('td', {}, e.message))); }
   });
   load();
-  return { dispose() { chart.ro.disconnect(); } };
+  return { dispose() { chart.ro.disconnect(); excited.dispose(); offExcited(); } };
 }
 
 // ---------- Trajectory ----------

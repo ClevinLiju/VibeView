@@ -87,6 +87,7 @@ struct EngineDocument {
             "volumeNames": volumes.map { $0.name },
             "modeCount": result?.normalModes.count ?? 0, "orbitalCount": orbitalCount,
             "excitedStateCount": result?.excitedStates.count ?? 0,
+            "nmrNucleusCount": result?.nmr?.shieldings.count ?? 0,
             "hasResult": result != nil, "formchkPending": formchkPending,
             "levelOfTheory": result?.extras?.info?.levelOfTheory,
             "selection": model.selection.sorted,
@@ -105,7 +106,7 @@ enum Preparation {
         guard m.atoms.count > 1 && m.atoms.count < 200_000 else { return m }
         if m.bonds.isEmpty {
             m.perceiveBonds()
-            if perceiveOrders && m.atoms.count < 2000 { m.perceiveBondOrders() }
+            if perceiveOrders && m.atoms.count < 2000 && m.cell == nil { m.perceiveBondOrders() }   // crystals: no orders
         } else if hasUnbondedHeavyAtoms(m) {
             var stated = Set(m.bonds.map { Int64($0.a) << 32 | Int64($0.b) })
             for b in m.perceivedBonds() where stated.insert(Int64(b.a) << 32 | Int64(b.b)).inserted {
@@ -134,7 +135,7 @@ enum Preparation {
         var shown = prepared(file.format == .pdb ? (file.molecules.first ?? file.molecule) : file.molecule)
         // Calculation outputs (ORCA, Q-Chem, …) arrive with connectivity perceived by the parser but every bond
         // single, so `prepared` would skip order perception. Perceive orders for formats that never state them.
-        if !formatsWithBondOrders.contains(file.format), shown.atoms.count > 1, shown.atoms.count < 2000,
+        if !formatsWithBondOrders.contains(file.format), shown.cell == nil, shown.atoms.count > 1, shown.atoms.count < 2000,
            !shown.bonds.isEmpty, shown.bonds.allSatisfy({ $0.order == .single }) {
             shown.perceiveBondOrders()
         }
@@ -237,6 +238,7 @@ final class DocumentQueue: @unchecked Sendable {
         "edit.copyFragment", "edit.pasteFragment",   // Methods+Clipboard.swift
         "doc.exportAs",
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
+        "crystal.supercell", "crystal.wrap",   // Methods+Crystal.swift
     ]
 
     func ticket(_ id: String) -> Int {

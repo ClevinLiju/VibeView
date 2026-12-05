@@ -7,7 +7,7 @@
 // pages rows / drawings in for what is on screen (virtual scrolling), so 10 000-entry files stay responsive.
 // When an entry opens, the window steps aside: a pill in the corner brings it back with its filters and scroll.
 import { h, clear, toast, modal, segmented } from './dom.js';
-import { api, request, engine } from './api.js';
+import { api, request, engine, copyText } from './api.js';
 
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
 const HEX_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/></svg>';
@@ -324,7 +324,7 @@ function buildWindow(app, path, info, opts) {
     const p = pics.get(k);
     if (!p) needPics([k]);
     const big = h('div.coll-big', {}, p?.svg ? h('img', { src: svgURL(p.svg), alt: row.name, draggable: false }) : h('span.coll-msg', {}, p?.message || (row.valid ? '' : row.problem || 'No structure')));
-    const copy = h('button.icon-btn.coll-copy', { title: 'Copy SMILES', innerHTML: COPY_SVG, onclick: () => navigator.clipboard.writeText(row.smiles).then(() => app.status?.('SMILES copied')) });
+    const copy = h('button.icon-btn.coll-copy', { title: 'Copy SMILES', innerHTML: COPY_SVG, onclick: () => copyText(row.smiles).then(() => app.status?.('SMILES copied')) });
     detail.append(...[big,
       h('div.coll-dname.selectable', {}, row.name),
       row.formula ? h('div.coll-dsub', {}, `${row.formula}${row.mass != null ? ` · ${Number(row.mass).toFixed(2)} g/mol` : ''}${row.atomCount ? ` · ${row.atomCount} atoms` : ''}${row.threeD ? ' · 3D coordinates' : ''}`) : null,

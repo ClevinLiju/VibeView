@@ -44,6 +44,7 @@ let registeredChecks: [[Check]] = [
     Checks.buildClipboard,   // BuildChecks+Clipboard.swift (copy/paste fragments, replace atom with fragment)
     Checks.stereo,   // CoreChecks+Stereo.swift (@/@@, / \, SMILES -> 3D, wedges)
     Checks.collections,   // CoreChecks+Collections.swift (substructure, collection files, energy diagrams)
+    Checks.nmr,            // NMRChecks.swift (shieldings, couplings, shifts, multiplets)
 ]  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 let allChecks: [Check] = registeredChecks.flatMap { $0 }
 

@@ -16,7 +16,7 @@
 //
 // Permission levels (enforced here, before the renderer sees a request):
 //   "safe" (View & build, default): no command that writes files, starts programs or closes documents
-//   (save/write, export, xtb, close, draw <file>).  "full" (Full control): everything.
+//   (save/write, export, convert, xtb, close, draw <file>).  "full" (Full control): everything.
 
 const net = require('net');
 const fs = require('fs');
@@ -24,7 +24,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'xtb', 'close']);
+const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close']);
 const DRAW_FILE_EXT = /\.(svg|png|pdf|cdxml|mol)$/i;
 const REQUEST_TIMEOUT_MS = 120_000;
 

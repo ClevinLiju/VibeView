@@ -5,7 +5,7 @@
 // For xtb the preview is the command line (as a "# xtb …" comment) followed by the XYZ file, both editable.
 // Run checks the geometry first (calc.preflight); after an ORCA job the engine converts the .gbw to Molden (orca_2mkl).
 import { h, clear, modal, field, select, segmented, toast } from './dom.js';
-import { request, api } from './api.js';
+import { request, api, copyText } from './api.js';
 import { openJobLog, confirmGeometry, openInstallXtb, prompt } from './dialogs.js';
 import { PROGRAM_TITLES, METHODS, BASES, DISPERSIONS, ORCA_AUX, OTHER, methodsFor, basesFor, findMethod, findBasis, resolve, splitExtraKeywords } from './calc-catalog.js';
 
@@ -22,6 +22,8 @@ const SOLVATION = {
   xtb: [['alpb', 'ALPB'], ['gbsa', 'GBSA']],
 };
 const INPUT_EXT = { orca: 'inp', gaussian: 'gjf', qchem: 'in', xtb: 'xyz' };
+// calc.parseGeometry formats that are calculation inputs (the setup is filled in from them).
+const INPUT_FORMATS = new Set(['gaussianInput', 'orcaInput', 'qchemInput']);
 
 /**
  * The xtb preview ("# xtb job.xyz --opt …", "# job.xyz:", blank, XYZ) split into the command line and the XYZ text
@@ -156,13 +158,16 @@ function codeEditor({ onInput, label = 'Input file', placeholder = '' }) {
   };
 }
 
-function groupedSelect(entries, value, onChange) {
+/** Catalog entries by group, "Other…", and a "Choose…" placeholder ('') shown until something is picked. */
+function groupedSelect(entries, value, onChange, noProgram = false) {
   const s = h('select', { onchange: () => onChange(s.value) });
+  s.append(h('option', { value: '', disabled: true }, noProgram ? 'Choose a program first' : 'Choose…'));
   const groups = new Map();
   for (const e of entries) { if (!groups.has(e.group)) groups.set(e.group, []); groups.get(e.group).push(e); }
   for (const [g, es] of groups) s.append(h('optgroup', { label: g }, es.map((e) => h('option', { value: e.id }, e.label))));
-  s.append(h('option', { value: OTHER }, 'Other…'));
-  s.value = value;
+  if (!noProgram) s.append(h('option', { value: OTHER }, 'Other…'));
+  s.value = value || '';
+  s.disabled = noProgram;
   return s;
 }
 
@@ -185,53 +190,57 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   // Z-matrix) or imported from a file (.xyz, .txt, or a Gaussian / ORCA / Q-Chem input). The engine parses it
   // (calc.parseGeometry) and calc.preview / calc.run get `geometry` instead of a docId.
   const d = app.active?.molecule?.atoms?.length ? app.active : null;
-  const saved = { ...(app.settings.calcSpec || {}), ...preset };
+  // Nothing is chosen in advance (no defaults, no last-used setup): only what a caller passes explicitly (the xtb
+  // action: program xtb, its method and task), or, further down, what the input file the document was opened from
+  // asks for. Charge and multiplicity come from the molecule.
+  const saved = { ...preset };
   // Without a document `m` stands in for the parsed geometry: charge, multiplicity and the heaviest element
   // (resolve() warns when the basis set does not cover it).
   let m = d ? d.molecule : { atoms: [], charge: 0, multiplicity: 1 };
   const programs = app.engineInfo?.programs || {};
   const spec = {
-    program: presetProgram || saved.program || 'orca', task: saved.task || 'optimizeAndFrequencies',
+    program: presetProgram || saved.program || null, task: saved.task || '',
     title: d ? d.summary.title || d.name.replace(/\.[^.]+$/, '') : 'job', solvation: null, unrestricted: null, excitedStates: null, scan: null,
-    frozenAtoms: [], tightOptimization: !!saved.tightOptimization, nprocs: saved.nprocs || 4, memoryMB: saved.memoryMB || 4000, extraInput: '',
+    frozenAtoms: [], tightOptimization: !!saved.tightOptimization, nprocs: saved.nprocs || null, memoryMB: saved.memoryMB || null, extraInput: '',
     maxIterations: saved.maxIterations ?? null, scfMaxIter: null,
   };
-  // Method / basis selection: catalog id or OTHER + free text. Older settings stored the keyword ("B3LYP", "def2-SVP").
-  const pick = (find, id, text, fallback) => {
+  // Method / basis selection: catalog id, OTHER + free text, or '' (not chosen yet).
+  const pick = (find, id, text) => {
     const e = (id && id !== OTHER && find(id)) || find(text);
     if (id === OTHER) return { id: OTHER, text: text || '' };
     if (e) return { id: e.id, text: '' };
-    return text ? { id: OTHER, text } : { id: fallback, text: '' };
+    return text ? { id: OTHER, text } : { id: '', text: '' };
   };
-  const pm = pick(findMethod, saved.methodId, saved.method, spec.program === 'xtb' ? 'GFN2-xTB' : 'B3LYP');
-  const pb = pick(findBasis, saved.basisId, saved.basis, 'def2-SVP');
+  const pm = pick(findMethod, saved.methodId, saved.method);
+  const pb = pick(findBasis, saved.basisId, saved.basis);
   const st = {
     program: spec.program, methodId: pm.id, methodText: pm.text, basisId: pb.id, basisText: pb.text,
-    dispersion: saved.dispersion === undefined ? 'd3bj' : saved.dispersion, aux: saved.aux || 'auto',
-    lastDftMethod: spec.program === 'xtb' ? 'B3LYP' : pm.id,
+    dispersion: saved.dispersion || null, aux: saved.aux || 'auto',
   };
 
   // ---------- controls ----------
   const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] ? '' : ' (not found)'}`;
   const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p) })), spec.program, (v) => switchProgram(v));
-  const task = select(TASKS, spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; changed(); });
+  const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; changed(); });
+  task.options[0].disabled = true;
 
   const methodOther = h('input', { type: 'text', placeholder: 'Method keyword as the program spells it', value: st.methodText, oninput: () => { st.methodText = methodOther.value; changed(); } });
   const basisOther = h('input', { type: 'text', placeholder: 'Basis keyword as the program spells it', value: st.basisText, oninput: () => { st.basisText = basisOther.value; changed(); } });
   const methodBox = h('div.calc-pick');
   const basisBox = h('div.calc-pick');
   let methodSel; let basisSel;
+  // A method or basis the newly chosen program doesn't offer goes back to "Choose…" (nothing is picked for the user).
   const buildMethodSel = () => {
     const list = methodsFor(st.program);
-    if (st.methodId !== OTHER && !list.some((x) => x.id === st.methodId)) st.methodId = st.program === 'xtb' ? 'GFN2-xTB' : (list.some((x) => x.id === st.lastDftMethod) ? st.lastDftMethod : 'B3LYP');
-    methodSel = groupedSelect(list, st.methodId, (v) => { st.methodId = v; if (st.program !== 'xtb' && v !== OTHER) st.lastDftMethod = v; methodOther.hidden = v !== OTHER; if (v === OTHER) methodOther.focus(); changed(); });
+    if (st.methodId !== OTHER && !list.some((x) => x.id === st.methodId)) st.methodId = '';
+    methodSel = groupedSelect(list, st.methodId, (v) => { st.methodId = v; methodOther.hidden = v !== OTHER; if (v === OTHER) methodOther.focus(); changed(); }, !st.program);
     methodOther.hidden = st.methodId !== OTHER;
     clear(methodBox).append(methodSel, methodOther);
   };
   const buildBasisSel = () => {
     const list = basesFor(st.program);
-    if (st.basisId !== OTHER && list.length && !list.some((x) => x.id === st.basisId)) st.basisId = 'def2-SVP';
-    basisSel = groupedSelect(list, st.basisId, (v) => { st.basisId = v; basisOther.hidden = v !== OTHER; if (v === OTHER) basisOther.focus(); changed(); });
+    if (st.basisId !== OTHER && !list.some((x) => x.id === st.basisId)) st.basisId = '';
+    basisSel = groupedSelect(list, st.basisId, (v) => { st.basisId = v; basisOther.hidden = v !== OTHER; if (v === OTHER) basisOther.focus(); changed(); }, !st.program);
     basisOther.hidden = st.basisId !== OTHER;
     clear(basisBox).append(basisSel, basisOther);
   };
@@ -246,11 +255,21 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const methodWarn = h('div.calc-warn');
 
   const solvModel = h('select', { onchange: () => { spec.solvation = solvModel.value ? { model: solvModel.value, solvent: solvent.value } : null; solvent.disabled = !solvModel.value; changed(); } });
-  const solvent = select(SOLVENTS, 'water', (v) => { if (spec.solvation) spec.solvation.solvent = v; changed(); });
+  const solvent = select([{ value: '', label: 'Solvent…' }, ...SOLVENTS], '', (v) => { if (spec.solvation) spec.solvation.solvent = v; changed(); });
+  solvent.options[0].disabled = true;
+  /** Selects a solvent, adding it to the list when an input file names one the list doesn't have. */
+  const setSolvent = (name) => {
+    const v = String(name || '');
+    const hit = [...solvent.options].find((o) => o.value && o.value.toLowerCase() === v.toLowerCase());
+    if (hit) solvent.value = hit.value;
+    else if (v) { solvent.append(h('option', { value: v }, v)); solvent.value = v; }
+    else solvent.value = '';
+    return solvent.value;
+  };
   const fillSolvation = () => {
     const cur = spec.solvation?.model || '';
-    const opts = SOLVATION[st.program];
-    clear(solvModel).append(h('option', { value: '' }, 'Gas phase'), ...opts.map(([v, l]) => h('option', { value: v }, l)));
+    const opts = SOLVATION[st.program] || [];
+    clear(solvModel).append(h('option', { value: '' }, 'None (gas phase)'), ...opts.map(([v, l]) => h('option', { value: v }, l)));
     if (opts.some(([v]) => v === cur)) solvModel.value = cur;
     else if (cur) {   // keep a solvent model of the same family when switching programs
       const map = { alpb: 'cpcm', gbsa: 'cpcm', pcm: st.program === 'xtb' ? 'alpb' : 'cpcm', cpcm: st.program === 'xtb' ? 'alpb' : 'cpcm', smd: st.program === 'xtb' ? 'alpb' : 'smd' };
@@ -263,11 +282,12 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const charge = h('input', { type: 'number', value: m.charge, step: 1, style: { width: '70px' }, oninput: () => changed() });
   const mult = h('input', { type: 'number', value: m.multiplicity, min: 1, step: 1, style: { width: '70px' }, oninput: () => changed() });
   const unres = select([{ value: '', label: 'Automatic' }, { value: 'false', label: 'Restricted' }, { value: 'true', label: 'Unrestricted' }], '', (v) => { spec.unrestricted = v === '' ? null : v === 'true'; changed(); });
-  const roots = h('input', { type: 'number', min: 0, value: 0, style: { width: '70px' }, oninput: () => { const n = Number(roots.value); spec.excitedStates = n > 0 ? { roots: n, triplets: trip.checked, tammDancoff: tda.checked } : null; changed(); } });
+  const roots = h('input', { type: 'number', min: 0, placeholder: 'roots', style: { width: '70px' }, oninput: () => { const n = Number(roots.value); spec.excitedStates = n > 0 ? { roots: n, triplets: trip.checked, tammDancoff: tda.checked } : null; changed(); } });
   const trip = h('input', { type: 'checkbox', onchange: () => roots.dispatchEvent(new Event('input')) });
   const tda = h('input', { type: 'checkbox', onchange: () => roots.dispatchEvent(new Event('input')) });
-  const nprocs = h('input', { type: 'number', min: 1, value: spec.nprocs, style: { width: '70px' }, oninput: () => { spec.nprocs = Number(nprocs.value) || 1; changed(); } });
-  const mem = h('input', { type: 'number', min: 100, step: 500, value: spec.memoryMB, style: { width: '90px' }, oninput: () => { spec.memoryMB = Number(mem.value) || 1000; changed(); } });
+  // Left blank: not written (no %pal / %nprocshared / %maxcore / %mem / MEM_TOTAL), so the program's defaults apply.
+  const nprocs = h('input', { type: 'number', min: 1, placeholder: 'cores', value: spec.nprocs ?? '', style: { width: '70px' }, title: 'Processor cores (blank: not written, the program default)', oninput: () => { spec.nprocs = Number(nprocs.value) > 0 ? Math.round(Number(nprocs.value)) : null; changed(); } });
+  const mem = h('input', { type: 'number', min: 100, step: 500, placeholder: 'MB', value: spec.memoryMB ?? '', style: { width: '90px' }, title: 'Total memory in MB (blank: not written, the program default)', oninput: () => { spec.memoryMB = Number(mem.value) > 0 ? Math.round(Number(mem.value)) : null; changed(); } });
   const maxIter = h('input', { type: 'number', min: 1, placeholder: 'opt', value: spec.maxIterations ?? '', style: { width: '70px' }, title: 'Maximum geometry-optimization cycles (ORCA %geom MaxIter, Gaussian Opt=(MaxCycles=N))', oninput: () => { spec.maxIterations = maxIter.value ? Number(maxIter.value) : null; changed(); } });
   const scfIter = h('input', { type: 'number', min: 1, placeholder: 'SCF', style: { width: '70px' }, title: 'Maximum SCF iterations (ORCA %scf MaxIter, Gaussian SCF=(MaxCycle=N))', oninput: () => { spec.scfMaxIter = scfIter.value ? Number(scfIter.value) : null; changed(); } });
   const tight = h('input', { type: 'checkbox', checked: spec.tightOptimization, onchange: () => { spec.tightOptimization = tight.checked; changed(); } });
@@ -316,9 +336,9 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (cm && cm !== geo.givenCM) { charge.value = r.charge; mult.value = r.multiplicity; }
       geo.givenCM = cm;
       // A whole input file pasted into the box: fill in the setup from it (once per route).
-      const key = r.program ? `${r.program}|${r.route}|${r.task}` : null;
+      const key = isInputFile(r) ? `${r.program}|${r.route}|${r.task}` : null;
       if (key && key !== geo.hintKey) {
-        geo.source = { text: geoEditor.value, name: null, program: r.program, route: r.route, formatLabel: r.formatLabel };
+        geo.source = { text: geoEditor.value, name: null, program: r.program, route: r.route, formatLabel: r.formatLabel, hints: r };
         applyHints(r);
       } else if (!key && geo.source && !geo.source.name) geo.source = null;
       geo.hintKey = key;
@@ -363,28 +383,66 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     geoCM.classList.add('ok');
     geoCM.textContent = `${e} electrons, charge ${c}, multiplicity ${s}${s > 1 ? ` (${s - 1} unpaired)` : ''}: consistent.`;
   }
-  /** Fills program, task, method, basis and dispersion from an input file's route / keywords. */
+  /**
+   * Fills the setup from an input file (calc.parseGeometry of a Gaussian / ORCA / Q-Chem input): program, task, method,
+   * basis, and the engine's `setup` (cores, memory, reference, dispersion, solvation, excited states, iteration limits,
+   * RI, and the keywords / input sections that have no control of their own, into Extra keywords / Extra input).
+   * Charge and multiplicity are set by the caller. Options the file does not set are cleared, so the dialog shows the file.
+   */
   function applyHints(r) {
     if (r.program && r.program !== st.program && PROGRAM_TITLES[r.program]) {
       if (manual) setManual(false);
       prog.setValue(r.program); st.program = r.program; spec.program = r.program; showFormchk(); buildMethodSel(); buildBasisSel(); fillSolvation();
     }
     if (r.task && TASKS.some((t) => t.value === r.task)) { spec.task = r.task; task.value = r.task; scanBox.hidden = r.task !== 'scan'; }
-    const words = r.keywords || [];
-    const bare = (x) => String(x || '').replace(/^(RO|R|U)(?=[A-Z])/i, '');
-    const me = (r.method && (findMethod(r.method) || findMethod(bare(r.method)))) || words.map((w) => findMethod(w)).find(Boolean);
-    const be = (r.basis && findBasis(r.basis)) || words.map((w) => findBasis(w)).find(Boolean);
-    if (me && methodsFor(st.program).some((x) => x.id === me.id)) st.methodId = me.id;
-    else if (r.method) { st.methodId = OTHER; st.methodText = r.method; methodOther.value = r.method; }
-    if (be && basesFor(st.program).some((x) => x.id === be.id)) st.basisId = be.id;
+    const x = r.setup || {};
+    let words = [...(x.extraKeywords || r.keywords || [])];
+    const bare = (w) => String(w || '').replace(/^(RO|R|U)(?=[A-Z])/i, '');
+    const inProgram = (e, list) => e && list.some((y) => y.id === e.id);
+    // ORCA "!" words: the first one the catalog knows as a method / basis set is that control; the rest stay extra.
+    let me = r.method ? findMethod(r.method) || findMethod(bare(r.method)) : null;
+    let be = r.basis ? findBasis(r.basis) : null;
+    if (!r.method && st.program === 'orca') {
+      const mi = words.findIndex((w) => inProgram(findMethod(w), methodsFor('orca')));
+      if (mi >= 0) { me = findMethod(words[mi]); words.splice(mi, 1); } else if (x.referenceHF) me = findMethod('HF');
+    }
+    if (!r.basis && st.program === 'orca') {
+      const bi = words.findIndex((w) => inProgram(findBasis(w), basesFor('orca')));
+      if (bi >= 0) { be = findBasis(words[bi]); words.splice(bi, 1); }
+    }
+    if (inProgram(me, methodsFor(st.program))) { st.methodId = me.id; st.methodText = ''; }
+    else if (r.method) { st.methodId = OTHER; st.methodText = bare(r.method); methodOther.value = st.methodText; }
+    if (inProgram(be, basesFor(st.program))) { st.basisId = be.id; st.basisText = ''; }
     else if (r.basis) { st.basisId = OTHER; st.basisText = r.basis; basisOther.value = r.basis; }
-    const route = `${r.route || ''} ${words.join(' ')}`;
-    if (/\b(GD3BJ|D3BJ)\b/i.test(route)) st.dispersion = 'd3bj';
-    else if (/\b(GD3|D3ZERO|D3)\b/i.test(route)) st.dispersion = 'd3zero';
-    else if (/\bD4\b/i.test(route)) st.dispersion = 'd4';
-    else if (me || r.method) st.dispersion = null;
+    if (r.setup) {
+      st.dispersion = x.dispersion || null;
+      st.aux = x.aux || 'auto'; aux.value = st.aux;
+      spec.unrestricted = x.unrestricted ?? null; unres.value = x.unrestricted == null ? '' : String(x.unrestricted);
+      spec.nprocs = x.nprocs || null; nprocs.value = spec.nprocs ?? '';
+      spec.memoryMB = x.memoryMB || null; mem.value = spec.memoryMB ?? '';
+      spec.tightOptimization = !!x.tightOptimization; tight.checked = spec.tightOptimization;
+      spec.maxIterations = x.maxIterations || null; maxIter.value = spec.maxIterations ?? '';
+      spec.scfMaxIter = x.scfMaxIter || null; scfIter.value = spec.scfMaxIter ?? '';
+      const es = x.excitedStates;
+      roots.value = es?.roots ? es.roots : ''; trip.checked = !!es?.triplets; tda.checked = !!es?.tammDancoff;
+      spec.excitedStates = es?.roots ? { roots: es.roots, triplets: !!es.triplets, tammDancoff: !!es.tammDancoff } : null;
+      if (x.solvation && (SOLVATION[st.program] || []).some(([v]) => v === x.solvation.model)) {
+        spec.solvation = { model: x.solvation.model, solvent: setSolvent(x.solvation.solvent) };
+      } else spec.solvation = null;
+      fillSolvation();
+      extraKw.value = st.program === 'qchem' ? words.join('; ') : words.join(' ');
+      extraIn.value = x.extraInput || ''; spec.extraInput = extraIn.value;
+    } else {   // an engine without `setup`: the dispersion from the route words
+      const route = `${r.route || ''} ${words.join(' ')}`;
+      if (/\b(GD3BJ|D3BJ)\b/i.test(route)) st.dispersion = 'd3bj';
+      else if (/\b(GD3|D3ZERO|D3)\b/i.test(route)) st.dispersion = 'd3zero';
+      else if (/\bD4\b/i.test(route)) st.dispersion = 'd4';
+      else st.dispersion = null;
+    }
     buildMethodSel(); buildBasisSel();
   }
+  /** True when calc.parseGeometry read a calculation input (not a geometry or an output file). */
+  const isInputFile = (r) => !!(r?.ok && r.program && INPUT_FORMATS.has(r.format));
   function showSource() {
     const s = geo.source;
     sourceBar.hidden = !s;
@@ -416,9 +474,9 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const atoms = String(r.xyz || '').split('\n').slice(2).filter((l) => l.trim());
       geoEditor.value = `${r.charge} ${r.multiplicity}\n${atoms.join('\n')}\n`;
       geo.fileName = null; geo.importedText = null;
-      geo.source = { text: String(r.text || '').replace(/\r\n/g, '\n'), name, program: r.program, route: r.route, formatLabel: r.formatLabel };
+      geo.source = isInputFile(r) ? { text: String(r.text || '').replace(/\r\n/g, '\n'), name, program: r.program, route: r.route, formatLabel: r.formatLabel, hints: r } : null;
       geo.hintKey = null;
-      applyHints(r);
+      if (geo.source) applyHints(r);
     } else {
       geoEditor.value = String(r.text ?? '').replace(/\r\n/g, '\n');
       geo.fileName = name; geo.importedText = geoEditor.value; geo.source = null;
@@ -462,6 +520,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     h('button.btn.small.primary', { onclick: () => regenerate() }, 'Discard edits and regenerate'),
     h('button.btn.small', { onclick: () => { conflict.hidden = true; } }, 'Keep my edits'));
   const errors = h('div.errors');
+  const needNote = h('div.calc-note.calc-need', { hidden: true });
   // Engine notes for the installed program (G09W: memory limit, def2 / dispersion not available) and input-check problems.
   const engineNotes = h('div.engine-notes');
   const formchkNote = h('div.calc-note', { style: { marginTop: '4px' } });
@@ -479,7 +538,33 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     if (!v) conflict.hidden = true;
     editor.root.classList.toggle('edited', v);
     runBtn.textContent = v ? 'Run edited input' : 'Run';
-    runBtn.disabled = lastErrors.length > 0 || !editor.value.trim();
+    refreshButtons();
+  }
+  /** Required choices not made yet: program, task, method, the basis set when the method needs one, the solvent. */
+  function missing() {
+    const out = [];
+    if (!st.program) out.push('program');
+    if (!spec.task) out.push('task');
+    const noMethod = !st.methodId || (st.methodId === OTHER && !st.methodText.trim());
+    if (noMethod) out.push('method');
+    if (st.program !== 'xtb' && st.methodId !== OTHER) {
+      const r = resolve(st, m);
+      if (!r.basisHidden && (!st.basisId || (st.basisId === OTHER && !st.basisText.trim()))) out.push('basis');
+    }
+    if (spec.solvation && !spec.solvation.solvent) out.push('solvent');
+    return out;
+  }
+  const MISSING_WORDS = { program: 'a program', task: 'a task', method: 'a method', basis: 'a basis set', solvent: 'a solvent' };
+  const listWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  /** Run / Save / Copy need the required choices and an input; their tooltips say what is missing. */
+  function refreshButtons() {
+    const miss = missing();
+    const empty = !editor.value.trim();
+    const why = miss.length ? `Choose ${listWords(miss.map((x) => MISSING_WORDS[x]))} first` : empty ? 'There is no input yet' : '';
+    runBtn.disabled = running || miss.length > 0 || lastErrors.length > 0 || empty;
+    saveInputBtn.disabled = miss.length > 0 || empty;
+    copyBtn.disabled = miss.length > 0 || empty;
+    for (const b of [runBtn, saveInputBtn, copyBtn]) b.title = why;
   }
   function regenerate() { setManual(false); editor.value = generated; update(); }
   // An edited input is written for one program: switching would leave a mismatched file, so ask first.
@@ -504,7 +589,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     basisNote.textContent = r.basisHidden && st.program !== 'xtb' ? `${methodSel.selectedOptions[0]?.textContent || 'This method'} ${r.kind === 'semi' ? 'is semi-empirical: no basis set' : 'brings its own basis set and corrections'}.` : '';
     // dispersion
     clear(disp);
-    if (r.dispersionMode === 'builtin') { disp.append(h('option', { value: '' }, 'Included in the method')); disp.disabled = true; }
+    if (!st.methodId) { disp.append(h('option', { value: '' }, 'None (choose a method first)')); disp.disabled = true; }
+    else if (r.dispersionMode === 'builtin') { disp.append(h('option', { value: '' }, 'Included in the method')); disp.disabled = true; }
     else if (r.dispersionMode === 'none') { disp.append(h('option', { value: '' }, 'Not applicable')); disp.disabled = true; }
     else {
       disp.disabled = false;
@@ -551,6 +637,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     s.extraKeywords = [...r.auxKeywords, ...(r.qchemRem || []), ...it.extraKeywords, ...splitExtraKeywords(st.program, extraKw.value)];
     if (st.program === 'xtb') { s.extraKeywords = []; s.extraInput = ''; }
     delete s.maxIterations; delete s.scfMaxIter;
+    if (!s.nprocs) delete s.nprocs;          // blank: not written
+    if (!s.memoryMB) delete s.memoryMB;
     return s;
   };
 
@@ -570,10 +658,23 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     const my = ++seq;
     await new Promise((r) => setTimeout(r, 120));
     if (my !== seq) return;
+    // Required choices not made yet: a placeholder instead of an input (an edited input is kept).
+    const miss = missing();
+    const what = listWords(miss.map((x) => MISSING_WORDS[x]));
+    needNote.hidden = miss.length === 0;
+    needNote.textContent = miss.length ? `Choose ${what} above to generate the input file.` : '';
+    editor.textarea.placeholder = miss.length ? `The input file appears here once you choose ${what}.` : '';
     if (!d && !geo.result?.ok) {   // nothing to generate from yet (an edited input is kept)
       generated = ''; lastErrors = [geoEditor.value.trim() ? 'Fix the geometry above first.' : 'Paste, type or import a geometry first.'];
       if (!manual) editor.value = '';
       errors.textContent = geo.result ? lastErrors[0] : ''; cmdLine.textContent = ''; clear(engineNotes);
+      setManual(manual);
+      return;
+    }
+    if (miss.length) {
+      generated = ''; lastErrors = [];
+      if (!manual) editor.value = '';
+      errors.textContent = ''; cmdLine.textContent = ''; clear(engineNotes);
       setManual(manual);
       return;
     }
@@ -603,14 +704,10 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const go = d ? await confirmGeometry(app, d.docId, PROGRAM_TITLES[st.program]) : await confirmGeometryText(geo.result?.preflight, PROGRAM_TITLES[st.program]);
       if (!go) { errors.textContent = 'Run cancelled.'; return; }
       await runJob();
-    } finally { running = false; runBtn.disabled = lastErrors.length > 0 || !editor.value.trim(); }
+    } finally { running = false; refreshButtons(); }
   } }, 'Run');
   let running = false;
   async function runJob() {
-    app.settings.calcSpec = { program: st.program, task: spec.task, methodId: st.methodId, method: st.methodId === OTHER ? st.methodText : st.methodId,
-      basisId: st.basisId, basis: st.basisId === OTHER ? st.basisText : st.basisId, dispersion: st.dispersion, aux: st.aux,
-      nprocs: spec.nprocs, memoryMB: spec.memoryMB, tightOptimization: spec.tightOptimization, maxIterations: spec.maxIterations };
-    app.saveSettingsSoon();
     try {
       // The input file is written exactly as shown (generated text with the iteration limits merged in, or the user's edits).
       const params = { ...source(), spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
@@ -642,11 +739,12 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       toast(`Saved ${name}. Run it with: ${cmd}`, { kind: 'info', timeout: 9000 });
     } else { await api.writeTextFile(p, editor.value); app.status(`Wrote ${p}`); }
   } }, 'Save input…');
-  const copyBtn = h('button.btn', { onclick: () => { navigator.clipboard.writeText(editor.value); app.status('Input copied'); } }, 'Copy');
+  const copyBtn = h('button.btn', { onclick: () => { copyText(editor.value); app.status('Input copied'); } }, 'Copy');
 
   buildMethodSel(); buildBasisSel(); fillSolvation();
   const body = h('div.calc-setup', {},
     geoSection,
+    d ? sourceBar : null,
     field('Program', prog),
     h('div.grid3', {},
       field('Task', task), field('Method', methodBox), basisField,
@@ -661,7 +759,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     field('Extra keywords', extraKw), field('Extra input', extraIn),
     h('div.row', {}, h('label', {}, 'Run in'), dir, h('button.btn.small', { onclick: async () => { const p = await api.openFileDialog({ directory: true, title: 'Job folder' }); if (p) dir.value = p[0]; } }, 'Browse…')),
     h('div.calc-input-head', {}, h('span', {}, 'Input file'), h('span.hint', {}, 'editable'), badge, h('span.grow'), regenBtn),
-    conflict, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, errors,
+    conflict, needNote, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, errors,
   );
   const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
     footer: [h('span.grow', {}, 'Results open as a new document when the job finishes.'), copyBtn, saveInputBtn, h('button.btn', { onclick: () => guard.close() }, 'Cancel'), runBtn] });
@@ -674,19 +772,49 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   if (geoEditor) {   // the geometry typed last time (this session), so closing the dialog does not lose it
     if (lastGeometry?.text && !preset.geometry) {
       geoEditor.value = lastGeometry.text; geo.fileName = lastGeometry.fileName; geo.importedText = lastGeometry.fileName ? lastGeometry.text : null;
-      geo.source = lastGeometry.source; geo.hintKey = '(restored)'; spec.title = lastGeometry.title; geo.titled = lastGeometry.titled;
+      geo.source = lastGeometry.source; geo.hintKey = '(restored)';
+      spec.title = lastGeometry.title; geo.titled = lastGeometry.titled;
+      if (geo.source?.hints) applyHints(geo.source.hints);   // the setup that file asks for (nothing else is remembered)
     }
     if (preset.geometry) geoEditor.value = preset.geometry;
     geoEditor.textarea.setAttribute('autofocus', '');
     showSource();
     parseGeometry();
   }
+  // A document opened from an input file (Gaussian / ORCA / Q-Chem): the setup shows what that file asks for.
+  async function fillFromDocumentFile() {
+    let r;
+    try { r = await request('calc.parseGeometry', { path: d.path }); } catch { return; }
+    if (!isInputFile(r) || !dlg.root.isConnected) return;
+    geo.source = { text: String(r.text || '').replace(/\r\n/g, '\n'), name: d.path.split(/[\\/]/).pop(), program: r.program, route: r.route, formatLabel: r.formatLabel };
+    applyHints(r);
+    showSource();
+    changed();
+  }
+  const filled = d?.path ? fillFromDocumentFile() : Promise.resolve();
   update();
   // handle for the smoke test
   return { dialog: dlg, editor, regenerate, setProgram, switchProgram, requestClose: () => guard.close(), setMethod: (id) => { st.methodId = id; buildMethodSel(); changed(); }, setBasis: (id) => { st.basisId = id; buildBasisSel(); changed(); }, isManual: () => manual, fullSpec, run: () => runBtn.click(),
     geometry: geoEditor, geometryResult: () => geo.result, importPath: (p) => importPath(p), useSourceAsInput: () => useSourceAsInput(), openInViewer: () => viewBtn.click(),
     setGeometry: async (text) => { geoEditor.value = text; geo.fileName = null; clearTimeout(geoTimer); await parseGeometry(); },
-    status: () => `${geoStatus.textContent} | ${geoCM.textContent}` };
+    status: () => `${geoStatus.textContent} | ${geoCM.textContent}`,
+    filled, missing, buttons: () => ({ run: !runBtn.disabled, save: !saveInputBtn.disabled, copy: !copyBtn.disabled }), source: () => geo.source,
+    /** Makes choices as the user would (smoke test): program, task, methodId / method, basisId / basis, dispersion, nprocs, memoryMB. */
+    choose: (c) => {
+      if (c.program) { prog.setValue(c.program); setProgram(c.program); }
+      if (c.task) { task.value = c.task; task.dispatchEvent(new Event('change')); }
+      if (c.methodId) { st.methodId = c.methodId; buildMethodSel(); }
+      if (c.basisId) { st.basisId = c.basisId; buildBasisSel(); }
+      if (c.dispersion !== undefined) st.dispersion = c.dispersion;
+      if (c.nprocs) { nprocs.value = c.nprocs; nprocs.dispatchEvent(new Event('input')); }
+      if (c.memoryMB) { mem.value = c.memoryMB; mem.dispatchEvent(new Event('input')); }
+      changed();
+    },
+    /** What the controls show (smoke test). */
+    controls: () => ({ program: st.program, task: task.value, method: st.methodId === OTHER ? `other:${st.methodText}` : st.methodId, basis: st.basisId === OTHER ? `other:${st.basisText}` : st.basisId,
+      dispersion: disp.value, aux: st.aux, reference: unres.value, solvation: solvModel.value, solvent: solvent.value, roots: roots.value, triplets: trip.checked, tda: tda.checked,
+      nprocs: nprocs.value, memoryMB: mem.value, maxIter: maxIter.value, scfIter: scfIter.value, tight: tight.checked, charge: charge.value, multiplicity: mult.value,
+      extraKeywords: extraKw.value, extraInput: extraIn.value }) };
 }
 
 /**
@@ -731,7 +859,31 @@ export async function smokeCalcDialog(app, arg, log) {
   };
   const hd = openCalcSetup(app, o.program, { methodId: o.methodId, basisId: o.basisId, dispersion: o.dispersion, aux: o.aux, task: o.task });
   if (!hd) return { ok: false };
+  await hd.filled;
   await wait(900);
+  // The setup opens with nothing chosen (or filled in from the input file the document came from).
+  const show = (when) => log(`calc dialog ${when}: missing=[${hd.missing().join(',')}] buttons=${JSON.stringify(hd.buttons())} source=${hd.source()?.name || hd.source()?.formatLabel || 'none'}\n  controls ${JSON.stringify(hd.controls())}\n  input ${hd.editor.value ? `${hd.editor.value.split('\n').length} lines` : `(placeholder) ${hd.editor.textarea.placeholder}`}`);
+  show('opened');
+  let blankOk = true;
+  if (o.expectBlank) {   // nothing preselected: no program / task / method / basis, blank cores and memory, no input, buttons off
+    const c = hd.controls(); const b = hd.buttons();
+    blankOk = !c.program && !c.task && !c.method && !c.basis && !c.nprocs && !c.memoryMB && !c.solvation && !c.roots && !hd.editor.value && !b.run && !b.save && !b.copy;
+    log(`calc dialog blank on open: ${blankOk}`);
+  }
+  if (o.expect) {   // controls filled in from the document's input file
+    const c = hd.controls();
+    const bad = Object.entries(o.expect).filter(([k, v]) => String(c[k]) !== String(v));
+    log(`calc dialog filled from file: ${bad.length ? `MISMATCH ${bad.map(([k, v]) => `${k}=${c[k]} (expected ${v})`).join('; ')}` : 'all match'}`);
+    blankOk = blankOk && !bad.length;
+  }
+  // Choices made as the user would; older smoke specs that name only a program get the choices they used to default to.
+  const legacy = o.program && !o.choose && !o.expectBlank ? (() => {
+    const miss = hd.missing();
+    return { task: miss.includes('task') ? 'optimizeAndFrequencies' : undefined, methodId: miss.includes('method') ? (o.program === 'xtb' ? 'GFN2-xTB' : 'B3LYP') : undefined,
+      basisId: miss.includes('basis') ? 'def2-SVP' : undefined };
+  })() : null;
+  if (o.choose || legacy) { hd.choose(o.choose || legacy); await wait(900); show('after choosing'); }
+  if (!blankOk) return { ok: false };
   // No molecule open: geometry text typed (geometry, a list = typed one after the other), a file imported (import),
   // that input file used verbatim (useFile), the geometry opened in the viewer (openInViewer).
   let geoOk = true;
@@ -753,7 +905,7 @@ export async function smokeCalcDialog(app, arg, log) {
   }
   if (o.scrollTop) hd.dialog.root.querySelector('.modal-body').scrollTop = 0;
   else hd.dialog.root.querySelector('.modal-body').scrollTop = 1e6;
-  let ok = geoOk && (o.expectError ? true : hd.editor.value.length > 0);
+  let ok = geoOk && (o.expectError || (o.expectBlank && !o.choose) ? true : hd.editor.value.length > 0);
   log(`calc dialog spec: ${JSON.stringify((({ program, method, basis, dispersion, extraKeywords }) => ({ program, method, basis, dispersion, extraKeywords }))(hd.fullSpec()))}`);
   if (o.replace) {
     hd.editor.textarea.value = hd.editor.textarea.value.replace(o.replace[0], o.replace[1]);

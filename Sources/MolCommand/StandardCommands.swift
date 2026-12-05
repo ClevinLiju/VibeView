@@ -13,7 +13,7 @@ private func parseAxis(_ s: String) throws -> Axis {
 private func parseFormat(_ s: String) throws -> MoleculeFileFormat {
     let l = s.lowercased()
     if let f = MoleculeFileFormat.allCases.first(where: { $0.rawValue.lowercased() == l }) { return f }
-    if let f = MoleculeFileFormat.format(forExtension: l) { return f }
+    if let f = MoleculeFileFormat.writeFormat(forExtension: l) { return f }   // .cif writes a crystal CIF
     throw CommandError("unknown file format '\(s)'")
 }
 private func parseBondOrder(_ s: String) throws -> BondOrder {
@@ -270,6 +270,16 @@ extension CommandRegistry {
         r.register(symmetryCommand)   // SymmetryCommand.swift
         r.register(smilesCommand)     // SMILESCommand.swift
         r.register(drawCommand)
+        r.register(convertCommand)    // ConvertCommand.swift
+        r.register(chargesCommand)    // ChargesCommand.swift
+        r.register(cellCommand)       // CrystalCommand.swift
+        r.register(supercellCommand)
+        r.register(densityCommand)    // DensityCommand.swift
+        r.register(excitedCommand)
+        r.register(nmrCommand)        // NMRCommand.swift
+        r.register(surfaceCommand)    // SurfaceCommand.swift
+        r.register(wavefunctionCommand)   // WavefunctionCommand.swift
+        r.register(nameCommand)
         return r
     }()
 }

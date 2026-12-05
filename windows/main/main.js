@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, net, crashReporter } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
@@ -7,10 +7,12 @@ const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
 const { AgentBridge } = require('./agent-server');
 const { FolderWatcher } = require('./folder-watch');
+const { CrashReporting } = require('./crash-report');
 
 const APP_ROOT = path.resolve(__dirname, '..');
-const OPENABLE = ['xyz', 'pdb', 'cif', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
-  'vibeview', 'inp', 'in', 'hess', 'mol2', 'zmat', 'gzmat', 'trj'];
+const OPENABLE = ['xyz', 'pdb', 'cif', 'vasp', 'poscar', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
+  'vibeview', 'inp', 'in', 'hess', 'mol2', 'zmat', 'gzmat', 'trj',
+  'gro', 'xtc', 'trr', 'dcd', 'mdcrd'];   // MD structures and trajectories (renderer md.js)
 
 // ---------- command line ----------
 function parseArgs(argv) {
@@ -27,7 +29,7 @@ function parseArgs(argv) {
     else if (a === '--mock-engine') out.mock = true;
     else if (a === '--dev') out.dev = true;
     else if (a.startsWith('--')) { /* chromium / electron switches */ }
-    else if (a !== '.' && fs.existsSync(a) && fs.statSync(a).isFile()) out.files.push(path.resolve(a));
+    else if (a !== '.' && fs.existsSync(a) && (fs.statSync(a).isFile() || fs.statSync(a).isDirectory())) out.files.push(path.resolve(a));   // folders join the Files sidebar
   }
   return out;
 }
@@ -52,6 +54,7 @@ function main() {
   const recentPath = path.join(userDir, 'recent.json');
   const settingsPath = path.join(userDir, 'settings.json');
   let win = null;
+  let crash = null;   // CrashReporting (below)
   let rendererReady = false;
   const pendingOpen = [...cli.files];
   const tokens = new Map(); // renderer cancel token -> engine request id
@@ -74,7 +77,8 @@ function main() {
     refreshMenu();
   }
   function refreshMenu() {
-    Menu.setApplicationMenu(buildMenu({ send: sendMenu, recent: readRecent(), openPath, clearRecent: () => { writeRecent([]); try { app.clearRecentDocuments(); } catch { } refreshMenu(); }, logDir, dev: cli.dev }));
+    Menu.setApplicationMenu(buildMenu({ send: sendMenu, recent: readRecent(), openPath, clearRecent: () => { writeRecent([]); try { app.clearRecentDocuments(); } catch { } refreshMenu(); }, logDir, dev: cli.dev,
+      reportProblem: () => crash?.reportProblem(win) }));
   }
   function sendMenu(cmd, arg) {
     if (win) win.webContents.send('menu', cmd, arg);
@@ -102,6 +106,11 @@ function main() {
   let engineStatus = { state: 'starting' };
   engine.on('status', (s) => { engineStatus = s; if (win) win.webContents.send('engine-status', s); });
   engine.on('event', (name, params) => { if (win) win.webContents.send('engine-event', name, params); });
+  // request.progress {id, fraction} → the renderer token of that request (api.js requestWithProgress).
+  engine.on('event', (name, params) => {
+    if (name !== 'request.progress' || !win) return;
+    for (const [t, id] of tokens) if (id === params?.id) win.webContents.send('engine-progress', t, params.fraction ?? null);
+  });
   engine.on('restarted', () => { if (win) win.webContents.send('engine-restarted'); });
 
   // ----- IPC -----
@@ -195,13 +204,41 @@ function main() {
   ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
   ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   ipcMain.handle('window:setTitle', (_e, t) => { if (win && typeof t === 'string') win.setTitle(t.slice(0, 300)); });
+  // ----- reopen documents (renderer window-restore.js): the engine keeps the open documents in restore.vibeview; a
+  // marker file left while the app runs means, if it is still there at the next start, that the last run crashed. -----
+  const restorePath = path.join(userDir, 'restore.vibeview');
+  const runningMarker = path.join(userDir, 'running.marker');
+  let crashedLastRun = false;
+  if (!cli.smoke) {
+    try { crashedLastRun = fs.existsSync(runningMarker); fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(runningMarker, String(process.pid)); } catch { /* read-only profile */ }
+  }
+  const markCleanExit = () => { if (!cli.smoke) { try { fs.unlinkSync(runningMarker); } catch { /* gone */ } } };
+  // ----- crash reporting (crash-report.js, macOS 7432581): an unexpected quit or a crashed process is offered for a
+  // GitHub issue at the next start; Help ▸ Report a Problem… any time. -----
+  if (!cli.smoke) CrashReporting.startDumps(crashReporter);
+  crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
+  crash.watch({ app, engine });
+  ipcMain.handle('crash:check', () => crash.checkAtLaunch(win));
+  ipcMain.handle('crash:reportProblem', () => crash.reportProblem(win));
+  ipcMain.handle('restore:info', () => {
+    if (cli.smoke) return { path: null, exists: false, crashed: false, count: 0 };
+    let count = 0;
+    const exists = fs.existsSync(restorePath);
+    if (exists) { try { const s = JSON.parse(fs.readFileSync(restorePath, 'utf8')); count = Array.isArray(s.documents) ? s.documents.length : 1; } catch { count = 0; } }
+    return { path: restorePath, exists: exists && count > 0, crashed: crashedLastRun, count };
+  });
+  ipcMain.handle('restore:clear', () => { try { fs.unlinkSync(restorePath); } catch { /* none */ } });
+  // Folders and files dropped or passed on the command line (renderer drop-router.js): which is which.
+  ipcMain.handle('fs:kinds', (_e, list) => (Array.isArray(list) ? list.slice(0, 500) : []).map((p) => {
+    try { if (!isAbsPath(p)) return 'missing'; const s = fs.statSync(p); return s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other'; } catch { return 'missing'; }
+  }));
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
   const agents = new AgentBridge({ userDir, getWindow: () => win, isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors }));
   ipcMain.on('renderer:ready', () => {
     rendererReady = true;
     const files = pendingOpen.splice(0);
-    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null });
+    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null });
     else for (const f of files) win.webContents.send('open-file', f);
   });
   ipcMain.handle('smoke:done', async (_e, { ok, message, viewportPngB64 }) => {
@@ -233,7 +270,7 @@ function main() {
     const cwd = typeof workingDirectory === 'string' && workingDirectory ? workingDirectory : process.cwd();
     const files = argv.slice(1).filter((a) => typeof a === 'string' && !a.startsWith('-') && a !== '.')
       .map((a) => path.resolve(cwd, a))
-      .filter((a) => { try { return fs.statSync(a).isFile(); } catch { return false; } });
+      .filter((a) => { try { const st = fs.statSync(a); return st.isFile() || st.isDirectory(); } catch { return false; } });   // folders: Files sidebar
     for (const f of files) openPath(f);
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
@@ -286,5 +323,5 @@ function main() {
     agents.sync();
   });
   app.on('window-all-closed', () => { engine.stop(); app.quit(); });
-  app.on('before-quit', () => { engine.stop(); agents.stop(); folderWatcher.stop(); });
+  app.on('before-quit', () => { engine.stop(); agents.stop(); folderWatcher.stop(); markCleanExit(); });
 }

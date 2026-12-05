@@ -8,7 +8,7 @@ const path = require('path');
 const DEFAULT_TIMEOUT_MS = 60_000;
 // Methods that can legitimately run long. They are cancellable instead of timing out quickly.
 const LONG_METHODS = new Set([
-  'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.volumeSurface',
+  'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.excitedDensity', 'analysis.volumeSurface', 'analysis.wavefunction',
   'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'session.load', 'command.execute',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
@@ -161,6 +161,7 @@ class EngineClient extends EventEmitter {
     }
     this.pending.clear();
     if (this.stopping) return;
+    this.emit('crashed', { code, signal, logPath: this.logPath });   // crash-report.js keeps it for the next start
     this.restarts += 1;
     if (this.restarts > 5) {
       this.emit('status', { state: 'failed', message: `The engine keeps crashing (exit code ${code}). See the log: ${this.logPath}` });

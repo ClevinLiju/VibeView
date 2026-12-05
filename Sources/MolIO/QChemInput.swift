@@ -32,7 +32,7 @@ public enum QChemInput {
             if let sv = spec.solvation {
                 r.append(("SOLVENT_METHOD", sv.model == .smd ? "SMD" : "PCM"))
             }
-            r.append(("MEM_TOTAL", String(spec.memoryMB)))
+            if spec.memoryMB > 0 { r.append(("MEM_TOTAL", String(spec.memoryMB))) }   // 0 = not set: Q-Chem's default
             if optionsForOpt && spec.tightOptimization {
                 r.append(("GEOM_OPT_TOL_GRADIENT", "15")); r.append(("GEOM_OPT_TOL_DISPLACEMENT", "60"))
                 r.append(("GEOM_OPT_TOL_ENERGY", "5"))

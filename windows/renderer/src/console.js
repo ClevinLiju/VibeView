@@ -1,6 +1,7 @@
 // Command console (Ctrl+Shift+C): history, Tab completion via command.complete, coloured output.
 import { h, $, clear } from './dom.js';
 import { request, api } from './api.js';
+import { activeScheme } from './charges.js';
 
 export function buildConsole(app) {
   const root = $('#console');
@@ -34,7 +35,7 @@ export function buildConsole(app) {
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {
-      const r = await request('command.execute', { docId: d.docId, line });
+      const r = await request('command.execute', { docId: d.docId, line, chargeScheme: activeScheme(d) || undefined }); // charges.js
       for (const res of r.results || []) {
         for (const m of res.messages || []) print(m.text, m.level === 'error' ? 'error' : m.level === 'warning' ? 'warning' : m.level === 'success' ? 'success' : '');
         if (!res.success && !(res.messages || []).length) print(`${res.command}: failed`, 'error');

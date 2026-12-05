@@ -32,7 +32,7 @@ extension Engine {
             "renderOptions": fv?["renderOptions"] ?? [:], "monitors": fv?["monitors"] ?? [],
             "documents": .array(docs),
         ]
-        for k in ["camera", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex"] {
+        for k in ["camera", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex", "trajectoryFile", "mdFrame"] {   // + MD (macOS 7638c55)
             if let v = fv?[k] { session[k] = v }
         }
         let json = JSON.object(session)
@@ -54,7 +54,7 @@ extension Engine {
         if entries.isEmpty {
             // macOS session: one structure plus its view state at the top level.
             var view: [String: JSON] = [:]
-            for k in ["renderOptions", "camera", "monitors", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex"] {
+            for k in ["renderOptions", "camera", "monitors", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex", "trajectoryFile", "mdFrame"] {
                 if let v = s[k] { view[k] = v }
             }
             entries = [obj(["molecule": s["molecule"] ?? JSON.null, "sourceFile": s["sourceFile"] ?? JSON.null, "view": JSON.object(view)])]

@@ -90,8 +90,9 @@ public struct CalcSpec: Sendable, Codable, Equatable {
     public var frozenAtoms: [Int] = []
     public var computeFrequenciesAfterTS: Bool = true
     public var tightOptimization: Bool = false
+    /// Processor cores; 0 = not set (no %pal / %nprocshared / -P: the program's default).
     public var nprocs: Int = 1
-    /// Total memory in MB (ORCA %maxcore is derived per core).
+    /// Total memory in MB (ORCA %maxcore is derived per core); 0 = not set (no %maxcore / %mem / MEM_TOTAL).
     public var memoryMB: Int = 2000
     public var title: String = ""
     /// Molecule with charge/multiplicity (Å).
@@ -223,8 +224,8 @@ extension GaussianJob {
             route.solvation = GaussianSolvation(model: s.model == .smd ? "SMD" : (s.model == .cpcm ? "CPCM" : nil), solvent: s.solvent)
         }
         var link0 = Link0()
-        link0.nprocShared = spec.nprocs
-        link0.memory = "\(spec.memoryMB)MB"
+        link0.nprocShared = spec.nprocs > 0 ? spec.nprocs : nil   // 0 = not set: no %nprocshared / %mem
+        link0.memory = spec.memoryMB > 0 ? "\(spec.memoryMB)MB" : nil
         if let c = spec.checkpointName { link0.checkpoint = c.hasSuffix(".chk") ? c : c + ".chk" }
         var mod: [String] = []
         for a in spec.frozenAtoms { mod.append("X \(a + 1) F") }

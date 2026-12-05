@@ -45,7 +45,7 @@ public enum XTBInput {
         if let s = spec.solvation {
             a += [s.model == .gbsa ? "--gbsa" : "--alpb", s.solvent]
         }
-        a += ["-P", String(max(1, spec.nprocs))]
+        if spec.nprocs > 0 { a += ["-P", String(spec.nprocs)] }   // 0 = not set: xtb's default
         if xcontrol(for: spec) != nil { a += ["--input", "xcontrol.inp"] }
         return a
     }

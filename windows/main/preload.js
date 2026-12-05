@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('vibeview', {
   cancel: (token) => ipcRenderer.invoke('engine:cancel', token),
   engineStatus: () => ipcRenderer.invoke('engine:status'),
   onEvent: (fn) => on('engine-event', fn),
+  /** `request.progress` of a cancellable request, by its renderer token: fn(token, fraction). */
+  onProgress: (fn) => on('engine-progress', fn),
   onEngineStatus: (fn) => on('engine-status', fn),
   onEngineRestarted: (fn) => on('engine-restarted', fn),
   onMenu: (fn) => on('menu', fn),
@@ -51,6 +53,11 @@ contextBridge.exposeInMainWorld('vibeview', {
   setTitle: (t) => ipcRenderer.invoke('window:setTitle', t),
   closeWindow: () => ipcRenderer.invoke('window:close'),
   appInfo: () => ipcRenderer.invoke('app:info'),
+  restoreInfo: () => ipcRenderer.invoke('restore:info'),   // window-restore.js
+  restoreClear: () => ipcRenderer.invoke('restore:clear'),
+  crashCheck: () => ipcRenderer.invoke('crash:check'),   // main/crash-report.js: offer to report the last run's crash
+  reportProblem: () => ipcRenderer.invoke('crash:reportProblem'),   // Help ▸ Report a Problem…
+  pathKinds: (list) => ipcRenderer.invoke('fs:kinds', list),   // drop-router.js: 'folder' | 'file' | 'missing'
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
   ready: () => ipcRenderer.send('renderer:ready'),
   clipboardWrite: (d) => ipcRenderer.invoke('clipboard:write', d),   // clipboard.js (fragments)

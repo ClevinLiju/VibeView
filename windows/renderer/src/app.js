@@ -1,10 +1,12 @@
 // Application state, documents, tools and viewport interaction.
 import * as THREE from 'three';
+import { mdView, restoreMD } from './md.js';
 import { api, engine, request } from './api.js';
 import { Viewport, DEFAULT_OPTIONS } from './viewport.js';
 import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
 import { colorMenuItems } from './atom-colors.js';
+import { ActivityCenter } from './activity.js';
 
 const BOND_NAMES = { 1: 'single', 1.5: 'aromatic', 2: 'double', 3: 'triple' };
 
@@ -20,13 +22,15 @@ export class App {
     this.listeners = {};
     this.settings = {
       view: { ...DEFAULT_OPTIONS },
-      orbitalLook: { occupied: { positive: '#d8343a', negative: '#2f66d6' }, virtual: { positive: '#3aa860', negative: '#e3b52a' }, mode: 'transparent', opacity: 0.62, quality: 'normal', isovalue: 0.02 },
+      orbitalLook: { occupied: { positive: '#d8343a', negative: '#2f66d6' }, virtual: { positive: '#3aa860', negative: '#e3b52a' }, mode: 'transparent', opacity: 0.62, quality: 'normal', isovalue: 0.03 }, // result-defaults.js ORBITAL_LOOK_FACTORY
       panels: { library: true, inspector: true, results: true, console: false },
       uiTheme: 'system',
       recentElements: [6, 1, 7, 8],
+      fastSpheres: true, // Settings ▸ Viewer ▸ Fast sphere drawing: GPU sphere impostors above 1,200 atoms (macOS atomImpostors)
       sceneThemeV2: true, // settings written since the scene default became the macOS light gray (see init)
     };
     this.jobs = new Map(); // jobId -> {jobId, title, lines[], done, ok, directory}
+    this.activity = new ActivityCenter(this); // long computations in the status bar (activity.js)
   }
 
   on(name, fn) { (this.listeners[name] ||= []).push(fn); return () => { this.listeners[name] = this.listeners[name].filter((f) => f !== fn); }; }
@@ -49,6 +53,8 @@ export class App {
       if (saved.programPaths && typeof saved.programPaths === 'object') this.settings.programPaths = { ...saved.programPaths };
       if (saved.files && typeof saved.files === 'object') this.settings.files = { ...saved.files };   // Files browser (files-browser.js)
       if (typeof saved.sidebarTint === 'string') this.settings.sidebarTint = saved.sidebarTint;   // sidebar colour (sidebar-tint.js)
+      if (saved.resultDefaults && typeof saved.resultDefaults === 'object') this.settings.resultDefaults = { ...saved.resultDefaults };   // Settings ▸ Results (result-defaults.js)
+      if (typeof saved.fastSpheres === 'boolean') this.settings.fastSpheres = saved.fastSpheres;   // Settings ▸ Viewer ▸ Fast sphere drawing
     }
     this.viewport = new Viewport($('#viewport'), $('#overlay'));
     this.viewport.setOptions(this.settings.view);
@@ -218,6 +224,7 @@ export class App {
     for (const d of [...this.docs]) {
       if (d.dirty) { this.activate(d); if (!(await this.closeDoc(d))) return; }
     }
+    try { await this.beforeQuit?.(); } catch { /* keep quitting */ }   // window-restore.js: documents for the next start
     api.closeWindow();
   }
 
@@ -233,12 +240,13 @@ export class App {
     let path = d.path;
     const writable = !path || /\.(log|out|fchk|fch|cube|cub|molden|hess|cif|mmcif|wfn|wfx)$/i.test(path);
     if (as || writable) {
-      const base = (d.path ? d.path.replace(/\.[^.\\/]+$/, '') : (d.summary.title || 'molecule')) + '.xyz';
+      const base = (d.path ? d.path.replace(/\.[^.\\/]+$/, '') : (d.summary.title || 'molecule')) + (d.molecule.cell ? '.cif' : '.xyz'); // crystals: P1 CIF (unit-cell.js)
       path = await api.saveFileDialog({
         title: 'Save As', defaultPath: base,
         filters: [
           { name: 'XYZ', extensions: ['xyz'] }, { name: 'MDL Molfile', extensions: ['mol'] }, { name: 'SDF', extensions: ['sdf'] },
-          { name: 'PDB', extensions: ['pdb'] }, { name: 'CML', extensions: ['cml'] }, { name: 'Gaussian input', extensions: ['gjf', 'com'] },
+          { name: 'PDB', extensions: ['pdb'] }, { name: 'CML', extensions: ['cml'] },
+          { name: 'Crystal CIF (P1)', extensions: ['cif'] }, { name: 'VASP POSCAR', extensions: ['vasp'] }, { name: 'Gaussian input', extensions: ['gjf', 'com'] },
           { name: 'VibeView session', extensions: ['vibeview'] },
         ],
       });
@@ -262,7 +270,7 @@ export class App {
       const views = {};
       const { colorScheme, uniformColor, background, ...renderOptions } = this.settings.view;
       for (const d of this.docs) {
-        views[d.docId] = { renderOptions, monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })), frameIndex: d.frame };
+        views[d.docId] = { renderOptions, monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })), frameIndex: d.frame, ...mdView(d) };   // mdView: md.js
       }
       await request('session.save', { path, docs: this.docs.map((d) => d.docId), views });
       api.addRecentFile(path);
@@ -281,6 +289,7 @@ export class App {
         if (!sum?.docId) continue;
         const m = await engine.molecule(sum.docId);
         last = this.makeDoc(sum, m, sum.path);
+        restoreMD(this, last, e.view);   // MD trajectory (md.js)
         const mons = Array.isArray(e.view?.monitors) ? e.view.monitors : [];
         for (const mon of mons) {
           const atoms = Array.isArray(mon) ? mon : mon?.atoms;
@@ -808,7 +817,14 @@ export class App {
     if (Object.keys(patch).length) vp.setOptions(patch);
     if (Array.isArray(v.selection) && d) this.setSelection(v.selection);
     if (Array.isArray(v.measurements)) for (const atoms of v.measurements) if (atoms.length >= 2 && atoms.length <= 4) this.addMeasurement(atoms);
+    if (v.charges) this.emit('charges-command', v.charges); // console `charges <scheme>|off` (charges.js)
+    if (v.density) this.emit('density-command', v.density); // console `density …`, `excited …` (densities.js)
+    if (v.nmr) this.emit('nmr-command', v.nmr); // console `nmr [nucleus] [labels|off]` (nmr.js)
+    if (v.wfn) this.emit('wfn-command', v.wfn); // console `wfn [charges <scheme>]` (wavefunction.js)
+    if (v.identify) this.emit('identify-command'); // console `name` (wavefunction.js, naming.js)
     if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
+    if (typeof v.unitCell === 'boolean') this.emit('unitcell-command', v.unitCell); // console `cell show|hide` (unit-cell.js)
+    if (v.surface) this.emit('surface-command', v.surface); // console `surface …|off` (surfaces.js)
     if (v.drawing || v.layers) this.emit('smiles-view', v); // console `draw`, `smiles X layer` (smiles-build.js)
     for (const r of v.rotate || []) {
       const axis = new THREE.Vector3(r.axis === 'x' ? 1 : 0, r.axis === 'y' ? 1 : 0, r.axis === 'z' ? 1 : 0);

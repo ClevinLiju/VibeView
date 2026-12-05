@@ -179,12 +179,14 @@ enum JSONShapes {
         return .object([
             "title": .string(m.title), "charge": .number(Double(m.charge)), "multiplicity": .number(Double(m.multiplicity)),
             "atoms": .array(atoms), "bonds": .array(bonds),
+            "cell": CrystalJSON.cell(m),   // Methods+Crystal.swift; null for molecules
         ])
     }
 
     static func molecule(from j: JSON) throws -> Molecule {
         guard let o = j.objectValue else { throw RPCError.badRequest("'molecule' must be an object") }
         var m = Molecule()
+        m.cell = try CrystalJSON.cell(from: o["cell"])
         m.title = o["title"]?.stringValue ?? ""
         m.charge = o["charge"]?.intValue ?? 0
         m.multiplicity = max(1, o["multiplicity"]?.intValue ?? 1)

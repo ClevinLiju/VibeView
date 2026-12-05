@@ -7,7 +7,7 @@
 // layout clean-up), drawing.depict (load the 3D structure's drawing). Opened from Build ▸ 2D Sketch Editor… (Ctrl+Alt+K),
 // the 2D Structure section's Edit button, `draw edit` / `draw 'SMILES'` in the console.
 import { h, clear, modal, toast } from './dom.js';
-import { request } from './api.js';
+import { request, copyText } from './api.js';
 import { adoptBuilt, stereoText } from './smiles-build.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -286,7 +286,7 @@ export function openSketchEditor(app, opts = {}) {
   const stage = h('div.sk-stage', {}, svg, hintWrap);
   const smilesText = h('span.sk-smiles.selectable.mono');
   const infoText = h('span.sk-info');
-  const copyBtn = h('button.icon-btn', { title: 'Copy SMILES', innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>', onclick: () => { if (live?.smiles) { navigator.clipboard.writeText(live.smiles); app.status('SMILES copied'); } } });
+  const copyBtn = h('button.icon-btn', { title: 'Copy SMILES', innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>', onclick: () => { if (live?.smiles) { copyText(live.smiles); app.status('SMILES copied'); } } });
 
   // toolbar
   const toolBtns = new Map();

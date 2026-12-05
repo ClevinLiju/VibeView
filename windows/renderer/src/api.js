@@ -33,3 +33,38 @@ export const engine = {
   fragments: () => request('build.fragments', {}),
   measure: (docId, atoms) => request('analysis.measure', { docId, atoms }),
 };
+
+/**
+ * Puts plain text on the system clipboard through the main process. navigator.clipboard.writeText
+ * silently rejects in Electron when the document lacks focus (after a toast, a popover or a click
+ * on a button that steals focus), so copy buttons reported success with an empty clipboard.
+ */
+export async function copyText(text) {
+  const s = String(text ?? '');
+  try { await bridge.clipboardWrite({ text: s }); return true; }
+  catch (_) {
+    try { await navigator.clipboard.writeText(s); return true; } catch (e) { return false; }
+  }
+}
+
+/**
+ * Long, cancellable engine request shown as an activity in the status bar (activity.js): label, progress from the
+ * engine's `request.progress` events (see docs/WINDOWS_PROTOCOL.md), elapsed time and Cancel. Rejects like
+ * `request` (with code 'cancelled' after Cancel). `opts.onToken(token)` and `opts.onActivity(a)` are optional.
+ */
+const progressHandlers = new Map(); // renderer token -> fn(fraction)
+let progressHooked = false;
+export function requestWithProgress(method, params = {}, { label = 'Working…', app, onToken, onActivity } = {}) {
+  if (!progressHooked && typeof bridge.onProgress === 'function') {
+    progressHooked = true;
+    bridge.onProgress((token, fraction) => progressHandlers.get(token)?.(fraction));
+  }
+  let token = null;
+  const act = app?.activity?.start(label, { cancel: () => { if (token != null) bridge.cancel(token); } });
+  if (act && onActivity) onActivity(act);
+  const p = request(method, params, {
+    cancellable: true,
+    onToken: (t) => { token = t; if (act) progressHandlers.set(t, (f) => act.progress(f)); onToken?.(t); },
+  });
+  return p.finally(() => { if (token != null) progressHandlers.delete(token); act?.done(); });
+}

@@ -62,7 +62,7 @@ an app started this way listens straight away.)
 
 | Tool | What it does |
 |---|---|
-| `vibeview_status` | Open documents and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results, and the permission level. **Call this first.** |
+| `vibeview_status` | Open documents and what's in each: atoms, formula, SMILES, charge, selection, layers with RMSD, calculation results, the MD trajectory (file, frames, frame shown), the permission level, and `busy` (computations still running, with progress). **Call this first.** |
 | `vibeview_run_command` | Runs any console command (see the reference below). Separate several commands with `;`. |
 | `vibeview_help` | Lists every command with its usage. |
 | `vibeview_load_smiles` | Builds 3D from SMILES (offline, UFF-cleaned). `target`: `replace`, `new` or `layer`. |
@@ -91,9 +91,20 @@ layer snapshot          copy the current structure into a layer
 layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
 layer list | show N | hide N | opacity N|all 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
+traj load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off   MD trajectories (XTC, TRR, DCD, mdcrd, GRO)
+convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/cif/vasp/gjf/inp/qcin (next to it, never overwrites)
+cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
+supercell 2 | 2 2 1     repeat the periodic cell
+charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, Becke, CM5, NBO, APT, ChelpG, MK, ESP, xtb
+surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh|dots] [selection|all] [probe=1.4]
+density total|esp|spin|off [iso]   electron density, ESP-mapped density or spin density from the wavefunction
+wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond orders, dipole (colour atoms by them)
+name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
+excited <n> [difference|hole|nto|nto-electron|off] [iso]   draw an excited state (TD-DFT output + wavefunction)
 select <atoms>          color <atoms> <colour>   style ball|stick|spacefill|wire|cartoon
 label on|off [atoms|charges]   measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
 orbital homo|lumo|<n>   vibration <n>            symmetry [show|hide]
+nmr [H|C|N|F|P|Si] [labels|off]   chemical shifts from the computed shieldings; labels writes δ on the atoms
 export image fig.png [width 2000] [transparent]  help [command]
 ```
 
@@ -108,7 +119,7 @@ export image fig.png [width 2000] [transparent]  help [command]
   administrators); requests without that token are refused, so only programs running as your Windows user can drive
   the app.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
-  files or start work: `save` (`write`), `export`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a
+  files or start work: `save` (`write`), `export`, `convert`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a
   note in the console. **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`.
   The check runs in the main process before the request reaches the window.
 
@@ -142,6 +153,7 @@ The code is in `windows/main/agent-server.js` (pipe, token, permission check), `
 | `VIBEVIEW_PIPE=name` | Overrides the pipe name. Set the same variable for `vibeview-mcp`. |
 | `VIBEVIEW_APP=path` | The program `vibeview-mcp` starts when the app isn't running. |
 | `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
+| `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stdout. |
 
 End to end (from `windows/`):
 

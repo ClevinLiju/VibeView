@@ -136,7 +136,8 @@ export class XYChart {
       ctx.strokeStyle = css('--text-3'); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(this.hoverX + 0.5, lay.T); ctx.lineTo(this.hoverX + 0.5, lay.T + lay.ph); ctx.stroke(); ctx.setLineDash([]);
       const x = this.pxToX(this.hoverX, b, lay);
       const s = this.stickAt(this.hoverX);
-      const label = s ? `${s.label || s.x.toFixed(1)} · ${s.height.toPrecision(4)}` : x.toFixed(1);
+      const fx = this.opts.formatX || ((v) => v.toFixed(1)); // opts.formatX: hover readout of x (nmr.js: δ with 2 decimals)
+      const label = s ? `${s.label || fx(s.x)} · ${s.height.toPrecision(4)}` : fx(x);
       ctx.font = '11px "Segoe UI"'; const tw = ctx.measureText(label).width + 10;
       const bx = Math.min(this.hoverX + 6, lay.L + lay.pw - tw);
       ctx.fillStyle = css('--raised'); ctx.strokeStyle = css('--border'); ctx.fillRect(bx, lay.T + 4, tw, 18); ctx.strokeRect(bx + 0.5, lay.T + 4.5, tw, 18);

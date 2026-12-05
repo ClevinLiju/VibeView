@@ -1,7 +1,7 @@
 // Naming: structure -> name (engine lookup.identify, PubChem) and a quick name -> structure field.
 // The "Name" section of the inspector lives here; inspector.js only places it.
 import { h, clear, toast } from './dom.js';
-import { request } from './api.js';
+import { request, copyText } from './api.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
 
@@ -29,7 +29,7 @@ export async function identifyActive(app, { quiet = false, announce = false, for
     const name = r.status === 'found' ? (r.pubchem.title || r.pubchem.iupacName || `CID ${r.pubchem.cid}`) : null;
     if (!quiet) app.status(name ? `Identified: ${name}` : (r.message || 'Not identified'));
     if (announce) {
-      if (name) toast(`${name}${r.pubchem.iupacName && r.pubchem.iupacName !== name ? ' · ' + r.pubchem.iupacName : ''} (${r.pubchem.formula || r.formula}, CID ${r.pubchem.cid})`, { action: { label: 'Copy name', run: () => navigator.clipboard.writeText(name) } });
+      if (name) toast(`${name}${r.pubchem.iupacName && r.pubchem.iupacName !== name ? ' · ' + r.pubchem.iupacName : ''} (${r.pubchem.formula || r.formula}, CID ${r.pubchem.cid})`, { action: { label: 'Copy name', run: () => copyText(name) } });
       else toast(`${r.message || 'Not identified.'} Formula ${r.formulaWithCharge || r.formula}${r.smiles ? ', SMILES ' + r.smiles : ''}.`, { kind: 'warn' });
     }
     return r;
@@ -83,7 +83,7 @@ export async function openByName(app, query) {
 function copyButton(app, text, what) {
   return h('button.icon-btn.naming-copy', {
     title: `Copy ${what}`, innerHTML: COPY_SVG,
-    onclick: () => { navigator.clipboard.writeText(text); app.status(`${what} copied`); },
+    onclick: () => { copyText(text).then((ok) => app.status(ok ? `${what} copied` : `Could not copy the ${what}`)); },
   });
 }
 

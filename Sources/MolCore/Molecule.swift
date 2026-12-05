@@ -45,12 +45,15 @@ public struct Molecule: Sendable, Codable, Equatable {
     public var charge: Int = 0
     public var multiplicity: Int = 1
     public var title: String = ""
+    /// Periodic cell (crystals, POSCAR, extended XYZ); nil for molecules. UnitCell.swift.
+    public var cell: UnitCell? = nil
 
-    public init(atoms: [Atom] = [], bonds: [Bond] = [], charge: Int = 0, multiplicity: Int = 1, title: String = "") {
+    public init(atoms: [Atom] = [], bonds: [Bond] = [], charge: Int = 0, multiplicity: Int = 1, title: String = "", cell: UnitCell? = nil) {
         self.atoms = atoms
         self.bonds = bonds
         self.charge = charge
         self.multiplicity = multiplicity
         self.title = title
+        self.cell = cell
     }
 }

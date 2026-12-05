@@ -113,19 +113,21 @@ extension OrbitalEvaluator {
 
     /// Fast single-orbital grid evaluation (no BLAS): per grid line, each shell is clipped to the sub-segment inside its
     /// cutoff sphere, contributions are accumulated with vectorized exp. Parallel over x-slabs. `nil` if cancelled.
-    public func evaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil) -> VolumeGrid? {
+    public func evaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
         var values = [Float](repeating: 0, count: nx * ny * nz)
         let b2a = PhysConst.angstromToBohr
         let o = grid.origin * b2a, a0 = grid.axes[0] * b2a, a1 = grid.axes[1] * b2a, a2 = grid.axes[2] * b2a
         let osh = orbitalShells(coefficients)
         let cancelled = ManagedAtomicFlag()
+        progress?.begin(nx)
         let A = simd_dot(a2, a2)
         values.withUnsafeMutableBufferPointer { vbuf in
             let vptr = vbuf.baseAddress!
             DispatchQueue.concurrentPerform(iterations: nx) { i in
                 if cancelled.value { return }
                 if let isCancelled, isCancelled() { cancelled.set(); return }
+                defer { progress?.step() }
                 let n = nz
                 let line = UnsafeMutablePointer<Double>.allocate(capacity: n)
                 let r2 = UnsafeMutablePointer<Double>.allocate(capacity: n)
@@ -314,7 +316,7 @@ public actor OrbitalSurfaceService {
         try await gridTimed(orbital: orbital, spin: spin, quality: quality).0
     }
 
-    func gridTimed(orbital: Int, spin: WavefunctionSurfaces.Spin, quality: OrbitalGridQuality) async throws -> (VolumeGrid, Double) {
+    func gridTimed(orbital: Int, spin: WavefunctionSurfaces.Spin, quality: OrbitalGridQuality, progress: GridProgress? = nil) async throws -> (VolumeGrid, Double) {
         let set = orbitalSet(spin)
         guard orbital >= 0, orbital < set.orbitalCount else { throw OrbitalSurfaceError.orbitalOutOfRange(orbital, set.orbitalCount) }
         let key = Key(orbital: orbital, spin: spin, quality: quality)
@@ -329,17 +331,18 @@ public actor OrbitalSurfaceService {
         let input = AsyncCapture((evaluator, coeffs, spec))
         let result = await runCancellableWork { isCancelled -> VolumeGrid? in
             let (ev, coeffs, spec) = input.value
-            return ev.evaluateOrbitalFast(coeffs, on: spec, isCancelled: isCancelled)
+            return ev.evaluateOrbitalFast(coeffs, on: spec, isCancelled: { isCancelled() || progress?.isCancelled == true }, progress: progress)
         }
-        guard let g = result, !Task.isCancelled else { throw CancellationError() }
+        guard let g = result, !Task.isCancelled, progress?.isCancelled != true else { throw CancellationError() }
         remember(key, g)
         return (g, Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e9)
     }
 
-    public func surfaces(_ request: OrbitalSurfaceRequest) async throws -> OrbitalSurfaceResult {
+    /// `progress` (optional) reports the grid evaluation and cancels it when `progress.cancel()` is called.
+    public func surfaces(_ request: OrbitalSurfaceRequest, progress: GridProgress? = nil) async throws -> OrbitalSurfaceResult {
         let wf = wavefunction
         let set = orbitalSet(request.spin)
-        let (grid, tGrid) = try await gridTimed(orbital: request.orbital, spin: request.spin, quality: request.quality)
+        let (grid, tGrid) = try await gridTimed(orbital: request.orbital, spin: request.spin, quality: request.quality, progress: progress)
         // `grid` (VolumeGrid) holds a SIMD3<Double>, so it goes in through `AsyncCapture` (Windows codegen bug).
         let input = AsyncCapture((grid, request))
         let work = await runCancellableWork { _ -> ([IsoSurfaceMesh], Double, Double)? in

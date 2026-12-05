@@ -31,10 +31,11 @@ stack (`MoleculeDocumentModel`), and, when loaded from a file, the `LoadedMolecu
 Molecule  = { "title": str, "charge": int, "multiplicity": int,
               "atoms": [ { "z": int, "symbol": str, "pos": [x,y,z], "charge": num, "label": str|null } ],
               "bonds": [ { "a": int, "b": int, "order": 1|1.5|2|3 } ] }        // 0-based atom indices
+              // + "cell": { origin, a, b, c: [x,y,z], lengths, angles, volume, density } | null   (crystals)
 DocSummary = { "docId": str, "title": str, "path": str|null, "format": str|null, "program": str|null,
                "formula": str, "atomCount": int, "frameCount": int, "canUndo": bool, "canRedo": bool,
                "hasWavefunction": bool, "volumeNames": [str], "modeCount": int, "orbitalCount": int,
-               "excitedStateCount": int, "companions": [ { "fileName": str, "role": str, "used": bool, "note": str } ] }
+               "excitedStateCount": int, "nmrNucleusCount": int, "companions": [ { "fileName": str, "role": str, "used": bool, "note": str } ] }
 Mesh      = { "sign": 1|-1, "isovalue": num, "vertexCount": int, "triangleCount": int,
               "positionsB64": str, "normalsB64": str, "indicesB64": str, "colorsB64": str|null }  // colors RGBA float
 Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, "yB64": str,
@@ -59,19 +60,25 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `edit.apply` | `{ docId, "op": EditOp }` | `{ "summary": DocSummary, "molecule": Molecule }` (one undo step) |
 | `edit.copyFragment` | `{ docId, "atoms": [int], "frame"?: int }` | `{ "fragment": Fragment, "atoms": [int] (copied: selection + its terminal H), "text": molfile (cut bonds capped with H, SMILES in the comment line), "xyz", "smiles", "formula", "atomCount", "attachments": int }` (document unchanged). `Fragment` = `{ "format": "vibeview.fragment", "version": 1, "molecule": Molecule, "attachments": [ { "atom", "direction": [x,y,z] (towards the atom left behind), "element", "order" } ], "smiles", "formula" }` |
 | `edit.pasteFragment` | `{ docId, "fragment": Fragment | "text": str (Fragment JSON, SMILES, XYZ, MOL/SDF, PDB…), "replaceAtom"?: int, "attachHydrogen"?: int, "direction"?: [x,y,z], "relax"?: bool, "capHydrogens"?: bool=true }` | `{ "summary", "molecule", "newAtoms": [int], "message", "source" }` (one undo step). Without `replaceAtom`: added beside the structure along `direction`; with it: that terminal atom is replaced, the fragment attached along the old bond (rules: MolBuild/ClipboardFragment.swift). Non-terminal atom → `bad_request` |
-| `edit.parseFragment` | `{ "text" }` | `{ "fragment", "source", "formula", "smiles", "atomCount" }` |
+| `edit.parseFragment` | `{ "text" }` | `{ "fragment", "source", "formula", "smiles", "atomCount" }`. `text` may be fragment JSON, bare `symbol x y z` lines (no count line; Gaussian charge/multiplicity line, freeze codes and ORCA `* xyz` blocks allowed; `source` "coordinates"), a one-line SMILES, or the text of any readable file (outputs, CIF, POSCAR…; `source` = its format) (MolIO ClipboardStructure) |
 | `build.fragments` | – | `{ "fragments": [ { "id": str, "name": str, "category": str, "molecule": Molecule } ] }` |
 | `analysis.measure` | `{ docId, "atoms": [int] }` (2, 3 or 4 atoms) | `{ "kind": "distance"\|"angle"\|"dihedral", "value": num }` |
 | `analysis.symmetry` | `{ docId, "tolerance": num=0.1 }` | `{ "pointGroup": str, "elements": [str] }` |
 | `analysis.symmetryElements` | `{ docId, "tolerance": num=0.1 }` | elements with geometry for drawing, see "Symmetry elements" in the change log |
 | `analysis.orbitals` | `{ docId }` | `{ "columns": [ { "spin": "alpha"\|"beta"\|"restricted", "levels": [ { "energy": num, "energyEV": num, "orbitalIndices": [int], "occupation": num, "isHOMO": bool, "isLUMO": bool } ] } ], "homoLumoGapEV": num\|null }` (0-based orbital indices) |
 | `analysis.orbitalSurface` | `{ docId, "orbital": int, "spin": "alpha"\|"beta", "isovalue": num=0.02, "quality": "draft"\|"normal"\|"high"\|"ultra", "smoothing": int=0 }` | `{ "meshes": [Mesh, Mesh], "energy": num, "isOccupied": bool, "isHOMO": bool, "isLUMO": bool }` (cancellable) |
-| `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh] }` (cancellable) |
+| `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh], "isovalue", "info", "source", "espMin", "espMax" }` (cancellable, progress) |
+| `analysis.wavefunction` | `{ docId, "numerical": bool=true, "addCharges": bool=false }` | population analysis, bond orders and dipole, see "Wavefunction analysis" in the change log (cancellable, progress) |
+| `analysis.excitedStates` | `{ docId }` | `{ "hasWavefunction", "hasSpin", "homo", "states": [{index, energyEV, wavelengthNM, oscillatorStrength, multiplicity, amplitudes: [{from, to, coefficient, spin, label, share}], canDraw, reason}] }` |
+| `analysis.excitedDensity` | `{ docId, "state": int, "kind": str, "isovalue"?: num, "quality"?: str, "pair"?: int }` | `{ "surfaces": [{role, meshes}], "meshes", "ntoWeights", "pairWeight", "printedFraction", "holeElectronDistance", "info" }` (cancellable, progress) |
+| `analysis.nmr` | `{ docId, "referenceId"?: str, "reference"?: {"<Z>": num|null}, "equivalence": "none"|"methyl"|"topological" = "topological", "multiplets": bool=true, "protonMHz": num=400 }` | chemical shifts, signals and stick spectra per nucleus, see "NMR" in the change log |
+| `analysis.nmrReference` | `{ "path": str }` | `{ id, title, note, values: {"<Z>": σ}, levelOfTheory, count }` (mean σ per element of a reference calculation) |
 | `analysis.volumeSurface` | `{ docId, "name": str, "isovalue": num }` | `{ "meshes": [Mesh] }` (cube files) |
 | `analysis.modes` | `{ docId }` | `{ "modes": [ { "index": int, "frequency": num, "irIntensity": num, "ramanActivity": num\|null, "symmetry": str\|null, "label": str, "displacements": [[x,y,z]] } ] }` |
 | `analysis.spectrum` | `{ docId, "kind": "ir"\|"raman"\|"uvvis"\|"dos", "fwhm": num\|null, "scale": num=1 }` | `Spectrum` |
 | `analysis.thermo` | `{ docId, "temperature": num=298.15, "pressure": num=1, "frequencyScale": num=1 }` | thermochemistry table `{ "rows": [ {label, hartree, kcal} ] }` |
 | `analysis.secondaryStructure` | `{ docId, "frame": int\|null, "source": "auto"\|"file"\|"computed" = "auto" }` | see "Protein secondary structure" in the change log |
+| `analysis.molecularSurface` | `{ docId, "kind": "ses"\|"sas"\|"vdw" = "ses", "probe": num=1.4, "colouring": str="element", "atoms": [int]?, "hydrogens": bool=true, "charges": [num]?, "chargeScheme": str?, "spacing": num?, "frame": int? }` | see "Molecular surfaces" in the change log (cancellable, progress) |
 | `build.groups` | `{ "element": int\|null }` | see "Element groups" in the change log |
 | `layer.load` / `.add` / `.addFrames` / `.list` / `.remove` / `.align` / `.reset` / `.rmsd` | see "Layers" in the change log | overlay structures, Kabsch alignment, RMSD |
 | `zmatrix.get` / `.edit` / `.parse` / `.apply` / `.addAtom` | see "Z-matrix" in the change log | |
@@ -87,6 +94,8 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `lookup.sources` | – | `[ { "id", "name", "available": bool, "hint" } ]` |
 | `command.execute` | `{ docId, "line": str }` | `{ "results": [ { "command": str, "success": bool, "messages": [ {level, text} ] } ], "molecule": Molecule\|null, "view": ViewChange\|null }` |
 | `command.complete` | `{ docId, "line": str, "cursor": int }` | `{ "completions": [str], "replaceFrom": int }` |
+| `files.list` | `{ "folder": str }` | `{ "folder", "exists", "readable", "entries": [ { "name", "path", "isFolder", "format": str|null (by content for .out/.log/.inp), "formatName" } ], "writable": [ { "format", "name", "ext" } ] }` (Files browser) |
+| `files.convert` | `{ "path": str, "format": str (format id, extension or gaussian/orca/qchem) | "destination": str }` | `{ "path", "name", "format", "formatName", "frames", "atoms" }`: written next to the file (or to `destination`), never overwriting (`name 2.ext`). Ensembles keep every frame in XYZ/PDB/SDF; outputs give their final geometry with the job's charge and multiplicity. Outputs are no targets (`bad_request`); missing file → `not_found` |
 | `session.save` / `session.load` | `{ "path": str, "docs": [docId]... }` | session JSON (same schema as `.vibeview` on macOS) |
 
 `EditOp` (tagged by `"type"`):
@@ -110,6 +119,9 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
   A finished `calc.run` loads its results with `CalcJobResults.collect` into a **new** document and returns its summary.
 - `engine.log` `{ "level": str, "text": str }`
 - `doc.wavefunction`: a background formchk conversion finished (see "Gaussian checkpoints" in the change log).
+- `request.progress` `{ "id": int, "fraction": num }`: progress (0…1) of a long request (`id` is the request id; same id as
+  `cancel`). Sent at most ~6 times a second, only when the fraction moved by 0.5 % or more; none for short work. See
+  "Progress of long requests" in the change log.
 
 ## Versioning
 `engine.info.protocol` is bumped on breaking changes. Additive fields are allowed at any time, and
@@ -169,7 +181,7 @@ is either a clarification of something the table leaves open, or an additive fie
   (perceived when the file has none) but without perceived bond orders. The current molecule is the one with orders.
 - `doc.result` extras: `dipoleMagnitude`, `spinDensities`, `program`, `programVersion`, `finalEnergy`, `homoLumoGapEV`,
   `optimizationConverged`, `messages`, `hasResult`, and `excitedStates: [{index, energyEV, wavelengthNM, oscillatorStrength,
-  multiplicity, symmetry}]`. `charges` and `spinDensities` use one spelling per scheme (`Mulliken`, `Loewdin`, `Hirshfeld`, `CHELPG`, `NPA`, `ESP`, `CM5`, `xtb`; others as the parser names them). `thermo` is the program's printed thermochemistry (`ThermochemistrySummary` field names,
+  multiplicity, symmetry}]`. `charges` uses the canonical scheme names of MolCore `ChargeScheme` (`Mulliken`, `Löwdin`, `Hirshfeld`, `CM5`, `NBO`, `APT`, `ChelpG`, `MK`, `ESP`, `xtb`; others as the parser names them); `chargeSchemes: [{name, help}]` lists, in that display order, the schemes with one value per atom of the shown structure (see "Atomic charge schemes" in the change log). `spinDensities` use one spelling per scheme (`Mulliken`, `Loewdin`, `Hirshfeld`, …). `thermo` is the program's printed thermochemistry (`ThermochemistrySummary` field names,
   Hartree), or null. For thermochemistry recomputed at another T/p, use `analysis.thermo`.
 - `doc.frames.profile` is relative to the first point (kcal/mol), with `coordinates` = step index and `xLabel`.
 
@@ -211,9 +223,12 @@ is either a clarification of something the table leaves open, or an additive fie
   is the − lobe, and either can be empty (`vertexCount` 0). There's an optional `maxTriangles` (400000). Extras: `energyEV`,
   `occupation`, `timings`, `gridPoints`, `source: "wavefunction"|"cube"`. Without a wavefunction, an orbital cube named
   `MO <n+1>` is used.
-- `analysis.densitySurface`: `isovalue` defaults to 0.0004 (total) / 0.002 (spin), in e/Bohr³. `kind: "spin"` returns two
+- `analysis.densitySurface`: `isovalue` defaults to 0.02 (total) / 0.004 (spin) / 0.002 (`esp: true`), in e/Bohr³ (macOS Settings ▸ Results factory
+  values). The file's density matrix is used when it has one (fchk `Total/Spin SCF Density`), else the occupied MOs; a closed
+  shell answers `kind: "spin"` with not_found "Closed shell: …". `kind: "spin"` returns two
   meshes `[+, −]`. With `esp: true` the total-density mesh has `colorsB64` (red negative … blue positive) plus
-  `scalarsB64` (ESP, Hartree/e, Float32) and `scalarRange`. Optional `espMin`/`espMax` fix the colour range.
+  `scalarsB64` (ESP, Hartree/e, Float32) and `scalarRange`. Optional `espMin`/`espMax` fix the colour range. The response
+  then has `espMin`/`espMax` (ESP extremes on the surface, Hartree/e) and `info` ends with them in a.u. and kcal/mol.
 - `analysis.volumeSurface`: grids that go below −|iso| (orbitals, spin densities) return two meshes `[+, −]`, and
   positive-only grids return one. Override with `signed: bool`. Extras: `min`, `max`, `counts`. Volume names are the cube
   file's (`cube`, `cube 2`, …) or, for companions, the cube file name.
@@ -612,3 +627,186 @@ macOS app; additive)
   a pill in the corner), Calculate > Energy Diagram… (Ctrl+Alt+E, energy-diagram.js). Smoke tests:
   `VIBEVIEW_SMOKE_COLLECTION="<file>[|substructure[|table|open]]"`,
   `VIBEVIEW_SMOKE_ENERGY="<f1>,<f2>,…[|label1;label2;…[|title[|unit]]]"`.
+
+**Atomic charge schemes** (agent "charges", macOS 412ed36; MolCore `ChargeSchemes.swift`, engine `Methods+Charges.swift`,
+MolCommand `ChargesCommand.swift`, renderer `charges.js`):
+- Parsers: Gaussian `ESP charges:` (named `ChelpG` / `MK` / `ESP` after the route's Pop= keyword), ORCA `CHELPG Charges`.
+- `doc.result`: `charges` keyed by canonical scheme name, `chargeSchemes: [{name, help}]` in display order (only schemes
+  with one value per atom of the shown structure).
+- `command.execute` takes `chargeScheme` (the scheme the front end shows). `charges [<scheme>|list|off]`: `list` prints
+  the schemes (active one in brackets) and the per-atom values; `charges <scheme>` (any spelling: loewdin, natural,
+  chelpg…) gives the view change `charges: {scheme}`; `charges off` gives `charges: {off: true}` (element colours).
+- UI: Inspector ▸ Atomic charges (scheme, colour by charge, labels, symmetric range ± with presets and legend, range/sum,
+  the selected atom in every scheme), Compare schemes… (every atom × scheme, copy as CSV), Results ▸ Summary row,
+  View ▸ Charges, palette `Charges: …`. Viewport option `chargeRange` (0 = largest |q|). Smoke test:
+  `VIBEVIEW_SMOKE_CHARGES='{"scheme":"ChelpG","labels":true,"range":0.5,"select":[0],"compare":true}'`.
+
+**Periodic structures** (agent "crystals", macOS 412ed36; MolCore `UnitCell.swift`, MolIO `CrystalFormats.swift`, engine
+`Methods+Crystal.swift`, MolCommand `CrystalCommand.swift`, renderer `unit-cell.js`):
+- Formats: `crystalCIF` (small-molecule CIF, symmetry operations expanded, told apart from PDBx/mmCIF by content:
+  `_cell_length_a` + `_atom_site_fract_x`), `poscar` (VASP 4/5 POSCAR/CONTCAR, `.vasp`, `.poscar` or a file named
+  POSCAR*/CONTCAR*), extended XYZ (`Lattice="…"` in the comment line, read and written). Both new formats are writable:
+  `.cif` always writes a P1 crystal CIF (mmCIF stays read-only), `.vasp`/POSCAR/CONTCAR write VASP 5 direct
+  coordinates; a structure without a cell is boxed (10 Å margin). Crystals get bonds but no perceived bond orders.
+- `Molecule.cell` (see the shape above; `density` in g/cm³, null when unknown). `edit.apply` keeps the cell.
+- `crystal.supercell { docId, n: [na, nb, nc] }` (1…20 each, at most 200,000 atoms) and `crystal.wrap { docId }` →
+  `{ summary, molecule }`, one undo step each ("Supercell 2×2×2", "Wrap into Cell"); bonds are perceived again.
+- Console: `cell [show|hide|wrap]` (prints lengths, angles, volume, density; `show|hide` gives the view change
+  `unitCell: true|false`), `supercell n | na nb nc`.
+- UI: the cell box (thin lines, a/b/c stubs in red/green/blue with labels; framed by Fit), Inspector ▸ Unit Cell
+  (a, b, c, α, β, γ, volume, density, Show cell, supercell n×m×k, Wrap Atoms), View ▸ Periodic Cell, palette
+  `Unit cell: …`, Export ▸ Crystal CIF (P1) / VASP POSCAR. Viewport option `showUnitCell` (default true). Smoke test:
+  `VIBEVIEW_SMOKE_CELL="supercell:2x2x2[;wrap][;hide]"`.
+
+### Progress of long requests (0.6.3, RequestProgress.swift)
+- Event `request.progress {id, fraction}` for a running request, keyed by its request id. Methods that report it run their
+  work inside `Engine.withProgress { p in … }`, which hands a `MolAnalysis.GridProgress` to the computation (orbital
+  evaluators call `begin(nx)` and `step()` per x-slab) and polls it every 150 ms; cancelling the request (`cancel {id}`)
+  also cancels the `GridProgress`, so the grid stops at the next slab. Reporting now: `analysis.orbitalSurface` (grid
+  evaluation; a cached grid reports nothing). Other grid methods (densities, molecular surfaces) can opt in the same way.
+- Electron main maps the engine id back to the renderer's cancel token (`engine-progress` IPC, `vibeview.onProgress(fn(token,
+  fraction))` in preload). Renderer: `requestWithProgress(method, params, {label, app})` (api.js) starts a status-bar activity
+  (`app.activity.start(label, {cancel}) → {progress(f|null), label(s), done()}`, activity.js): bar, title, percentage,
+  elapsed time after 3 s and a Cancel button; the newest of several runs is shown with "+N more".
+- MCP `vibeview_status` lists running activities under `busy: [{task, progress?}]`.
+
+### Molecular surfaces (0.6.3, Methods+Surface.swift, MolAnalysis/MolecularSurface.swift)
+- `analysis.molecularSurface {docId, kind?: "ses"|"sas"|"vdw" = "ses", probe?: num = 1.4 (0…5 Å), colouring?:
+  "uniform"|"element"|"chain"|"hydrophobicity"|"charge" = "element", atoms?: [int] (0-based; selection-only surface),
+  hydrogens?: bool = true, charges?: [num] (one per atom, for "charge"), chargeScheme?: str, spacing?: num (Å; default
+  automatic, 0.2 Å for small molecules to 0.7 Å above 20 000 atoms), frame?: int}` (cancellable, reports
+  `request.progress`) → `{mesh: Mesh, ownersB64, valuesB64?, valueRange?, chains?, kind, title, colouring, probe, spacing,
+  area (Å²), volume (Å³), atomCount, excludedSolvent, seconds}`.
+  - Grid signed distance field to the (probe-grown) vdW spheres; the SE surface from an exact Euclidean distance transform
+    (Felzenszwalb–Huttenlocher with nearest-seed tracking); marching cubes, two Taubin smoothing passes. Closed mesh,
+    outward normals.
+  - `ownersB64`: Uint32 per vertex, the atom (0-based, whole structure) whose sphere the vertex lies on. `valuesB64`:
+    Float32 per vertex for `chain` (chain / molecule number), `hydrophobicity` (Kyte–Doolittle of the residue from the
+    PDB/mmCIF records, NaN off amino acids; `valueRange` 4.5) and `charge` (Coulomb potential of the charges, e/Å;
+    `valueRange` = 95th percentile of |φ|). The front end makes the colours (element colours follow the atoms' own).
+  - Whole-structure surfaces leave out solvent and ions (molecules of up to 3 atoms beside one of 50 or more) and, with
+    `hydrogens: false`, hydrogen atoms. Errors: `not_found` for "charge" without charges, `bad_request` for bad options,
+    "The structure is too large for a surface." above 16 million grid points.
+- Console: `surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh|dots]
+  [selection|all] [probe=<Å>]` (MolCommand/SurfaceCommand.swift) → view change `surface: {kind?, colouring?, mode?, probe?,
+  atoms?, all?}` or `surface: {off: true}`; the renderer (surfaces.js) merges it into the window's surface settings.
+- UI: Inspector ▸ Surface (on/off, type, colour, look, opacity, probe radius, legend, Selection only / Whole structure,
+  area and volume), View ▸ Molecular Surface, palette `Surface: …`. New surfaces start from Settings ▸ Results
+  (`resultDefaults(app).surface`). The surface is rebuilt after edits and when hydrogens are shown or hidden. Smoke test:
+  `VIBEVIEW_SMOKE_SURFACE='{"kind":"ses","colouring":"chain","mode":"solid","select":[0,1],"selectionOnly":true,"impostorMin":0}'`.
+- Sphere impostors (renderer impostors.js, macOS AtomImpostors.swift): above 1,200 atoms the ball-and-stick, tube and
+  space-filling atoms are camera-facing quads ray-cast to exact spheres in the fragment shader (normal, view position and
+  `gl_FragDepth`); the AO G-buffer draws a low-poly proxy sharing the instance matrices instead. Settings ▸ Viewer ▸ Fast
+  sphere drawing (`settings.fastSpheres`, default on) turns them off; the cartoon style and wireframe keep meshes.
+
+### Densities and excited states (0.6.3, Methods+Density.swift; macOS 7638c55 / 0f385af)
+- `ExcitedState.amplitudes` (MolCore): the occupied → virtual pairs the output prints, 1-based MO numbers, `spin` for
+  unrestricted runs; Gaussian `8 -> 9  0.70461` (de-excitations `<-` dropped), ORCA `7a -> 8a : 0.998 (c= -0.999)` (ORCA
+  counts MOs from 0; the signed `c` is kept, else √weight). MolAnalysis `ExcitedStateDensities`: NTOs from the SVD of the
+  amplitude matrix, hole / electron / difference densities, NTO grids, centroids.
+- `analysis.excitedDensity` `kind`: `difference` (two meshes `[+, −]`), `hole`, `electron`, `holeElectron` (surfaces
+  `hole` and `electron`, one positive mesh each, plus `holeElectronDistance` in Å between their centroids), `holeNTO` /
+  `electronNTO` (pair `pair`, default 0, two lobes). Default isovalues 0.002 (densities) / 0.04 (NTOs). Errors: bad_request
+  "No such excited state."; not_found "The output doesn't list the orbital pairs of this state.", "Open the formatted
+  checkpoint (.fchk) or Molden file …", "The orbitals in the output don't match the wavefunction file." `info` is the summary
+  line ("S1 difference density at 0.002 a.u. · main NTO pair 98%").
+- Density grids are cached per document, wavefunction, kind and grid quality (384 MB, least recently used first), so a new
+  isovalue only re-runs marching cubes. Both density methods report `request.progress`.
+- Console: `density total|spin|esp|off [iso]`, `excited <n> [difference|hole|electron|nto|nto-electron|off] [iso]` give the
+  view change `density: {kind, isovalue?}` / `{state (0-based), kind, isovalue?}` / `{off: true}`.
+- UI (densities.js): Orbitals ▸ Density (None, Electron density, ESP-mapped density, Spin density) with a log isovalue slider;
+  UV-Vis: the selected state's orbital pairs and a picture picker (Difference density, Hole and electron, Hole NTO, Electron
+  NTO); a picture on show follows the selected state. Densities use the orbital look's display mode and opacity with their own
+  colours (spin blue/orange, difference green/blue, hole blue, electron green; NTOs the occupied/virtual orbital colours).
+
+**Wavefunction analysis** (macOS 8e4b2b9 Results/WavefunctionSection.swift; MolAnalysis `WavefunctionAnalysis.swift`,
+`AOIntegrals.swift`; engine `Methods+WfnAnalysis.swift`; renderer `wavefunction.js`)
+
+- `analysis.wavefunction {docId, numerical?: bool = true, addCharges?: bool}` analyses the document's wavefunction (.fchk,
+  Molden, .wfn/.wfx or orbitals printed in the log): Mulliken and Löwdin charges from the density matrix and overlap
+  integrals, Becke charges from a fuzzy-cell grid (`numerical`), spin populations for open shells, Mayer bond orders and
+  Wiberg indices in the Löwdin basis, and the dipole. The result is cached per document wavefunction; the request reports
+  `request.progress` and is cancellable. Errors: not_found "no wavefunction: …", or when occupied orbitals have no
+  coefficients (Gaussian pop=regular).
+- Response: `basisFunctionCount`, `shellCount`, `primitiveCount`, `pureFunctions`, `electronCount`, `alphaElectrons`,
+  `betaElectrons`, `isUnrestricted`, `isOpenShell`, `electronsFromDensity` (Tr PS), `integratedElectrons` (∫ρ, null without
+  `numerical`), `maxNormalizationError`, `spinContamination` (⟨S²⟩, UHF only), `frontier: [{label: ""|"α"|"β", homo, lumo,
+  homoIndex}]` (Hartree), `gap`, `dipoleDebye: [x, y, z]`, `dipoleTotalDebye`, `nuclearCharges`, `ecpCoreElectrons`,
+  `molecularCharge`, `mayerValences`, `schemes: [{key: mulliken|lowdin|becke, title, chargeScheme}]`, `charges: {key: [q]}`,
+  `spinPopulations: {key: [s]}` (empty for closed shells), `bonds: [{a, b, mayer, wiberg}]` (pairs with Mayer ≥ 0.1, largest
+  first), `atoms: [{z, symbol, atom, name}]` and `matchesStructure`. Arrays are per wavefunction nucleus; `atoms[k].atom` is
+  the structure atom (0-based) it corresponds to (same index when the elements agree, else the nearest atom of the element
+  within 0.3 Å; null if none) and `name` is "O1"-style with the structure's numbering.
+- `addCharges: true` writes the charges into the document's result as the charge schemes `chargeScheme` ("Mulliken
+  (wavefunction)", "Löwdin (wavefunction)", "Becke"), so `doc.result` lists them (`chargesAdded` names them); bad_request
+  when the wavefunction's atoms don't match the structure.
+- Console: `wfn` (alias `population`) prints electrons, dipole, the charges per atom and bonds with Mayer ≥ 0.5 once the
+  analysis has run, else answers "analysing the wavefunction; run `wfn` again…"; `wfn charges mulliken|lowdin|becke`
+  colours the atoms by them. Both give the view change `wfn: {analyse: true, charges?: key}`. `name` (alias `identify`)
+  gives the view change `identify: true`: the front end runs `lookup.identify` and prints the name, IUPAC name, CAS,
+  InChIKey and CID. `density mep` is an alias of `density esp`.
+- UI (wavefunction.js): Summary ▸ Wavefunction (shown when the document has a wavefunction; starts the analysis): basis,
+  electrons, Tr(PS), ∫ρ, ⟨S²⟩, HOMO–LUMO per spin, dipole; the atomic-charge table (spin populations beside it for open
+  shells; click a row to select the atom) with "Colour atoms by…" and Copy; Mayer / Wiberg bond orders (40, then "Show all")
+  with Copy. Palette: "Wavefunction analysis", "Show ESP on the electron density". Settings ▸ Results ▸ Densities has the
+  ESP-mapped density isovalue (factory 0.002).
+
+**MD trajectories** (agent "md", macOS 7638c55 + 0f385af; MolCore `MDTrajectory.swift`, MolIO `MDFormats.swift`, engine
+`Methods+MD.swift`, renderer `md.js`):
+- Formats: GROMACS XTC (compressed) and TRR, DCD (CHARMM/NAMD/OpenMM, either byte order), AMBER ASCII mdcrd (`.mdcrd`,
+  `.crd`, `.trj`; needs the structure's atom count) and multi-frame GRO. `gro` is a structure format too (read: first
+  frame; write: `GROFormat.write`, not in the export list, as on macOS). `DropKind.trajectory` for xtc/trr/dcd/mdcrd.
+- `md.probe {path}` → `{format, title, atomCount|null, topology|null, topologyAtoms|null}`: the structure that goes with a
+  trajectory (same name with .gro/.pdb/.cif/.mmcif/.ent, else the only structure in the folder with the same atom count).
+- `md.load {docId, path, budgetMB?=1024, every?}` → info. Above the budget every n-th frame is kept (`stride`); 0 = no
+  limit. Cancellable (`requestWithProgress`). A single-frame GRO gives `{loaded: false}`; a wrong atom count is a
+  `bad_request`. info: `{loaded, path, fileName, format, frames, atoms, stride, hasTime, times|null, hasBox, fitAtoms,
+  fitKind: ca|heavy, droppedBonds: [[a, b]], addedBonds: [[a, b]], bytes}`; `droppedBonds` are bonds of the structure
+  that come apart in the run (ions, close waters), not drawn while frames play; `addedBonds` are bonds across the
+  periodic box (molecules the file itself splits, rectangular or triclinic; `MDFrames.periodicBonds` on frame 1, macOS
+  a2142de) that hold for the run: they keep molecules whole and are drawn while `whole` is on.
+- `md.frames {docId, start, count, whole?=true, align?=false}` → `{start, count, atomCount, positionsB64}` (Float32 xyz,
+  frame after frame; at most ~6 M numbers per call). `whole` joins molecules split by the periodic box, `align`
+  superposes every frame on the first over the fit atoms (protein CA, else the solute's heavy atoms).
+- `md.series {docId, measure: rmsd|rg, whole?}` → `{frames, x (ps or frame number), y (Å), xLabel, yLabel, atoms}`,
+  at most ~1500 points. `md.frameMolecule {docId, frame, whole?, align?}` → molecule (Use This Frame; the renderer
+  applies it as `replaceMolecule`). `md.info {docId}`, `md.close {docId}`.
+- Files: `files.list` lists .xtc/.trr/.dcd/.mdcrd (no content sniffing). Sessions keep `trajectoryFile` and `mdFrame`
+  (0-based) in the document view and at the top level, as macOS does.
+- UI: opening a trajectory opens its structure then the frames; dropping one on a window with the same atoms plays it
+  there; File ▸ Load MD Trajectory…; Results ▸ MD (transport, loop, speed slider 1–60 frames/s, Smooth, Keep molecules whole,
+  Remove drift, RMSD / radius-of-gyration chart, Use This Frame, Close Trajectory). Defaults from Settings ▸ Results
+  (`mdWhole`, `mdAlign`, `mdSpeed`, `mdBudgetMB`). The renderer fetches frames in batches of ≤ 1 M numbers and keeps up
+  to 256 MB of them. Console (front end): `traj [load <file> | <frame> | first | last | play | stop | speed <fps> |
+  whole on|off | align on|off | use | off]` (`traj speed` also sets the default, as on macOS). Smoke test: `VIBEVIEW_SMOKE_MD="play[:ms],rg,frame:N,whole:off,align:on"`.
+
+### NMR (macOS 8e4b2b9; MolCore `NMRData.swift`, MolIO `NMROutputParsing.swift`, MolAnalysis `NMRShifts.swift`, engine `Methods+NMR.swift`, renderer `nmr.js`)
+- `CalculationResult.nmr` (optional, Codable): `shieldings: [{atomIndex (0-based), element, isotropic, anisotropy?}]`,
+  `couplings: [{a, b, j (Hz)}]`, `levelOfTheory`, `method` ("GIAO", "CSGT" …). Read from Gaussian "Magnetic shielding
+  tensor" blocks and the "Total nuclear spin-spin coupling J (Hz)" matrix (last block wins) and from ORCA's "CHEMICAL SHIELDING
+  SUMMARY" and SSCC output (summary matrix, else the per-pair `J[a,b](Total) … iso=` lines). `DocSummary.nmrNucleusCount`.
+- `analysis.nmr` → `{hasNMR, levelOfTheory, method, couplingCount, atomsMatch, elements: [{element, symbol, label ("¹³C"),
+  referenceCompound, xi (% of ¹H), abundance}], referenceSets: [{id, title, note, values: {"<Z>": σ_ref}}], bestReferenceId,
+  referenceId, reference: {"<Z>": σ_ref} (the values used), equivalence, signals: [{index, element, atoms, sigma, delta|null,
+  count}], entries: [{atom, element, sigma, delta|null, signal}], spectra: {"<Z>": {lines: [{delta, intensity, signal}],
+  range: [lo, hi]}}}`. δ = σ_ref − σ; elements without a reference have `delta: null` and no lines. The reference is the
+  built-in set `referenceId` (default: the one matching the level of theory, else "generic"; an unknown id starts empty),
+  then `reference` overrides per element (typed σ_ref, or the values of a set from `analysis.nmrReference`; null removes
+  one). Signals group equivalent nuclei (`methyl`: rotating CH₃/NH₃⁺/SiH₃; `topological`: constitutionally equivalent atoms)
+  and are ordered by element then first atom. With `multiplets` the J couplings split abundant nuclei first order (n
+  equivalent partners → n+1 lines, binomial intensities summing to the signal's nucleus count; |J| < 0.5 Hz ignored; ¹³C,
+  ¹⁵N, ²⁹Si … stay singlets). `range` is the usual shift window of the nucleus widened to the lines; the front end draws the
+  Lorentzian curve (peak-height normalised, FWHM in Hz or ppm). `atomsMatch`: the shieldings fit the structure shown (labels
+  and atom selection need it). Without NMR data: `{hasNMR: false, referenceSets, …empty}`.
+- `analysis.nmrReference {path}` reads another output (e.g. TMS at the same level) → `{id: "file:<name>", title, note,
+  values, levelOfTheory, count}`; bad_request when it has no shieldings.
+- Console: `nmr [H|C|N|F|P|Si] [labels|off]` lists the signals (built-in reference, equivalent atoms averaged) and gives the
+  view change `nmr: {element?, labels?: {"<atom>": "δ"}}` (opens the NMR tab; `labels` = δ text per 0-based atom) or
+  `nmr: {labelsOff: true}`.
+- UI (nmr.js): Results ▸ NMR (an output with shieldings opens on it): nucleus picker, Reference (built-in sets, sets opened
+  with From File…, shared by every document for the session), σ_ref field (typed, per element), Width (Hz/ppm), Equivalent
+  nuclei, Multiplets + spectrometer MHz (when couplings exist), δ = σ_ref − σ note, Show δ as Labels (viewport label mode
+  `custom` with `labelOverrides`), Zoom (5 … 0.1 ppm around the selected signal; the wheel scrolls), Copy (TSV), Export CSV.
+  The spectrum runs from high to low δ; clicking it or a table row selects the signal and its atoms in the 3D view, and atoms
+  picked in the view mark their signal. Width, unit, MHz, equivalence and multiplets are remembered (`localStorage`
+  `vibeview.nmr`).

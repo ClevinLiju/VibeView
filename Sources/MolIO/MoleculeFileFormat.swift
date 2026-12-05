@@ -10,6 +10,10 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case aimWavefunction
     // More program outputs (GamessUKOutput / DiracOutput / GamessOutput / NWChemOutput.swift), found by content.
     case gamessUKOutput, diracOutput, gamessOutput, nwchemOutput
+    // Periodic structures: VASP POSCAR/CONTCAR and small-molecule (crystallographic) CIF (CrystalFormats.swift).
+    case poscar, crystalCIF
+    // GROMACS structure (several frames in a row make a trajectory; MDFormats.swift).
+    case gro
 
     public var fileExtensions: [String] {
         switch self {
@@ -34,6 +38,9 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .diracOutput: return ["diracout"]
         case .gamessOutput: return ["gamout"]
         case .nwchemOutput: return ["nwout"]
+        case .poscar: return ["vasp", "poscar"]
+        case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
+        case .gro: return ["gro"]
         }
     }
 
@@ -60,6 +67,9 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .diracOutput: return "DIRAC Output"
         case .gamessOutput: return "GAMESS Output"
         case .nwchemOutput: return "NWChem Output"
+        case .poscar: return "VASP POSCAR"
+        case .crystalCIF: return "Crystal CIF"
+        case .gro: return "GROMACS GRO"
         }
     }
 
@@ -78,7 +88,16 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                                                .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput].contains(self) }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
-    private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", ""]
+    private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", "cif", ""]
+
+    /// The format to write for an extension: like `format(forExtension:)`, except that .cif writes a crystal CIF
+    /// (PDBx/mmCIF is read-only) and POSCAR/CONTCAR names write VASP.
+    public static func writeFormat(forExtension ext: String) -> MoleculeFileFormat? {
+        let e = ext.lowercased()
+        if e == "cif" { return .crystalCIF }
+        if e == "contcar" { return .poscar }
+        return format(forExtension: e)
+    }
 
     public static func format(forExtension ext: String) -> MoleculeFileFormat? {
         let e = ext.lowercased()
@@ -88,7 +107,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     /// Extension first; if unknown or ambiguous (.out, .txt, none) the first ~4 KB are sniffed.
     public static func detect(url: URL) -> MoleculeFileFormat? {
         let ext = url.pathExtension.lowercased()
-        if !ambiguousExtensions.contains(ext), let f = format(forExtension: ext) { return f }
+        if POSCARFormat.matchesFileName(url.lastPathComponent) { return .poscar }
         var head = ""
         if let h = try? FileHandle(forReadingFrom: url) {
             defer { try? h.close() }
@@ -104,11 +123,15 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                 if head.hasPrefix("\u{FEFF}") { head.removeFirst() }   // UTF-8 / UTF-16 byte-order mark
             }
         }
+        // A program's banner beats the extension: deMon writes Gaussian-style output for Molden as ".mol" (macOS 7b864c3).
+        if let f = sniff(head), f.isCalculationOutput { return f }
+        if !ambiguousExtensions.contains(ext), let f = format(forExtension: ext) { return f }
         if let f = detect(contents: head) { return f }
         return format(forExtension: ext)
     }
 
     public static func detect(contents: String, fileName: String? = nil) -> MoleculeFileFormat? {
+        if let n = fileName, POSCARFormat.matchesFileName((n as NSString).lastPathComponent), POSCARFormat.looksLikePOSCAR(contents) { return .poscar }
         if let f = sniff(contents) { return f }
         if let n = fileName {
             return format(forExtension: (n as NSString).pathExtension)
@@ -136,8 +159,14 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
             let t = tokens(lines[k])
             if t.count >= 5, t[3] == "I" { return .formattedCheckpoint }
         }
+        if GROFormat.looksLikeGRO(head) { return .gro }
         guard let firstIdx = lines.firstIndex(where: { !$0.allSatisfy({ $0 == " " || $0 == "\t" }) }) else { return nil }
         let first = lines[firstIdx].drop { $0 == " " || $0 == "\t" }
+        // Crystal CIF (_cell_length_a + fractional sites): may open with "#" comment lines before its data_ block.
+        if CrystalCIFFormat.looksLikeCrystalCIF(head),
+           first.lowercased().hasPrefix("data_") || first.hasPrefix("_") || first.hasPrefix("#") || head.lowercased().contains("\ndata_") {
+            return .crystalCIF
+        }
         if first.lowercased().hasPrefix("data_") { return .pdb }   // PDBx/mmCIF, read by MMCIFFormat
         if first.hasPrefix("<?xml") || first.hasPrefix("<cml") || first.hasPrefix("<molecule") {
             if head.contains("<molecule") || head.contains("cml") { return .cml }
@@ -192,6 +221,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
                 if Int(t1[0]) == 0 { return .xyz }
             }
         }
+        if POSCARFormat.looksLikePOSCAR(head) { return .poscar }
         return nil
     }
 }

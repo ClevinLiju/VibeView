@@ -12,6 +12,8 @@ import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
 import { InteractionLayer } from './interactions.js';
 import { ResidueFocus } from './residue-focus.js';
+import { cellCorners } from './unit-cell.js'; // periodic cell box in fit()
+import { applyImpostors, aoToggle } from './impostors.js'; // GPU sphere impostors for big structures
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -72,6 +74,7 @@ export const DEFAULT_OPTIONS = {
   showBondOrders: true, showHydrogens: true, splitBondColors: true,
   aromaticStyle: 'kekule', // kekule | dashed (macOS RenderOptions.aromaticStyle)
   colorScheme: 'element', // element | charge | uniform
+  chargeRange: 0, // colour by charge: |q| drawn fully red / blue; 0 = the largest |q| of the structure (charges.js)
   uniformColor: '#9aa0a8',
   labelMode: 'none', // none | element | index | elementIndex | charge | custom
   // Scene background: macOS light gray (#EDEFF4) by default, whatever the interface theme ('auto' follows it).
@@ -434,7 +437,7 @@ export class Viewport {
     this.motionAt = -1e9; // performance.now() of the last camera move / animated position update
     this.perf = { full: 0, fast: 0, lastMs: 0, quality: 'auto' }; // devtools: __vibeview.viewport.perf
     // Keep translucent overlays and surfaces out of the AO G-buffer.
-    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => { this.overlayGroup.visible = visible; this.surfaces.visible = visible; this.layerGroup.visible = visible; for (const g of this.aoExcluded || []) g.visible = visible; }; return p; };
+    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => { this.overlayGroup.visible = visible; this.surfaces.visible = visible; this.layerGroup.visible = visible; for (const g of this.aoExcluded || []) g.visible = visible; aoToggle(this, visible); }; return p; };
     this.composer.addPass(toggle(false));
     this.composer.addPass(this.sao);
     this.composer.addPass(this.saoFast);
@@ -733,6 +736,7 @@ export class Viewport {
     if (this.surfaces.visible) for (const c of this.surfaces.children) add(c);
     for (const c of this.molGroup.children) add(c);
     if (this.layerBounds && !this.layerBounds.isEmpty()) box.union(this.layerBounds);
+    if (this.molecule?.cell && this.options.showUnitCell !== false) box.union(new THREE.Box3().setFromPoints(cellCorners(this.molecule.cell))); // unit-cell.js
     return box;
   }
 
@@ -907,7 +911,7 @@ export class Viewport {
     const custom = (a) => (Array.isArray(a.color) ? new THREE.Color().setRGB(a.color[0], a.color[1], a.color[2], THREE.SRGBColorSpace) : null);
     if (o.colorScheme === 'uniform') return atoms.map((a) => custom(a) || new THREE.Color(o.uniformColor));
     if (o.colorScheme === 'charge') {
-      const range = Math.max(1e-9, ...atoms.map((a) => Math.abs(a.charge || 0)));
+      const range = o.chargeRange > 0 ? o.chargeRange : Math.max(1e-9, ...atoms.map((a) => Math.abs(a.charge || 0)));
       const neg = new THREE.Color(0.84, 0.1, 0.11), pos = new THREE.Color(0.13, 0.3, 0.86), white = new THREE.Color(1, 1, 1);
       return atoms.map((a) => { const t = Math.max(-1, Math.min(1, (a.charge || 0) / range)); return white.clone().lerp(t < 0 ? neg : pos, Math.abs(t)); });
     }
@@ -938,6 +942,7 @@ export class Viewport {
     for (let k = 0; k < visible; k++) this.atomMesh.setColorAt(k, colors[inst[k]]);
     if (!visible) this.atomMesh.setColorAt(0, tmpColor.set(0xffffff));
     this.molGroup.add(this.atomMesh);
+    applyImpostors(this, mat); // impostors.js: quads + exact spheres in the shader above 1,200 atoms
     // bond segments: each segment = {i, j, from(0..1), to, offset vector index, color atom}
     this.buildBondSegments();
     const segCount = this.bondSegs.length;
@@ -1436,7 +1441,7 @@ export class Viewport {
       case 'index': return String(i + 1);
       case 'elementIndex': return `${a.symbol}${i + 1}`;
       case 'charge': return (a.charge >= 0 ? '+' : '') + Number(a.charge || 0).toFixed(2);
-      case 'custom': return a.label || '';
+      case 'custom': return this.labelOverrides?.[i] ?? (a.label || ''); // labelOverrides: NMR δ labels (nmr.js)
       default: return '';
     }
   }

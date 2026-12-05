@@ -28,7 +28,7 @@ public struct LoadedMolecularFile: Sendable {
 
 public enum MolecularFileLoader {
     /// Formats `write(_:format:)` can produce.
-    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .cml, .gaussianInput, .orcaInput, .qchemInput]
+    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .cml, .poscar, .crystalCIF, .gaussianInput, .orcaInput, .qchemInput]
 
     public static func load(url: URL) throws -> LoadedMolecularFile {
         let text = try readText(url)
@@ -66,6 +66,10 @@ public enum MolecularFileLoader {
             return try done(try XYZFormat.parse(text))
         case .pdb:
             // PDBx/mmCIF (.cif, .mmcif) is read into the same PDBFile model.
+            if CrystalCIFFormat.looksLikeCrystalCIF(text) {
+                // a crystal CIF whose cell lines sit past the 4 KB the sniffer reads
+                var o = try done([try CrystalCIFFormat.parse(text)]); o.format = .crystalCIF; return o
+            }
             if MMCIFFormat.looksLikeMMCIF(text) { return try done(try MMCIFFormat.parse(text).pdb.withPerceivedBondOrders().models) }
             return try done(try PDBFormat.parse(text).withPerceivedBondOrders().models)
         case .mol, .sdf:
@@ -115,6 +119,13 @@ public enum MolecularFileLoader {
         case .xtbOutput:
             let x = try XTBOutput.parse(text)
             return try done([], result: x.result, program: .xtb)
+        case .poscar:
+            return try done([try POSCARFormat.parse(text)])
+        case .crystalCIF:
+            return try done([try CrystalCIFFormat.parse(text)])
+        case .gro:
+            // First frame only: the engine's md.load reads the frames of a multi-frame GRO (Methods+MD.swift).
+            return try done([try GROFormat.parse(text, maxFrames: 1).molecule])
         case .molden:
             let m = try MoldenFile.parse(text)
             let frames = m.geometries.isEmpty ? [m.molecule] : m.geometries
@@ -137,6 +148,9 @@ public enum MolecularFileLoader {
         case .mol: return MDLMolFormat.write(molecule)
         case .sdf: return MDLMolFormat.writeSDF([SDFRecord(molecule: molecule)])
         case .cml: return CMLFormat.write(molecule)
+        case .poscar: return POSCARFormat.write(molecule)
+        case .crystalCIF: return CrystalCIFFormat.write(molecule)
+        case .gro: return GROFormat.write(molecule)
         case .gaussianInput:
             // No %mem / %nprocshared: Gaussian's defaults run everywhere, while a fixed %mem=2000MB stops a 32-bit
             // Gaussian 09W right after Link 1.

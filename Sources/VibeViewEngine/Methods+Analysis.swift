@@ -131,7 +131,7 @@ extension Engine {
         let req = OrbitalSurfaceRequest(orbital: orbital, spin: spinName == "beta" ? .beta : .alpha, isovalue: iso,
                                         quality: quality, smoothing: smoothing,
                                         maxTriangles: p.optInt("maxTriangles") ?? 400_000)
-        let r = try await service.surfaces(req)
+        let r = try await withProgress { prog in try await service.surfaces(req, progress: prog) }
         try Task.checkCancellation()
         return obj([
             "meshes": JSON.array(r.meshes.map(JSONShapes.mesh)), "energy": r.energy, "energyEV": r.energy * PhysConst.hartreeToEV,
@@ -140,51 +140,73 @@ extension Engine {
         ])
     }
 
+    /// Total or spin density (macOS 7638c55 DensityActions): from the file's density matrix when it has one (ROHF and
+    /// post-HF densities), else from the occupied MOs. Grids are cached (DensityGridCache, Methods+Density.swift), so
+    /// a new isovalue only re-runs marching cubes; progress is reported as `request.progress`.
     func analysisDensitySurface(_ p: Params) async throws -> JSON {
-        let d = try await store.get(try p.docId())
+        let docId = try p.docId()
+        let d = try await store.get(docId)
         guard let wf = d.wavefunction else {
             throw RPCError.notFound("no wavefunction: " + (WavefunctionDiagnostics.noSurfacesReason(d) ?? "open a .fchk, Molden or .wfn file to draw densities"))
         }
-        let nOccA = min(wf.alphaElectrons, wf.alpha.orbitalCount), nOccB = min(wf.betaElectrons, (wf.beta ?? wf.alpha).orbitalCount)
-        let missingOcc = WavefunctionDiagnostics.missingOrbitals(wf.alpha).filter { $0 < nOccA }.count
-            + (wf.beta.map { WavefunctionDiagnostics.missingOrbitals($0).filter { $0 < nOccB }.count } ?? 0)
-        if missingOcc > 0 {
-            throw RPCError.notFound("the file does not print the coefficients of \(missingOcc) occupied orbital(s), so the density cannot be computed; re-run with pop=full or open the .fchk")
-        }
         let kind = p.optString("kind") ?? "total"
         guard kind == "total" || kind == "spin" else { throw RPCError.badRequest("kind must be total or spin") }
-        let iso = abs(p.optDouble("isovalue") ?? (kind == "spin" ? 0.002 : 0.0004))
+        let n = wf.basis.functionCount
+        let hasMatrix = ((kind == "spin" ? wf.spinDensity : wf.totalDensity)?.count ?? 0) == n * (n + 1) / 2
+        if !hasMatrix {
+            let nOccA = min(wf.alphaElectrons, wf.alpha.orbitalCount), nOccB = min(wf.betaElectrons, (wf.beta ?? wf.alpha).orbitalCount)
+            let missingOcc = WavefunctionDiagnostics.missingOrbitals(wf.alpha).filter { $0 < nOccA }.count
+                + (wf.beta.map { WavefunctionDiagnostics.missingOrbitals($0).filter { $0 < nOccB }.count } ?? 0)
+            if missingOcc > 0 {
+                throw RPCError.notFound("the file does not print the coefficients of \(missingOcc) occupied orbital(s), so the density cannot be computed; re-run with pop=full or open the .fchk")
+            }
+        }
+        if kind == "spin", !WavefunctionSurfaces.hasSpin(wf) {
+            throw RPCError.notFound("Closed shell: the spin density is zero everywhere.")
+        }
+        // Factory isovalues as on macOS (Settings ▸ Results): electron density 0.02, spin density 0.004, ESP-mapped density 0.002 e/Bohr³.
+        let iso = abs(p.optDouble("isovalue") ?? (kind == "spin" ? 0.004 : p.bool("esp", default: false) ? 0.002 : 0.02))
         guard iso > 0 else { throw RPCError.badRequest("isovalue must be non-zero") }
         let quality = try Engine.quality(p.optString("quality"))
         let esp = p.bool("esp", default: false)
         var espRange: ClosedRange<Double>? = nil
         if let lo = p.optDouble("espMin"), let hi = p.optDouble("espMax"), lo < hi { espRange = lo...hi }
+        let key = DensityGridCache.prefix(docId, wf) + "\(quality.rawValue)|\(kind)"
         // All grid work runs in one detached task. GridSpec / VolumeGrid hold SIMD3<Double> inline, so they are
         // created and consumed inside the task and never cross an async boundary (Windows codegen bug, see
         // MolSIMD/AsyncCapture.swift). Only arrays of meshes come back.
-        let meshes = try await Offload.run(AsyncCapture((wf, kind, iso, quality, esp, espRange))) { input, cancelled -> [IsoSurfaceMesh]? in
-            let (wf, kind, iso, quality, esp, espRange) = input.value
-            let grid = GridSpec.adaptive(wf, quality: quality)
-            // Occupied orbitals with weights (alpha +1, beta +1 or −1 for spin density).
-            let nA = min(wf.alphaElectrons, wf.alpha.orbitalCount)
-            let bset = wf.beta ?? wf.alpha
-            let nB = min(wf.betaElectrons, bset.orbitalCount)
-            var orbs: [[Double]] = (0..<nA).map { Array(wf.alpha.orbital($0)) }
-            var w = [Double](repeating: 1, count: orbs.count)
-            orbs += (0..<nB).map { Array(bset.orbital($0)) }
-            w += [Double](repeating: kind == "spin" ? -1 : 1, count: nB)
-            guard let rho = OrbitalEvaluator(wavefunction: wf).evaluate(.orbitalDensity(orbitals: orbs, weights: w), on: grid,
-                                                                        isCancelled: cancelled), !cancelled() else { return nil }
-            if kind == "spin" { return MarchingCubes.orbitalLobes(grid: rho, isovalue: iso) }
-            var mesh = MarchingCubes.extract(grid: rho, isovalue: iso)
-            if esp, !mesh.vertices.isEmpty, !cancelled() {
-                let values = ElectrostaticPotential(wavefunction: wf).evaluate(atAngstrom: mesh.vertices)
-                mesh.vertexScalars = values.map(Float.init)
-                ESPColorMap.colorize(&mesh, range: espRange)
+        let meshes = try await withProgress { prog in
+            try await Offload.run(AsyncCapture((wf, kind, iso, quality, esp, espRange, key, prog))) { input, cancelled -> [IsoSurfaceMesh]? in
+                let (wf, kind, iso, quality, esp, espRange, key, prog) = input.value
+                let stop: @Sendable () -> Bool = { cancelled() || prog.isCancelled }
+                guard let rho = DensityGridCache.shared.grid(key, {
+                    WavefunctionSurfaces.fileDensityGrid(wf, spin: kind == "spin", grid: GridSpec.adaptive(wf, quality: quality),
+                                                         isCancelled: stop, progress: prog)
+                }), !stop() else { return nil }
+                if kind == "spin" { return MarchingCubes.orbitalLobes(grid: rho, isovalue: iso) }
+                var mesh = MarchingCubes.extract(grid: rho, isovalue: iso)
+                mesh.sign = .positive
+                if esp, !mesh.vertices.isEmpty, !stop() {
+                    let values = ElectrostaticPotential(wavefunction: wf).evaluate(atAngstrom: mesh.vertices)
+                    mesh.vertexScalars = values.map(Float.init)
+                    ESPColorMap.colorize(&mesh, range: espRange)
+                }
+                return [mesh]
             }
-            return [mesh]
         }
-        return ["meshes": .array(meshes.map(JSONShapes.mesh))]
+        try Task.checkCancellation()
+        let title = kind == "spin" ? "Spin density" : esp ? "Electron density mapped with the electrostatic potential" : "Electron density"
+        let tri = meshes.reduce(0) { $0 + $1.indices.count / 3 }
+        var info = tri == 0 ? "\(title): nothing at \(String(format: "%.4g", iso)) — try a smaller isovalue"
+            : String(format: "%@ at %.4g a.u.", title, iso)
+        // ESP extremes on the surface (macOS 8e4b2b9 DensityActions), Hartree/e and kcal/mol.
+        let espValues = esp ? (meshes.first?.vertexScalars ?? []) : []
+        let espMin = espValues.min().map(Double.init), espMax = espValues.max().map(Double.init)
+        if let lo = espMin, let hi = espMax {
+            info += String(format: " · ESP %.3f to %.3f a.u. (%.0f to %.0f kcal/mol; red negative, blue positive)", lo, hi, lo * 627.5095, hi * 627.5095)
+        }
+        return obj(["meshes": JSON.array(meshes.map(JSONShapes.mesh)), "isovalue": iso, "info": info,
+                    "source": hasMatrix ? "density matrix" : "orbitals", "espMin": espMin, "espMax": espMax])
     }
 
     func analysisVolumeSurface(_ p: Params) async throws -> JSON {

@@ -8,7 +8,7 @@
 // is replaced by the fragment, attached along the old bond; otherwise the fragment is added beside the structure
 // (to the right on screen) and selected. Plain text from other programs (SMILES, XYZ, MOL/SDF, PDB) pastes too.
 // In text fields the shortcuts keep their usual meaning.
-import { api, request } from './api.js';
+import { api, request, copyText } from './api.js';
 import { toast } from './dom.js';
 
 const isEditable = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -42,10 +42,13 @@ class ClipboardController {
   async copy({ cut = false } = {}) {
     if (this.nativeTarget(cut ? 'cut' : 'copy')) return api.editRole(cut ? 'cut' : 'copy');
     const d = this.app.active;
-    if (!d || !d.selection.size) { toast('Select atoms to copy first (click, drag, or right-click an atom ▸ Select fragment).', { kind: 'warn' }); return null; }
+    // Nothing selected: the whole structure (macOS 412ed36 copyStructure); Cut still needs a selection.
+    const whole = !!d && !d.selection.size && !cut && d.molecule.atoms.length > 0;
+    if (!d || (!d.selection.size && !whole)) { toast('Select atoms to copy first (click, drag, or right-click an atom ▸ Select fragment).', { kind: 'warn' }); return null; }
+    const atoms = whole ? d.molecule.atoms.map((_, i) => i) : [...d.selection].sort((a, b) => a - b);
     let r;
     try {
-      r = await request('edit.copyFragment', { docId: d.docId, atoms: [...d.selection].sort((a, b) => a - b), frame: d.frame ?? null });
+      r = await request('edit.copyFragment', { docId: d.docId, atoms, frame: d.frame ?? null });
     } catch (e) { this.app.error('Copy failed', e); return null; }
     const json = JSON.stringify(r.fragment);
     const html = `<pre ${ATTR}="${b64encode(json)}">${escapeHTML(r.text)}</pre>`;
@@ -55,18 +58,37 @@ class ClipboardController {
     if (cut) {
       await this.app.edit({ type: 'deleteAtoms', atoms: r.atoms }, { message: `Cut ${what}` });
     } else {
-      this.app.status(`Copied ${what}. Select a hydrogen and press Ctrl+V to put it there, or Ctrl+V with nothing selected to add a copy.`);
+      this.app.status(whole ? `Copied the structure, ${what}, as a molfile (Edit ▸ Copy As for XYZ or SMILES).`
+        : `Copied ${what}. Select a hydrogen and press Ctrl+V to put it there, or Ctrl+V with nothing selected to add a copy.`);
     }
     return r;
   }
 
+  /** Edit ▸ Copy As: the selection (or the whole structure) as plain 'xyz', 'mol' or 'smiles' text for other programs. */
+  async copyAs(format) {
+    const d = this.app.active;
+    if (!d || !d.molecule.atoms.length) { toast('Nothing to copy: the structure is empty.', { kind: 'warn' }); return null; }
+    const atoms = d.selection.size ? [...d.selection].sort((a, b) => a - b) : d.molecule.atoms.map((_, i) => i);
+    let r;
+    try { r = await request('edit.copyFragment', { docId: d.docId, atoms, frame: d.frame ?? null }); } catch (e) { this.app.error('Copy failed', e); return null; }
+    const text = format === 'xyz' ? r.xyz : format === 'smiles' ? r.smiles : r.text;
+    await copyText(text);
+    const name = { xyz: 'XYZ', smiles: 'SMILES', mol: 'MDL molfile' }[format] || format;
+    this.app.status(format === 'smiles' ? `Copied SMILES ${text}` : `Copied ${r.atomCount} atom${r.atomCount === 1 ? '' : 's'} as ${name}`);
+    return { ...r, copied: text };
+  }
+
+  /** Paste text that did not come from the clipboard (dragged onto the window): coordinates, a file's text or a SMILES. */
+  pasteText(text, { source = 'drop' } = {}) { return this.paste({ separate: true, text, source }); }
+
   /** Paste. `replace`: atom index to replace (context menu), true = the one selected atom (Ctrl+Shift+V);
    *  `separate`: add beside the structure even when one atom is selected. */
-  async paste({ replace = null, separate = false } = {}) {
-    if (replace == null && this.nativeTarget('paste')) return api.editRole('paste');
+  async paste({ replace = null, separate = false, text: given = null, source: origin = 'clipboard' } = {}) {
+    if (given == null && replace == null && this.nativeTarget('paste')) return api.editRole('paste');
     const app = this.app;
     let clip;
-    try { clip = await api.clipboardRead(); } catch { clip = { text: '', html: '' }; }
+    if (given != null) clip = { text: given, html: '' };
+    else { try { clip = await api.clipboardRead(); } catch { clip = { text: '', html: '' }; } }
     const fragment = fragmentFromHTML(clip.html);
     const text = (clip.text || '').trim();
     if (!fragment && !text) { toast('Nothing to paste: copy atoms first (Ctrl+C), or copy a SMILES string, XYZ or MOL text.', { kind: 'warn' }); return null; }
@@ -94,8 +116,11 @@ class ClipboardController {
     app.applyMolecule(d, r.molecule, r.summary, { fit: atom == null });   // a piece added beside may be off screen
     d.dirty = true; app.updateTitle();
     app.setSelection(r.newAtoms);
-    const src = r.source && r.source !== 'fragment' ? ` (from ${r.source === 'smiles' ? 'SMILES' : r.source.toUpperCase()} text)` : '';
-    app.status(`${r.message}${src}${atom == null ? ' (selected)' : ''}`);
+    const names = { smiles: 'SMILES', coordinates: 'coordinates', gaussianOutput: 'a Gaussian output', orcaOutput: 'an ORCA output', qchemOutput: 'a Q-Chem output',
+      gaussianInput: 'a Gaussian input', orcaInput: 'an ORCA input', qchemInput: 'a Q-Chem input', crystalCIF: 'a crystal CIF', poscar: 'a VASP POSCAR' };
+    const src = r.source && r.source !== 'fragment' ? ` (from ${names[r.source] || `${r.source.toUpperCase()} text`})` : '';
+    const msg = origin === 'drop' ? r.message.replace(/^Pasted/, 'Dropped') : r.message;
+    app.status(`${msg}${src}${atom == null ? ' (selected)' : ''}`);
     return r;
   }
 

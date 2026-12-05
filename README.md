@@ -19,13 +19,15 @@ Licensed under the MIT License (see `LICENSE`).
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem, with or without a molecule in the viewer (paste a geometry or import a .txt, .xyz or input file).
   - Large lists of functionals and basis sets for each program.
   - An input preview you can edit; the edited text is what runs.
+  - Nothing is preselected: the input appears once you choose the program, task, method and basis set, and options left blank (cores, memory, solvation…) are not written. For a structure opened from a Gaussian, ORCA or Q-Chem input, the setup shows what that file asks for.
   - A live job log.
   - Gaussian checkpoints are turned into `.fchk` files with `formchk` automatically.
-- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, MOL, SDF and CML. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full) and ORCA outputs.
+- **Reading files:** Gaussian, ORCA, Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full) and ORCA outputs.
 - **Display:**
   - Ball-and-stick, spacefill and Kekulé bonds.
   - Protein cartoon with helices and sheets.
   - Orbitals and density surfaces.
+  - Big structures (above 1,200 atoms) draw their atoms as GPU sphere impostors: exactly round at any zoom and much lighter than meshed spheres (Settings ▸ Viewer ▸ Fast sphere drawing turns this off).
   - Each open document keeps its own camera.
   - Light gray background by default, as on macOS.
   - Hydrogen bonds and other contacts drawn as dashed lines.
@@ -34,12 +36,20 @@ Licensed under the MIT License (see `LICENSE`).
   - A sidebar colour wash (slate blue by default, set in the inspector).
 - **Collections:** File ▸ Open Collection… shows an SDF, SMILES or CSV file as a grid or table, with search and a substructure filter; double-click opens an entry in 3D.
 - **Energy diagrams** (Ctrl+Alt+E): order output files into a reaction profile, with automatic TS detection, E/ZPE/H/G, units, and PNG/PDF/SVG export.
-- **Files browser:** the right sidebar has an Inspector | Files switch; add folders, click a file to open it, right-click for Open as Layer or Show in Explorer.
+- **Files browser:** the right sidebar has an Inspector | Files switch; add folders (or drop them on the window), click a file to open it, right-click for Open as Layer, Convert To (XYZ, PDB, MOL, SDF, CML, crystal CIF, VASP POSCAR or a Gaussian, ORCA or Q-Chem input, written next to the file without overwriting) or Show in Explorer. Each file has an icon for what it holds, tinted by program (Gaussian, ORCA, Q-Chem, xtb); `.out`/`.log` files are told apart by content. Console: `convert <file> <format|out.ext>`.
+- **Copy, paste and drop:** Ctrl+C copies the selection or the whole structure; Edit ▸ Copy As gives XYZ, a molfile or SMILES. Ctrl+V pastes fragments, bare coordinates, SMILES or the text of a structure file or output. Dropped folders join the Files sidebar, `.smi`/`.csv` lists and SDF libraries open as collections, sessions open, dragged text becomes a structure; Shift+drop adds layers.
+- **Reopen documents:** the documents open at quit come back at the next start (Inspector ▸ Scene ▸ Reopen documents at start); after a crash VibeView offers to restore them. Help ▸ Keyboard Shortcuts (Ctrl+/ or F1) lists every shortcut.
 - **Proteins:** click a residue, ligand or water to focus on it with its neighbours and dashed polar contacts; residue names on hover; waters as spheres.
 - **Layers:** overlay conformers, optimisation frames or poses from another program (Ctrl+Alt+O). Each layer has its own opacity and tint. Align superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 - **Analysis:** vibrations and IR/Raman spectra, point-group detection, hydrogen bonds and a Z-matrix view.
-- **Export:** XYZ, PDB, MOL/SDF, CML, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations.
-- **Command line:** a built-in console with history and Tab completion.
+- **Atomic charges:** outputs with Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, ESP or xtb charges get an Atomic charges section in the inspector: pick the scheme, colour the atoms red–white–blue with a legend and a fixed or automatic range, show the values as labels, compare one atom (or every atom, copied as CSV) across schemes. View ▸ Charges and the console's `charges loewdin` do the same.
+- **Molecular surfaces:** Inspector ▸ Surface (or View ▸ Molecular Surface, or the console's `surface`) wraps the structure, or just the selected atoms, in a **solvent-excluded** (what a 1.4 Å water probe touches), **solvent-accessible** (where the probe's centre can go) or **van der Waals** surface, coloured by **element**, **chain** (or separate molecule), **hydrophobicity** (Kyte–Doolittle, from the PDB/mmCIF residues) or **electrostatics** (the Coulomb potential of the atomic charges picked under Atomic charges, red negative to blue positive), drawn solid, transparent, as a mesh or as dots, with its area and enclosed volume. The probe radius can be changed; the surface follows edits; long ones show progress and can be cancelled. Console: `surface ses chain`, `surface sas transparent`, `surface off`.
+- **Electron and spin density:** Orbitals ▸ **Density** draws the total electron density (optionally coloured by the electrostatic potential) or, for open-shell structures, the **spin density** (α − β: blue where α electrons are in excess, orange for β), from the `.fchk` or Molden file. The file's own density matrix is used when it has one (correct for ROHF and post-HF densities), otherwise the occupied orbitals. Console: `density spin 0.004`.
+- **Excited states:** select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98 %…) and draw it: the **difference density** (green where the excitation adds density, blue where it removes it), the **hole and electron** densities with the distance between their centres (large for charge-transfer states), or the main **natural transition orbitals** with their share of the excitation. Works for TD-DFT/TDA/CIS outputs from Gaussian and ORCA together with their `.fchk` or Molden file (or a Gaussian log with pop=full); long grids show progress and can be cancelled. Console: `excited 2 hole`, `excited 1 nto`.
+- **Molecular dynamics:** open a **GROMACS XTC or TRR**, a **DCD** (CHARMM, NAMD, OpenMM) or an **AMBER mdcrd** trajectory and VibeView finds the structure it belongs to (a same-named or same-sized PDB, GRO or mmCIF in the folder); or open the structure and drop the trajectory on its window (File ▸ Load MD Trajectory…). Multi-frame **GRO** files carry their own atoms. The **MD** tab plays the frames (loop, a speed slider from 1 to 60 frames per second, frame slider), keeps molecules whole across the periodic box (also when the file itself splits them, in rectangular or triclinic boxes), removes drift by superposing every frame on the first, and charts the **RMSD** or **radius of gyration** (protein Cα atoms, else the solute's heavy atoms); click the chart to jump to a frame. **Use This Frame** makes the frame the structure, to save it or set up a calculation. A trajectory that would need more memory than the limit in Settings ▸ Results (1 GB by default; raise it or turn it off) keeps every 2nd, 3rd… frame: the frames kept are exact, only the time resolution drops. The console's `traj` does all this too (`traj load run.xtc`, `traj 120`, `traj play`, `traj speed 10`, `traj whole on`, `traj align on`, `traj use`).
+- **Crystals:** CIF (symmetry expanded), POSCAR/CONTCAR and extended XYZ open with their unit cell drawn; Inspector ▸ Unit Cell shows a, b, c, α, β, γ, volume and density, builds supercells and wraps atoms into the cell. Console: `cell`, `supercell 2 2 1`.
+- **Export:** XYZ, PDB, MOL/SDF, CML, crystal CIF (P1), VASP POSCAR, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations.
+- **Command line:** a built-in console with history and Tab completion (`open`, `save`, `smiles`, `layer`, `rmsd`, `convert`, `charges`, `cell`, `supercell`, `surface`, `density`, `excited`, `traj`, `export`…; `help` lists them).
 - **AI agents (MCP):** Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor, LM Studio and other MCP clients can drive VibeView through the bundled `vibeview-mcp` server (see [Driving VibeView from an AI agent](#driving-vibeview-from-an-ai-agent-mcp)).
 
 ## Screenshots
@@ -98,6 +108,10 @@ VibeView ships an MCP server, `vibeview-mcp`, so an AI agent can build molecules
 3. Every agent action shows up in the console as `agent › …` and in the status bar.
 
 The app listens only on a named pipe for your Windows user, with a token in your profile; nothing listens on the network. If VibeView is not running, the MCP server starts it. Tools, commands and the wire protocol are in [AGENTS.md](AGENTS.md).
+
+## Reporting problems
+
+If VibeView quits unexpectedly (or its engine or window process crashes), the next start offers to report it: **Report on GitHub…** opens a new issue in your browser, marked `[Windows]`, with the version, Windows and a short log excerpt filled in, and copies the full report to the clipboard. Your user name, profile folder and computer name are hidden. Nothing is sent until you submit the issue, and you can edit it first. **Help ▸ Report a Problem…** opens an issue any time, and Settings ▸ General turns the crash offer off.
 
 ## Install
 

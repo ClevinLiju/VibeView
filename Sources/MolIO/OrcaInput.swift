@@ -58,7 +58,7 @@ public enum OrcaInput {
         if let c = spec.checkpointName, !c.isEmpty { out.append("%base \"\(c.replacingOccurrences(of: ".chk", with: ""))\"") }
         let np = max(1, spec.nprocs)
         if np > 1 { out.append("%pal nprocs \(np) end") }
-        out.append("%maxcore \(max(1, spec.memoryMB / np))")
+        if spec.memoryMB > 0 { out.append("%maxcore \(max(1, spec.memoryMB / np))") }   // 0 = not set: ORCA's default
         if let td = spec.excitedStates {
             out.append("%tddft")
             out.append("  nroots \(td.roots)")

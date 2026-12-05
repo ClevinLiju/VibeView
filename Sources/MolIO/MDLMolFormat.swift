@@ -17,7 +17,8 @@ public struct SDFRecord: Sendable, Codable, Equatable {
     public func value(for name: String) -> String? { properties.first { $0.name == name }?.value }
 }
 
-/// MDL CTfile V2000 MOL / SDF reader and writer. V3000 is rejected with `MolIOError.unsupported`.
+/// MDL CTfile MOL / SDF reader (V2000 and V3000) and V2000 writer. Query and pseudo atoms (R, A, Q, *, R#…)
+/// become dummy atoms (atomic number 0); query bond types 5–8 are read as single or aromatic bonds.
 ///
 /// Charges: atom-block charge codes and `M  CHG` are summed into `Molecule.charge` (`M  CHG`
 /// overrides the atom-block codes). Radicals (`M  RAD`, code 4) set `multiplicity`. The writer, which
@@ -66,7 +67,11 @@ public enum MDLMolFormat {
         guard s + 3 < lines.count else { throw fail(lines.count, "truncated header") }
         let title = lines[s].trimmingCharacters(in: .whitespaces)
         let counts = lines[s + 3]
-        if counts.contains("V3000") { throw MolIOError.unsupported("MDL V3000 CTfile") }
+        if counts.contains("V3000") {
+            var (mol, p) = try parseV3000(lines, start: s + 4)
+            mol.title = title
+            return (SDFRecord(molecule: mol, properties: dataItems(lines, &p)), p)
+        }
         let cu = Array(counts.utf8)
         var nA: Int? = nil, nB: Int? = nil
         if cu.count >= 6 { nA = Int(slice(counts, 0, 3)); nB = Int(slice(counts, 3, 6)) }
@@ -104,9 +109,7 @@ public enum MDLMolFormat {
             guard let xx = x, let yy = y, let zz = z, xx.isFinite, yy.isFinite, zz.isFinite else {
                 throw fail(p + k + 1, "bad coordinates")
             }
-            guard let zn = IOElements.atomicNumber(exact: sym) else {
-                throw fail(p + k + 1, "unsupported atom symbol '\(sym)'")
-            }
+            let zn = atomicNumber(sym)
             let ch: Int
             switch code {
             case 1: ch = 3
@@ -142,7 +145,7 @@ public enum MDLMolFormat {
             case 2: order = .double
             case 3: order = .triple
             case 4: order = .aromatic
-            default: throw fail(p + k + 1, "unsupported bond type \(ty)")
+            default: order = queryBondOrder(ty)
             }
             bonds.append(Bond(ia - 1, ib - 1, order: order))
         }
@@ -175,12 +178,18 @@ public enum MDLMolFormat {
         if !rad.isEmpty {
             for v in rad.values { if v == 2 { unpaired += 1 } else if v == 3 { unpaired += 2 } }
         } else { unpaired = radicals }
-        // data items
+        let props = dataItems(lines, &p)
+        var mol = Molecule(atoms: atoms, bonds: bonds, charge: chargeSum, multiplicity: 1 + unpaired, title: title)
+        mol.title = title
+        return (SDFRecord(molecule: mol, properties: props), p)
+    }
+
+    /// Data items ("> <NAME>" blocks) up to and including the "$$$$" terminator; `p` ends after it.
+    private static func dataItems(_ lines: [Substring], _ p: inout Int) -> [SDFProperty] {
         var props: [SDFProperty] = []
-        var sawTerminator = false
         while p < lines.count {
             let l = lines[p]
-            if l.hasPrefix("$$$$") { sawTerminator = true; p += 1; break }
+            if l.hasPrefix("$$$$") { p += 1; break }
             if l.hasPrefix(">") {
                 guard let lt = l.firstIndex(of: "<"), let gt = l.lastIndex(of: ">"), lt < gt else {
                     // data header without a name: skip it
@@ -199,10 +208,99 @@ public enum MDLMolFormat {
             }
             p += 1
         }
-        _ = sawTerminator
-        var mol = Molecule(atoms: atoms, bonds: bonds, charge: chargeSum, multiplicity: 1 + unpaired, title: title)
-        mol.title = title
-        return (SDFRecord(molecule: mol, properties: props), p)
+        return props
+    }
+
+    /// Element of an atom symbol; query and pseudo atoms (R, A, Q, *, L, R#, Pol…) are dummies (0).
+    static func atomicNumber(_ sym: String) -> Int {
+        if let z = IOElements.atomicNumber(exact: sym) { return z }
+        if sym == "D" || sym == "T" { return 1 }   // deuterium, tritium
+        return 0
+    }
+
+    /// Query bond types: 5 single or double, 6 single or aromatic, 7 double or aromatic, 8 any.
+    static func queryBondOrder(_ t: Int) -> BondOrder {
+        switch t { case 6, 7: return .aromatic; default: return .single }
+    }
+
+    /// V3000 connection table ("M  V30 BEGIN CTAB" … "M  END"), starting after the counts line. Returns the
+    /// molecule (charges from CHG=, radicals from RAD=) and the line after "M  END".
+    private static func parseV3000(_ lines: [Substring], start: Int) throws -> (Molecule, Int) {
+        // Join "M  V30" lines, following "-" continuations.
+        var v30: [(line: Int, text: String)] = []
+        var p = start
+        var pending = ""
+        var sawEnd = false
+        while p < lines.count {
+            let l = lines[p]
+            p += 1
+            if l.hasPrefix("M  END") { sawEnd = true; break }
+            guard l.hasPrefix("M  V30") else { continue }
+            var body = String(l.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            if body.hasSuffix("-") {
+                body.removeLast()
+                pending += body
+                continue
+            }
+            v30.append((p, pending + body))
+            pending = ""
+        }
+        guard sawEnd else { throw fail(lines.count, "missing 'M  END' (truncated V3000 record?)") }
+        var atoms: [Atom] = []
+        var bonds: [Bond] = []
+        var idIndex: [Int: Int] = [:]
+        var charge = 0, unpaired = 0
+        var block = ""
+        for (ln, t) in v30 {
+            let up = t.uppercased()
+            if up.hasPrefix("BEGIN ") { block = String(up.dropFirst(6)).trimmingCharacters(in: .whitespaces); continue }
+            if up.hasPrefix("END ") { block = ""; continue }
+            let f = v3000Fields(t)
+            switch block {
+            case "ATOM":
+                guard f.count >= 5, let id = Int(f[0]), let x = Double(f[2]), let y = Double(f[3]), let z = Double(f[4]),
+                      x.isFinite, y.isFinite, z.isFinite else { throw fail(ln, "bad V3000 atom line") }
+                var sym = f[1]
+                if sym.hasPrefix("[") || sym.hasPrefix("NOT[") { sym = "*" }   // atom lists are queries
+                idIndex[id] = atoms.count
+                atoms.append(Atom(id: atoms.count, atomicNumber: atomicNumber(sym), position: Vec3(x, y, z)))
+                for kv in f.dropFirst(6) {
+                    let parts = kv.split(separator: "=", maxSplits: 1)
+                    guard parts.count == 2, let v = Int(parts[1]) else { continue }
+                    switch parts[0].uppercased() {
+                    case "CHG": charge += v
+                    case "RAD": unpaired += v == 2 ? 1 : v == 3 ? 2 : 0
+                    default: break
+                    }
+                }
+            case "BOND":
+                guard f.count >= 4, let ty = Int(f[1]), let a1 = Int(f[2]), let a2 = Int(f[3]) else { throw fail(ln, "bad V3000 bond line") }
+                guard let i = idIndex[a1], let j = idIndex[a2], i != j else { throw fail(ln, "V3000 bond references an unknown atom") }
+                let order: BondOrder
+                switch ty { case 1: order = .single; case 2: order = .double; case 3: order = .triple; case 4: order = .aromatic
+                default: order = queryBondOrder(ty) }   // 9 coordination and 10 hydrogen bonds are drawn as single
+                bonds.append(Bond(i, j, order: order))
+            default:
+                break   // COUNTS, SGROUP, COLLECTION, 3D… are not needed for the structure
+            }
+        }
+        guard !atoms.isEmpty else { throw fail(start, "V3000 record without atoms") }
+        return (Molecule(atoms: atoms, bonds: bonds, charge: charge, multiplicity: 1 + unpaired), p)
+    }
+
+    /// Whitespace-separated V3000 fields; quoted strings and parenthesised lists stay one field.
+    static func v3000Fields(_ s: String) -> [String] {
+        var out: [String] = [], cur = ""
+        var depth = 0, quoted = false
+        for c in s {
+            if c == "\"" { quoted.toggle(); cur.append(c); continue }
+            if !quoted { if c == "(" { depth += 1 } else if c == ")" { depth = max(0, depth - 1) } }
+            if c == " " && depth == 0 && !quoted {
+                if !cur.isEmpty { out.append(cur); cur = "" }
+            } else { cur.append(c) }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
     }
 
     // MARK: writing

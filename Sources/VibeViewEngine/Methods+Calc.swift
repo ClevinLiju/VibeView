@@ -259,8 +259,9 @@ extension Engine {
         spec.frozenAtoms = try s.optInts("frozenAtoms") ?? []
         spec.tightOptimization = s.bool("tightOptimization", default: false)
         spec.computeFrequenciesAfterTS = s.bool("computeFrequenciesAfterTS", default: true)
-        spec.nprocs = max(1, s.optInt("nprocs") ?? 1)
-        spec.memoryMB = max(100, s.optInt("memoryMB") ?? 2000)
+        // Left out = not set: the input gets no %pal / %nprocshared / %maxcore / %mem / MEM_TOTAL (the program's defaults).
+        spec.nprocs = s.optInt("nprocs").map { max(1, $0) } ?? 0
+        spec.memoryMB = s.optInt("memoryMB").map { max(100, $0) } ?? 0
         if let arr = s["extraKeywords"]?.arrayValue {
             spec.extraKeywords = arr.compactMap(\.stringValue).filter { !$0.isEmpty }
         } else if let str = s.optString("extraKeywords") {
@@ -692,6 +693,8 @@ struct CalcGeometryText {
     var task: String?
     var route: String?
     var keywords: [String] = []
+    /// The other setup options of an input file (cores, memory, solvation, excited states, extra keywords, …).
+    var setup: CalcInputSetup?
 
     static func normalized(_ text: String) -> String {
         var t = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -856,6 +859,7 @@ struct CalcGeometryText {
                 r.method = j.route.method.isEmpty ? nil : j.route.method
                 r.basis = j.route.basis
                 r.route = j.route.text
+                r.setup = CalcInputSetup.gaussian(j)
                 let types = jobs.flatMap(\.route.jobTypes).map { $0.lowercased() }
                 let opt = types.first { $0.hasPrefix("opt") }
                 let freq = types.contains { $0.hasPrefix("freq") }
@@ -872,6 +876,7 @@ struct CalcGeometryText {
                 r.keywords = o.keywords
                 r.route = o.keywordLines.joined(separator: " ")
                 r.title = o.title
+                r.setup = CalcInputSetup.orca(o)
                 let k = Set(o.keywords.map { $0.lowercased() })
                 let opt = !k.isDisjoint(with: ["opt", "copt", "zopt", "looseopt", "tightopt", "verytightopt"])
                 let freq = !k.isDisjoint(with: ["freq", "numfreq", "anfreq"])
@@ -898,6 +903,7 @@ struct CalcGeometryText {
                 default: r.task = "energy"
                 }
                 r.route = j.rem.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: "; ")
+                r.setup = CalcInputSetup.qchem(q)
             }
         default:
             if fmt.isCalculationOutput { r.warnings.append("\(fmt.displayName): the last geometry is used") }
@@ -916,7 +922,7 @@ struct CalcGeometryText {
             "charge": m.charge, "multiplicity": m.multiplicity, "chargeGiven": chargeGiven, "nuclearCharge": nuclear,
             "electrons": e, "consistent": consistent, "dummyCount": dummyCount, "warnings": warnings,
             "errors": JSON.array([]), "program": program?.rawValue, "title": title, "method": method, "basis": basis,
-            "task": task, "route": route, "keywords": keywords, "maxZ": m.atoms.map(\.atomicNumber).max() ?? 0,
+            "task": task, "route": route, "keywords": keywords, "setup": setup?.json, "maxZ": m.atoms.map(\.atomicNumber).max() ?? 0,
             "xyz": XYZFormat.write(m), "preflight": preflight, "text": text,
         ])
     }

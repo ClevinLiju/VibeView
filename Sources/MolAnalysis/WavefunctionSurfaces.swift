@@ -22,12 +22,21 @@ public enum WavefunctionSurfaces {
     /// MO `mo` (0-based) of the given spin set on a grid. Beta falls back to alpha for restricted wavefunctions.
     public static func orbitalGrid(_ wf: Wavefunction, mo: Int, spin: Spin = .alpha, grid: GridSpec? = nil,
                                    evaluator: OrbitalEvaluator? = nil) -> VolumeGrid {
+        orbitalGrid(wf, mo: mo, spin: spin, grid: grid, evaluator: evaluator, progress: nil)!
+    }
+
+    /// Same, reporting progress; nil when cancelled through `progress`.
+    public static func orbitalGrid(_ wf: Wavefunction, mo: Int, spin: Spin = .alpha, grid: GridSpec? = nil,
+                                   evaluator: OrbitalEvaluator? = nil, progress: GridProgress?) -> VolumeGrid? {
         let set = spin == .beta ? (wf.beta ?? wf.alpha) : wf.alpha
         let ev = evaluator ?? OrbitalEvaluator(wavefunction: wf)
         let coefficients = Array(set.orbital(mo)), spec = grid ?? defaultGrid(wf)
         // Single orbital: the shell-clipped evaluator (same values as the BLAS path, 4-10x faster; see
         // analysis.quality.fastMatchesReference / appGridTiming). It only returns nil when cancelled.
-        return ev.evaluateOrbitalFast(coefficients, on: spec) ?? ev.moGrid(coefficients: coefficients, grid: spec)
+        let cancel: (@Sendable () -> Bool)? = progress.map { p in { p.isCancelled } }
+        if let g = ev.evaluateOrbitalFast(coefficients, on: spec, isCancelled: cancel, progress: progress) { return g }
+        if progress?.isCancelled == true { return nil }
+        return ev.moGrid(coefficients: coefficients, grid: spec)
     }
 
     /// Occupied orbitals with occupation weights for a density kind (from the MO coefficients).

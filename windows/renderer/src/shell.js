@@ -4,6 +4,8 @@ import { ICONS } from './icons.js';
 import { element, cssColor, textOn } from './elements.js';
 import { api } from './api.js';
 import { notificationButton } from './notifications.js';
+import { routeDrop } from './drop-router.js';
+import { buildActivityView } from './activity.js';
 
 export const TOOLS = [
   { id: 'select', label: 'Select', key: 'Ctrl+1', tip: 'Select atoms: click, Shift-click to add, Ctrl-click to toggle, double-click for a fragment, Shift-drag for a box. Drag selected atoms to move them, Alt-drag to rotate them.' },
@@ -100,6 +102,7 @@ export function buildStatusBar(app) {
   const sel = h('span');
   const view = h('button', { title: 'Toggle orthographic projection (Ctrl+Shift+O)', onclick: () => app.command('view.ortho') });
   bar.append(engineEl, msg, sel, counts, view);
+  buildActivityView(app, bar, sel); // long computations: progress, elapsed time, Cancel (activity.js)
   let msgTimer;
   app.on('status', (t) => { msg.textContent = t || ''; clearTimeout(msgTimer); if (t) msgTimer = setTimeout(() => { msg.textContent = hintFor(app); }, 6000); });
   const renderEngine = () => {
@@ -156,7 +159,7 @@ export function installSplitters(app) {
     $('#library').hidden = !p.library; document.querySelector('[data-target="library"]').hidden = !p.library;
     $('#inspector').hidden = !p.inspector; document.querySelector('[data-target="inspector"]').hidden = !p.inspector;
     $('#console').hidden = !p.console;
-    const hasResults = !!app.active && (hasResultData(app.active) || !!app.zmatrixOpen); // zmatrixOpen: Z-Matrix tab (zmatrix.js)
+    const hasResults = !!app.active && (hasResultData(app.active) || !!app.zmatrixOpen || !!app.active.md); // zmatrixOpen: Z-Matrix tab (zmatrix.js); md: MD tab (md.js)
     $('#results').hidden = !(p.results && hasResults);
     document.querySelector('[data-target="bottom"]').hidden = $('#console').hidden && $('#results').hidden;
   };
@@ -178,13 +181,8 @@ export function installDragDrop(app) {
   window.addEventListener('drop', async (e) => {
     e.preventDefault(); depth = 0; hint.hidden = true;
     if (e.vibeviewLayerDrop) return; // Shift+drop / drop on the layers panel: added as layers (layers.js)
-    for (const f of [...(e.dataTransfer?.files || [])]) {
-      const p = api.pathForFile(f);
-      if (p) await app.openPath(p);
-      else if (f.size < 20_000_000) {
-        // No path (e.g. dragged from a browser): send the text.
-        try { const text = await f.text(); await app.openTextDoc(text, f.name); } catch (err) { app.error('Could not read the dropped file', err); }
-      }
-    }
+    if (e.vibeviewFilesDrop) return; // dropped on the Files sidebar: added there (files-browser.js)
+    // Folders → Files sidebar, sessions, collections, documents; dragged text → pasted structure (drop-router.js).
+    await routeDrop(app, e);
   });
 }

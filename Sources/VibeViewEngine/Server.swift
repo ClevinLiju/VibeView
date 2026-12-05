@@ -163,7 +163,10 @@ final class Engine: @unchecked Sendable {
             let response: JSON
             let gate = ResponseGate()
             do {
-                let r = try await ResponseGate.$current.withValue(gate) { try await dispatch(method, params) }
+                // RequestProgress.requestId: long methods report `request.progress` under this id (RequestProgress.swift).
+                let r = try await RequestProgress.$requestId.withValue(id) {
+                    try await ResponseGate.$current.withValue(gate) { try await dispatch(method, params) }
+                }
                 if Task.isCancelled { throw RPCError.cancelled }
                 response = ["id": .number(Double(id)), "result": r]
             } catch {
@@ -215,6 +218,14 @@ final class Engine: @unchecked Sendable {
         case "layer.align": return try await layerAlign(p)
         case "layer.reset": return try await layerReset(p)
         case "layer.rmsd": return try await layerRMSD(p)
+        // MD trajectories (Methods+MD.swift)
+        case "md.probe": return try await mdProbe(p)
+        case "md.load": return try await mdLoad(p)
+        case "md.info": return try await mdInfo(p)
+        case "md.frames": return try await mdFrames(p)
+        case "md.series": return try await mdSeries(p)
+        case "md.frameMolecule": return try await mdFrameMolecule(p)
+        case "md.close": return try await mdClose(p)
         case "build.fragments": return buildFragments()
         case "build.groups": return buildGroups(p)            // Methods+Groups.swift
         case "zmatrix.get": return try await zmatrixGet(p)              // Methods+ZMatrix.swift
@@ -229,11 +240,17 @@ final class Engine: @unchecked Sendable {
         case "analysis.orbitals": return try await analysisOrbitals(p)
         case "analysis.orbitalSurface": return try await analysisOrbitalSurface(p)
         case "analysis.densitySurface": return try await analysisDensitySurface(p)
+        case "analysis.excitedStates": return try await analysisExcitedStates(p)     // Methods+Density.swift
+        case "analysis.excitedDensity": return try await analysisExcitedDensity(p)
+        case "analysis.wavefunction": return try await analysisWavefunction(p)     // Methods+WfnAnalysis.swift
+        case "analysis.nmr": return try await analysisNMR(p)                       // Methods+NMR.swift
+        case "analysis.nmrReference": return try await analysisNMRReference(p)
         case "analysis.volumeSurface": return try await analysisVolumeSurface(p)
         case "analysis.modes": return try await analysisModes(p)
         case "analysis.spectrum": return try await analysisSpectrum(p)
         case "analysis.thermo": return try await analysisThermo(p)
         case "analysis.secondaryStructure": return try await analysisSecondaryStructure(p)
+        case "analysis.molecularSurface": return try await analysisMolecularSurface(p)   // Methods+Surface.swift
         // calculations
         case "calc.programs": return programs.json()
         case "calc.setProgramPath": return try calcSetProgramPath(p)
@@ -266,6 +283,8 @@ final class Engine: @unchecked Sendable {
         case "collection.close": return try await collectionClose(p)
         case "energy.read": return try await energyRead(p)
         case "energy.diagram": return try await energyDiagramRender(p)
+        case "crystal.supercell": return try await crystalSupercell(p)   // Methods+Crystal.swift
+        case "crystal.wrap": return try await crystalWrap(p)
         // console
         case "command.execute": return try await commandExecute(p)
         case "command.complete": return try await commandComplete(p)
@@ -274,6 +293,7 @@ final class Engine: @unchecked Sendable {
         case "session.save": return try await sessionSave(p)
         case "session.load": return try await sessionLoad(p)
         case "files.list": return try await filesList(p)           // Methods+Files.swift (Files browser)
+        case "files.convert": return try await filesConvert(p)     // Methods+Files.swift (Convert To, `convert`)
         default:
             throw RPCError.badRequest("unknown method '\(method)'")
         }

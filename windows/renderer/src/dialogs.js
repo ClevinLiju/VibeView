@@ -235,7 +235,11 @@ export async function confirmGeometry(app, docId, program) {
 export async function runXTB(app, settings) {
   const d = app.active;
   // No molecule: the Calculation Setup (xtb) takes a pasted, typed or imported geometry instead.
-  if (!d || !d.molecule.atoms.length) { openCalcSetupForXtb(app, 'xtb'); return; }
+  if (!d || !d.molecule.atoms.length) {   // the xtb settings chosen in the xtb dialog are the setup's explicit preset
+    openCalcSetupForXtb(app, 'xtb', { methodId: { gfn2: 'GFN2-xTB', gfn1: 'GFN1-xTB', gfnff: 'GFN-FF' }[settings?.method],
+      task: { singlePoint: 'energy', optimize: 'optimize', hessian: 'optimizeAndFrequencies' }[settings?.task] });
+    return;
+  }
   const label = settings.task === 'optimize' ? 'xtb optimization' : settings.task === 'hessian' ? 'xtb optimization + Hessian' : 'xtb single point';
   if (!(await confirmGeometry(app, d.docId, 'xtb'))) { app.status('xtb run cancelled'); return; }
   app.setBusy('Starting xtb…');
@@ -593,18 +597,5 @@ export async function openAbout(app) {
       h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '6px' } }, 'An independent molecular builder and viewer for computational chemistry. MIT License.'))), { width: 520 });
 }
 
-export function openShortcuts() {
-  const rows = [
-    ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+Shift+S', 'Save as'], ['Ctrl+E', 'Export image'], ['Ctrl+W', 'Close document'],
-    ['Ctrl+Z / Ctrl+Y', 'Undo, redo'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy, cut, paste atoms (fragment; SMILES/XYZ/MOL text pastes too)'], ['Ctrl+Shift+V', 'Paste replacing the selected terminal atom (e.g. an H)'], ['Delete', 'Delete selected atoms'], ['Ctrl+A / Ctrl+Shift+A / Ctrl+I', 'Select all, none, invert'],
-    ['Ctrl+1 … Ctrl+5', 'Select, Place, Link, Gauge, Delete tools'], ['C, N, O, Cl…', 'Type a symbol to pick an element (Place tool)'],
-    ['1 / 2 / 3', 'Bond order (Link tool)'], ['Alt+1 … Alt+4', 'Ball and stick, tube, wireframe, space filling'],
-    ['Ctrl+0 or F', 'Fit to window'], ['Ctrl+Shift+O', 'Orthographic projection'], ['Arrow keys', 'Rotate the view'],
-    ['Left drag', 'Rotate (Alt: roll)'], ['Right or middle drag', 'Pan (Ctrl+right drag: zoom)'], ['Wheel', 'Zoom'],
-    ['Shift-drag on empty space', 'Box select (Select tool)'], ['Drag selected atoms', 'Move them (Alt: rotate)'], ['Double-click', 'Select fragment / fit'],
-    ['Ctrl+K', 'Command palette'], ['Ctrl+Shift+C', 'Console'], ['Ctrl+L', 'Look up a structure by name'], ['Ctrl+T', 'Periodic table'],
-    ['Ctrl+Shift+H', 'Add hydrogens'], ['Ctrl+Shift+K', 'Clean up geometry'], ['Ctrl+Shift+X', 'Optimize with xtb'], ['Ctrl+Alt+C', 'Calculation setup'], ['Ctrl+Alt+J', 'Job log'], ['Ctrl+Alt+E', 'Energy diagram'],
-    ['Ctrl+Alt+O', 'Add layer (overlay, align, RMSD)'], ['Shift+drop files', 'Add them as layers instead of opening them'],
-  ];
-  modal('Keyboard Shortcuts', h('table.shortcuts', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, v)))), { width: 600 });
-}
+// Help ▸ Keyboard Shortcuts: the full, grouped and searchable list lives in shortcuts.js.
+export { openShortcuts } from './shortcuts.js';

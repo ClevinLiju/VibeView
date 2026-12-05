@@ -3,7 +3,7 @@ const { Menu, shell } = require('electron');
 const path = require('path');
 
 /** Application menu. Items send command ids to the renderer, which owns all app state. */
-function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
+function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportProblem }) {
   const c = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, click: () => send(cmd), ...extra });
   const recentItems = recent.length
     ? [...recent.map((p, i) => ({ label: `${i < 9 ? '&' + (i + 1) + ' ' : ''}${path.basename(p).replace(/&/g, '&&')}`, sublabel: p, toolTip: p, click: () => openPath(p) })),
@@ -19,6 +19,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
         { label: 'Open &Recent', submenu: recentItems },
         c('Open &Collection…', 'file.openCollection'),
         c('Add &Layer…', 'file.addLayer', 'Ctrl+Alt+O'),
+        c('Load &MD Trajectory…', 'file.loadTrajectory'),
         { type: 'separator' },
         c('&Save', 'file.save', 'Ctrl+S'),
         c('Save &As…', 'file.saveAs', 'Ctrl+Shift+S'),
@@ -41,6 +42,8 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
         // Text fields get the usual cut/copy/paste; elsewhere these copy and paste structure fragments (clipboard.js).
         c('Cu&t', 'edit.cut', 'Ctrl+X'), c('&Copy', 'edit.copy', 'Ctrl+C'), c('&Paste', 'edit.paste', 'Ctrl+V'),
         c('Paste Replacing &Atom', 'edit.pasteReplace', 'Ctrl+Shift+V'),
+        // The selection, or the whole structure, as text for other programs (renderer clipboard.js copyAs).
+        { label: 'Copy A&s', submenu: [c('&XYZ', 'edit.copyAs.xyz'), c('&MDL Molfile', 'edit.copyAs.mol'), c('&SMILES', 'edit.copyAs.smiles')] },
         c('&Delete Selection', 'edit.delete'),
         { type: 'separator' },
         c('Select &All', 'edit.selectAll', 'Ctrl+A'),
@@ -52,6 +55,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
         c('S&ymmetrize', 'build.symmetrize'),
         c('Set Charge and &Multiplicity…', 'build.charge'),
         { type: 'separator' },
+        c('Se&ttings…', 'settings.open', 'Ctrl+,'),
         c('AI A&gents…', 'settings.agents'),
       ],
     },
@@ -69,6 +73,34 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
           c('Along −X', 'view.axis.-x'), c('Along −Y', 'view.axis.-y'), c('Along −Z', 'view.axis.-z'),
         ] },
         c('&Orthographic Projection', 'view.ortho', 'Ctrl+Shift+O'),
+        // Atomic charges from the output (renderer charges.js); a scheme the file lacks says so.
+        { label: 'C&harges', submenu: [
+          c('&Colour by Charge', 'charges.colour'),
+          c('Charge &Labels', 'charges.labels'),
+          c('&Next Scheme', 'charges.next'),
+          { type: 'separator' },
+          ...['Mulliken', 'Löwdin', 'Hirshfeld', 'CM5', 'NBO', 'APT', 'ChelpG', 'MK', 'ESP', 'xtb'].map((s) => c(s, 'charges.scheme.' + s)),
+          { type: 'separator' },
+          c('Compare &Schemes…', 'charges.compare'),
+        ] },
+        // Crystals: CIF, POSCAR, extended XYZ (renderer unit-cell.js); without a cell the renderer says so.
+        { label: '&Periodic Cell', submenu: [
+          c('Show &Unit Cell (on or off)', 'cell.toggle'),
+          { type: 'separator' },
+          c('Supercell &2×2×2', 'cell.supercell.2x2x2'),
+          c('Supercell &3×3×3', 'cell.supercell.3x3x3'),
+          c('Supercell 2×2×&1', 'cell.supercell.2x2x1'),
+          { type: 'separator' },
+          c('&Wrap Atoms into Cell', 'cell.wrap'),
+        ] },
+        // Molecular surfaces (renderer surfaces.js); colour and look are in Inspector ▸ Surface.
+        { label: 'Molecular Sur&face', submenu: [
+          c('Solvent &Excluded', 'surface.ses'),
+          c('Solvent &Accessible', 'surface.sas'),
+          c('&Van der Waals', 'surface.vdw'),
+          { type: 'separator' },
+          c('&Hide Surface', 'surface.off'),
+        ] },
         { type: 'separator' },
         c('&Library', 'panel.library', 'Ctrl+Alt+L'),
         c('&Inspector', 'panel.inspector', 'Ctrl+Alt+I'),
@@ -78,7 +110,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
         c('La&yers', 'panel.layers'),
         c('Command &Palette…', 'panel.palette', 'Ctrl+K'),
         { type: 'separator' },
-        { role: 'zoomIn', label: 'Larger Interface' }, { role: 'zoomOut', label: 'Smaller Interface' }, { role: 'resetZoom', label: 'Actual Size' },
+        { role: 'zoomIn', label: 'Larger Interface' }, { role: 'zoomOut', label: 'Smaller Interface' }, { role: 'resetZoom', label: 'Actual Size', accelerator: 'Ctrl+Shift+0' },
         { role: 'togglefullscreen' },
         ...(dev ? [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }] : [{ type: 'separator' }, { role: 'toggleDevTools', accelerator: 'Ctrl+Shift+I' }]),
       ],
@@ -118,8 +150,10 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev }) {
     {
       label: '&Help',
       submenu: [
-        c('&Keyboard Shortcuts', 'help.shortcuts', 'F1'),
+        c('&Keyboard Shortcuts', 'help.shortcuts', 'Ctrl+/'),   // F1 too (renderer shortcuts.js)
         { label: 'Open &Logs Folder', click: () => shell.openPath(logDir) },
+        // Opens a prefilled GitHub issue in the browser (main/crash-report.js); nothing is sent automatically.
+        { label: '&Report a Problem…', click: () => reportProblem?.() },
         { type: 'separator' },
         c('&About VibeView', 'help.about'),
       ],

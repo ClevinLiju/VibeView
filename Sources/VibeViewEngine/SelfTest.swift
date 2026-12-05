@@ -201,6 +201,19 @@ enum SelfTest {
         let tri = meshes.first?["triangleCount"]?.intValue ?? 0
         check("analysis.orbitalSurface", meshes.count == 2 && tri > 50 && surf["result"]?["isHOMO"]?.boolValue == true,
               "+lobe \(tri) triangles, \(meshes.first?["vertexCount"]?.intValue ?? 0) vertices; \(err(surf))")
+        // request.progress events (RequestProgress.swift): a slow body under request id 9999 reports its fraction.
+        let progressValue = try? await RequestProgress.$requestId.withValue(9999) {
+            try await engine.withProgress { p -> Int in
+                p.begin(4)
+                for _ in 0..<4 { try await Task.sleep(nanoseconds: 120_000_000); p.step() }
+                return 4
+            }
+        }
+        let progressEvents = collector.all().compactMap { try? JSON.parse($0) }
+            .filter { $0["event"]?.stringValue == "request.progress" && $0["params"]?["id"]?.intValue == 9999 }
+            .compactMap { $0["params"]?["fraction"]?.doubleValue }
+        check("request.progress", progressValue == 4 && !progressEvents.isEmpty && progressEvents == progressEvents.sorted()
+              && progressEvents.allSatisfy { $0 > 0 && $0 <= 1 }, "\(progressEvents)")
 
         await runFeatures(call: call, check: check, err: err, waterXYZ: waterXYZ)
         await runProtein(call: call, check: check, err: err)
@@ -218,6 +231,14 @@ enum SelfTest {
         await runSMILES(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+SMILES.swift (SMILES → 3D, sketch, stereo)
         await runCollections(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Collections.swift
         await runFiles(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Files.swift
+        await runShell(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Shell.swift (convert, paste)
+        await runCharges(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Charges.swift
+        await runCrystal(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Crystal.swift
+        await runMD(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+MD.swift (MD trajectories)
+        await runSurface(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Surface.swift
+        await runDensity(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Density.swift (densities, excited states)
+        await runWfnAnalysis(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+WfnAnalysis.swift (Summary ▸ Wavefunction, `wfn`, `name`)
+        await runNMR(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+NMR.swift (NMR tab, `nmr`)
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

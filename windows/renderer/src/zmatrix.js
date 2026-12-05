@@ -8,7 +8,7 @@
 // - Incremental builder: element + reference atoms (default: selection / last atom and its neighbours) + distance,
 //   angle and dihedral (defaults from covalent radii and hybridisation via `zmatrix.addAtom {dryRun}`).
 import { h, clear, segmented, modal, toast } from './dom.js';
-import { request } from './api.js';
+import { request, copyText } from './api.js';
 import { elementBySymbol } from './elements.js';
 
 let activeTab = null;
@@ -68,7 +68,7 @@ export function buildZMatrixTab(app, d, body) {
   const varsBox = h('input', { type: 'checkbox', checked: st.variables, onchange: () => { st.variables = varsBox.checked; render(); } });
   const varsLabel = h('label.zm-check', { title: 'Gaussian text with a variables section (R2, A3, D4…)' }, varsBox, 'Variables');
   tools.append(orderingSeg, viewSeg, varsLabel, h('span.grow'),
-    h('button.btn.small', { title: 'Copy the Z-matrix text', onclick: () => copyText() }, 'Copy'),
+    h('button.btn.small', { title: 'Copy the Z-matrix text', onclick: () => copyZMatrix() }, 'Copy'),
     h('button.btn.small', { title: 'Type or paste a Z-matrix (Build > From Z-Matrix…)', onclick: () => openZMatrixDialog(app) }, 'Paste…'));
 
   const label = (atom) => {
@@ -196,10 +196,10 @@ export function buildZMatrixTab(app, d, body) {
       h('button.btn.small', { onclick: () => { ta.value = currentText(); err.textContent = ''; } }, 'Revert')));
   }
 
-  async function copyText() {
+  async function copyZMatrix() {
     const t = st.view === 'orca' ? data?.orca : (st.variables ? data?.gaussianVariables : data?.gaussian);
     if (!t) return;
-    try { await navigator.clipboard.writeText(t); app.status('Z-matrix copied'); } catch (e) { toast(`Copy failed: ${e.message}`, { kind: 'error' }); }
+    try { await copyText(t); app.status('Z-matrix copied'); } catch (e) { toast(`Copy failed: ${e.message}`, { kind: 'error' }); }
   }
 
   async function editValue(row, field, value) {

@@ -30,6 +30,14 @@ final class EngineCommandContext: CommandContext {
     var closeRequested = false
     var selectionChanged = false
     var symmetry: JSON?   // `symmetry show|hide` (Methods+Symmetry.swift)
+    var chargeDisplay: JSON?   // `charges <scheme>|off` (Methods+Charges.swift)
+    var unitCellVisible: Bool?   // `cell show|hide` (Methods+Crystal.swift)
+    var densityDisplay: JSON?   // `density …` / `excited …` (Methods+Density.swift)
+    var surfaceDisplay: JSON?   // `surface …|off` (Methods+Surface.swift)
+    var nmrDisplay: JSON?   // `nmr [element] [labels|off]` (Methods+NMR.swift)
+    var wfnDisplay: JSON?   // `wfn [charges <scheme>]` (Methods+WfnAnalysis.swift)
+    var identifyRequest = false   // `name` (Methods+WfnAnalysis.swift)
+    var activeChargeSchemeName: String?   // the scheme the front end shows (command.execute chargeScheme)
     // `smiles X new|layer`, `draw` (Methods+SMILES.swift)
     var smilesBuilds: [(molecule: Molecule, target: SMILESBuildTarget, name: String)] = []
     var drawing: JSON?
@@ -150,6 +158,13 @@ final class EngineCommandContext: CommandContext {
         if !rotations.isEmpty { o["rotate"] = .array(rotations) }
         if selectionChanged { o["selection"] = model.selection.sorted.json }
         if let sym = symmetry { o["symmetry"] = sym }
+        if let c = chargeDisplay { o["charges"] = c }
+        if let u = unitCellVisible { o["unitCell"] = .bool(u) }
+        if let dd = densityDisplay { o["density"] = dd }
+        if let s = surfaceDisplay { o["surface"] = s }
+        if let n = nmrDisplay { o["nmr"] = n }
+        if let w = wfnDisplay { o["wfn"] = w }
+        if identifyRequest { o["identify"] = .bool(true) }
         if let dr = drawing { o["drawing"] = dr }
         if !layersAdded.isEmpty { o["layers"] = obj(["added": JSON.array(layersAdded)]) }
         return .object(o)
@@ -158,7 +173,8 @@ final class EngineCommandContext: CommandContext {
     var hasViewChange: Bool {
         style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || vibration != nil || hydrogens != nil
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
-            || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty
+            || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty || chargeDisplay != nil
+            || unitCellVisible != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
     }
 }
 
@@ -191,6 +207,7 @@ extension Engine {
         let line = try p.string("line")
         let snap = try await store.get(id)
         let ctx = EngineCommandContext(doc: snap, xtbAvailable: programs.locate(.xtb) != nil)
+        ctx.activeChargeSchemeName = p.optString("chargeScheme")
         // The console runs on a large-stack worker (clean, addh, select on big molecules), so the request stays
         // cancellable; a cancelled line commits nothing.
         let results = try await Offload.run(AsyncCapture(Unchecked((ctx, line)))) { input, _ -> [CommandResult]? in

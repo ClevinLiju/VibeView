@@ -53,6 +53,10 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
   screenshot and re-opened in the engine, plus PNG/JPEG, the CSV tables and animated GIFs of the trajectory and of a
   vibrational mode (800×600, 12 fps). Several files can follow `--smoke-test`.
 - `--dev`: adds Reload/DevTools to the View menu.
+- `VIBEVIEW_CRASH_AUTO=print`: instead of asking to report the last run's crash, prints the headline and the GitHub
+  issue link to stdout (also in smoke mode). `VIBEVIEW_CRASH_DIR=dir` keeps the crash state files
+  (`crash-events.jsonl`, `crash-last.json`) in `dir` instead of `%APPDATA%VibeView`; with
+  `VIBEVIEW_CRASH_UNEXPECTED=1` (print mode only) the last run counts as an unexpected quit.
 
 ## Layout
 
@@ -60,7 +64,10 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
 main/            Electron main process
   main.js        window, single-instance lock, IPC, dialogs, recent files, smoke test
   engine.js      spawns the engine, matches responses by id, timeouts, cancel, restart, stderr log
-  menu.js        File / Edit / View / Build / Calculate / Help menus
+  menu.js        File / Edit / View / Build / Calculate / Help menus (Help ▸ Report a Problem…)
+  crash-report.js  crash detection (running.marker, crash-events.jsonl: renderer/GPU/engine crashes, local
+                 minidumps) and the "report on GitHub" offer at the next start: a prefilled, scrubbed issue the
+                 user reviews in the browser (nothing is sent automatically)
   preload.js     the narrow window.vibeview bridge (contextIsolation on, nodeIntegration off, sandbox on)
   xtb-install.js Calculate > Install xtb…: downloads the official xtb Windows build (SHA-256 checked) to %APPDATA%\VibeView\xtb
 renderer/
@@ -80,6 +87,7 @@ renderer/
   src/results.js     Summary, Orbitals, Vibrations + IR/Raman, UV-Vis, Trajectory tabs
   src/chart.js       canvas spectra, profiles and orbital level diagrams (no chart library)
   src/export.js      File > Export: structure formats (doc.exportAs), PNG/JPEG, GIF/WebM/MP4 animations, CSV tables
+  src/unit-cell.js   crystals: unit cell box + a/b/c labels, Inspector ▸ Unit Cell (supercell, wrap), View ▸ Periodic Cell
   src/gif.js         GIF89a encoder: median-cut palette, optional dithering, LZW, changed-rectangle frames
   src/console.js     console with history and Tab completion (command.complete)
   src/palette.js     Ctrl+K command palette (fuzzy search)

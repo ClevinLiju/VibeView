@@ -134,6 +134,22 @@ enum ClipboardJSON {
             let j = try JSON.parse(t)
             if j["format"]?.stringValue == "vibeview.fragment" || j["molecule"] != nil { return (try fragment(from: j), "fragment") }
         }
+        // macOS 412ed36 ClipboardStructure: bare "symbol x y z" lines (no count line; Gaussian/ORCA blocks), one-line
+        // SMILES (rejects plain words and "C 0 0 0"), or whole file texts (Gaussian/ORCA outputs, CIF, POSCAR …).
+        switch ClipboardStructure.classify(t) {
+        case .coordinates(let m)?:
+            return (ClipboardFragment(molecule: Preparation.prepared(m)), "coordinates")
+        case .smiles(let s)?:
+            do {
+                let m = try SMILES3D.build(s)
+                if !m.atoms.isEmpty { return (ClipboardFragment(molecule: m), "smiles") }
+            } catch {}
+        case .file(let f)?:
+            if let m0 = f.molecules.last(where: { !$0.atoms.isEmpty }) {
+                return (ClipboardFragment(molecule: Preparation.prepared(m0)), f.format.rawValue)
+            }
+        case nil: break
+        }
         if let smi = smilesCandidate(t) {
             do {
                 let m = try SMILES3D.build(smi)

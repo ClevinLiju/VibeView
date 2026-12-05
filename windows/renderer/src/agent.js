@@ -9,13 +9,14 @@
 // Edit ▸ AI Agents… (openAgentSettings) turns the bridge on or off, sets the permission level and shows the MCP
 // server path with copy buttons for Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor and LM Studio.
 import { h, modal, segmented, toast } from './dom.js';
-import { api, request } from './api.js';
+import { api, request, copyText } from './api.js';
 
 const SAFE_TEXT = 'Agents can open files, build structures (SMILES, layers, 2D), change the display, measure and take screenshots, but can\'t save or export files, start calculations or close documents.';
 const FULL_TEXT = 'Agents can do everything the command line can, including saving and exporting files, starting calculations and closing documents.';
 const FRONTEND_COMMANDS = [
   ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
   ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
+  ['traj [load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off]', 'MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure (md.js)'],
 ];
 
 let agentInfo = null;
@@ -94,6 +95,7 @@ export function installAgent(app) {
       if (l.problem) o.problem = l.problem;
       return o;
     });
+    if (d.md) out.trajectory = { file: d.md.info.path, frames: d.md.count, frame: d.md.current + 1, stride: d.md.info.stride, whole: d.md.whole, drift_removed: d.md.align }; // md.js
     if (s.hasResult || s.frameCount > 1 || s.modeCount || s.orbitalCount) {
       out.calculation = { program: s.program || null, frames: s.frameCount || 1, normal_modes: s.modeCount || 0, orbitals: s.orbitalCount || 0, excited_states: s.excitedStateCount || 0 };
     }
@@ -109,6 +111,8 @@ export function installAgent(app) {
         app: 'VibeView', version: (await api.appInfo()).version, platform: 'windows',
         agent_permission: permission === 'full' ? 'full control' : 'view & build (no saving files, exports, calculations or closing documents)',
         windows,
+        // Computations still running (activity.js: orbital/density/surface grids…), with progress 0–1 when known.
+        ...(app.activity?.busy ? { busy: app.activity.list() } : {}),
       };
     },
 
@@ -332,7 +336,7 @@ export async function openAgentSettings(app) {
   const status = h('span.agent-status');
   const perm = segmented([{ value: 'safe', label: 'View & build' }, { value: 'full', label: 'Full control' }], info.permission, (v) => apply({ permission: v }));
   const pathBox = h('pre.preview.selectable.agent-path');
-  const copy = (text, what) => { navigator.clipboard.writeText(text).then(() => { app.status(`${what} copied`); toast(`${what} copied`, { kind: 'ok' }); }, (e) => toast(`Copy failed: ${e.message}`, { kind: 'error' })); };
+  const copy = (text, what) => { copyText(text).then(() => { app.status(`${what} copied`); toast(`${what} copied`, { kind: 'ok' }); }, (e) => toast(`Copy failed: ${e.message}`, { kind: 'error' })); };
   const render = () => {
     enabled.checked = info.enabled;
     perm.setValue(info.permission);

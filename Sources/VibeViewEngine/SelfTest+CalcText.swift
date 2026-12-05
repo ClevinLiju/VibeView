@@ -73,6 +73,40 @@ extension SelfTest {
         let q = await parse(qin, "w.in")
         check("calc.parseGeometry Q-Chem input", q["ok"]?.boolValue == true && q["program"]?.stringValue == "qchem"
               && q["method"]?.stringValue?.lowercased() == "b3lyp" && q["task"]?.stringValue == "optimize", summary(q))
+        // the rest of an input file's setup (CalcInputSetup): cores, memory, reference, dispersion, solvation, TD, limits, extras
+        let gfull = "%nprocshared=8\n%mem=16GB\n#p UB3LYP/def2-TZVP Opt(Tight,MaxCycles=50) TD(NStates=6) EmpiricalDispersion=GD3BJ "
+            + "SCRF=(SMD,Solvent=Acetonitrile) Int=UltraFine SCF=(MaxCycle=200,XQC)\n\ncation\n\n1 2\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n\n"
+        let gs = (await parse(gfull, "c.gjf"))["setup"] ?? .null
+        let gx = gs["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        check("calc.parseGeometry Gaussian setup", gs["nprocs"]?.intValue == 8 && gs["memoryMB"]?.intValue == 16384 && gs["unrestricted"]?.boolValue == true
+              && gs["dispersion"]?.stringValue == "d3bj" && gs["solvation"]?["model"]?.stringValue == "smd" && gs["solvation"]?["solvent"]?.stringValue == "Acetonitrile"
+              && gs["excitedStates"]?["roots"]?.intValue == 6 && gs["tightOptimization"]?.boolValue == true && gs["maxIterations"]?.intValue == 50
+              && gs["scfMaxIter"]?.intValue == 200 && gx == ["Int=UltraFine", "SCF=XQC"], "\(gs)")
+        let ofull = "! UKS PBE0 D4 def2-TZVP RIJCOSX def2/J TightOpt Freq CPCM(water) TightSCF\n%pal nprocs 4 end\n%maxcore 3000\n"
+            + "%tddft\n  nroots 8\n  tda false\nend\n%scf\n  MaxIter 300\n  DIISMaxEq 10\nend\n* xyz 0 1\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n*\n"
+        let os = (await parse(ofull, "o.inp"))["setup"] ?? .null
+        let ox = os["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        check("calc.parseGeometry ORCA setup", os["nprocs"]?.intValue == 4 && os["memoryMB"]?.intValue == 12000 && os["unrestricted"]?.boolValue == true
+              && os["dispersion"]?.stringValue == "d4" && os["aux"]?.stringValue == "rijcosx" && os["solvation"]?["model"]?.stringValue == "cpcm"
+              && os["excitedStates"]?["roots"]?.intValue == 8 && os["excitedStates"]?["tammDancoff"]?.boolValue == false && os["tightOptimization"]?.boolValue == true
+              && os["scfMaxIter"]?.intValue == 300 && ox == ["PBE0", "def2-TZVP", "TightSCF"]
+              && (os["extraInput"]?.stringValue ?? "").contains("DIISMaxEq 10"), "\(os)")
+        let qfull = "$molecule\n0 1\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n$end\n\n$rem\n  JOBTYPE sp\n  METHOD wb97x-d\n  BASIS def2-tzvp\n"
+            + "  MEM_TOTAL 8000\n  SOLVENT_METHOD pcm\n  SCF_CONVERGENCE 8\n$end\n\n$solvent\nSolventName dmso\n$end\n"
+        let qs = (await parse(qfull, "q.in"))["setup"] ?? .null
+        check("calc.parseGeometry Q-Chem setup", qs["memoryMB"]?.intValue == 8000 && qs["solvation"]?["model"]?.stringValue == "pcm"
+              && qs["solvation"]?["solvent"]?.stringValue == "dmso" && qs["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) == ["SCF_CONVERGENCE 8"], "\(qs)")
+        // cores / memory left out: nothing written (the program's defaults)
+        for (prog, banned) in [("orca", ["%pal", "%maxcore"]), ("gaussian", ["%nprocshared", "%mem"]), ("qchem", ["MEM_TOTAL"])] {
+            let r = await call("calc.preview", ["geometry": ["text": .string(waterXYZ)],
+                                                "spec": ["program": .string(prog), "task": "energy", "method": "B3LYP", "basis": "def2-SVP", "charge": 0, "multiplicity": 1]])
+            let text = r["result"]?["input"]?.stringValue ?? ""
+            check("calc.preview \(prog) without cores / memory", !text.isEmpty && !banned.contains { text.contains($0) }, String(text.prefix(200)) + err(r))
+        }
+        let rs = await call("calc.preview", ["geometry": ["text": .string(waterXYZ)], "spec": ["program": "orca", "task": "energy", "method": "B3LYP",
+                                             "basis": "def2-SVP", "charge": 0, "multiplicity": 1, "nprocs": 4, "memoryMB": 8000]])
+        let rst = rs["result"]?["input"]?.stringValue ?? ""
+        check("calc.preview orca with cores / memory", rst.contains("%pal nprocs 4 end") && rst.contains("%maxcore 2000"), String(rst.prefix(200)) + err(rs))
         // .txt holding an XYZ block: the content decides
         let t = await parse(waterXYZ, "notes.txt")
         check("calc.parseGeometry .txt", t["ok"]?.boolValue == true && t["atomCount"]?.intValue == 3, summary(t))

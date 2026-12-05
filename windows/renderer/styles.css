@@ -245,6 +245,19 @@ table.list td.num, table.list th.num { text-align: right; }
 #statusbar .engine-dot.failed, #statusbar .engine-dot.missing { background: var(--err); }
 #statusbar button { border: none; background: transparent; color: inherit; padding: 0 4px; border-radius: 3px; }
 #statusbar button:hover { background: var(--hover); }
+/* long computations (activity.js): bar, title, percentage, elapsed time, Cancel */
+#statusbar .activity { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 46%; color: var(--text); }
+#statusbar .activity[hidden] { display: none; }
+#statusbar .act-bar { position: relative; flex: none; width: 120px; height: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+#statusbar .act-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); border-radius: 3px; transition: width 0.2s linear; }
+#statusbar .act-bar.indeterminate .act-fill { width: 35%; transition: none; animation: act-slide 1.1s ease-in-out infinite; }
+@keyframes act-slide { from { left: -35%; } to { left: 100%; } }
+#statusbar .act-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#statusbar .act-num { font-variant-numeric: tabular-nums; color: var(--text-2); }
+#statusbar .act-num:empty, #statusbar .act-more:empty { display: none; }
+#statusbar .act-more { color: var(--text-3); }
+#statusbar button.act-cancel { width: 16px; height: 16px; padding: 0; border-radius: 50%; font-size: 9px; line-height: 16px; background: var(--text-3); color: var(--chrome); }
+#statusbar button.act-cancel:hover { background: var(--err); color: #fff; }
 
 /* ---------- overlays ---------- */
 .tooltip { position: absolute; z-index: 10; pointer-events: none; background: rgba(28, 30, 35, 0.92); color: #fff; padding: 5px 9px; border-radius: 6px; font-size: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); max-width: 320px; }
@@ -991,3 +1004,121 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 /* ---------- end collections / energy diagram ---------- */
 .drawing2d .d2-edit { right: 27px; }
 .sk-modal .sk-el { box-shadow: inset 0 -2px 0 var(--el, transparent); }
+/* ---------- atomic charges (charges.js) ---------- */
+.charges-section .check { display: flex; }
+.charge-legend { margin: 4px 0 6px; }
+.charge-legend-bar { height: 10px; border-radius: 3px; border: 1px solid var(--border-strong); }
+.charge-legend-ticks { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.charges-sub { font-size: 11.5px; color: var(--text-2); margin: 8px 0 2px; }
+table.list.charges-atom tr { cursor: pointer; }
+table.list.charges-atom td { padding: 2px 6px; }
+.charges-note { font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.charges-compare-wrap { max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+table.list.charges-compare tr { cursor: pointer; }
+table.list.charges-compare th.on, table.list.charges-compare td.on { background: var(--accent-soft); }
+table.list.charges-compare th .link { font-weight: 600; text-decoration: none; padding: 0; }
+table.list.charges-compare tr.sel td { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+table.list.charges-compare td.neg { color: color-mix(in srgb, #d61a1c 75%, var(--text)); }
+table.list.charges-compare td.pos { color: color-mix(in srgb, #214ddb 70%, var(--text)); }
+table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid var(--border-strong); }
+/* ---------- end atomic charges ---------- */
+/* ---------- shell: Files icons + Convert To, drop on Files, shortcuts window, restore prompt (files-browser.js, shortcuts.js, window-restore.js) ---------- */
+.ctxmenu .fb-subhost { position: relative; }
+.ctxmenu .fb-subhost > button { align-items: center; }
+.ctxmenu .fb-subhost > button:disabled { opacity: 0.45; background: transparent; color: inherit; }
+.ctxmenu .fb-subhost > button .grow { flex: 1; }
+.ctxmenu .fb-subarrow { font-size: 15px; line-height: 1; opacity: 0.7; padding-left: 12px; }
+.ctxmenu .fb-subhost:hover > button:not(:disabled) { background: var(--accent); color: var(--accent-text); }
+.ctxmenu.fb-submenu { position: fixed; min-width: 200px; z-index: 201; }
+.ctxmenu.fb-submenu[hidden] { display: none; }
+.rs-files.fb-drop { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 8px; }
+.shortcuts-window .modal-body { padding-top: 10px; }
+.sc-body { display: flex; flex-direction: column; gap: 12px; }
+.sc-search { width: 100%; box-sizing: border-box; }
+.sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px 28px; max-height: min(66vh, 640px); overflow: auto; padding-right: 4px; }
+.sc-section h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; text-transform: none; color: var(--text); }
+.sc-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: baseline; padding: 2px 0; font-size: 12.5px; }
+.sc-keys { text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; align-items: baseline; }
+.sc-keys kbd { white-space: nowrap; }
+.sc-sep { color: var(--text-3); font-size: 11px; }
+.sc-keys.sc-mouse { font-size: 11.5px; color: var(--text); }
+.sc-action { color: var(--text-2); }
+.sc-none { color: var(--text-2); padding: 30px; text-align: center; grid-column: 1 / -1; }
+.wr-ask p { margin: 0 0 8px; }
+.wr-ask p:last-child { margin-bottom: 0; color: var(--text-2); }
+/* ---------- end shell ---------- */
+/* ---------- crystals: Inspector ▸ Unit Cell (unit-cell.js) ---------- */
+.cell-section .cell-kv { margin-bottom: 6px; }
+.cell-section .label.check, .cell-section > .check { margin: 2px 0 4px; }
+.cell-super { gap: 4px; }
+.cell-super input.cell-n { width: 44px; min-width: 0; text-align: center; }
+.cell-x { color: var(--text-3); font-size: 12px; }
+.cell-note { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cell-note.warn { color: #d9822b; }
+/* ---------- end crystals ---------- */
+
+/* ---------- Settings dialog (settings-dialog.js) ---------- */
+.settings-modal .modal-body { padding: 0; overflow: hidden; display: flex; }
+.settings-dlg { display: flex; flex: 1; min-height: 0; height: 64vh; }
+.settings-side { width: 170px; flex: none; border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--panel-2); }
+.settings-search { width: 100%; box-sizing: border-box; }
+.settings-nav { display: flex; flex-direction: column; gap: 1px; }
+.settings-nav-item { text-align: left; border: none; background: transparent; color: var(--text); padding: 5px 9px; border-radius: 6px; font-size: 12.5px; display: flex; }
+.settings-nav-item:hover { background: var(--hover); }
+.settings-nav-item.on { background: var(--accent); color: var(--accent-text); }
+.settings-ext { margin-left: auto; opacity: 0.6; }
+.settings-pane { flex: 1; overflow: auto; padding: 10px 18px 16px; }
+.settings-group { margin-bottom: 14px; }
+.settings-group h3 { margin: 6px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.settings-rows { border: 1px solid var(--border); border-radius: 8px; padding: 4px 12px; background: var(--raised, var(--panel)); }
+.settings-row { display: flex; align-items: center; gap: 10px; min-height: 30px; border-bottom: 1px solid var(--divider); }
+.settings-row:last-child { border-bottom: none; }
+.settings-row > label:first-child:not(.check) { flex: 1; font-size: 12.5px; }
+.settings-row > label.check { flex: 1; }
+.settings-ctl { display: flex; align-items: center; gap: 8px; }
+.settings-ctl input[type=range] { width: 170px; }
+.settings-ctl select { min-width: 190px; }
+.settings-num { width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12px; }
+.settings-caption { font-size: 11.5px; color: var(--text-2); padding: 6px 0 8px; line-height: 1.4; }
+.settings-foot { display: flex; justify-content: flex-end; }
+
+/* Densities and excited-state pictures (densities.js) */
+.dens-row { margin-top: 6px; }
+.dens-iso-val { width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12px; }
+.dens-info { font-size: 12px; color: var(--text-2); line-height: 1.4; margin: 2px 0 4px; }
+.dens-excited { padding: 8px 10px; overflow-y: auto; font-size: 12.5px; }
+.dens-excited .dim, .dens-hint { color: var(--text-2); }
+.dens-hint { font-size: 11.5px; line-height: 1.4; margin-top: 4px; }
+.dens-state-head { margin-bottom: 6px; }
+.dens-state-head .dim { font-variant-numeric: tabular-nums; }
+.dens-amp { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 12px; padding: 1px 0; }
+.dens-excited select { max-width: 100%; }
+
+/* NMR tab (nmr.js) */
+.nmr-main .chart-tools { margin-bottom: 4px; gap: 8px; }
+.nmr-field { display: inline-flex; align-items: center; gap: 4px; }
+.nmr-muted { color: var(--text-2); }
+.nmr-warn { color: var(--warn, #b26a00); }
+.nmr-note { font-size: 11px; }
+.nmr-num { width: 72px; }
+.nmr-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-2); font-size: 12px; }
+.nmr-empty[hidden] { display: none; }
+.nmr-table tr[data-i] { cursor: pointer; }
+.nmr-table td.nmr-atoms { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.nmr-note .grow { flex: 1; }
+
+/* Summary ▸ Wavefunction (wavefunction.js) */
+.wfn-pane { margin-top: 4px; padding-top: 8px; }
+.wfn-pane:not(:first-child) { border-top: 1px solid var(--border); margin-top: 12px; }
+.wfn-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.wfn-title { margin: 0; font-size: 13px; font-weight: 600; }
+.wfn-kv { margin-bottom: 8px; }
+.wfn-section { margin-top: 10px; }
+.wfn-subhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; }
+.wfn-subhead .grow { flex: 1; }
+.wfn-subhead select { font-size: 11px; }
+.wfn-seg { flex: none; }
+.wfn-seg button { padding: 2px 8px; font-size: 11px; }
+.wfn-table tr { cursor: pointer; }
+.wfn-table td.num, .wfn-table th.num { text-align: right; }
+.wfn-table td.dim { color: var(--text-2); }

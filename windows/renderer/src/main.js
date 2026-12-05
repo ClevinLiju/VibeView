@@ -29,6 +29,16 @@ import { installSMILESView, smokeSMILES } from './smiles-build.js';
 import { smokeSketch } from './sketch-editor.js';
 import { smokeCollection } from './collections.js';
 import { smokeEnergy } from './energy-diagram.js';
+import { restoreAtStart, smokeRestore } from './window-restore.js';
+import { installShortcutKeys, smokeShortcuts } from './shortcuts.js';
+import { openPaths, smokeDrop } from './drop-router.js';
+import { installCharges, smokeCharges } from './charges.js';
+import { installWavefunction } from './wavefunction.js';
+import { smokeCell } from './unit-cell.js';
+import { smokeProgress } from './activity.js';
+import { smokeSettings } from './settings-dialog.js';
+import { installSurfaces, smokeSurface } from './surfaces.js';
+import { installMD, smokeMD } from './md.js';
 
 // Numbers always use a decimal point: a ',' typed or pasted into a number field becomes '.'.
 const isNumberInput = (t) => t instanceof HTMLInputElement && (t.type === 'number' || t.dataset.decimal === '1');
@@ -66,6 +76,10 @@ async function start() {
   installResidueFocus(app); // residue names, click-to-focus, `focus` console command (after buildLayers: chains consoleIntercept)
   installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
   installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
+  installCharges(app); // atomic charge schemes, View ▸ Charges, console `charges` (charges.js)
+  installWavefunction(app); // Summary ▸ Wavefunction, console `wfn` and `name` (wavefunction.js)
+  installSurfaces(app); // molecular surfaces, console `surface`, Fast sphere drawing setting (surfaces.js, impostors.js)
+  installMD(app); // MD trajectories: opening/dropping them, the MD tab, console `traj` (md.js)
 
   // empty-state hint + busy pill
   const hint = $('#empty-hint');
@@ -83,14 +97,18 @@ async function start() {
   app.emit('payload', app.payload);
   app.emit('panels');
 
-  api.onOpenFile((p) => app.openPath(p));
+  api.onOpenFile((p) => openPaths(app, [{ path: p }]));   // drop-router.js: folders join the Files sidebar
+  installShortcutKeys();   // F1: Keyboard Shortcuts (shortcuts.js)
   api.onSmokeTest((opts) => smokeTest(app, opts));
   const info = await api.appInfo();
-  if (!info.smoke) await app.newDocument();
+  // window-restore.js: the last run's documents reopen (or are offered back after a crash); otherwise a blank one.
+  if (!info.smoke && !(await restoreAtStart(app))) await app.newDocument();
   api.ready();
+  // After the restore question (as on macOS): offer to report the last run's crash on GitHub (main/crash-report.js).
+  api.crashCheck?.().then((r) => { if (r?.disableOffer) { app.settings.offerCrashReports = false; app.saveSettingsSoon?.(); } }, () => {});
 }
 
-async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy }) {
+async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy, charges, cell, restore, shortcuts, drop, md, surface, progress, settings }) {
   const log = (s) => api.smokeLog(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; let message = '';
@@ -129,7 +147,16 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (drawing) { const r = await smokeDrawing(app, drawing, log); ok = ok && r.ok; message += `drawing2d ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // drawing2d.js
     if (agent) { const r = await smokeAgent(app, agent, log); ok = ok && r.ok; message += `agent ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // agent.js
     if (clipboard) { const r = await smokeClipboard(app, clipboard, log); ok = ok && r.ok; message += `clipboard ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // clipboard.js
+    if (charges) { const r = await smokeCharges(app, charges, log); ok = ok && r.ok; message += `charges ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // charges.js
+    if (cell) { const r = await smokeCell(app, cell, log); ok = ok && r.ok; message += `cell ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // unit-cell.js
+    if (md) { const r = await smokeMD(app, md, log); ok = ok && r.ok; message += `md ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); } // md.js
+    if (surface) { const r = await smokeSurface(app, surface, log); ok = ok && r.ok; message += `surface ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // surfaces.js
+    if (restore) { const r = await smokeRestore(app, restore, log); ok = ok && r.ok; message += `restore ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // window-restore.js
+    if (drop) { const r = await smokeDrop(app, drop, log); ok = ok && r.ok; message += `drop ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // drop-router.js
+    if (shortcuts) { const r = smokeShortcuts(app, shortcuts, log); ok = ok && r.ok; message += `shortcuts ${r.ok ? 'ok' : 'FAILED'}; `; await wait(300); } // shortcuts.js
     if (sketch) { const r = await smokeSketch(app, sketch, log); ok = ok && r.ok; message += `sketch ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // sketch-editor.js
+    if (progress) { const r = await smokeProgress(app, progress, log); ok = ok && r.ok; message += `progress ${r.outcome} ${r.ok ? 'ok' : 'FAILED'}; `; } // activity.js (status-bar progress + Cancel)
+    if (settings) { const r = await smokeSettings(app, settings, log); ok = ok && r.ok; message += `settings ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // settings-dialog.js
     if (exportSpec) { const r = await runSmokeExports(app, exportSpec, log); ok = ok && r.ok; message += `exports ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; }
     app.viewport.dirty = true;
     await wait(300);

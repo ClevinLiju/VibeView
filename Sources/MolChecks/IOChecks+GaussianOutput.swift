@@ -139,6 +139,10 @@ extension Checks {
             try expectClose(s[0].totalEnergy ?? 0, -114.354748120, tol: 1e-9)
             try expect(r.result.excitedStates.count == 3 && r.result.excitedStates[1].symmetry == "B1")
             try expect(r.result.excitedStates[0].multiplicity == 1)
+            // Amplitudes reach the shared result (1-based MOs, de-excitations dropped).
+            let a = r.result.excitedStates.map { $0.amplitudes ?? [] }
+            try expect(a[0] == [ExcitationAmplitude(from: 8, to: 9, coefficient: 0.70461)], "\(a[0])")
+            try expect(a[1].count == 1 && a[2].count == 2 && a[2][1].coefficient == -0.20112 && a[2][1].spin == nil, "\(a)")
         },
         Check("io.glog.unrestrictedOrbitals") {
             let r = try GaussianLog.parse(glUHFSnippet)

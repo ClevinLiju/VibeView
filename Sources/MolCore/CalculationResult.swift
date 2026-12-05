@@ -44,11 +44,28 @@ public struct ExcitedState: Sendable, Codable, Equatable {
     /// Round 2 (additive, optional): multiplicity (1 singlet, 3 triplet) and symmetry label when printed.
     public var multiplicity: Int? = nil
     public var symmetry: String? = nil
+    /// Main orbital-pair amplitudes (occupied → virtual) as printed by the program, when present. Programs only
+    /// print the larger ones (Gaussian |c| > 0.1, ORCA weight > 0.01), which is enough for hole/electron pictures.
+    public var amplitudes: [ExcitationAmplitude]? = nil
 
     public init(energyEV: Double, wavelengthNM: Double, oscillatorStrength: Double) {
         self.energyEV = energyEV
         self.wavelengthNM = wavelengthNM
         self.oscillatorStrength = oscillatorStrength
+    }
+}
+
+/// One occupied → virtual orbital pair of an excited state.
+public struct ExcitationAmplitude: Sendable, Codable, Equatable {
+    public enum Spin: String, Sendable, Codable { case alpha, beta }
+    /// 1-based MO numbers (the orbital list's numbering).
+    public var from: Int
+    public var to: Int
+    public var coefficient: Double
+    /// nil for restricted calculations.
+    public var spin: Spin?
+    public init(from: Int, to: Int, coefficient: Double, spin: Spin? = nil) {
+        self.from = from; self.to = to; self.coefficient = coefficient; self.spin = spin
     }
 }
 
@@ -81,6 +98,9 @@ public struct CalculationResult: Sendable, Codable, Equatable {
     /// Round 2 (additive, optional so old JSON decodes): charges by scheme, thermochemistry,
     /// gradients, program name. See CalculationResultExtras.swift.
     public var extras: CalculationExtras? = nil
+    /// NMR shieldings / spin-spin couplings when the output has them (additive, optional so old JSON decodes).
+    /// See NMRData.swift.
+    public var nmr: NMRData? = nil
 
     public init() {}
 

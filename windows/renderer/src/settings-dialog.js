@@ -1,0 +1,164 @@
+// Settings dialog (Edit ▸ Settings…, Ctrl+,; macOS Shell/PreferencesView.swift): a sidebar of sections with grouped
+// rows, searchable. Viewer (scene defaults, Large structures ▸ Fast sphere drawing) and Results (orbital, density,
+// molecular surface and MD defaults: result-defaults.js); the other sections open their own dialogs.
+import { h, clear, modal, select } from './dom.js';
+import {
+  resultDefaults, setResultDefault, resetResultDefaults, RESULT_FACTORY,
+  MD_SPEEDS, MD_BUDGETS, SURFACE_KINDS, SURFACE_COLOURINGS, SURFACE_MODES, GRID_QUALITIES, ORBITAL_MODES,
+} from './result-defaults.js';
+import { openProgramPaths, openXTBSettings } from './dialogs.js';
+import { openAgentSettings } from './agent.js';
+
+const SECTIONS = [
+  { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu'] },
+  { id: 'results', title: 'Results', keywords: ['orbital', 'isovalue', 'density', 'spin', 'esp', 'electrostatic', 'excited', 'nto', 'surface', 'probe', 'hydrophobicity', 'trajectory', 'md', 'playback', 'quality', 'grid', 'memory', 'frames', 'default'] },
+  { id: 'general', title: 'General', keywords: ['crash', 'report', 'github', 'problem', 'bug', 'issue'] },
+  { id: 'xtb', title: 'xtb', keywords: ['xtb', 'gfn', 'solvent', 'optimize'], open: (app) => openXTBSettings(app) },
+  { id: 'programs', title: 'Programs', keywords: ['path', 'executable', 'gaussian', 'orca', 'qchem', 'formchk', 'xtb'], open: (app) => openProgramPaths(app) },
+  { id: 'agents', title: 'AI Agents', keywords: ['ai', 'agent', 'mcp', 'claude', 'gemini', 'codex', 'cursor'], open: (app) => openAgentSettings(app) },
+];
+
+/** Fast sphere drawing (macOS ViewKeys.atomImpostors, on by default). */
+export const fastSpheres = (app) => app.settings.fastSpheres !== false;
+
+export function openSettings(app, section = 'viewer') {
+  let current = SECTIONS.some((s) => s.id === section) ? section : 'viewer';
+  const nav = h('div.settings-nav');
+  const search = h('input.settings-search', { type: 'search', placeholder: 'Search', oninput: () => renderNav() });
+  const pane = h('div.settings-pane');
+  const renderNav = () => {
+    const q = search.value.trim().toLowerCase();
+    clear(nav);
+    for (const s of SECTIONS) {
+      if (q && !s.title.toLowerCase().includes(q) && !s.keywords.some((k) => k.includes(q) || q.includes(k))) continue;
+      nav.append(h('button.settings-nav-item' + (s.id === current ? '.on' : ''), {
+        onclick: () => {
+          if (s.open) { dlg.close(); s.open(app); return; }
+          current = s.id; renderNav(); renderPane();
+        },
+      }, s.title, s.open ? h('span.settings-ext', {}, '…') : null));
+    }
+  };
+  const renderPane = () => {
+    clear(pane);
+    pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : viewerPage(app)));
+    pane.scrollTop = 0;
+  };
+  const body = h('div.settings-dlg', {}, h('div.settings-side', {}, search, nav), pane);
+  const dlg = modal('Settings', body, { width: 760, cls: 'settings-modal', footer: [h('button.btn.primary', { onclick: () => dlg.close() }, 'Done')] });
+  renderNav(); renderPane();
+  return { ...dlg, show: (id) => { current = id; renderNav(); renderPane(); } };
+}
+
+// ---------- building blocks ----------
+const group = (title, ...rows) => h('section.settings-group', {}, title ? h('h3', {}, title) : null, h('div.settings-rows', {}, ...rows.filter(Boolean)));
+const row = (label, ...control) => h('div.settings-row', {}, h('label', {}, label), h('div.settings-ctl', {}, ...control));
+const caption = (text) => h('div.settings-caption', {}, text);
+const check = (label, value, onChange) => {
+  const box = h('input', { type: 'checkbox', checked: !!value, onchange: () => onChange(box.checked) });
+  return h('div.settings-row', {}, h('label.check', {}, box, label));
+};
+const fmtIso = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(3));
+
+/** A log-scaled isovalue slider with its value (macOS IsoRow). */
+function isoRow(title, value, lo, hi, onChange) {
+  const toPos = (v) => Math.log(Math.max(v, lo) / lo) / Math.log(hi / lo);
+  const fromPos = (p) => lo * Math.pow(hi / lo, p);
+  const out = h('span.settings-num', {}, fmtIso(value));
+  const slider = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: toPos(value) });
+  slider.addEventListener('input', () => { out.textContent = fmtIso(fromPos(Number(slider.value))); });
+  slider.addEventListener('change', () => onChange(Number(fmtIso(fromPos(Number(slider.value))))));
+  return row(title, slider, out);
+}
+
+// ---------- General (macOS GeneralPrefs ▸ Crashes, 7432581) ----------
+function generalPage(app) {
+  return [
+    group('Crashes',
+      check('Offer to report crashes on GitHub', app.settings.offerCrashReports !== false, (v) => { app.settings.offerCrashReports = v; app.saveSettingsSoon?.(); }),
+      caption('After VibeView quits unexpectedly (or its engine or window process crashes), the next start offers to open a GitHub issue with the version, Windows and a short log excerpt filled in, your user name and folders hidden. Nothing is sent until you submit it. Help ▸ Report a Problem… works any time.'),
+      h('div.settings-row', {}, h('button.btn', { onclick: () => window.vibeview?.reportProblem?.() }, 'Report a Problem…'))),
+  ];
+}
+
+// ---------- Viewer ----------
+function viewerPage(app) {
+  const vp = app.viewport;
+  const o = vp.options;
+  const set = (patch) => vp.setOptions(patch); // the viewport saves app.settings.view
+  return [
+    group('Defaults',
+      row('Style', select([['ballAndStick', 'Ball and stick'], ['tube', 'Tube'], ['wireframe', 'Wireframe'], ['spaceFilling', 'Space filling']].map(([value, label]) => ({ value, label })), o.style, (v) => set({ style: v }))),
+      row('Material', select([['glossy', 'Glossy'], ['satin', 'Satin'], ['matte', 'Matte'], ['ceramic', 'Ceramic'], ['metallic', 'Metallic']].map(([value, label]) => ({ value, label })), o.material, (v) => set({ material: v }))),
+      check('Ambient occlusion', o.ambientOcclusion, (v) => set({ ambientOcclusion: v })),
+      check('Show axes', o.showAxes, (v) => set({ showAxes: v })),
+      caption('Changing the style, material or effects in a window also updates these defaults.')),
+    group('Large structures',
+      check('Fast sphere drawing', fastSpheres(app), (v) => {
+        app.settings.fastSpheres = v; app.saveSettingsSoon();
+        app.emit('fast-spheres', v); // viewport: GPU sphere impostors on or off (applies to open documents too)
+      }),
+      caption('Above 1,200 atoms, atoms are drawn by the GPU as exact spheres: round at any zoom and much lighter than meshed spheres. Where atoms overlap closely (space filling, zoomed right in) the seams can look slightly faceted; turn this off to use meshed spheres instead. Applies to open documents too.')),
+  ];
+}
+
+// ---------- Results ----------
+function resultsPage(app, rerender) {
+  const rd = resultDefaults(app);
+  const look = app.settings.orbitalLook;
+  const lookChanged = () => { app.saveSettingsSoon(); app.emit('orbital-look', look); app.emit('result-defaults', resultDefaults(app)); };
+  const colours = (title, scheme) => row(`${title} colours`,
+    h('input', { type: 'color', value: look[scheme].positive, title: 'Positive lobe', oninput: (e) => { look[scheme].positive = e.target.value; lookChanged(); } }),
+    h('input', { type: 'color', value: look[scheme].negative, title: 'Negative lobe', oninput: (e) => { look[scheme].negative = e.target.value; lookChanged(); } }));
+  const opts = (pairs) => pairs.map(([value, label]) => ({ value, label }));
+  const s = rd.surface;
+  const probeOut = h('span.settings-num', {}, `${s.probe.toFixed(1)} Å`);
+  const probe = h('input', { type: 'range', min: 0.5, max: 3, step: 0.1, value: s.probe,
+    oninput: () => { probeOut.textContent = `${Number(probe.value).toFixed(1)} Å`; },
+    onchange: () => setResultDefault(app, 'surface', { probe: Number(probe.value) }) });
+  const surfOpacity = h('input', { type: 'range', min: 0.15, max: 0.9, step: 0.01, value: s.opacity, onchange: () => setResultDefault(app, 'surface', { opacity: Number(surfOpacity.value) }) });
+  return [
+    group('Orbitals',
+      isoRow('Isovalue', rd.orbitalIsovalue, 0.005, 0.1, (v) => setResultDefault(app, 'orbitalIsovalue', v)),
+      row('Look', select(opts(ORBITAL_MODES), look.mode, (v) => { look.mode = v; lookChanged(); })),
+      row('Grid quality', select(GRID_QUALITIES.map(([value, label, sp]) => ({ value, label: `${label} · ${sp.toFixed(2)} Å` })), look.quality, (v) => { look.quality = v; lookChanged(); })),
+      colours('Occupied', 'occupied'),
+      colours('Virtual', 'virtual'),
+      caption('Used by new documents; the look and quality controls on the Orbitals tab change these too. Finer grids give smoother surfaces but take longer.')),
+    group('Densities',
+      isoRow('Electron density', rd.totalIso, 0.0005, 0.1, (v) => setResultDefault(app, 'totalIso', v)),
+      isoRow('Spin density', rd.spinIso, 0.0002, 0.05, (v) => setResultDefault(app, 'spinIso', v)),
+      isoRow('ESP-mapped density', rd.espIso, 0.0002, 0.05, (v) => setResultDefault(app, 'espIso', v)),
+      isoRow('Difference, hole and electron', rd.excitedIso, 0.0002, 0.05, (v) => setResultDefault(app, 'excitedIso', v)),
+      isoRow('Natural transition orbitals', rd.ntoIso, 0.005, 0.1, (v) => setResultDefault(app, 'ntoIso', v)),
+      caption('The isovalue a density starts at when it is first shown (a.u.).')),
+    group('Molecular surface',
+      row('Type', select(opts(SURFACE_KINDS), s.kind, (v) => setResultDefault(app, 'surface', { kind: v }))),
+      row('Colour', select(opts(SURFACE_COLOURINGS), s.colouring, (v) => setResultDefault(app, 'surface', { colouring: v }))),
+      row('Look', select(opts(SURFACE_MODES), s.mode, (v) => { setResultDefault(app, 'surface', { mode: v }); rerender(); })),
+      s.mode === 'transparent' ? row('Opacity', surfOpacity) : null,
+      row('Probe radius', probe, probeOut),
+      caption('How a surface first appears. 1.4 Å is a water molecule; the probe only matters for the solvent excluded and accessible types. Electrostatic colouring falls back to element colours when the file has no charges.')),
+    group('MD trajectories',
+      check('Keep molecules whole', rd.mdWhole, (v) => setResultDefault(app, 'mdWhole', v)),
+      check('Remove drift (superpose on the first frame)', rd.mdAlign, (v) => setResultDefault(app, 'mdAlign', v)),
+      // The MD tab's slider and `traj speed` set any speed from 1 to 60: it joins the list then.
+      row('Playback speed', select([...new Set([...MD_SPEEDS, rd.mdSpeed])].sort((a, b) => a - b).map((v) => ({ value: v, label: `${v} frames/s` })), rd.mdSpeed, (v) => setResultDefault(app, 'mdSpeed', Number(v)))),
+      row('Memory for frames', select(MD_BUDGETS.map(([value, label]) => ({ value, label })), rd.mdBudgetMB, (v) => setResultDefault(app, 'mdBudgetMB', Number(v)))),
+      caption('A trajectory bigger than this keeps every 2nd, 3rd… frame. The frames kept are exact, nothing is compressed; you lose time resolution, not accuracy. Each frame takes 12 bytes per atom: 1,000 frames of 50,000 atoms is 600 MB. With no limit, a huge file can use all your memory.')),
+    h('div.settings-foot', {}, h('button.btn', {
+      title: `Isovalues ${RESULT_FACTORY.totalIso} / ${RESULT_FACTORY.spinIso} / ${RESULT_FACTORY.espIso} / ${RESULT_FACTORY.excitedIso} / ${RESULT_FACTORY.ntoIso}, surface and MD defaults, orbital look`,
+      onclick: () => { resetResultDefaults(app); app.emit('orbital-look', app.settings.orbitalLook); rerender(); app.status('Result defaults restored'); },
+    }, 'Restore Defaults')),
+  ];
+}
+
+/** Smoke hook: "settings[:viewer|results[:bottom]]" opens the dialog on that section for the screenshot. */
+export async function smokeSettings(app, spec, log) {
+  const id = String(spec).split(':')[1] || 'results';
+  const dlg = openSettings(app, id);
+  if (String(spec).split(':')[2] === 'bottom') { const p = document.querySelector('.settings-pane'); if (p) p.scrollTop = p.scrollHeight; }
+  const ok = !!document.querySelector('.settings-dlg') && document.querySelectorAll('.settings-group').length > 0;
+  log?.(`settings ${id}: ${document.querySelectorAll('.settings-group').length} groups, defaults ${JSON.stringify(resultDefaults(app))}`);
+  return { ok, dlg };
+}

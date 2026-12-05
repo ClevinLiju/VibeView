@@ -3,6 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import MolCore
+import MolBuild
 
 // Structure -> name: asks PubChem (PUG REST) which compound a structure is. Only the structure itself is sent
 // (a MOL block with 3D coordinates, so PubChem perceives stereo; or a SMILES string as fallback).
@@ -136,5 +137,52 @@ public enum PubChemIdentify {
             default: throw ComputeError.offline
             }
         } catch is CancellationError { throw ComputeError.cancelled }
+    }
+}
+
+// MARK: - Preparing a structure for identification
+
+extension PubChemIdentify {
+    /// What identification sends for `mol`: a hydrogen-complete copy (valences filled on structures without any
+    /// hydrogen, bond orders from bond lengths when all are single) as canonical SMILES and a MOL block.
+    public static func prepare(_ mol: Molecule) -> (smiles: String, molfile: String, formula: String, hydrogensAdded: Int) {
+        var work = mol
+        let heavy = mol.atoms.filter { $0.atomicNumber > 1 }.count
+        if heavy > 0, !mol.atoms.contains(where: { $0.atomicNumber == 1 }) {
+            if work.bonds.isEmpty { work.bonds = work.perceivedBonds() }
+            if work.bonds.allSatisfy({ $0.order == .single }) { geometryBondOrders(&work) }
+            Editing.addHydrogens(&work)
+        }
+        let prepared = SMILES.identificationCopy(work)
+        return (SMILES.canonical(prepared, prepared: true), molfile(prepared, formalCharges: prepared.formalCharges()),
+                work.formula, work.atoms.count - mol.atoms.count)
+    }
+
+    /// Bond orders from bond lengths alone (structures without hydrogens): C=C, C≡N, C=O… and aromatic 5/6 rings.
+    public static func geometryBondOrders(_ m: inout Molecule) {
+        let limits: [String: (Double, Double, Double)] = [
+            "6-6": (1.365, 1.26, 1.43), "6-7": (1.315, 1.20, 1.39), "6-8": (1.29, 0, 0), "7-7": (1.30, 1.15, 1.38),
+            "7-8": (1.27, 0, 0), "6-16": (1.70, 0, 1.76), "8-16": (1.52, 0, 0), "8-15": (1.53, 0, 0),
+        ]
+        var aromaticCandidate = [Bool](repeating: false, count: m.bonds.count)
+        for k in m.bonds.indices {
+            let b = m.bonds[k]
+            let za = m.atoms[b.a].atomicNumber, zb = m.atoms[b.b].atomicNumber
+            m.bonds[k].order = .single
+            guard let l = limits["\(min(za, zb))-\(max(za, zb))"] else { continue }
+            let d = VecMath.distance(m.atoms[b.a].position, m.atoms[b.b].position)
+            if d < l.1 { m.bonds[k].order = .triple } else if d < l.0 { m.bonds[k].order = .double } else if d < l.2 { aromaticCandidate[k] = true }
+        }
+        var index: [Int64: Int] = [:]
+        for (k, b) in m.bonds.enumerated() { index[Int64(min(b.a, b.b)) << 32 | Int64(max(b.a, b.b))] = k }
+        for ring in m.smallestSetOfSmallestRings() where (5...6).contains(ring.count) {
+            let ks = ring.indices.compactMap { i -> Int? in
+                let a = ring[i], b = ring[(i + 1) % ring.count]
+                return index[Int64(min(a, b)) << 32 | Int64(max(a, b))]
+            }
+            guard ks.count == ring.count, ks.allSatisfy({ aromaticCandidate[$0] || m.bonds[$0].order == .aromatic || m.bonds[$0].order == .double }),
+                  ks.contains(where: { aromaticCandidate[$0] }) else { continue }
+            for k in ks { m.bonds[k].order = .aromatic }
+        }
     }
 }

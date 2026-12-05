@@ -109,7 +109,7 @@ const save = (name, data) => fs.writeFileSync(path.join(outDir, name), data);
   check('compare_structures', !r.isError, textOf(r).replace(/\n/g, ' | ').slice(0, 220));
 
   // Permission level.
-  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz']) {
+  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'convert C:\\Temp\\x.xyz pdb', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz']) {
     r = await tool('vibeview_run_command', { command: cmd });
     if (expect === 'safe') check(`safe mode refuses: ${cmd}`, r.isError === true && /View & build/.test(textOf(r)), textOf(r).slice(0, 80));
   }

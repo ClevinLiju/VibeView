@@ -32,8 +32,8 @@ enum ExportWriter {
     static func formats(for d: EngineDocument) -> [JSON] {
         var out: [JSON] = []
         for f in MolecularFileLoader.writableFormats {
-            out.append(obj(["id": f.rawValue, "name": f.displayName, "extensions": f.fileExtensions, "multiFrame": multiFrame.contains(f),
-                            "available": true, "note": JSON.null]))
+            out.append(obj(["id": f.rawValue, "name": f == .crystalCIF ? "Crystal CIF (P1)" : f.displayName, "extensions": f.fileExtensions,
+                            "multiFrame": multiFrame.contains(f), "available": true, "note": CrystalJSON.exportNote(f, d.molecule)]))
         }
         let hasModes = (d.result?.normalModes.count ?? 0) > 0
         let moldenNote = d.wavefunction != nil ? "geometry, basis set and MOs" + (hasModes ? ", normal modes" : "")
@@ -61,12 +61,16 @@ enum ExportWriter {
     }
 
     /// The atoms `atoms` of `m` with the bonds among them (shared MolIO `StructureExport.subset`).
-    static func subset(_ m: Molecule, _ atoms: [Int]) -> Molecule { StructureExport.subset(m, atoms: atoms) }
+    static func subset(_ m: Molecule, _ atoms: [Int]) -> Molecule {
+        var s = StructureExport.subset(m, atoms: atoms)
+        s.cell = m.cell   // crystals keep their cell (Methods+Crystal.swift)
+        return s
+    }
 
     static func export(_ d: EngineDocument, _ p: Params) throws -> JSON {
         let name = try p.string("format")
         let fmt: MoleculeFileFormat
-        if let f = MoleculeFileFormat(rawValue: name) ?? MoleculeFileFormat.format(forExtension: name) { fmt = f } else {
+        if let f = MoleculeFileFormat(rawValue: name) ?? MoleculeFileFormat.writeFormat(forExtension: name) { fmt = f } else {
             throw RPCError.badRequest("unknown format '\(name)'")
         }
         guard MolecularFileLoader.writableFormats.contains(fmt) || fmt == .molden || fmt == .cube else {
