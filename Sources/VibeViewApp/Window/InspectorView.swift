@@ -109,7 +109,10 @@ private struct AtomSection: View {
             VStack {
                 ForEach(0..<3, id: \.self) { k in
                     NumberField(label: ["x", "y", "z"][k], value: a.position[k]) { v in
-                        editor.apply("Move Atom") { $0.atoms[index].position[k] = v }
+                        editor.apply("Move Atom") { m in
+                            guard m.atoms.indices.contains(index) else { return }   // atom gone since the field was shown
+                            m.atoms[index].position[k] = v
+                        }
                     }
                 }
             }.padding(4)

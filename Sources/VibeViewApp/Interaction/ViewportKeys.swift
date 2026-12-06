@@ -100,7 +100,11 @@ enum ViewportContextMenu {
         sub.addItem(ClosureMenuItem("Other Colour…") { ed.showInspector = true })
         if sel.count == 1, let i = sel.first, ed.molecule.atoms.indices.contains(i) {
             let z = ed.molecule.atoms[i].atomicNumber
-            let all = ClosureMenuItem("Colour All \(ElementInfo.symbol(z)) Atoms Like This") { ed.setAtomColor(ed.atomsOfElement(z), ed.molecule.atoms[i].customColor) }
+            let all = ClosureMenuItem("Colour All \(ElementInfo.symbol(z)) Atoms Like This") {
+                // The structure may have changed while the menu was open.
+                guard ed.molecule.atoms.indices.contains(i) else { return }
+                ed.setAtomColor(ed.atomsOfElement(z), ed.molecule.atoms[i].customColor)
+            }
             all.isEnabled = ed.molecule.atoms[i].customColor != nil
             sub.addItem(all)
         }

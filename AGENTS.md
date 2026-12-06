@@ -149,6 +149,7 @@ XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swif
 | `VIBEVIEW_RESTORE_AUTO=restore\|skip` | Answers the "didn't quit normally" question without showing it. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stderr. |
 | `VIBEVIEW_MDRATE=1` | Writes `MDRATE <n>` to stderr once a second while an MD trajectory plays: frames actually shown per second. |
+| `VIBEVIEW_UPDATE_AUTO=print` | Checks GitHub for a newer release at launch and writes the result to stderr instead of asking. `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version. |
 | `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
 | `VIBEVIEW_TEST_XTC` / `_DCD` / `_TRR` | Opt-in check `io.md.localFiles`: reads a real trajectory (topology next to it) and prints what it found. |
 | `VIBEVIEW_WRITE_MD_SAMPLE=dir` | With `swift run vibeview-check io.md.local`: writes a demo `hb_demo.pdb` + `hb_demo.xtc` (made-up motion) for trying the MD tab. |

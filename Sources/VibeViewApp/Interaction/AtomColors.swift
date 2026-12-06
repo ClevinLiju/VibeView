@@ -65,6 +65,7 @@ struct AtomColorRow: View {
         if atoms.count == 1, editor.molecule.atoms.indices.contains(first) {
             let z = editor.molecule.atoms[first].atomicNumber
             Button("Apply to All \(ElementInfo.symbol(z)) Atoms") {
+                guard editor.molecule.atoms.indices.contains(first) else { return }
                 editor.setAtomColor(editor.atomsOfElement(z), editor.molecule.atoms[first].customColor)
             }
             .controlSize(.small)

@@ -261,6 +261,10 @@ Optional programs for calculations (viewing and building work without them): xtb
 Environment variables for development: `VIBEVIEW_SNAPSHOT_DIR` and `VIBEVIEW_SNAPSHOT_DELAY` (window snapshots), `VIBEVIEW_README_SHOTS` (documentation screenshots), `VIBEVIEW_AGENTS=1` and `VIBEVIEW_SOCKET` (agent socket), `VIBEVIEW_RESTORE_DIR` and `VIBEVIEW_RESTORE_AUTO` (window restore), `VIBEVIEW_DEBUG_IO`. See [AGENTS.md](AGENTS.md) for more.
 </details>
 
+## Updates
+
+Once a day at launch VibeView checks GitHub for a newer release and offers to download it (Later and Skip This Version are there too); VibeView ▸ Check for Updates… checks straight away. Only GitHub's public release list is fetched, and nothing about you or your Mac is sent. Settings ▸ General ▸ Updates turns the automatic check off.
+
 ## Reporting problems
 
 If VibeView quits unexpectedly, the next launch offers to report it: **Report on GitHub…** opens a new issue in your browser with the version, macOS and where it crashed filled in, and copies the full crash report (with your home folder hidden) to the clipboard. Nothing is sent until you submit the issue. **Help ▸ Report a Problem…** opens an issue any time, and Settings ▸ General turns the crash offer off.

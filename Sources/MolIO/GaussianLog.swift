@@ -239,6 +239,13 @@ public struct GaussianLog: Sendable, Codable, Equatable {
             x.info = runInfo(text: text)
             log.result.extras = x
         }
+        // deMon writes Gaussian-format output for Molden ("Gaussian 94   deMon 2002"): name the real program.
+        if let v = demonVersion(String(text.prefix(4096))) {
+            var x = log.result.extras ?? CalculationExtras()
+            x.program = "demon"
+            x.programVersion = v.isEmpty ? nil : v
+            log.result.extras = x
+        }
         if var n = NMROutputParser.gaussian(text) {
             n.levelOfTheory = log.result.extras?.info?.levelOfTheory
             log.result.nmr = n
@@ -651,5 +658,17 @@ extension GaussianLog {
         if r.contains("chelpg") { return "ChelpG" }
         if r.contains("mk") || r.contains("merz") { return "MK" }
         return "ESP"
+    }
+}
+
+extension GaussianLog {
+    /// deMon's version ("2002", or "" when unstated) when the text is deMon output in Gaussian format, else nil.
+    static func demonVersion(_ head: String) -> String? {
+        guard head.contains("deMon") else { return nil }
+        for line in head.split(separator: "\n") {
+            let tk = line.split(separator: " ")
+            if let i = tk.firstIndex(of: "deMon"), i + 1 < tk.count, tk[i + 1].first?.isNumber == true { return String(tk[i + 1]) }
+        }
+        return ""
     }
 }

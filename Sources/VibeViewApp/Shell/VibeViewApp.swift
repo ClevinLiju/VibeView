@@ -40,6 +40,8 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 WindowRestore.start(openedFiles: self?.receivedFileRequest ?? false)
                 CrashReporting.checkAtLaunch()   // after the restore question, which is modal
+                // A few seconds later, so the windows are up first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { UpdateChecker.checkAtLaunch() } }
             }
         }
         Task { @MainActor in
@@ -374,6 +376,9 @@ struct VibeViewCommands: Commands {
             .disabled(!(editor?.hasCell ?? false))
             Divider()
             Button("From Z-Matrix\u{2026}") { editor?.showFromZMatrix = true }.disabled(editor == nil)
+        }
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { Task { await UpdateChecker.check(manual: true) } }
         }
         CommandGroup(before: .help) {
             Button("Keyboard Shortcuts") { openWindow(id: "shortcuts") }
