@@ -16,7 +16,9 @@ struct InspectorView: View {
                 Text("Files").tag("files")
             }
             .pickerStyle(.segmented).labelsHidden()
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)   // macOS 26 sizes segments to their text; spread them across the card
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
             if tab == "files" { FilesBrowserView(editor: editor) } else { details }
         }
         .sidebarBackdrop()
@@ -25,7 +27,7 @@ struct InspectorView: View {
     private var details: some View {
         let m = editor.molecule
         return ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let b = editor.selectedBond, m.bond(between: b.a, and: b.b) != nil {
                     BondSection(editor: editor, a: b.a, b: b.b)
                 } else if editor.selection.count == 1, let i = editor.selection.first, m.atoms.indices.contains(i) {

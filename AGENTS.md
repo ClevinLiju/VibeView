@@ -134,6 +134,12 @@ swift run vibeview-check live        # network checks (PubChem etc.), only when 
 scripts/make-app.sh [out-dir]        # release VibeView.app (bundles vibeview-mcp, Quick Look), ad-hoc signed
 ```
 
+macOS 26 gives its own look (floating glass sidebars) only to binaries that record a 26+ SDK. From Xcode 27,
+plain `swift build` records the deployment target (14.0) instead, so a dev build shows the pre-26 look.
+`make-app.sh` pins the real SDK. To see the same look in a dev build:
+`swift build -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker $(xcrun --show-sdk-version)`.
+`VIBEVIEW_SNAPSHOT_DIR` images never show the glass, so check sidebar or chrome styling in the real window.
+
 XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swift`, registered in
 `Sources/MolChecks/Harness.swift`. Add a check for every new behaviour. Test files go under
 `Sources/MolChecks/TestData/`.

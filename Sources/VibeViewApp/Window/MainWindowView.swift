@@ -32,6 +32,7 @@ struct MainWindowView: View {
             LibrarySidebar(editor: editor)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
         } detail: {
+            HStack(spacing: 0) {
             // macOS 26: the detail column runs under the floating glass sidebar and reports it as a leading safe-area
             // inset. Lay everything out beside the sidebar instead (inset is 0 on earlier systems).
             GeometryReader { geo in
@@ -66,9 +67,17 @@ struct MainWindowView: View {
             .padding(.trailing, geo.safeAreaInsets.trailing)
             .ignoresSafeArea(.container, edges: .horizontal)
             }
-        }
-        .inspector(isPresented: $editor.showInspector) {
-            InspectorView(editor: editor).inspectorColumnWidth(min: 230, ideal: 260, max: 360)
+            // The inspector floats as a card mirroring the library sidebar (FloatingInspector). It starts below the
+            // window toolbar: in the title bar its tab picker sits under the toolbar band and blocks window dragging.
+            // The strip around it takes the 3D view's background, so the card hovers over the canvas instead of
+            // sitting on the window behind it.
+            if editor.showInspector {
+                FloatingInspector(editor: editor)
+                    .background(Color(nsColor: editor.renderOptions.resolvedBackground.nsColor))
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            }
+            .animation(.snappy(duration: 0.25), value: editor.showInspector)
         }
         .preferredColorScheme(interface.colorScheme)
         .tint(interface.tint)

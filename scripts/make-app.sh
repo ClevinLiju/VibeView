@@ -10,15 +10,14 @@ FILE_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)"
 VERSION="${VIBEVIEW_VERSION:-${FILE_VERSION:-0.4.0}}"
 APP="$OUT/VibeView.app"
 
-# Built with whatever SDK Xcode provides, so macOS 26 gets its own look (glass sidebars). The deployment target
-# stays macOS 14. VIBEVIEW_SDK_VERSION=14.0 records an older SDK in the binary instead, which brings back the
-# pre-26 appearance (AppKit/SwiftUI pick behaviours by the SDK an app was linked against) if that is ever needed.
-PIN=()
-SDK_NOTE="Xcode default"
-if [ -n "${VIBEVIEW_SDK_VERSION:-}" ]; then
-  PIN=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$VIBEVIEW_SDK_VERSION")
-  SDK_NOTE="$VIBEVIEW_SDK_VERSION"
-fi
+# AppKit/SwiftUI pick behaviours by the SDK version recorded in the binary: macOS 26 gives its own look (glass
+# sidebars) only to apps that record a 26+ SDK. The deployment target stays macOS 14. The version is pinned to
+# Xcode's SDK explicitly because SwiftPM's swiftbuild backend (the default from Xcode 27) records the deployment
+# target (14.0) as the SDK, which silently brings back the pre-26 appearance. VIBEVIEW_SDK_VERSION=14.0 asks for
+# that older look on purpose.
+SDK_VERSION="${VIBEVIEW_SDK_VERSION:-$(xcrun --show-sdk-version)}"
+PIN=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION")
+SDK_NOTE="$SDK_VERSION"
 
 echo "==> Building release (scratch: $SCRATCH, recorded SDK $SDK_NOTE)"
 swift build -c release --product VibeView --package-path "$ROOT" --scratch-path "$SCRATCH" ${PIN[@]+"${PIN[@]}"}
