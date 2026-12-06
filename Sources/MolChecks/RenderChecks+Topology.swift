@@ -2,12 +2,25 @@ import Foundation
 import simd
 import MolCore
 import MolBuild
+import MolAnalysis
+import SceneKit
 @testable import MolRender
 
 // Bond drawing reuses the rings it found while only atom positions change (MD playback), and finds them again
 // when the bonds change.
 extension Checks {
     static let renderTopology: [Check] = [
+        Check("render.isosurface.solidWritesDepth") {
+            // Solid lobes are drawn at 95 % opacity but must still depth-sort; transparent ones don't write depth.
+            var mesh = IsoSurfaceMesh(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0)], normals: [], indices: [0, 1, 2])
+            mesh.sign = .positive
+            var s = Isosurface(id: "t", meshes: [mesh]); s.opacity = 0.95; s.mode = .solid
+            let solid = try MainActor.assumeIsolated { try IsosurfaceNodeBuilder.build(s).childNodes.first.orThrowTopo() }
+            try expect(solid.geometry?.firstMaterial?.writesToDepthBuffer == true, "solid lobes write depth")
+            s.mode = .transparent
+            let clear = try MainActor.assumeIsolated { try IsosurfaceNodeBuilder.build(s).childNodes.first.orThrowTopo() }
+            try expect(clear.geometry?.firstMaterial?.writesToDepthBuffer == false, "transparent lobes don't")
+        },
         Check("render.bonds.ringCacheFollowsTopology") {
             var m = try SMILES3D.build("c1ccccc1")   // benzene: double bonds drawn offset into the ring
             var o = RenderOptions(); o.style = .ballAndStick; o.showBondOrders = true
