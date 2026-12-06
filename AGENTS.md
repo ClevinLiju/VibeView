@@ -80,6 +80,7 @@ name                    identify the structure on PubChem (name, IUPAC, CAS, InC
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
 traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
+export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 help [command]
 ```
 
@@ -163,7 +164,7 @@ through `vibeview-mcp`, then look at the snapshot PNG.
 | `MolIO` | Every file format (Gaussian, ORCA, Q-Chem, xtb, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), orbitals from printed MO coefficients (`GaussianLogOrbitals.swift`, `OrcaOutputOrbitals.swift`, basis library `StandardBasisLibrary.swift`), NMR shieldings/couplings (`NMROutputParsing.swift`), pasted-text detection (`ClipboardStructure.swift`) and drop routing (`DropKind.swift`). |
 | `MolBuild` | Editing operations, fragments, UFF cleanup, calculation setup, **SMILES → 3D** (`SMILES3D.swift`). |
 | `MolAnalysis` | Orbitals, densities and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), population analysis and bond orders (`WavefunctionAnalysis.swift`, `AOIntegrals.swift`), ESP-mapped density (`DensitySurfaces.swift`), NMR shifts and multiplets (`NMRShifts.swift`), spectra, thermochemistry, protein analysis. |
-| `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`), GPU sphere impostors for big structures (`AtomImpostors.swift`). |
+| `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`), GPU sphere impostors for big structures (`AtomImpostors.swift`), CPU ray tracer for exports (`RayTracer.swift`, scene from the view in `RayTraceExport.swift`). |
 | `MolCompute` | xtb runner, database lookups (PubChem, RCSB, ChEMBL…), structure → name (`PubChemIdentify.swift`). |
 | `MolCommand` | Command-line language: tokenizer, registry, standard commands. |
 | `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |

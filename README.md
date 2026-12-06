@@ -95,6 +95,7 @@ Two pills float over the 3D view. The **edit pill** (top left) holds the tools, 
 - **Keyboard shortcuts:** Help ▸ Keyboard Shortcuts (⌘/) lists them all, with a search field.
 - **Defaults for results:** Settings ▸ Results sets how orbitals start (isovalue, look, grid quality, colours), the starting isovalues of electron, spin and excited-state densities, how a molecular surface first appears (type, colouring, look, probe radius), and MD playback (whole molecules, drift removal, speed).
 - **Progress:** orbitals, densities and surfaces that take a while show a progress bar in the window's status bar, with the percentage, the elapsed time and a button to cancel.
+- **Ray-traced pictures:** File ▸ Export Image… ▸ **Ray-traced** renders the view with exact spheres and cylinders, soft shadows and ray-traced ambient occlusion, at 1–4× the window size (Draft, Good or Best quality). It runs in the background with a progress bar; a 2800-pixel picture usually takes seconds. Labels and measurements aren't drawn. The console has `export image fig.png width 3000 raytrace samples 64`.
 - Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
 - The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
@@ -215,7 +216,7 @@ Outputs that report atomic charges (Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT,
 
 ## Automate
 
-- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `surface ses chain`, `density spin`, `excited 1`, `traj play`, `export image fig.png 4k`, and more (`help` lists them).
+- **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `surface ses chain`, `density spin`, `excited 1`, `traj play`, `export image fig.png 4k`, `export image fig.png raytrace`, and more (`help` lists them).
 - **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files or start calculations; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
 - **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder.
 

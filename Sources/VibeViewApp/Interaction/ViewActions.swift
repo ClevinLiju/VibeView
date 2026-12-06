@@ -72,15 +72,36 @@ extension EditorModel {
         panel.allowedContentTypes = [.png, .tiff]
         panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? (molecule.title.isEmpty ? "Molecule" : molecule.title)) + ".png"
         let transparent = NSButton(checkboxWithTitle: "Transparent background", target: nil, action: nil)
-        panel.accessoryView = transparent
+        let raytrace = NSButton(checkboxWithTitle: "Ray-traced", target: nil, action: nil)
+        raytrace.toolTip = "Exact spheres and cylinders with soft shadows and ambient occlusion. Takes seconds to minutes; progress shows in the status bar. Labels and measurements aren't drawn."
+        raytrace.state = UserDefaults.standard.bool(forKey: "vibeview.export.raytrace") ? .on : .off
+        let quality = NSPopUpButton()
+        for q in RayTraceQuality.allCases { quality.addItem(withTitle: q.title); quality.lastItem?.tag = q.rawValue }
+        quality.selectItem(withTag: UserDefaults.standard.object(forKey: "vibeview.export.raytraceSamples") as? Int ?? RayTraceQuality.good.rawValue)
+        let size = renderer.view.bounds.size
+        let scale = NSPopUpButton()
+        for k in [1, 2, 3, 4] { scale.addItem(withTitle: "\(k)× (\(Int(size.width) * k) × \(Int(size.height) * k))"); scale.lastItem?.tag = k }
+        scale.selectItem(withTag: 2)
+        let row = NSStackView(views: [raytrace, quality])
+        row.spacing = 8
+        let sizeRow = NSStackView(views: [NSTextField(labelWithString: "Size:"), scale])
+        sizeRow.spacing = 8
+        let box = NSStackView(views: [sizeRow, transparent, row])
+        box.orientation = .vertical; box.alignment = .leading; box.spacing = 8
+        box.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+        panel.accessoryView = box
         guard panel.runModal() == .OK, let url = panel.url else { return }
         var o = ImageExportOptions()
-        let size = renderer.view.bounds.size
-        o.widthPoints = max(400, Double(size.width))
-        o.heightPoints = max(300, Double(size.height))
-        o.dpi = 144
+        let k = Double(max(1, scale.selectedTag()))
+        o = ImageExportOptions.pixels(width: max(400, Int(Double(size.width) * k)), height: max(300, Int(Double(size.height) * k)), dpi: 72 * k)
         o.transparentBackground = transparent.state == .on
         o.format = url.pathExtension.lowercased() == "tiff" || url.pathExtension.lowercased() == "tif" ? .tiff : .png
+        UserDefaults.standard.set(raytrace.state == .on, forKey: "vibeview.export.raytrace")
+        UserDefaults.standard.set(quality.selectedTag(), forKey: "vibeview.export.raytraceSamples")
+        if raytrace.state == .on {
+            rayTraceExport(to: url, options: o, samples: max(1, quality.selectedTag()))
+            return
+        }
         do {
             try renderer.exportImage(to: url, options: o)
             statusMessage = "Exported \(url.lastPathComponent)"

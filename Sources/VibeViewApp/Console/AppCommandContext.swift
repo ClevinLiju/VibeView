@@ -144,6 +144,10 @@ final class AppCommandContext: @preconcurrency CommandContext {
         if let l = request.look {
             o.look = switch l { case "whitepaper": .whitePaper; case "darkstage": .darkStage; case "illustration": .illustration; default: .studio }
         }
+        if request.raytrace {
+            e.rayTraceExport(to: url, options: o, samples: request.samples ?? 16)
+            return
+        }
         do { try renderer.exportImage(to: url, options: o) }
         catch { throw CommandError("image export failed: \(error.localizedDescription)") }
     }
