@@ -206,9 +206,9 @@ public enum IsosurfaceNodeBuilder {
             switch s.mode {
             case .solid, .transparent:
                 let m = solidMaterial(base, opacity: opacity, fresnel: true, hasVC: hasVC)
-                // Solid surfaces are only faintly see-through (atoms show a little): they still write depth, so a
-                // lobe in front always hides the one behind it whatever order SceneKit draws them in.
-                if !isTransparent { m.writesToDepthBuffer = true }
+                // Nearly opaque solid surfaces (orbital lobes at 95 %) still write depth, so a lobe in front always
+                // hides the one behind it whatever order SceneKit draws them in. Clearly see-through ones don't.
+                if !isTransparent && opacity >= 0.9 { m.writesToDepthBuffer = true }
                 g.materials = [m]
                 if isTransparent && opacity < 1 {
                     // Two passes: back faces first, then front faces, so lobes inside one another and the
