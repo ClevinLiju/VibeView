@@ -14,6 +14,11 @@ enum ResultDefaults {
     static let mdWholeKey = "vibeview.defaults.md.whole"
     static let mdAlignKey = "vibeview.defaults.md.align"
     static let mdSpeedKey = "vibeview.defaults.md.speed"
+    /// MD playback: frames timed to the display refresh (V-Sync), and "as fast as possible" instead of a rate.
+    static let mdVSyncKey = "vibeview.defaults.md.vsync"
+    static let mdMaxSpeedKey = "vibeview.defaults.md.maxSpeed"
+    /// Highest playback rate on the speed slider (frames per second).
+    static let mdMaxRate = 240.0
     /// Memory for trajectory frames, MB (0 = no limit: every frame is kept).
     static let mdBudgetKey = "vibeview.defaults.md.budgetMB"
 
@@ -44,7 +49,7 @@ enum ResultDefaults {
 
     /// Everything on this page back to how VibeView ships.
     static func reset() {
-        for k in [orbitalIsoKey, totalIsoKey, spinIsoKey, espIsoKey, excitedIsoKey, ntoIsoKey, surfaceKey, mdWholeKey, mdAlignKey, mdSpeedKey, mdBudgetKey] {
+        for k in [orbitalIsoKey, totalIsoKey, spinIsoKey, espIsoKey, excitedIsoKey, ntoIsoKey, surfaceKey, mdWholeKey, mdAlignKey, mdSpeedKey, mdBudgetKey, mdVSyncKey, mdMaxSpeedKey] {
             UserDefaults.standard.removeObject(forKey: k)
         }
         OrbitalLook().save()

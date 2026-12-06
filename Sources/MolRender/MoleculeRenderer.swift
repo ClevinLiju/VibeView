@@ -193,12 +193,34 @@ public struct PickEvent: Sendable {
         for i in positions.indices { molecule.atoms[i].position = positions[i] }
         hoverRevision &+= 1
         vibration?.positionsChangedExternally()
-        if options.style == .cartoon, protein != nil { rebuildCartoon() }
+        if options.style == .cartoon, protein != nil { scheduleCartoonRebuild() }
         let okA = AtomLayerBuilder.updatePositions(atomLayer, molecule: molecule, options: options)
         let okB = BondLayerBuilder.updatePositions(bondLayer, molecule: molecule, options: options)
         if !okA { replace(&atomLayer, with: AtomLayerBuilder.build(molecule: molecule, options: options, colors: currentColors, materials: materials)) }
         if !okB { replace(&bondLayer, with: BondLayerBuilder.build(molecule: molecule, options: options, colors: currentColors, materials: materials)) }
         rebuildOverlays()
+    }
+
+    /// Shortest time between cartoon rebuilds while positions stream in (MD playback sets it; 0 = every update).
+    /// The last update is always drawn: a trailing rebuild follows once the stream pauses.
+    public var cartoonUpdateInterval: TimeInterval = 0
+    private var lastCartoonBuild = Date.distantPast
+    private var cartoonRebuildPending = false
+
+    private func scheduleCartoonRebuild() {
+        let wait = cartoonUpdateInterval - Date().timeIntervalSince(lastCartoonBuild)
+        if wait <= 0 { lastCartoonBuild = Date(); rebuildCartoon(); return }
+        guard !cartoonRebuildPending else { return }
+        cartoonRebuildPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cartoonRebuildPending = false
+                guard self.options.style == .cartoon, self.protein != nil else { return }
+                self.lastCartoonBuild = Date()
+                self.rebuildCartoon()
+            }
+        }
     }
 
     /// Move only the position-following overlays (highlights, labels, measurements, H-bonds) and the model
@@ -444,6 +466,21 @@ public struct PickEvent: Sendable {
     /// launch layout) ends, so every intermediate size stayed resident: a 60-step window resize grew the process by
     /// ~7 GB of GPU memory. Rendering the unchanged scene for a moment after the last size change lets SceneKit
     /// release them (the picture is identical; the view returns to on-demand drawing afterwards).
+    /// Streaming (MD playback): SceneKit draws every display refresh at the screen's full rate (120 Hz on ProMotion)
+    /// instead of on demand at 60 frames/s, so a new frame never waits for the next scheduled draw.
+    public private(set) var isStreaming = false
+    public func beginStreaming() {
+        isStreaming = true
+        view.preferredFramesPerSecond = view.window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
+        view.rendersContinuously = true
+    }
+    public func endStreaming() {
+        guard isStreaming else { return }
+        isStreaming = false
+        view.preferredFramesPerSecond = 60
+        if vibration?.isGPUActive != true && !resizeSettleActive && frameProbe.isIdle { view.rendersContinuously = false }
+    }
+
     func keepRenderingAfterResize() {
         resizeSettleDeadline = ProcessInfo.processInfo.systemUptime + Self.resizeSettleSeconds
         guard !resizeSettleActive else { return }
@@ -458,7 +495,7 @@ public struct PickEvent: Sendable {
                 let left = self.resizeSettleDeadline - ProcessInfo.processInfo.systemUptime
                 if left > 0.01 { self.scheduleResizeSettleCheck(after: left); return }
                 self.resizeSettleActive = false
-                if self.vibration?.isGPUActive != true && self.frameProbe.isIdle { self.view.rendersContinuously = false }
+                if self.vibration?.isGPUActive != true && self.frameProbe.isIdle && !self.isStreaming { self.view.rendersContinuously = false }
             }
         }
     }

@@ -49,7 +49,7 @@ final class ViewportSync {
             }
             .store(in: &bag)
         // MD frames: the delivered values are the new ones (@Published fires before the property changes).
-        Publishers.CombineLatest4(editor.$md.map { $0?.frameCount ?? -1 }.removeDuplicates(), editor.$mdFrame.removeDuplicates(),
+        Publishers.CombineLatest4(editor.$md.map { $0?.frameCount ?? -1 }.removeDuplicates(), editor.mdFrameState.$frame.removeDuplicates(),
                                   editor.$mdWhole.removeDuplicates(), editor.$mdAlign.removeDuplicates())
             .dropFirst()
             .receive(on: RunLoop.main)

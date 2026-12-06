@@ -132,10 +132,18 @@ public final class EditorModel: ObservableObject {
     @Published var md: MDTrajectory? = nil { didSet { mdFitCache = nil; mdBonds = nil; mdWholeBonds = nil } }
     /// Bonds used to keep molecules whole: the structure's plus those crossing the periodic box.
     var mdWholeBonds: [Bond]?
-    @Published var mdFrame: Int? = nil
+    /// The MD frame on show. Kept in its own observable object so playing frames only redraws the MD panel and the
+    /// 3D view, not every view watching the editor.
+    let mdFrameState = MDFrameState()
+    var mdFrame: Int? {
+        get { mdFrameState.frame }
+        set { mdFrameState.frame = newValue }
+    }
     @Published var mdWhole = ResultDefaults.bool(ResultDefaults.mdWholeKey, true)
     @Published var mdAlign = ResultDefaults.bool(ResultDefaults.mdAlignKey, false)
     @Published var mdPlaying = false
+    /// Drives playback (display link or timer); created on first use.
+    lazy var mdPlayback = MDPlayback(editor: self)
     var mdFitCache: [Int]?
     /// Bonds drawn while playing frames: the structure's bonds minus those that come apart during the run.
     var mdBonds: [Bond]?
@@ -316,6 +324,10 @@ extension EditorTool {
 
 /// Weak list of open editors (used by the developer self-test / snapshot hooks).
 struct WeakEditor { weak var editor: EditorModel? }
+@MainActor final class MDFrameState: ObservableObject {
+    @Published var frame: Int? = nil
+}
+
 @MainActor enum EditorRegistry { static var all: [WeakEditor] = [] ; static var live: [EditorModel] { all.compactMap(\.editor) } }
 
 /// A measurement kept on screen (MolRender's type; Foundation also has a `Measurement`).

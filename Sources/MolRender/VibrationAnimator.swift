@@ -147,7 +147,7 @@ public enum VibrationMath {
         gpuNode = nil; gpuMaterials = []
         clock.clear()
         if renderer.view.delegate === clock { renderer.view.delegate = nil }
-        renderer.view.rendersContinuously = false
+        if !renderer.isStreaming { renderer.view.rendersContinuously = false }
         renderer.view.isPlaying = false
         renderer.setGeometryLayersHidden(false)
     }

@@ -7,7 +7,15 @@ import MolIO
 /// radius-of-gyration chart (click it to jump).
 struct MDView: View {
     @ObservedObject var editor: EditorModel
+    /// The frame on show: its own object, so frame changes redraw this panel without the rest of the window.
+    @ObservedObject private var frames: MDFrameState
+    init(editor: EditorModel) {
+        self.editor = editor
+        _frames = ObservedObject(wrappedValue: editor.mdFrameState)
+    }
     @AppStorage(ResultDefaults.mdSpeedKey) private var speed = 15.0
+    @AppStorage(ResultDefaults.mdVSyncKey) private var vsync = true
+    @AppStorage(ResultDefaults.mdMaxSpeedKey) private var maxSpeed = false
     @State private var loop = true
     @State private var series: [Point] = []
     @State private var measure: Measure = .rmsd
@@ -18,10 +26,10 @@ struct MDView: View {
         var id: String { rawValue }
         var title: String { self == .rmsd ? "RMSD" : "Radius of gyration" }
     }
-    struct Point: Identifiable { var frame: Int; var x: Double; var y: Double; var id: Int { frame } }
+    struct Point: Identifiable, Equatable { var frame: Int; var x: Double; var y: Double; var id: Int { frame } }
 
     private var count: Int { editor.md?.frameCount ?? 0 }
-    private var current: Int { min(max(editor.mdFrame ?? 0, 0), max(count - 1, 0)) }
+    private var current: Int { min(max(frames.frame ?? 0, 0), max(count - 1, 0)) }
     private var hasTime: Bool { (editor.md?.times.count ?? 0) == count && count > 1 }
 
     var body: some View {
@@ -52,9 +60,14 @@ struct MDView: View {
             .controlSize(.small)
         }
         .padding(10)
-        .task(id: "\(editor.mdPlaying)-\(speed)-\(loop)") { await play() }
+        // Playback runs in MDPlayback (display link or timer), so the panel only redraws when the frame changes.
+        .task(id: "\(editor.mdPlaying)-\(speed)-\(loop)-\(vsync)-\(maxSpeed)") {
+            let p = editor.mdPlayback
+            p.speed = speed; p.loop = loop; p.vsync = vsync; p.maxSpeed = maxSpeed
+            if editor.mdPlaying { p.start() } else { p.stop() }
+        }
         .task(id: "\(count)-\(measure.rawValue)-\(editor.mdWhole)") { await compute() }
-        .onDisappear { editor.mdPlaying = false }
+        .onDisappear { editor.mdPlaying = false; editor.mdPlayback.stop() }
     }
 
     private var transport: some View {
@@ -70,42 +83,28 @@ struct MDView: View {
             Text("\(current + 1) / \(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .trailing)
             Toggle(isOn: $loop) { Image(systemName: "repeat") }.toggleStyle(.button).help("Loop")
             HStack(spacing: 4) {
-                Image(systemName: "speedometer").foregroundStyle(.secondary)
-                Slider(value: Binding(get: { log(max(speed, 1)) / log(60) }, set: { speed = max(1, min(60, pow(60, $0).rounded())) }), in: 0...1)
-                    .frame(width: 90)
-                Text("\(Int(speed)) fps").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(width: 42, alignment: .leading)
+                Menu {
+                    Toggle("Maximum Speed", isOn: $maxSpeed)
+                    Toggle("Sync to Display (V-Sync)", isOn: $vsync)
+                } label: { Image(systemName: "speedometer") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Maximum speed: a new frame every screen refresh (with V-Sync) or as fast as frames can be built. V-Sync times frames to the display for even playback.")
+                Slider(value: Binding(get: { log(max(speed, 1)) / log(ResultDefaults.mdMaxRate) },
+                                      set: { speed = max(1, min(ResultDefaults.mdMaxRate, pow(ResultDefaults.mdMaxRate, $0).rounded())); maxSpeed = false }), in: 0...1)
+                    .frame(width: 90).opacity(maxSpeed ? 0.4 : 1)
+                Text(maxSpeed ? "Max" : "\(Int(speed)) fps").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
             }
-            .help("Playback speed in frames per second (1–60); the default is in Settings ▸ Results")
+            .help(speedHelp)
         }
         .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var chart: some View {
         if series.count > 1 {
-            let cur = series.min { abs($0.frame - current) < abs($1.frame - current) }
-            Chart {
-                ForEach(series) { p in
-                    LineMark(x: .value(hasTime ? "Time" : "Frame", p.x), y: .value(measure.title, p.y))
-                        .foregroundStyle(Color.accentColor.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1.2))
-                }
-                if let c = cur {
-                    RuleMark(x: .value("now", c.x)).foregroundStyle(.secondary.opacity(0.6))
-                    PointMark(x: .value("now", c.x), y: .value("v", c.y)).symbolSize(50).foregroundStyle(Color.orange)
-                }
-            }
-            .chartXAxisLabel(hasTime ? "Time (ps)" : "Frame")
-            .chartYAxisLabel(measure == .rmsd ? "RMSD (Å)" : "Rg (Å)")
-            .chartOverlay { proxy in
-                GeometryReader { geo in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                            guard let plot = proxy.plotFrame else { return }
-                            let x = v.location.x - geo[plot].origin.x
-                            if let xv: Double = proxy.value(atX: x), let near = series.min(by: { abs($0.x - xv) < abs($1.x - xv) }) { go(near.frame) }
-                        })
-                }
-            }
-            .frame(minHeight: 90)
+            // The curve is laid out once per series; only the marker overlay follows the frame.
+            MDSeriesChart(series: series, hasTime: hasTime, measure: measure, frames: editor.mdFrameState) { go($0) }
+                .equatable()
+                .frame(minHeight: 90)
         } else if computing {
             ProgressView().controlSize(.small).frame(maxHeight: .infinity)
         } else {
@@ -115,17 +114,12 @@ struct MDView: View {
 
     private func go(_ f: Int) { guard count > 0 else { return }; editor.mdFrame = min(max(f, 0), count - 1) }
 
-    private func play() async {
-        guard editor.mdPlaying, count > 1 else { return }
-        let dt = 1 / speed
-        while !Task.isCancelled && editor.mdPlaying {
-            var n = current + 1
-            if n >= count {
-                if loop { n = 0 } else { editor.mdPlaying = false; break }
-            }
-            editor.mdFrame = n
-            try? await Task.sleep(nanoseconds: UInt64(dt * 1e9))
+    private var speedHelp: String {
+        var t = "Playback speed in frames per second (1–\(Int(ResultDefaults.mdMaxRate))); the default is in Settings ▸ Results."
+        if hasTime, let tt = editor.md?.times, let a = tt.first, let b = tt.last, count > 1, !maxSpeed {
+            t += String(format: " At this speed the trajectory plays %.3g ps of simulation per second.", (b - a) / Double(count - 1) * speed)
         }
+        return t
     }
 
     /// RMSD to frame 1 (aligned) or Rg over the fit atoms, at most ~1500 points.
@@ -157,5 +151,61 @@ struct MDView: View {
         }.value
         series = pts
         computing = false
+    }
+}
+
+
+/// RMSD / Rg curve of a trajectory. Equatable on its data, so playing frames doesn't lay the chart out again; the
+/// current-frame marker is an overlay that watches the frame on its own.
+struct MDSeriesChart: View, Equatable {
+    let series: [MDView.Point]
+    let hasTime: Bool
+    let measure: MDView.Measure
+    let frames: MDFrameState
+    let go: (Int) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.series == b.series && a.hasTime == b.hasTime && a.measure == b.measure && a.frames === b.frames
+    }
+
+    var body: some View {
+        Chart {
+            ForEach(series) { p in
+                LineMark(x: .value(hasTime ? "Time" : "Frame", p.x), y: .value(measure.title, p.y))
+                    .foregroundStyle(Color.accentColor.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1.2))
+            }
+        }
+        .chartXAxisLabel(hasTime ? "Time (ps)" : "Frame")
+        .chartYAxisLabel(measure == .rmsd ? "RMSD (Å)" : "Rg (Å)")
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                MDChartMarker(series: series, frames: frames, proxy: proxy, plot: proxy.plotFrame.map { geo[$0] })
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                        guard let plot = proxy.plotFrame else { return }
+                        let x = v.location.x - geo[plot].origin.x
+                        if let xv: Double = proxy.value(atX: x), let near = series.min(by: { abs($0.x - xv) < abs($1.x - xv) }) { go(near.frame) }
+                    })
+            }
+        }
+    }
+}
+
+/// The "now" line and dot on the MD chart.
+private struct MDChartMarker: View {
+    let series: [MDView.Point]
+    @ObservedObject var frames: MDFrameState
+    let proxy: ChartProxy
+    let plot: CGRect?
+
+    var body: some View {
+        let f = frames.frame ?? 0
+        if let plot, let c = series.min(by: { abs($0.frame - f) < abs($1.frame - f) }),
+           let x = proxy.position(forX: c.x), let y = proxy.position(forY: c.y) {
+            Path { p in p.move(to: CGPoint(x: plot.minX + x, y: plot.minY)); p.addLine(to: CGPoint(x: plot.minX + x, y: plot.maxY)) }
+                .stroke(Color.secondary.opacity(0.6), lineWidth: 1)
+            Circle().fill(Color.orange).frame(width: 8, height: 8)
+                .position(x: plot.minX + x, y: plot.minY + y)
+        }
     }
 }

@@ -33,8 +33,11 @@ public enum BondGeometry {
         var ringOfPair: [AtomPair: Int] = [:]
         init(_ m: Molecule) {
             molecule = m
-            adjacency = m.adjacency()
-            let rings = m.smallestSetOfSmallestRings().sorted { $0.count < $1.count }
+            // Rings and adjacency depend only on the bonds: reuse them while only positions change (MD playback,
+            // vibrations, dragging), where finding the rings again was most of the per-frame cost.
+            let topo = TopologyCache.shared.topology(m)
+            adjacency = topo.adjacency
+            let rings = topo.rings
             for (ri, ring) in rings.enumerated() {
                 var c = Vec3.zero
                 for a in ring { c += m.atoms[a].position }
@@ -187,5 +190,24 @@ public enum BondGeometry {
     /// `segments` followed by `expandDashes`: exactly what the layer draws.
     public static func renderSegments(molecule: Molecule, options: RenderOptions, colors: [RGBA]) -> [BondSegment] {
         expandDashes(segments(molecule: molecule, options: options, colors: colors))
+    }
+}
+
+
+/// The rings (smallest set, smallest first) and adjacency of the last bond list seen, shared across builds.
+final class TopologyCache: @unchecked Sendable {
+    static let shared = TopologyCache()
+    private let lock = NSLock()
+    private var atomCount = -1
+    private var bonds: [Bond] = []
+    private var cached: (adjacency: [[Int]], rings: [[Int]])?
+
+    func topology(_ m: Molecule) -> (adjacency: [[Int]], rings: [[Int]]) {
+        lock.lock()
+        if let c = cached, atomCount == m.atoms.count, bonds == m.bonds { lock.unlock(); return c }
+        lock.unlock()
+        let t = (adjacency: m.adjacency(), rings: m.smallestSetOfSmallestRings().sorted { $0.count < $1.count })
+        lock.lock(); atomCount = m.atoms.count; bonds = m.bonds; cached = t; lock.unlock()
+        return t
     }
 }

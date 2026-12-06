@@ -78,7 +78,7 @@ wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond order
 nmr [H|C…] [labels|off] chemical shifts from computed shieldings (NMR tab); labels writes δ on the atoms
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
-traj load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off   MD trajectories
+traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories
 orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
 help [command]
 ```
@@ -147,6 +147,7 @@ XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swif
 | `VIBEVIEW_RESTORE_DIR=dir` | Keeps the window-restore sessions in `dir` instead of `~/Library/Application Support/VibeView/Restore`. Use it for tests so they don't touch the real ones. |
 | `VIBEVIEW_RESTORE_AUTO=restore\|skip` | Answers the "didn't quit normally" question without showing it. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stderr. |
+| `VIBEVIEW_MDRATE=1` | Writes `MDRATE <n>` to stderr once a second while an MD trajectory plays: frames actually shown per second. |
 | `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
 | `VIBEVIEW_TEST_XTC` / `_DCD` / `_TRR` | Opt-in check `io.md.localFiles`: reads a real trajectory (topology next to it) and prints what it found. |
 | `VIBEVIEW_WRITE_MD_SAMPLE=dir` | With `swift run vibeview-check io.md.local`: writes a demo `hb_demo.pdb` + `hb_demo.xtc` (made-up motion) for trying the MD tab. |

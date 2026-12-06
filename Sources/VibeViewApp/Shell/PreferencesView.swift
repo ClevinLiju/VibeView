@@ -189,6 +189,7 @@ private struct ResultsPrefs: View {
     @AppStorage(ResultDefaults.mdWholeKey) private var mdWhole = true
     @AppStorage(ResultDefaults.mdAlignKey) private var mdAlign = false
     @AppStorage(ResultDefaults.mdSpeedKey) private var mdSpeed = 15.0
+    @AppStorage(ResultDefaults.mdVSyncKey) private var mdVSync = true
     @AppStorage(ResultDefaults.mdBudgetKey) private var mdBudget = 1024
     @State private var surface = ResultDefaults.surface
 
@@ -233,7 +234,8 @@ private struct ResultsPrefs: View {
             Section("MD trajectories") {
                 Toggle("Keep molecules whole", isOn: $mdWhole)
                 Toggle("Remove drift (superpose on the first frame)", isOn: $mdAlign)
-                Picker("Playback speed", selection: $mdSpeed) { ForEach([5.0, 15.0, 30.0, 60.0], id: \.self) { Text("\(Int($0)) frames/s").tag($0) } }
+                Picker("Playback speed", selection: $mdSpeed) { ForEach([5.0, 15.0, 30.0, 60.0, 120.0, 240.0], id: \.self) { Text("\(Int($0)) frames/s").tag($0) } }
+                Toggle("Sync playback to the display (V-Sync)", isOn: $mdVSync)
                 Picker("Memory for frames", selection: $mdBudget) {
                     Text("512 MB").tag(512); Text("1 GB").tag(1024); Text("2 GB").tag(2048); Text("4 GB").tag(4096); Text("8 GB").tag(8192)
                     Text("No limit (every frame)").tag(0)
@@ -245,7 +247,7 @@ private struct ResultsPrefs: View {
                     ResultDefaults.reset()
                     look = OrbitalLook(); surface = MolSurfaceSettings()
                     orbitalIso = 0.03; totalIso = 0.02; spinIso = 0.004; espIso = 0.002; excitedIso = 0.002; ntoIso = 0.04
-                    mdWhole = true; mdAlign = false; mdSpeed = 15; mdBudget = 1024
+                    mdWhole = true; mdAlign = false; mdSpeed = 15; mdVSync = true; mdBudget = 1024
                 }
             }
         }
