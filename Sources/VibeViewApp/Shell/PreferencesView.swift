@@ -171,6 +171,7 @@ private struct ViewerPrefs: View {
     @AppStorage(ViewKeys.depthCue) private var depthCue = false
     @AppStorage(AppSettings.showLabelsKey) private var labels = false
     @AppStorage(ViewKeys.atomImpostors) private var impostors = true
+    @State private var look = LookSettings.stored
 
     var body: some View {
         Form {
@@ -185,7 +186,13 @@ private struct ViewerPrefs: View {
                 Toggle("Ambient occlusion", isOn: $ao)
                 Toggle("Axes in the corner", isOn: $axes)
                 Toggle("Depth cueing", isOn: $depthCue)
-                Caption("Changing the style, material or effects in a window also updates these defaults.")
+                Toggle("Shadows", isOn: Binding(get: { look.shadows }, set: { look.shadows = $0; look.store() }))
+                Toggle("Outline", isOn: Binding(get: { look.outline }, set: { look.outline = $0; look.store() }))
+                HStack {
+                    Caption("Changing the style, material or effects in a window also updates these defaults. Sizes and effect strengths are set in a window's ⋯ Display.")
+                    Spacer()
+                    Button("Reset Look") { look = .default; look.store() }.disabled(look == .default)
+                }
             }
             Section("Large structures") {
                 Toggle("Fast sphere drawing", isOn: $impostors)

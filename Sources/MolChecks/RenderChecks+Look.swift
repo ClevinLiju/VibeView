@@ -26,11 +26,12 @@ extension Checks {
             try expect(weak.end > a.end, "weaker fog reaches full colour further back")
         },
         Check("render.look.fStopMonotonic") {
-            try expectClose(DepthBlur.fStop(strength: 0), 8, tol: 1e-9)
-            try expectClose(DepthBlur.fStop(strength: 1), 0.6, tol: 1e-9)
+            // SceneKit treats scene units as metres; a molecule a few Å deep at ~20 Å needs very small f-stops to blur.
+            try expectClose(DepthBlur.fStop(strength: 0), 0.5, tol: 1e-9)
+            try expectClose(DepthBlur.fStop(strength: 1), 0.015, tol: 1e-9)
             var last = Double.infinity
             for k in 0...10 { let f = DepthBlur.fStop(strength: Double(k) / 10); try expect(f < last, "decreasing"); last = f }
-            try expect(DepthBlur.fStop(strength: -1) == 8 && DepthBlur.fStop(strength: 3) == 0.6, "clamped")
+            try expect(DepthBlur.fStop(strength: -1) == 0.5 && DepthBlur.fStop(strength: 3) == 0.015, "clamped")
         },
         Check("render.look.roundTrip") {
             var o = RenderOptions()

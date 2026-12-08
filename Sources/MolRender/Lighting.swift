@@ -86,7 +86,7 @@ import MolCore
             cam.bloomIntensity = 0
             cam.minimumExposure = 0; cam.maximumExposure = 0
             cam.wantsDepthOfField = o.depthOfField
-            cam.fStop = CGFloat(max(0.5, o.depthOfFieldFStop))
+            cam.fStop = CGFloat(DepthBlur.fStop(strength: o.depthBlurStrength))
             cam.apertureBladeCount = 6
             cam.focalBlurSampleCount = 12
         }

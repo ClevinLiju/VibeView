@@ -16,7 +16,8 @@ struct DisplayPopover: View {
                 Picker("Labels", selection: Binding(get: { editor.renderOptions.labelMode }, set: { editor.setLabels($0) })) {
                     ForEach(LabelMode.menuCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                LabeledContent("Atom size") { Slider(value: $editor.renderOptions.atomScale, in: 0.12...0.5) }
+                LabeledContent("Atom size") { Slider(value: lookBinding(\.atomScale), in: 0.12...0.5) }
+                LabeledContent("Bond thickness") { Slider(value: lookBinding(\.bondRadius), in: 0.05...0.3) }
                 Toggle("Bond orders", isOn: $editor.renderOptions.showBondOrders)
                 Picker("Aromatic bonds", selection: $editor.renderOptions.aromaticStyle) {
                     Text("Kekulé").tag(AromaticBondStyle.kekule)
@@ -35,9 +36,45 @@ struct DisplayPopover: View {
                 }
             }
             Section("Effects") {
-                Toggle("Ambient occlusion", isOn: Binding(get: { editor.renderOptions.ambientOcclusion }, set: { _ in editor.toggleAmbientOcclusion() }))
-                Toggle("Depth cueing", isOn: Binding(get: { editor.renderOptions.depthCueing }, set: { _ in editor.toggleDepthCue() }))
-                Toggle("Orthographic", isOn: Binding(get: { editor.renderOptions.projection == .orthographic }, set: { _ in editor.toggleProjection() }))
+                let o = editor.renderOptions
+                Toggle("Ambient occlusion", isOn: Binding(get: { o.ambientOcclusion }, set: { _ in editor.toggleAmbientOcclusion() }))
+                if o.ambientOcclusion {
+                    slider("Strength", \.ambientOcclusionIntensity, 0...3)
+                    slider("Radius", \.ambientOcclusionRadius, 0.5...3, help: "How far (Å) crevices reach")
+                }
+                Toggle("Shadows", isOn: lookBinding(\.shadows))
+                Toggle("Depth cueing (fog)", isOn: Binding(get: { o.depthCueing }, set: { _ in editor.toggleDepthCue() }))
+                if o.depthCueing {
+                    slider("Strength", \.fogStrength, 0.1...1, help: "How fully the back of the molecule fades")
+                    slider("Start", \.fogPosition, 0...1, help: "Where the fog begins: front of the molecule … back")
+                }
+                Toggle("Depth blur", isOn: lookBinding(\.depthOfField))
+                if o.depthOfField {
+                    slider("Strength", \.depthBlurStrength, 0...1, help: "Atoms in front of and behind the rotation centre blur")
+                }
+                Toggle("Outline", isOn: lookBinding(\.outline))
+                if o.outline {
+                    slider("Width", \.outlineWidth, 0.5...4)
+                    LabeledContent("Colour") {
+                        HStack {
+                            ColorPicker("", selection: Binding(
+                                get: { let c = editor.renderOptions.resolvedOutlineColor; return Color(red: c.r, green: c.g, blue: c.b) },
+                                set: { c in
+                                    let n = NSColor(c).usingColorSpace(.sRGB) ?? .black
+                                    editor.renderOptions.outlineColor = RGBA(Double(n.redComponent), Double(n.greenComponent), Double(n.blueComponent))
+                                    editor.saveLook()
+                                }), supportsOpacity: false).labelsHidden()
+                            if o.outlineColor != nil { Button("Auto") { editor.renderOptions.outlineColor = nil; editor.saveLook() } }
+                        }
+                    }
+                }
+                Toggle("Orthographic", isOn: Binding(get: { o.projection == .orthographic }, set: { _ in editor.toggleProjection() }))
+                HStack {
+                    Spacer()
+                    Button("Reset Look") { editor.resetLook() }
+                        .disabled(LookSettings(from: o) == .default)
+                        .help("Atom size, bond thickness and effect strengths back to their defaults")
+                }
             }
             Section("Guides") {
                 Toggle("Axes", isOn: Binding(get: { editor.renderOptions.showAxes }, set: { on in
@@ -60,6 +97,20 @@ struct DisplayPopover: View {
         // easy to tell apart.
         .toggleStyle(.switch)
         .tint(Color(nsColor: .controlAccentColor))
-        .frame(width: 330, height: 520)
+        .frame(width: 330, height: 600)
+    }
+
+    /// A look value that is remembered for new windows when changed.
+    private func lookBinding<V>(_ kp: WritableKeyPath<RenderOptions, V>) -> Binding<V> {
+        Binding(get: { editor.renderOptions[keyPath: kp] }, set: { editor.renderOptions[keyPath: kp] = $0; editor.saveLook() })
+    }
+
+    private func slider(_ title: String, _ kp: WritableKeyPath<RenderOptions, Double>, _ range: ClosedRange<Double>, help: String = "") -> some View {
+        LabeledContent(title) {
+            Slider(value: Binding(get: { editor.renderOptions[keyPath: kp] }, set: { editor.renderOptions[keyPath: kp] = $0 }),
+                   in: range, onEditingChanged: { if !$0 { editor.saveLook() } })
+        }
+        .padding(.leading, 12)
+        .help(help)
     }
 }

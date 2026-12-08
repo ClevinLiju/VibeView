@@ -49,6 +49,14 @@ extension EditorModel {
         renderOptions.ambientOcclusion.toggle()
         UserDefaults.standard.set(renderOptions.ambientOcclusion, forKey: ViewKeys.ambientOcclusion)
     }
+    /// Remember the ⋯ Display sliders for new windows.
+    func saveLook() { LookSettings(from: renderOptions).store() }
+    /// ⋯ Display ▸ Reset look: sizes and effect strengths back to their defaults (switches for AO and fog keep their
+    /// own settings).
+    func resetLook() {
+        LookSettings.default.apply(to: &renderOptions)
+        saveLook()
+    }
     func toggleDepthCue() {
         renderOptions.depthCueing.toggle()
         UserDefaults.standard.set(renderOptions.depthCueing, forKey: ViewKeys.depthCue)
@@ -120,5 +128,16 @@ extension EditorModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([img])
         statusMessage = "Image copied"
+    }
+}
+
+extension LookSettings {
+    static var stored: LookSettings {
+        guard let data = UserDefaults.standard.data(forKey: ViewKeys.look),
+              let l = try? JSONDecoder().decode(LookSettings.self, from: data) else { return .default }
+        return l
+    }
+    func store() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: ViewKeys.look) }
     }
 }

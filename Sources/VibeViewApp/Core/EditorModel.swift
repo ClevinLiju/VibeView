@@ -194,6 +194,7 @@ public final class EditorModel: ObservableObject {
         if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }
         if let c = d.string(forKey: ViewKeys.cartoonColoring), let cc = CartoonColoring(rawValue: c) { o.cartoonColoring = cc }
         o.cartoonHidesWater = d.bool(forKey: ViewKeys.cartoonHidesWater)
+        LookSettings.stored.apply(to: &o)
         o.theme = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
         // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
         if var h = d.string(forKey: AppSettings.backgroundColorKey)?.trimmingCharacters(in: .whitespaces), !h.isEmpty {
@@ -318,6 +319,8 @@ enum ViewKeys {
     static let cartoonColoring = "vibeview.view.cartoonColoring"
     static let cartoonHidesWater = "vibeview.view.cartoonHidesWater"
     static let clickToFocus = "vibeview.view.clickToFocus"
+    /// ⋯ Display sliders (sizes and effect strengths) as `LookSettings` JSON, for new windows.
+    static let look = "vibeview.view.look"
 }
 
 extension EditorTool {

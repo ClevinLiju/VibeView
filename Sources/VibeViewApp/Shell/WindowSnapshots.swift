@@ -103,7 +103,17 @@ enum WindowSnapshots {
                 // The ⋯ display popover, for checking its switches.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
                     guard let ed = EditorRegistry.live.last else { return }
-                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 520), styleMask: [.titled], backing: .buffered, defer: false)
+                    if AppEnv.isSet("LOOK_ALL") {
+                        // Every effect on, for checking the sliders and how they render.
+                        ed.renderOptions.depthCueing = true; ed.renderOptions.depthOfField = true
+                        ed.renderOptions.outline = true; ed.renderOptions.shadows = true; ed.renderOptions.ambientOcclusion = true
+                        if AppEnv.isSet("LOOK_EXTREME") {
+                            ed.renderOptions.outlineColor = RGBA(1, 0.1, 0.1); ed.renderOptions.outlineWidth = 4
+                            ed.renderOptions.depthBlurStrength = 1
+                            ed.renderOptions.fogStrength = 1; ed.renderOptions.fogPosition = 0
+                        }
+                    }
+                    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
                     w.title = "Display"
                     w.contentView = NSHostingView(rootView: DisplayPopover(editor: ed).preferredColorScheme(InterfaceStyle.current.colorScheme).tint(InterfaceStyle.current.tint))
                     w.makeKeyAndOrderFront(nil)

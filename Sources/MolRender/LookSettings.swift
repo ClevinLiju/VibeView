@@ -13,10 +13,11 @@ public enum FogRange {
     }
 }
 
-/// Depth blur: strength 0…1 → camera f-stop 8…0.6 (geometric; smaller f-stop = stronger blur).
+/// Depth blur: strength 0…1 → camera f-stop 0.5…0.015 (geometric; smaller = stronger). SceneKit's camera treats
+/// scene units as metres, so a molecule a few Å deep seen from ~20 Å only blurs visibly at these tiny f-stops.
 public enum DepthBlur {
     public static func fStop(strength: Double) -> Double {
-        8 * pow(0.6 / 8, min(max(strength, 0), 1))
+        0.5 * pow(0.015 / 0.5, min(max(strength, 0), 1))
     }
 }
 
@@ -53,7 +54,6 @@ public struct LookSettings: Codable, Equatable, Sendable {
         o.shadows = shadows
         o.fogStrength = fogStrength; o.fogPosition = fogPosition
         o.depthOfField = depthOfField; o.depthBlurStrength = depthBlurStrength
-        o.depthOfFieldFStop = DepthBlur.fStop(strength: depthBlurStrength)
         o.outline = outline; o.outlineWidth = outlineWidth; o.outlineColor = outlineColor
     }
 
