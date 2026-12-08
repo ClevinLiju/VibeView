@@ -45,6 +45,7 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 ### Sketch in 3D
 
 - **Elements, a periodic table and a fragment library.** Click empty space to place an atom, click a hydrogen to substitute it, or click a heavy atom to replace it in place (an NH₂ fragment on a benzene carbon gives pyridine). ⌥-click an atom to grow a new bonded atom.
+- **My Fragments** (top of the library): save the structure or a selection as a fragment (+ or right-click ▸ Save as Fragment…), build one from SMILES, or right-click a built-in fragment ▸ Add to My Fragments. Select one hydrogen before saving to choose where it attaches; a selection cut from a bigger structure attaches where it was cut; right-click ▸ Set Attachment Point… changes it later. Saved in `~/Library/Application Support/VibeView/Fragments/`.
 - **Link** bonds any two atoms as single, double or triple; ⌥-click a bond to delete it.
 - **Pick** (lasso) and **Shift** move or rotate the selection. Every edit is undoable.
 - **Modify bonds, angles and dihedrals** from the right-click menu: the picked atoms are numbered, the atoms that will move are highlighted, and the change previews live.

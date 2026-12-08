@@ -83,6 +83,18 @@ enum WindowSnapshots {
                     if let s = AppEnv.value("SELECT") { ed.selection = Set(s.split(separator: ",").compactMap { Int($0).map { $0 - 1 } }) }
                 }
             }
+            if AppEnv.isSet("FRAGMENT_SEED") {
+                // My Fragments demo (use with VIBEVIEW_FRAGMENTS_DIR=<temp>): two saved fragments and a pinned one.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
+                    let store = MyFragmentsStore.shared
+                    if let boc = try? SMILES3D.build("CC(C)(C)OC=O"), let f = try? UserFragments.make(id: "user-demo-boc", name: "Boc group", from: boc, selection: []) {
+                        let ald = boc.atoms.indices.first { i in boc.atoms[i].atomicNumber == 6 && boc.buildNeighbors(of: i).contains { boc.atoms[$0].atomicNumber == 8 } && boc.buildNeighbors(of: i).contains { boc.atoms[$0].atomicNumber == 1 } }
+                        try? store.write(ald.flatMap { UserFragments.withAnchor(f, $0) } ?? f)
+                    }
+                    if let m = try? SMILES3D.build("CC"), let f = try? UserFragments.make(id: "user-demo-methyl", name: "Methyl (cut)", from: m, selection: [0, 2, 3, 4]) { try? store.write(f) }
+                    if let b = FragmentLibrary.all.first(where: { $0.name == "Benzene" }) { store.pin(b.id) }
+                }
+            }
             if AppEnv.isSet("OPEN_SETTINGS") {
                 // The real Settings scene (glass chrome included), with each window's number on stderr for
                 // `screencapture -l`.

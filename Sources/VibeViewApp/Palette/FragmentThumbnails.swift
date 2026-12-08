@@ -275,6 +275,9 @@ enum FragmentThumbnails {
     private static var sketches: [String: FragmentSketch] = [:]
     /// Thumbnail ids starting with this name a GroupLibrary entry instead of a fragment.
     static let groupPrefix = "group:"
+    /// Bumped when a user fragment changes (rename, new attachment point), so its thumbnail is drawn again.
+    private static var generation: [String: Int] = [:]
+    static func invalidate(_ id: String) { sketches[id] = nil; generation[id, default: 0] += 1 }
 
     static func sketch(_ id: String) -> FragmentSketch? {
         if let s = sketches[id] { return s }
@@ -292,7 +295,7 @@ enum FragmentThumbnails {
     }
 
     static func image(_ id: String, side: CGFloat = 30) -> NSImage {
-        let key = "\(id)@\(side)" as NSString
+        let key = "\(id)#\(generation[id] ?? 0)@\(side)" as NSString
         if let img = cache.object(forKey: key) { return img }
         let s = sketch(id) ?? FragmentSketch()
         // Drawn lazily in the current appearance (label colours adapt to light/dark).

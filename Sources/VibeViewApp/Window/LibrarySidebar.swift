@@ -12,6 +12,7 @@ struct LibrarySidebar: View {
 
     var body: some View {
         List {
+            MyFragmentsSection(editor: editor, search: search)
             Section("Elements") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                     ForEach(Self.quickElements, id: \.self) { z in ElementTile(editor: editor, z: z) }
@@ -26,20 +27,14 @@ struct LibrarySidebar: View {
                 if !items.isEmpty {
                     Section(cat.title) {
                         ForEach(items) { f in
-                            let on = editor.payload == .fragment(f.id)
-                            Button {
-                                editor.payload = .fragment(f.id); editor.tool = .build
-                            } label: {
-                                HStack(spacing: 8) {
-                                    FragmentThumbnail(id: f.id, side: 30)
-                                    Text(f.name)
+                            FragmentRow(editor: editor, id: f.id, name: f.name)
+                                .contextMenu {
+                                    if MyFragmentsStore.shared.isPinned(f.id) {
+                                        Button("Remove from My Fragments") { MyFragmentsStore.shared.unpin(f.id) }
+                                    } else {
+                                        Button("Add to My Fragments") { MyFragmentsStore.shared.pin(f.id) }
+                                    }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(on ? Color.accentColor : Color.primary)
-                            .fontWeight(on ? .semibold : .regular)
                         }
                     }
                 }

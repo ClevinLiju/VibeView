@@ -76,6 +76,9 @@ enum ViewportContextMenu {
         m.addItem(clear)
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Add Hydrogens") { ed.addHydrogens() })
+        let save = ClosureMenuItem(n > 0 ? "Save Selection as Fragment…" : "Save Structure as Fragment…") { MyFragmentsActions.saveAsFragment(ed) }
+        save.isEnabled = !ed.molecule.atoms.isEmpty
+        m.addItem(save)
         m.addItem(ClosureMenuItem("Fit to Window") { ed.fitView() })
         if !ed.monitors.isEmpty {
             m.addItem(ClosureMenuItem("Clear Monitors") { ed.monitors = []; ed.measurePicks = [] })
