@@ -79,6 +79,7 @@ enum WindowSnapshots {
                     guard let ed = EditorRegistry.live.last else { return }
                     if let tool = EditorTool(rawValue: t) { ed.tool = tool }
                     if AppEnv.isSet("HIDE_INSPECTOR") { ed.showInspector = false }
+                    if let tab = AppEnv.value("RIGHT_TAB") { UserDefaults.standard.set(tab, forKey: "vibeview.rightSidebar.tab") }
                     if let s = AppEnv.value("SELECT") { ed.selection = Set(s.split(separator: ",").compactMap { Int($0).map { $0 - 1 } }) }
                 }
             }

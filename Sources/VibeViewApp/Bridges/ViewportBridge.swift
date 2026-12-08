@@ -277,6 +277,8 @@ struct MoleculeViewport: View {
     /// Width of the view, so the floating pills can go compact instead of overlapping.
     @State private var width: CGFloat = 1200
     @State private var refitToken = 0
+    @AppStorage("vibeview.rightSidebar.tab") private var rightSidebarTab = "inspector"
+    private var toolCardVisible: Bool { editor.showInspector && rightSidebarTab != "files" }
     private var compact: Bool { width < 1000 }
 
     var body: some View {
@@ -305,9 +307,10 @@ struct MoleculeViewport: View {
                     HStack(alignment: .top, spacing: 8) {
                         Group {
                             if editor.modify != nil { ModifyPanel(editor: editor) }
-                            // With the inspector showing, Gauge and Link live in its tool card.
-                            else if !editor.showInspector && (editor.tool == .measure || !editor.monitors.isEmpty) { MeasurePanel(editor: editor) }
-                            else if !editor.showInspector && editor.tool == .bond { LinkPanel(editor: editor) }
+                            // Gauge and Link live in the inspector's tool card; they float here when the card can't be
+                            // seen (inspector hidden, or showing its Files tab).
+                            else if !toolCardVisible && (editor.tool == .measure || !editor.monitors.isEmpty) { MeasurePanel(editor: editor) }
+                            else if !toolCardVisible && editor.tool == .bond { LinkPanel(editor: editor) }
                         }
                         // Tools on the right, above the inspector where their cards show.
                         EditPill(editor: editor, compact: compact).padding(10)

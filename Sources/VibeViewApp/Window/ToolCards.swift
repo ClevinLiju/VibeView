@@ -129,8 +129,10 @@ private struct PickCard: View {
 
 private struct ShiftCard: View {
     @ObservedObject var editor: EditorModel
-    @State private var t = [0.0, 0.0, 0.0]
-    @State private var r = [0.0, 0.0, 0.0]
+    // Typed text, read when Apply is pressed (a number field only commits on Return / focus loss, so a value typed
+    // just before clicking Apply would otherwise be missed or stale).
+    @State private var t = ["", "", ""]
+    @State private var r = ["", "", ""]
     @State private var centre: ManipulateCentre = .selection
     @State private var atomNumber = 1
     @State private var scope: ManipulateScope = .selection
@@ -138,7 +140,7 @@ private struct ShiftCard: View {
     var body: some View {
         let hasSel = !editor.selection.isEmpty
         Text("Translate by (Å)").font(.subheadline).foregroundStyle(.secondary)
-        axisRow($t, step: 0.1, format: "%.3f")
+        axisRow($t)
         Picker("Rotate around", selection: $centre) {
             Text("Origin").tag(ManipulateCentre.origin)
             Text("Centre").tag(ManipulateCentre.selection)
@@ -148,20 +150,21 @@ private struct ShiftCard: View {
             Stepper("Atom \(atomNumber)", value: $atomNumber, in: 1...max(1, editor.molecule.atoms.count))
         }
         Text("Rotate by (°)").font(.subheadline).foregroundStyle(.secondary)
-        axisRow($r, step: 1, format: "%.1f")
+        axisRow($r)
         Picker("Move", selection: Binding(get: { hasSel ? scope : .everything }, set: { scope = $0 })) {
             Text("Selected atoms").tag(ManipulateScope.selection)
             Text("Everything").tag(ManipulateScope.everything)
         }
         .disabled(!hasSel)
         HStack {
-            Button("Reset") { t = [0, 0, 0]; r = [0, 0, 0] }
+            Button("Reset") { t = ["", "", ""]; r = ["", "", ""] }
+            if tv == nil || rv == nil { Text("Not a number").font(.caption).foregroundStyle(.red) }
             Spacer()
             Button("Apply") {
-                editor.manipulate(translate: Vec3(t[0], t[1], t[2]), rotateDegrees: Vec3(r[0], r[1], r[2]),
-                                  about: centre, atom: atomNumber - 1, scope: hasSel ? scope : .everything)
+                guard let tv, let rv else { return }
+                editor.manipulate(translate: tv, rotateDegrees: rv, about: centre, atom: atomNumber - 1, scope: hasSel ? scope : .everything)
             }
-            .disabled(editor.molecule.atoms.isEmpty || (t == [0, 0, 0] && r == [0, 0, 0]))
+            .disabled(editor.molecule.atoms.isEmpty || tv == nil || rv == nil || (tv == .zero && rv == .zero))
         }
         Divider()
         HStack {
@@ -171,12 +174,15 @@ private struct ShiftCard: View {
         .controlSize(.small).disabled(editor.molecule.atoms.isEmpty)
     }
 
-    private func axisRow(_ v: Binding<[Double]>, step: Double, format: String) -> some View {
+    private var tv: Vec3? { Manipulate.vector(from: t) }
+    private var rv: Vec3? { Manipulate.vector(from: r) }
+
+    private func axisRow(_ v: Binding<[String]>) -> some View {
         HStack(spacing: 6) {
             ForEach(0..<3, id: \.self) { k in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(["X", "Y", "Z"][k]).font(.caption).foregroundStyle(.secondary)
-                    TextField("", value: v[k], format: .number.precision(.fractionLength(format == "%.3f" ? 3 : 1)))
+                    TextField("0", text: v[k])
                         .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing)
                 }
             }

@@ -104,7 +104,14 @@ struct SpecParser {
             else { cur.append(c) }
         }
         if !cur.isEmpty { out.append(cur) }
-        return out
+        // "1-5, 8" / "C , O": a comma list split by spaces is still one list.
+        var joined: [String] = []
+        for t in out {
+            if let last = joined.last, !"()|&~".contains(last), !"()|&~".contains(t), last.hasSuffix(",") || t.hasPrefix(",") {
+                joined[joined.count - 1] = last + t
+            } else { joined.append(t) }
+        }
+        return joined
     }
 
     func isKeyword(_ t: String?, _ k: String...) -> Bool {
