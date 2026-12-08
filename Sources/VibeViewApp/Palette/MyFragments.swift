@@ -208,7 +208,7 @@ struct MyFragmentsSection: View {
                     .contextMenu { Button("Remove from My Fragments") { store.unpin(f.id) } }
             }
             ForEach(saved) { f in
-                FragmentRow(editor: editor, id: f.id, name: f.name)
+                FragmentRow(editor: editor, id: f.id, name: f.name, generation: FragmentThumbnails.generation(of: f.id))
                     .contextMenu {
                         Button("Rename…") { MyFragmentsActions.rename(f) }
                         Button("Set Attachment Point…") { MyFragmentsActions.setAttachment(f) }
@@ -239,13 +239,14 @@ struct FragmentRow: View {
     @ObservedObject var editor: EditorModel
     let id: String
     let name: String
+    var generation = 0
     var body: some View {
         let on = editor.payload == .fragment(id)
         Button {
             editor.payload = .fragment(id); editor.tool = .build
         } label: {
             HStack(spacing: 8) {
-                FragmentThumbnail(id: id, side: 30)
+                FragmentThumbnail(id: id, side: 30, generation: generation)
                 Text(name)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

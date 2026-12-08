@@ -43,6 +43,10 @@ extension Checks {
         Check("build.userfrag.disconnectedSelection") {
             let f = try UserFragments.make(id: "u4", name: "Bits", from: ufEthanol(), selection: [2, 3, 4])
             try expect(f.molecule.atoms[f.anchor].atomicNumber == 8, "anchor from the first cut bond (O–C1)")
+            // H4 was picked up without its carbon: dropped, not left floating. O, H3 and the attachment H remain.
+            try expect(f.molecule.atoms.count == 3, "\(f.molecule.atoms.count) atoms")
+            let loose = f.molecule.atoms.indices.filter { f.molecule.buildNeighbors(of: $0).isEmpty }
+            try expect(loose.isEmpty, "no unbonded atoms: \(loose)")
         },
         Check("build.userfrag.noAttachmentRefused") {
             let co2 = Molecule(atoms: [Atom(id: 0, atomicNumber: 6, position: .zero), Atom(id: 1, atomicNumber: 8, position: Vec3(0, 0, 1.16)),
@@ -60,12 +64,26 @@ extension Checks {
             try expect(UserFragments.withAnchor(f, f.leaving) == nil, "a hydrogen can't be the anchor")
         },
         Check("build.userfrag.roundTripJSON") {
-            let f = try UserFragments.make(id: "u7", name: "Methyl", from: ufEthanol(), selection: [0, 4, 5, 6])
+            let f = try UserFragments.make(id: "user-u7", name: "Methyl", from: ufEthanol(), selection: [0, 4, 5, 6])
             let g = try UserFragments.decode(try UserFragments.encode(f))
             try expect(g.id == f.id && g.name == f.name && g.anchor == f.anchor && g.leaving == f.leaving && g.molecule == f.molecule)
         },
+        Check("build.userfrag.formatIsOwned") {
+            // A version-1 file written by hand (atoms as [Z, x, y, z], bonds as [a, b, order]) reads back; the file
+            // format does not depend on Molecule's Codable layout.
+            let json = #"{"version":1,"id":"user-x","name":"Methyl","anchor":0,"leaving":1,"atoms":[[6,0,0,0],[1,1.09,0,0],[1,-0.36,1.03,0],[1,-0.36,-0.51,0.89],[1,-0.36,-0.51,-0.89]],"bonds":[[0,1,1],[0,2,1],[0,3,1],[0,4,1]]}"#
+            let f = try UserFragments.decode(Data(json.utf8))
+            try expect(f.molecule.atoms.count == 5 && f.molecule.bonds.count == 4 && f.anchor == 0 && f.leaving == 1 && f.name == "Methyl")
+        },
         Check("build.userfrag.decodeRejectsGarbage") {
-            for junk in ["{}", "nonsense", #"{"id":"x","name":"y","anchor":5,"leaving":6,"molecule":{"atoms":[],"bonds":[],"title":""}}"#] {
+            let ok = #""atoms":[[6,0,0,0],[1,1.09,0,0]],"bonds":[[0,1,1]]"#
+            for junk in ["{}", "nonsense",
+                         #"{"version":1,"id":"user-x","name":"y","anchor":5,"leaving":6,"# + ok + "}",          // anchor out of range
+                         #"{"version":1,"id":"user-x","name":"y","anchor":1,"leaving":0,"# + ok + "}",          // leaving is not a hydrogen
+                         #"{"version":1,"id":"user-x","name":"y","anchor":0,"leaving":1,"atoms":[[6,0,0,0],[1,1.09,0,0]],"bonds":[[0,7,1]]}"#,   // bond index
+                         #"{"version":1,"id":"../x","name":"y","anchor":0,"leaving":1,"# + ok + "}",            // id outside the folder
+                         #"{"version":1,"id":"benzene","name":"y","anchor":0,"leaving":1,"# + ok + "}",         // shadows a built-in
+                         #"{"version":9,"id":"user-x","name":"y","anchor":0,"leaving":1,"# + ok + "}"] {        // newer format
                 var threw = false
                 do { _ = try UserFragments.decode(Data(junk.utf8)) } catch { threw = true }
                 try expect(threw, "rejects \(junk)")

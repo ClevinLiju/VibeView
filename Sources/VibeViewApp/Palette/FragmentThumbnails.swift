@@ -278,6 +278,7 @@ enum FragmentThumbnails {
     /// Bumped when a user fragment changes (rename, new attachment point), so its thumbnail is drawn again.
     private static var generation: [String: Int] = [:]
     static func invalidate(_ id: String) { sketches[id] = nil; generation[id, default: 0] += 1 }
+    static func generation(of id: String) -> Int { generation[id] ?? 0 }
 
     static func sketch(_ id: String) -> FragmentSketch? {
         if let s = sketches[id] { return s }
@@ -337,6 +338,8 @@ extension FragmentThumbnails {
 struct FragmentThumbnail: View {
     let id: String
     var side: CGFloat = 30
+    /// `FragmentThumbnails.generation(of:)`: a changed value makes SwiftUI draw the row again.
+    var generation = 0
     var body: some View {
         Image(nsImage: FragmentThumbnails.image(id, side: side))
             .frame(width: side, height: side)

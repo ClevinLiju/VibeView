@@ -93,6 +93,15 @@ enum WindowSnapshots {
                     }
                     if let m = try? SMILES3D.build("CC"), let f = try? UserFragments.make(id: "user-demo-methyl", name: "Methyl (cut)", from: m, selection: [0, 2, 3, 4]) { try? store.write(f) }
                     if let b = FragmentLibrary.all.first(where: { $0.name == "Benzene" }) { store.pin(b.id) }
+                    if AppEnv.isSet("FRAGMENT_REANCHOR") {
+                        // After the sidebar has drawn: move the Boc group's attachment to a methyl carbon (checks the
+                        // thumbnail redraws).
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            guard let f = store.saved.first(where: { $0.id == "user-demo-boc" }) else { return }
+                            let me = UserFragments.anchorCandidates(f).first { i in f.molecule.atoms[i].atomicNumber == 6 && f.molecule.buildNeighbors(of: i).filter { f.molecule.atoms[$0].atomicNumber == 1 }.count == 3 }
+                            if let me { try? store.setAnchor(f.id, me) }
+                        }
+                    }
                 }
             }
             if AppEnv.isSet("OPEN_SETTINGS") {
