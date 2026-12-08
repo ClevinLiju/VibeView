@@ -72,12 +72,11 @@ struct MainWindowView: View {
             .padding(.trailing, editor.showInspector ? FloatingInspector.occupiedWidth(inspectorWidth) : 0)
             // The inspector floats as a card mirroring the library sidebar (FloatingInspector). It starts below the
             // window toolbar: in the title bar its tab picker sits under the toolbar band and blocks window dragging.
-            // The gap around it (top, bottom, trailing) takes the 3D view's background, so the card hovers over the
-            // canvas instead of sitting on the window behind it.
+            // The gap around it shows the window, as around the library sidebar, so the status bar reads as running
+            // on under the card on both sides.
             .overlay(alignment: .trailing) {
                 if editor.showInspector {
                     FloatingInspector(editor: editor)
-                        .background(Color(nsColor: editor.renderOptions.resolvedBackground.nsColor))
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
