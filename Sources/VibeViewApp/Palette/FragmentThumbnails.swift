@@ -93,6 +93,12 @@ struct FragmentSketch: Equatable {
             let dx = l.x - a.x, dy = l.y - a.y, len = max(hypot(dx, dy), 1e-6)
             // A full bond length so the stub reads as "attaches here", even if the H was foreshortened.
             s.stub = (ai, CGPoint(x: a.x + dx / len * 1.0, y: a.y + dy / len * 1.0))
+            // Turn the drawing so every stub points right (same reading direction across the library).
+            let ang = -atan2(dy, dx)
+            let ca = cos(ang), sa = sin(ang)
+            func rot(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * ca - p.y * sa, y: p.x * sa + p.y * ca) }
+            s.nodes = s.nodes.map { var n = $0; n.p = rot(n.p); return n }
+            if let st = s.stub { s.stub = (st.anchor, rot(st.to)) }
         }
         // Normalise.
         var all = s.nodes.map(\.p); if let st = s.stub { all.append(st.to) }
@@ -115,16 +121,89 @@ struct FragmentSketch: Equatable {
         let lw = max(1.0, rect.width / 26)
         let fontSize = max(7, rect.width * 0.2)
         let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
-        let labelGap = fontSize * 0.55
+        let margin = lw * 1.3
         let center = nodes.reduce(CGPoint.zero) { CGPoint(x: $0.x + P($1.p).x, y: $0.y + P($1.p).y) }
         let cen = CGPoint(x: center.x / CGFloat(nodes.count), y: center.y / CGFloat(nodes.count))
 
+        var neighbours = [[Int]](repeating: [], count: nodes.count)
+        for ed in edges { neighbours[ed.a].append(ed.b); neighbours[ed.b].append(ed.a) }
+
+        // Label layout: the element symbol is centred on its atom; hydrogens ("H", "H2") go on the side away from
+        // the bonds, so "NH" in a ring reads "HN" when the ring lies to its right. The box (cap height, not the
+        // font's line height) is what bonds are trimmed against.
+        struct LabelLayout { var text: NSAttributedString; var origin: CGPoint; var box: CGRect }
+        var layouts = [LabelLayout?](repeating: nil, count: nodes.count)
+        var extraLabels: [(NSAttributedString, CGPoint)] = []
+        for (i, n) in nodes.enumerated() {
+            guard let label = n.label else { continue }
+            let p = P(n.p)
+            let sym = Elements.symbol(n.z)
+            let hPart = String(label.dropFirst(sym.count))
+            var dirs: [CGPoint] = neighbours[i].map { CGPoint(x: P(nodes[$0].p).x - p.x, y: P(nodes[$0].p).y - p.y) }
+            if stub?.anchor == i, let st = stub { dirs.append(CGPoint(x: P(st.to).x - p.x, y: P(st.to).y - p.y)) }
+            let eps: CGFloat = 0.5
+            let bondsLeft = dirs.contains { $0.x < -eps }, bondsRight = dirs.contains { $0.x > eps }
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: FragmentSketch.labelColor(n.z, ink: ink)]
+            let symW = NSAttributedString(string: sym, attributes: [.font: font]).size().width
+            if !hPart.isEmpty && bondsLeft && bondsRight {
+                // Bonds on both sides (N–H in a chain with the attachment stub): stack the H above or below the
+                // symbol, on the side with fewer bonds.
+                let below = dirs.reduce(0) { $0 + $1.y } < 0
+                let symStr = NSAttributedString(string: sym, attributes: attrs)
+                let hStr = NSAttributedString(string: hPart, attributes: attrs)
+                let ssz = symStr.size(), hsz = hStr.size()
+                let symOrigin = CGPoint(x: p.x - symW / 2, y: p.y - ssz.height / 2)
+                let capTop = symOrigin.y + (font.ascender - font.capHeight)
+                let symBox = CGRect(x: symOrigin.x, y: capTop, width: ssz.width, height: font.capHeight)
+                let step = font.capHeight * 1.25
+                let hOrigin = CGPoint(x: p.x - hsz.width / 2, y: symOrigin.y + (below ? step : -step))
+                layouts[i] = LabelLayout(text: symStr, origin: symOrigin, box: symBox.insetBy(dx: -margin, dy: -margin))
+                extraLabels.append((hStr, hOrigin))
+                continue
+            }
+            let hLeft = !hPart.isEmpty && bondsRight && !bondsLeft
+            let text = hLeft ? hPart + sym : label
+            let str = NSAttributedString(string: text, attributes: attrs)
+            let sz = str.size()
+            var x = hLeft ? p.x + symW / 2 - sz.width : p.x - symW / 2
+            x = min(max(x, rect.minX + 1), rect.maxX - sz.width - 1)
+            let origin = CGPoint(x: x, y: p.y - sz.height / 2)
+            // Glyph box: cap height centred where the text's cap line sits (flipped: y down).
+            let capTop = origin.y + (font.ascender - font.capHeight)
+            let box = CGRect(x: x, y: capTop, width: sz.width, height: font.capHeight).insetBy(dx: -margin, dy: -margin)
+            layouts[i] = LabelLayout(text: str, origin: origin, box: box)
+        }
+        /// Distance from `p` (inside `r`) along the unit direction (ux, uy) to the edge of `r`.
+        func exit(_ p: CGPoint, _ ux: CGFloat, _ uy: CGFloat, _ r: CGRect) -> CGFloat {
+            var t = CGFloat.infinity
+            if ux > 1e-6 { t = min(t, (r.maxX - p.x) / ux) } else if ux < -1e-6 { t = min(t, (r.minX - p.x) / ux) }
+            if uy > 1e-6 { t = min(t, (r.maxY - p.y) / uy) } else if uy < -1e-6 { t = min(t, (r.minY - p.y) / uy) }
+            return t.isFinite ? max(t, 0) : 0
+        }
         func trimmed(_ a: Int, _ pa: CGPoint, _ pb: CGPoint, toward b: Int?) -> (CGPoint, CGPoint) {
             let dx = pb.x - pa.x, dy = pb.y - pa.y, len = max(hypot(dx, dy), 1e-6)
+            let ux = dx / len, uy = dy / len
             var s = pa, e = pb
-            if nodes[a].label != nil { s = CGPoint(x: pa.x + dx / len * labelGap, y: pa.y + dy / len * labelGap) }
-            if let b, nodes[b].label != nil { e = CGPoint(x: pb.x - dx / len * labelGap, y: pb.y - dy / len * labelGap) }
+            if let l = layouts[a] { let t = exit(pa, ux, uy, l.box); s = CGPoint(x: pa.x + ux * t, y: pa.y + uy * t) }
+            if let b, let l = layouts[b] { let t = exit(pb, -ux, -uy, l.box); e = CGPoint(x: pb.x - ux * t, y: pb.y - uy * t) }
             return (s, e)
+        }
+        /// Centre of the smallest ring through edge a–b (shortest other path from a to b), nil when not in a ring.
+        func ringCentre(_ a: Int, _ b: Int) -> CGPoint? {
+            var prev = [Int](repeating: -1, count: nodes.count)
+            prev[a] = a
+            var queue = [a], k = 0
+            while k < queue.count {
+                let x = queue[k]; k += 1
+                for y in neighbours[x] where prev[y] == -1 && !(x == a && y == b) {
+                    prev[y] = x; queue.append(y)
+                }
+            }
+            guard prev[b] != -1 else { return nil }
+            var path = [b], x = b
+            while x != a { x = prev[x]; path.append(x) }
+            let sum = path.reduce(CGPoint.zero) { CGPoint(x: $0.x + P(nodes[$1].p).x, y: $0.y + P(nodes[$1].p).y) }
+            return CGPoint(x: sum.x / CGFloat(path.count), y: sum.y / CGFloat(path.count))
         }
         func line(_ s: CGPoint, _ e: CGPoint, _ color: NSColor, width: CGFloat) {
             let path = NSBezierPath(); path.move(to: s); path.line(to: e)
@@ -147,17 +226,18 @@ struct FragmentSketch: Equatable {
             let off = lw * 2.0
             switch ed.order {
             case 2:
-                // Second line on the side facing the drawing's centre (inside rings), slightly shortened.
                 let mid = CGPoint(x: (s.x + e.x) / 2, y: (s.y + e.y) / 2)
-                if (cen.x - mid.x) * nx + (cen.y - mid.y) * ny < 0 { nx = -nx; ny = -ny }
-                let inRingLike = nodes[ed.a].label == nil && nodes[ed.b].label == nil && edges.count >= 3
-                if inRingLike {
+                if let rc = ringCentre(ed.a, ed.b) {
+                    // In a ring: full line on the ring bond, shorter second line inside the ring (toward its centre).
+                    if (rc.x - mid.x) * nx + (rc.y - mid.y) * ny < 0 { nx = -nx; ny = -ny }
                     line(s, e, ink, width: lw)
-                    let sh = 0.16
-                    let s2 = CGPoint(x: s.x + dx * sh + nx * off, y: s.y + dy * sh + ny * off)
-                    let e2 = CGPoint(x: e.x - dx * sh + nx * off, y: e.y - dy * sh + ny * off)
+                    let shA = layouts[ed.a] == nil ? 0.16 : 0.06, shB = layouts[ed.b] == nil ? 0.16 : 0.06
+                    let s2 = CGPoint(x: s.x + dx * shA + nx * off, y: s.y + dy * shA + ny * off)
+                    let e2 = CGPoint(x: e.x - dx * shB + nx * off, y: e.y - dy * shB + ny * off)
                     line(s2, e2, ink, width: lw)
                 } else {
+                    // Chain or terminal (C=O, C=C): two lines centred on the bond.
+                    if (cen.x - mid.x) * nx + (cen.y - mid.y) * ny < 0 { nx = -nx; ny = -ny }
                     let h = off / 2
                     line(CGPoint(x: s.x + nx * h, y: s.y + ny * h), CGPoint(x: e.x + nx * h, y: e.y + ny * h), ink, width: lw)
                     line(CGPoint(x: s.x - nx * h, y: s.y - ny * h), CGPoint(x: e.x - nx * h, y: e.y - ny * h), ink, width: lw)
@@ -170,18 +250,8 @@ struct FragmentSketch: Equatable {
                 line(s, e, ink, width: lw)
             }
         }
-        for n in nodes {
-            guard let label = n.label else { continue }
-            let color = FragmentSketch.labelColor(n.z, ink: ink)
-            let str = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: color])
-            let sz = str.size()
-            let p = P(n.p)
-            // Keep the element symbol centred on the atom; trailing "H2" extends to the right.
-            let symW = NSAttributedString(string: Elements.symbol(n.z), attributes: [.font: font]).size().width
-            var x = p.x - symW / 2
-            x = min(max(x, rect.minX + 1), rect.maxX - sz.width - 1)
-            str.draw(at: CGPoint(x: x, y: p.y - sz.height / 2))
-        }
+        for l in layouts.compactMap({ $0 }) { l.text.draw(at: l.origin) }
+        for (t, o) in extraLabels { t.draw(at: o) }
     }
 
     static func labelColor(_ z: Int, ink: NSColor) -> NSColor {
@@ -232,6 +302,31 @@ enum FragmentThumbnails {
         }
         cache.setObject(img, forKey: key)
         return img
+    }
+}
+
+extension FragmentThumbnails {
+    /// Dev aid (`VIBEVIEW_FRAGMENT_SHEET=out.png`): every library fragment's thumbnail on one sheet, dark and light.
+    static func writeContactSheet(to path: String, side: CGFloat = 60) {
+        let items = FragmentLibrary.all
+        let cols = 8, rows = (items.count + cols - 1) / cols
+        let cell = side + 10
+        let w = CGFloat(cols) * cell, h = CGFloat(rows) * cell
+        let sheet = NSImage(size: NSSize(width: w * 2, height: h), flipped: true) { _ in
+            for (pane, dark) in [(0, true), (1, false)] {
+                (dark ? NSColor(white: 0.12, alpha: 1) : NSColor.white).setFill()
+                CGRect(x: CGFloat(pane) * w, y: 0, width: w, height: h).fill()
+                let ink: NSColor = dark ? NSColor(white: 0.92, alpha: 1) : .black
+                for (k, f) in items.enumerated() {
+                    let r = CGRect(x: CGFloat(pane) * w + CGFloat(k % cols) * cell + 5, y: CGFloat(k / cols) * cell + 5, width: side, height: side)
+                    (sketch(f.id) ?? FragmentSketch()).draw(in: r, ink: ink, accent: .systemBlue)
+                }
+            }
+            return true
+        }
+        guard let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: path))
     }
 }
 

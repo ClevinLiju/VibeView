@@ -72,6 +72,23 @@ enum WindowSnapshots {
                     }
                 }
             }
+            if let sheet = AppEnv.value("FRAGMENT_SHEET") { FragmentThumbnails.writeContactSheet(to: sheet) }
+            if AppEnv.isSet("OPEN_SETTINGS") {
+                // The real Settings scene (glass chrome included), with each window's number on stderr for
+                // `screencapture -l`.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    if let app = NSApp.mainMenu?.items.first?.submenu,
+                       let item = app.items.first(where: { $0.keyEquivalent == "," }) {
+                        app.performActionForItem(at: app.index(of: item))
+                    } else {
+                        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        for w in NSApp.windows where w.isVisible { FileHandle.standardError.write("WINDOW \(w.windowNumber) \(w.title)\n".data(using: .utf8)!) }
+                    }
+                }
+            }
             if AppEnv.isSet("DISPLAY_DEMO") {
                 // The ⋯ display popover, for checking its switches.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {

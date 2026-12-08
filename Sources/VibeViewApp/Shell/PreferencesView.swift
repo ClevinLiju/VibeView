@@ -38,6 +38,22 @@ struct PreferencesView: View {
             .navigationTitle(section.title)
         }
         .frame(width: 780, height: 540)
+        .background(SettingsWindowStyle())
+    }
+}
+
+/// SwiftUI gives the Settings window the "preference" toolbar style (toolbar as a row under the title). With a
+/// NavigationSplitView that leaves macOS 26's floating sidebar starting under the traffic lights and an empty band
+/// over the content. The unified style puts the lights inside the sidebar, as in other split-view windows.
+private struct SettingsWindowStyle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let w = window else { return }
+            w.toolbarStyle = .unified
+        }
     }
 }
 
