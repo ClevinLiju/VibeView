@@ -50,6 +50,7 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 - **Modify bonds, angles and dihedrals** from the right-click menu: the picked atoms are numbered, the atoms that will move are highlighted, and the change previews live.
 - **Gauge** (⌘6) keeps distance, angle and dihedral monitors on screen; type a new value and the smaller side moves.
 - **Colours** per atom, per selection or per element (right-click ▸ Colour).
+- **Coordinates** (View ▸ Show Coordinates, ⌥⌘Z, or `coords`): the structure as XYZ text, a Z-matrix or a table. Copy it, or edit it and press Apply (one undo step): the same atoms move in place, added or removed lines rebuild the structure.
 
 <p align="center"><img src="docs/screenshots/modify-dihedral.png" width="62%" alt="Modify Dihedral panel on cis-2-butene with numbered atoms, highlighted moving methyl group and two dihedral planes"></p>
 

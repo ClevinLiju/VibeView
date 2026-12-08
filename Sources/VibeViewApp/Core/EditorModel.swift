@@ -89,6 +89,8 @@ public final class EditorModel: ObservableObject {
     @Published public var showResults = true
     /// Selected tab of the results panel (kept here so commands and scripts can switch it).
     @Published var resultsTab: ResultsTab = .trajectory
+    /// What the Coordinates tab shows (Table, Z-matrix text or XYZ text).
+    @Published var coordinatesMode: CoordinatesMode = .table
 
     /// Molecules overlaid on the structure as layers (display only; see LayerActions).
     @Published var layers: [MoleculeLayer] = []

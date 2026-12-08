@@ -4,7 +4,7 @@ import MolCore
 import MolIO
 import MolBuild
 
-// Z-Matrix tab (results panel, any document with atoms) and Structure ▸ From Z-Matrix….
+// Coordinates tab (results panel, any document with atoms: Table, Z-matrix text, XYZ text) and Structure ▸ From Z-Matrix….
 // The table lists the atoms in a connectivity-following order (MolIO `ZMatrixTable`). Hovering a row marks the atom
 // and its reference atoms in the viewport, clicking selects the atom, and editing a distance / angle / dihedral moves
 // the structure as one undo step, moving the smaller side as the Gauge tool does (`GeometryEdit.set*MovingSmaller`).
@@ -12,6 +12,13 @@ import MolBuild
 // edited and applied (atom indices kept when the atoms match the table order) or opened as a new document.
 
 enum ZMatrixField: String { case bond, angle, dihedral }
+
+/// The Coordinates tab's views.
+enum CoordinatesMode: String, CaseIterable, Identifiable {
+    case table, zmatrix, xyz
+    var id: String { rawValue }
+    var title: String { switch self { case .table: "Table"; case .zmatrix: "Z-matrix"; case .xyz: "XYZ" } }
+}
 
 extension EditorModel {
     /// Set one internal coordinate of a Z-matrix row, moving the smaller side. Returns an error message or nil.
@@ -33,6 +40,30 @@ extension EditorModel {
             apply("Edit Z-Matrix Dihedral") { GeometryEdit.setDihedralMovingSmaller(&$0, c, b, a, row.atom, to: v) }
         }
         return nil
+    }
+
+    /// Show the Coordinates tab (results panel) in the given view.
+    func showCoordinates(_ mode: CoordinatesMode) {
+        coordinatesMode = mode
+        resultsTab = .zmatrix
+        showResults = true
+    }
+
+    /// Apply XYZ text to this document (one undo step): same atoms → positions only, else the structure is rebuilt.
+    func applyXYZText(_ text: String) throws -> String {
+        let (m, mode) = XYZText.apply(try XYZText.parse(text), onto: molecule)
+        replaceMolecule(m, actionName: mode == .positions ? "Edit Coordinates" : "Replace from XYZ")
+        return mode == .positions ? "Applied: \(m.atoms.count) atoms moved" : "Replaced the structure: \(m.atoms.count) atoms from the XYZ text"
+    }
+
+    static func openXYZAsNewDocument(_ text: String, title: String) throws {
+        var m = try XYZText.parse(text)
+        if m.title.isEmpty { m.title = title }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-ZMatrix", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(title.replacingOccurrences(of: "/", with: "-").prefix(60))-\(Int(Date().timeIntervalSince1970) % 100000).xyz")
+        try XYZText.make(m).write(to: url, atomically: true, encoding: .utf8)
+        DocumentOpener.open(url)
     }
 
     /// Apply Z-matrix text to this document (one undo step). Returns a status line.
@@ -57,15 +88,15 @@ extension EditorModel {
 
 struct ZMatrixView: View {
     @ObservedObject var editor: EditorModel
-    @State private var showText: Bool
     @State private var style: ZMatrixTable.TextStyle
 
     init(editor: EditorModel, showText: Bool = false, style: ZMatrixTable.TextStyle = .gaussian) {
         self.editor = editor
-        _showText = State(initialValue: showText)
+        if showText { editor.coordinatesMode = .zmatrix }
         _style = State(initialValue: style)
     }
     @State private var draft: String? = nil
+    @State private var xyzDraft: String? = nil
     @State private var message = ""
     @State private var hoveredRow: Int? = nil
     @State private var savedPicks: [Int]? = nil
@@ -75,12 +106,11 @@ struct ZMatrixView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Picker("", selection: $showText) {
-                    Text("Table").tag(false)
-                    Text("Text").tag(true)
+                Picker("", selection: $editor.coordinatesMode) {
+                    ForEach(CoordinatesMode.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 130)
-                if showText {
+                .pickerStyle(.segmented).labelsHidden().frame(width: 210)
+                if editor.coordinatesMode == .zmatrix {
                     Picker("Format", selection: $style) { ForEach(ZMatrixTable.TextStyle.allCases) { Text($0.title).tag($0) } }
                         .labelsHidden().frame(width: 170)
                 }
@@ -89,8 +119,10 @@ struct ZMatrixView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
-            if let t = table {
-                if showText { textPane(t) } else { tablePane(t) }
+            if editor.coordinatesMode == .xyz && !editor.molecule.atoms.isEmpty {
+                xyzPane
+            } else if let t = table {
+                if editor.coordinatesMode == .zmatrix { textPane(t) } else { tablePane(t) }
             } else {
                 Text(editor.molecule.atoms.isEmpty ? "No atoms." : "The Z-matrix view is limited to \(ZMatrixTable.maxAtoms) atoms.")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -205,6 +237,46 @@ struct ZMatrixView: View {
                 }
                 .disabled(draft == nil)
                 .help("Rebuild the structure from this Z-matrix; atom numbers are kept when the atoms match the table order")
+            }
+        }
+        .padding(8)
+    }
+}
+
+extension ZMatrixView {
+    /// XYZ text: edit, then Apply (one undo step). Checked as you type; a draft survives structure changes.
+    var xyzPane: some View {
+        let generated = XYZText.make(editor.molecule)
+        let current = xyzDraft ?? generated
+        let problem: String? = {
+            guard xyzDraft != nil else { return nil }
+            do { _ = try XYZText.parse(current); return nil } catch { return error.localizedDescription }
+        }()
+        return VStack(alignment: .leading, spacing: 6) {
+            PlainTextEditor(text: Binding(get: { current }, set: { xyzDraft = $0 == generated ? nil : $0 }))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
+                    problem != nil ? Color.red.opacity(0.7) : xyzDraft != nil ? Color.orange.opacity(0.7) : Color.secondary.opacity(0.25)))
+            HStack {
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red).lineLimit(1)
+                } else if xyzDraft != nil {
+                    Label("Edited", systemImage: "pencil.circle.fill").font(.caption).foregroundStyle(.orange)
+                }
+                if xyzDraft != nil { Button("Revert") { xyzDraft = nil } }
+                Spacer()
+                Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(current, forType: .string) }
+                Button("Open as New Document") {
+                    do { try EditorModel.openXYZAsNewDocument(current, title: editor.molecule.title.isEmpty ? "Coordinates" : editor.molecule.title) }
+                    catch { message = error.localizedDescription }
+                }
+                .disabled(problem != nil)
+                Button("Apply") {
+                    do { message = try editor.applyXYZText(current); xyzDraft = nil }
+                    catch { message = error.localizedDescription; NSSound.beep() }
+                }
+                .disabled(xyzDraft == nil || problem != nil)
+                .help("Update the structure from this text: the same atoms move in place, added or removed lines rebuild it")
             }
         }
         .padding(8)

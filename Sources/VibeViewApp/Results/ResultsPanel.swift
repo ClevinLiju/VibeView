@@ -7,7 +7,7 @@ enum ResultsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .md: "MD"; case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
-        case .uvvis: "UV-Vis"; case .nmr: "NMR"; case .zmatrix: "Z-Matrix"; case .summary: "Summary"
+        case .uvvis: "UV-Vis"; case .nmr: "NMR"; case .zmatrix: "Coordinates"; case .summary: "Summary"
         }
     }
     static func available(for r: CalculationResult) -> [ResultsTab] {

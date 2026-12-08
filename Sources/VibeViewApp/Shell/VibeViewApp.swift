@@ -333,7 +333,7 @@ struct VibeViewCommands: Commands {
             Button((editor?.showResults ?? true) ? "Hide Results" : "Show Results") { editor?.showResults.toggle() }
                 .keyboardShortcut("r", modifiers: [.command, .option])
                 .disabled(editor?.result == nil)
-            Button("Show Z-Matrix") { editor?.resultsTab = .zmatrix; editor?.showResults = true }
+            Button("Show Coordinates") { editor?.showCoordinates(.xyz) }
                 .keyboardShortcut("z", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
             Button((editor?.showDrawing ?? false) ? "Hide 2D Drawing" : "Show 2D Drawing & SMILES") { editor?.showDrawing.toggle() }

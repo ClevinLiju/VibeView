@@ -47,7 +47,7 @@ struct MainWindowView: View {
                         DrawingPanel(editor: editor).frame(width: drawingWidth)
                     }
                 }
-                // Without a result the panel holds only the Z-Matrix tab, shown on request (View ▸ Show Z-Matrix).
+                // Without a result the panel holds only the Coordinates tab, shown on request (View ▸ Show Coordinates).
                 if editor.showResults && (editor.result != nil || editor.md != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {
                     PanelDivider(axis: .horizontal) { d in resultsHeight = min(max(resultsHeight - d, 180), 640) }
                     ResultsPanel(editor: editor).frame(height: resultsHeight)

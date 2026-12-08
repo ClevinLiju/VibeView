@@ -142,6 +142,23 @@ extension CommandRegistry {
             } catch { throw CommandError("could not convert \(src.lastPathComponent): \((error as? LocalizedError)?.errorDescription ?? "\(error)")") }
         })
 
+        register(CommandDefinition(name: "coords", aliases: ["coordinates", "xyz"], usage: "coords [xyz|zmatrix|table]",
+                                   summary: "Show the Coordinates tab (XYZ text by default).") { inv in
+            try onEditor(inv) { e in
+                let arg = inv.arguments.first?.lowercased() ?? "xyz"
+                let mode: CoordinatesMode
+                switch arg {
+                case "xyz": mode = .xyz
+                case "zmatrix", "z-matrix", "zmat": mode = .zmatrix
+                case "table": mode = .table
+                default: throw CommandError("use xyz, zmatrix or table")
+                }
+                guard !e.molecule.atoms.isEmpty else { throw CommandError("no atoms") }
+                e.showCoordinates(mode)
+                return CommandOutput("Coordinates: \(mode.title)")
+            }
+        })
+
         register(CommandDefinition(name: "rmsd", aliases: [], usage: "rmsd [heavy|all] [file]",
                                    summary: "Align every layer (or one file) on the structure and print the RMSD.") { inv in
             try onEditor(inv) { e in
