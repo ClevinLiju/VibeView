@@ -38,7 +38,7 @@ final class CollectionModel: ObservableObject {
     private var matchIDs: Set<UUID>? = nil
     private var filterTask: Task<Void, Never>?
 
-    static let maxEntries = 20_000
+    nonisolated static let maxEntries = 20_000
 
     func load(_ url: URL) {
         self.url = url
@@ -66,9 +66,10 @@ final class CollectionModel: ObservableObject {
                 if Task.isCancelled { return }
                 if let m, query.matches(m) { ids.insert(id) }
             }
+            let found = ids
             await MainActor.run {
-                self.matchIDs = ids
-                self.substructureStatus = "\(ids.count) of \(items.count) contain it"
+                self.matchIDs = found
+                self.substructureStatus = "\(found.count) of \(items.count) contain it"
                 self.applyText()
             }
         }

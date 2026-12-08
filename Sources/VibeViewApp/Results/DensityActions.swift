@@ -57,8 +57,8 @@ enum ExcitedPicture: String, CaseIterable, Codable, Identifiable {
 }
 
 extension EditorModel {
-    static let densityID = "density"
-    static let densityID2 = "density.electron"
+    nonisolated static let densityID = "density"
+    nonisolated static let densityID2 = "density.electron"
 
     /// Excited-state analysis (NTOs) for state `k`, or a reason it can't be done.
     func excitationAnalysis(_ k: Int) -> Result<ExcitationAnalysis, DensityProblem> {

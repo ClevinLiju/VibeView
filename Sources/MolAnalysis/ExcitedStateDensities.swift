@@ -97,7 +97,7 @@ public enum ExcitedStateDensities {
             if kind != .electron { orbs.append(p.hole); w.append(kind == .difference ? -p.weight : p.weight) }
             if kind != .hole { orbs.append(p.electron); w.append(p.weight) }
         }
-        let cancel = isCancelled ?? progress.map { p in { p.isCancelled } }
+        let cancel = isCancelled ?? progress.map { p in { @Sendable in p.isCancelled } }
         return OrbitalEvaluator(wavefunction: wf).evaluate(.orbitalDensity(orbitals: orbs, weights: w), on: grid, isCancelled: cancel, progress: progress)
     }
 
@@ -106,7 +106,7 @@ public enum ExcitedStateDensities {
         guard a.pairs.indices.contains(k) else { return nil }
         let ev = OrbitalEvaluator(wavefunction: wf)
         let c = electron ? a.pairs[k].electron : a.pairs[k].hole
-        let cancel: (@Sendable () -> Bool)? = progress.map { p in { p.isCancelled } }
+        let cancel: (@Sendable () -> Bool)? = progress.map { p in { @Sendable in p.isCancelled } }
         if let g = ev.evaluateOrbitalFast(c, on: grid, isCancelled: cancel, progress: progress) { return g }
         return progress?.isCancelled == true ? nil : ev.evaluate(.orbital(c), on: grid)
     }
@@ -164,7 +164,7 @@ extension WavefunctionSurfaces {
     /// Total or spin density grid, from the file's density matrix when it has one (correct for ROHF and
     /// post-HF densities), else from the occupied MOs.
     public static func fileDensityGrid(_ wf: Wavefunction, spin: Bool, grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
-        let isCancelled = isCancelled ?? progress.map { p in { p.isCancelled } }
+        let isCancelled = isCancelled ?? progress.map { p in { @Sendable in p.isCancelled } }
         let ev = OrbitalEvaluator(wavefunction: wf)
         let n = wf.basis.functionCount
         if let packed = spin ? wf.spinDensity : wf.totalDensity, packed.count == n * (n + 1) / 2 {

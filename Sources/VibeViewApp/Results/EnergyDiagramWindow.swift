@@ -64,12 +64,13 @@ final class EnergyDiagramModel: ObservableObject {
                     errs.append("\(u.lastPathComponent): \(error.localizedDescription)")
                 }
             }
+            let added = new, problems = errs
             await MainActor.run {
-                self.entries += new
-                self.problems = errs
+                self.entries += added
+                self.problems = problems
                 // Gibbs only when every structure has it; else the best common choice.
                 for k in [EnergyKind.gibbs, .enthalpy, .zpe, .electronic] where self.entries.allSatisfy({ $0.energies[k] != nil }) {
-                    if self.entries.count == new.count || self.entries.contains(where: { $0.energies[self.kind] == nil }) { self.kind = k }
+                    if self.entries.count == added.count || self.entries.contains(where: { $0.energies[self.kind] == nil }) { self.kind = k }
                     break
                 }
             }

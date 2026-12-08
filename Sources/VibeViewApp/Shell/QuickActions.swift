@@ -20,7 +20,7 @@ extension EditorModel {
     /// Fast semi-empirical optimization; degrades to an explanatory alert when xtb is missing.
     func optimizeWithXTB() {
         guard !molecule.atoms.isEmpty, busyMessage == nil else { return }
-        guard let exe = XTBAvailability.executable else {
+        guard XTBAvailability.executable != nil else {
             let a = NSAlert()
             a.messageText = "xtb is not installed"
             a.informativeText = XTBAvailability.installHint

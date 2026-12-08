@@ -26,10 +26,11 @@ extension EditorModel {
                 do { try MoleculeRenderer.writeImage(image, to: url, options: o) } catch { failure = error.localizedDescription }
             }
             let secs = Date().timeIntervalSince(t0)
+            let failureMessage = failure
             await MainActor.run {
                 self.endActivity(prog)
                 guard image != nil else { return }   // cancelled
-                if let failure { self.statusMessage = "Couldn't save \(url.lastPathComponent): \(failure)"; return }
+                if let failureMessage { self.statusMessage = "Couldn't save \(url.lastPathComponent): \(failureMessage)"; return }
                 var msg = String(format: "Ray-traced %@ (%d×%d, %d samples) in %.1f s", url.lastPathComponent, w, h, job.settings.samplesPerPixel, secs)
                 if !job.omitted.isEmpty { msg += " · not drawn: " + job.omitted.joined(separator: ", ") }
                 self.statusMessage = msg

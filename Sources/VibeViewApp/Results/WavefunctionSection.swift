@@ -57,7 +57,7 @@ extension EditorModel {
         guard map.compactMap({ $0 }).count == n else { statusMessage = "The wavefunction's atoms don't match the structure."; return }
         var r = result ?? CalculationResult()
         var x = r.extrasOrEmpty
-        var charges = x.charges ?? [:]
+        var charges = x.charges
         for (s, q) in a.charges {
             var v = [Double](repeating: 0, count: n)
             for (k, i) in map.enumerated() { if let i, k < q.count { v[i] = q[k] } }

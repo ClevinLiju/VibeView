@@ -51,7 +51,7 @@ public enum MolecularSurface {
     public static func compute(positions: [Vec3], radii: [Double], kind: MolecularSurfaceKind, probe: Double = waterProbe,
                                spacing: Double? = nil, maxPoints: Int = 8_000_000,
                                isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> MolecularSurfaceResult? {
-        let isCancelled = isCancelled ?? progress.map { p in { p.isCancelled } }
+        let isCancelled = isCancelled ?? progress.map { p in { @Sendable in p.isCancelled } }
         let n = positions.count
         guard n > 0, radii.count == n else { return nil }
         let p = kind == .vdw ? 0 : max(0, probe)

@@ -38,8 +38,7 @@ extension MoleculeRenderer {
         }
         for (k, e) in s.elements.enumerated() {
             guard s.shown.contains(k) else { continue }
-            let on = true
-            let a = on ? 1.0 : 0.25
+            let a = 1.0
             switch e {
             case .identity: continue
             case .inversion:
@@ -63,7 +62,7 @@ extension MoleculeRenderer {
                 let r = s.radius + 0.4
                 let disc = SCNCylinder(radius: CGFloat(r), height: 0.005)
                 disc.radialSegmentCount = 96
-                disc.firstMaterial = material(SymmetryOverlay.planeColor, alpha: on ? 0.22 : 0.08)
+                disc.firstMaterial = material(SymmetryOverlay.planeColor, alpha: 0.22)
                 let dn = SCNNode(geometry: disc)
                 orient(dn, along: normal, at: s.center)
                 dn.renderingOrder = 50
