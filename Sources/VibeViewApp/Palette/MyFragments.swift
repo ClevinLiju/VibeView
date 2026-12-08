@@ -12,7 +12,8 @@ final class MyFragmentsStore: ObservableObject {
     static let shared = MyFragmentsStore()
     @Published private(set) var saved: [Fragment] = []
     @Published private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: pinnedKey) ?? []
-    private static let pinnedKey = "vibeview.fragments.pinned"
+    /// With `VIBEVIEW_FRAGMENTS_DIR` set (tests, README shots) pins go to their own key, never the user's list.
+    private static var pinnedKey: String { AppEnv.isSet("FRAGMENTS_DIR") ? "vibeview.fragments.pinned.test" : "vibeview.fragments.pinned" }
 
     static var directory: URL {
         if let d = AppEnv.value("FRAGMENTS_DIR") { return URL(fileURLWithPath: d, isDirectory: true) }
@@ -201,7 +202,7 @@ struct MyFragmentsSection: View {
         Section {
             if store.pinned.isEmpty && store.saved.isEmpty {
                 Text("Save a structure or selection with +, or right-click a fragment below ▸ Add to My Fragments.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(pinned) { f in
                 FragmentRow(editor: editor, id: f.id, name: f.name)

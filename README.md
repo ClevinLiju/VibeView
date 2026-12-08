@@ -56,6 +56,12 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 
 <p align="center"><img src="docs/screenshots/modify-dihedral.png" width="62%" alt="Modify Dihedral panel on cis-2-butene with numbered atoms, highlighted moving methyl group and two dihedral planes"></p>
 
+<p align="center"><img src="docs/screenshots/tool-cards.png" width="62%" alt="The Shift tool card in the inspector: translate and rotate by exact amounts, around the origin, the selection or an atom"></p>
+
+<p align="center"><img src="docs/screenshots/my-fragments.png" width="62%" alt="My Fragments at the top of the library sidebar: a pinned benzene, a Boc group made from SMILES and a methyl cut from a structure"></p>
+
+<p align="center"><img src="docs/screenshots/window-coordinates.png" width="62%" alt="The Coordinates tab showing ibuprofen as XYZ text, with Copy, Open as New Document and Apply"></p>
+
 ### Draw in 2D, SMILES and ChemDraw
 
 The **2D panel** (⌥⌘D) shows the structure as a ChemDraw-style skeletal formula with its SMILES.
@@ -103,6 +109,8 @@ Two pills float over the 3D view. The **display pill** (top left) holds the styl
 - Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
 - The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
+
+<p align="center"><img src="docs/screenshots/display-look.png" width="30%" alt="The ⋯ Display popover: atom size, bond thickness and the effect sliders under each switch"></p>
 
 ### Proteins
 

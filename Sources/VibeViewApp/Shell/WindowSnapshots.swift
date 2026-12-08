@@ -83,7 +83,31 @@ enum WindowSnapshots {
                     if let s = AppEnv.value("SELECT") { ed.selection = Set(s.split(separator: ",").compactMap { Int($0).map { $0 - 1 } }) }
                 }
             }
-            if AppEnv.isSet("FRAGMENT_SEED") {
+            if AppEnv.isSet("SHOT") {
+                // README shots (scripts/readme-shots.sh): window size, results tab and panels, set after SNAPSHOT_CMD ran.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 1.5) {
+                    guard let ed = EditorRegistry.live.last else { return }
+                    NSApp.activate(ignoringOtherApps: true)
+                    if let look = AppEnv.value("ORBITAL_LOOK"), let m = OrbitalLook.modes.first(where: { "\($0)" == look }) {
+                        ed.orbitalLook.mode = m   // this window only; not saved to preferences
+                    }
+                    if let sz = AppEnv.value("WINDOW_SIZE")?.split(separator: "x").compactMap({ Double($0) }), sz.count == 2,
+                       let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) && $0.contentView != nil && $0.title != "Settings" }) {
+                        w.setContentSize(NSSize(width: sz[0], height: sz[1])); w.center(); w.makeKeyAndOrderFront(nil)
+                        if !AppEnv.isSet("KEEP_VIEW") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { ed.fitView() } }
+                    }
+                    // Activate again just before the capture (a background launch doesn't always keep focus).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                        NSRunningApplication.current.activate(options: [.activateAllWindows])
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    if let t = AppEnv.value("RESULTS_TAB"), let tab = ResultsTab(rawValue: t) { ed.resultsTab = tab; ed.showResults = true }
+                    if AppEnv.isSet("HIDE_RESULTS") { ed.showResults = false }
+                    if AppEnv.isSet("SHOW_LAYERS") { ed.showLayers = true }
+                    if AppEnv.isSet("HIDE_LIBRARY") { ed.showLibrary = false }
+                }
+            }
+            if AppEnv.isSet("FRAGMENT_SEED") && AppEnv.isSet("FRAGMENTS_DIR") {   // never touches the real library
                 // My Fragments demo (use with VIBEVIEW_FRAGMENTS_DIR=<temp>): two saved fragments and a pinned one.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
                     let store = MyFragmentsStore.shared
@@ -92,7 +116,7 @@ enum WindowSnapshots {
                         try? store.write(ald.flatMap { UserFragments.withAnchor(f, $0) } ?? f)
                     }
                     if let m = try? SMILES3D.build("CC"), let f = try? UserFragments.make(id: "user-demo-methyl", name: "Methyl (cut)", from: m, selection: [0, 2, 3, 4]) { try? store.write(f) }
-                    if let b = FragmentLibrary.all.first(where: { $0.name == "Benzene" }) { store.pin(b.id) }
+                    if let b = FragmentLibrary.all.first(where: { $0.name == "Benzene" }) { store.pin(b.id) }   // test key (FRAGMENTS_DIR)
                     if AppEnv.isSet("FRAGMENT_REANCHOR") {
                         // After the sidebar has drawn: move the Boc group's attachment to a methyl carbon (checks the
                         // thumbnail redraws).
@@ -138,6 +162,7 @@ enum WindowSnapshots {
                     w.title = "Display"
                     w.contentView = NSHostingView(rootView: DisplayPopover(editor: ed).preferredColorScheme(InterfaceStyle.current.colorScheme).tint(InterfaceStyle.current.tint))
                     w.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
                     settingsDemoWindow = w
                 }
             }
