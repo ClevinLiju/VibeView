@@ -49,7 +49,6 @@ struct LibrarySidebar: View {
         .scrollContentBackground(.hidden)
         .sidebarBackdrop()
         .searchable(text: $search, placement: .sidebar, prompt: "Fragments")
-        .safeAreaInset(edge: .bottom) { SketchHint(editor: editor) }
     }
 
     static func symbol(for category: String) -> String {
@@ -94,18 +93,3 @@ private struct ElementTile: View {
     }
 }
 
-private struct SketchHint: View {
-    @ObservedObject var editor: EditorModel
-    var body: some View {
-        if editor.tool == .build {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Sketching").font(.caption.weight(.semibold))
-                Text("Click empty space to place · click a hydrogen to substitute it · click a heavy atom to replace it in place · ⌥-click an atom to grow from it · click a bond to cycle its order")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
-        }
-    }
-}

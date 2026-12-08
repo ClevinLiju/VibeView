@@ -52,9 +52,6 @@ struct ViewportPill: View {
             PillToggle(isOn: editor.showLayers, help: "Layers: overlay, align and compare structures (⇧⌘L)") {
                 Image(systemName: "square.3.layers.3d")
             } action: { editor.showLayers.toggle() }
-            PillToggle(isOn: editor.showInspector, help: "Inspector: molecule, selection and symmetry (⌥⌘I)") {
-                Image(systemName: "sidebar.right")
-            } action: { editor.showInspector.toggle() }
         }
         .padding(3)
         .foregroundStyle(.primary)
@@ -92,65 +89,69 @@ extension RenderStyle {
 /// Replaces the window toolbar.
 struct EditPill: View {
     @ObservedObject var editor: EditorModel
-    /// Narrow view: Compute shows just its symbol.
+    /// Narrow view (kept for the call sites; the tool pill is the same either way).
     var compact = false
-    @State private var showElements = false
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(EditorTool.allCases.filter { $0 != .measure }) { t in
+            ForEach(EditorTool.allCases) { t in
                 PillToggle(isOn: editor.tool == t, help: "\(t.title) (⌘\(t.shortcutDigit))") {
                     Image(systemName: t.symbol)
                 } action: { editor.tool = t }
             }
             Divider().frame(height: 16).padding(.horizontal, 3)
-            Button { showElements.toggle() } label: {
-                HStack(spacing: 3) {
-                    Text(elementLabel).font(.system(size: 12, weight: .semibold, design: .rounded))
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 8).frame(height: 26)
-                .background(editor.tool == .build ? Color.primary.opacity(0.10) : .clear, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .help("Element or fragment to sketch with")
-            .popover(isPresented: $showElements, arrowEdge: .bottom) { PeriodicTablePopover(editor: editor, isPresented: $showElements) }
-            Divider().frame(height: 16).padding(.horizontal, 3)
-            Menu {
-                Button("Add Hydrogens") { editor.addHydrogens() }
-                Divider()
-                Button("Optimize with xtb") { editor.optimizeWithXTB() }
-                    .disabled(editor.molecule.atoms.isEmpty || editor.busyMessage != nil)
-                Button("xtb Settings…") { editor.showXTBSettings = true }
-                    .disabled(editor.molecule.atoms.isEmpty)
-                Button("Calculation Setup…") { editor.showCalcSetup = true }
-                Divider()
-                Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
-                Button("Energy Diagram…") { NotificationCenter.default.post(name: .vibeviewShowEnergyDiagram, object: nil) }
-            } label: {
-                HStack(spacing: 4) {
-                    if compact { Image(systemName: "function").font(.system(size: 12)) }
-                    else { Text("Compute").font(.system(size: 12, weight: .medium)) }
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 8).frame(height: 26)
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add hydrogens, optimise with xtb, set up Gaussian/ORCA/Q-Chem/xtb calculations, job queue")
-            PillToggle(isOn: editor.showCommandPalette, help: "Search every command, element and fragment (⌘K)") {
-                Image(systemName: "command")
-            } action: { editor.showCommandPalette.toggle() }
+            InspectorToggle(editor: editor)
         }
         .padding(3)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
     }
+}
 
-    private var elementLabel: String {
-        switch editor.payload {
-        case .element(let z): return ElementInfo.symbol(z)
-        case .fragment(let id): return FragmentNames.short(id)
-        case .group(let id): return BuildOps.groupLabel(id)
+/// Compute menu (window toolbar): hydrogens, xtb, calculation setup, job queue, energy diagram.
+struct ComputeMenu: View {
+    @ObservedObject var editor: EditorModel
+    var body: some View {
+        Menu {
+            Button("Add Hydrogens") { editor.addHydrogens() }
+            Divider()
+            Button("Optimize with xtb") { editor.optimizeWithXTB() }
+                .disabled(editor.molecule.atoms.isEmpty || editor.busyMessage != nil)
+            Button("xtb Settings…") { editor.showXTBSettings = true }
+                .disabled(editor.molecule.atoms.isEmpty)
+            Button("Calculation Setup…") { editor.showCalcSetup = true }
+            Divider()
+            Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
+            Button("Energy Diagram…") { NotificationCenter.default.post(name: .vibeviewShowEnergyDiagram, object: nil) }
+        } label: {
+            Label("Compute", systemImage: "function").labelStyle(.titleAndIcon)
         }
+        .help("Add hydrogens, optimise with xtb, set up Gaussian/ORCA/Q-Chem/xtb calculations, job queue")
+    }
+}
+
+/// What Sketch places (element, fragment or group): opens the periodic table with groups.
+struct SketchPayloadButton: View {
+    @ObservedObject var editor: EditorModel
+    @State private var show = false
+    var body: some View {
+        Button { show.toggle() } label: {
+            HStack(spacing: 4) {
+                Text(editor.payloadTitle)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .help("Element or fragment to sketch with")
+        .popover(isPresented: $show, arrowEdge: .leading) { PeriodicTablePopover(editor: editor, isPresented: $show) }
+    }
+}
+
+/// Show / hide the inspector; always the pill button nearest the inspector.
+struct InspectorToggle: View {
+    @ObservedObject var editor: EditorModel
+    var body: some View {
+        PillToggle(isOn: editor.showInspector, help: "Inspector: molecule, selection and symmetry (⌥⌘I)") {
+            Image(systemName: "sidebar.right")
+        } action: { editor.showInspector.toggle() }
     }
 }

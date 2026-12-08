@@ -5,19 +5,28 @@ import MolRender
 
 /// Gauge panel: choose distance / angle / dihedral, click 2–4 atoms, and the result is kept as a monitor.
 /// Every monitor's value can be typed in; the edit moves the smaller of the two sides.
+/// Gauge floating in the 3D view (only while the inspector is hidden; otherwise the inspector's tool card shows it).
 struct MeasurePanel: View {
+    @ObservedObject var editor: EditorModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Gauge", systemImage: "ruler").font(.headline)
+            MeasureControls(editor: editor)
+        }
+        .padding(10)
+        .frame(width: 290)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .padding(10)
+    }
+}
+
+/// Measure mode, pick progress and the list of monitors (type a value to change it).
+struct MeasureControls: View {
     @ObservedObject var editor: EditorModel
     @StateObject private var drafts = StateBox<[Int: String]>([:])
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Gauge", systemImage: "ruler").font(.headline)
-                Spacer()
-                Button("Clear All") { editor.monitors = []; editor.measurePicks = [] }
-                    .disabled(editor.monitors.isEmpty && editor.measurePicks.isEmpty)
-                    .controlSize(.small)
-            }
             Picker("Measure", selection: $editor.measureMode) {
                 ForEach(MeasureMode.allCases) { Text($0.title).tag($0) }
             }
@@ -33,11 +42,10 @@ struct MeasurePanel: View {
                 Divider()
                 ForEach(Array(editor.monitors.enumerated()), id: \.offset) { idx, mon in row(idx, mon) }
             }
+            if !(editor.monitors.isEmpty && editor.measurePicks.isEmpty) {
+                Button("Clear All") { editor.monitors = []; editor.measurePicks = [] }.controlSize(.small)
+            }
         }
-        .padding(10)
-        .frame(width: 290)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .padding(10)
     }
 
     private func label(_ mon: Monitor) -> String {
@@ -101,6 +109,19 @@ struct LinkPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Link", systemImage: "link").font(.headline)
+            LinkControls(editor: editor)
+        }
+        .padding(10)
+        .frame(width: 260)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .padding(10)
+    }
+}
+
+struct LinkControls: View {
+    @ObservedObject var editor: EditorModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Picker("Order", selection: $editor.bondOrder) {
                 Text("Single").tag(BondOrder.single)
                 Text("Double").tag(BondOrder.double)
@@ -111,9 +132,5 @@ struct LinkPanel: View {
                  ?? "Click two atoms to bond them, even across fragments. Click a bond to set its order; ⌥-click a bond to delete it.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(width: 260)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .padding(10)
     }
 }

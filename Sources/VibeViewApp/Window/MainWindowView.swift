@@ -82,6 +82,14 @@ struct MainWindowView: View {
             }
             .animation(.snappy(duration: 0.25), value: editor.showInspector)
         }
+        .toolbar {
+            // Actions that aren't part of the canvas: Compute and command search, in the title bar.
+            ToolbarItemGroup(placement: .primaryAction) {
+                ComputeMenu(editor: editor)
+                Button { editor.showCommandPalette.toggle() } label: { Label("Search", systemImage: "magnifyingglass") }
+                    .help("Search every command, element and fragment (⌘K)")
+            }
+        }
         .preferredColorScheme(interface.colorScheme)
         .tint(interface.tint)
         .focusedSceneObject(editor)

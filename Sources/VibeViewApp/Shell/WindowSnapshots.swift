@@ -73,6 +73,15 @@ enum WindowSnapshots {
                 }
             }
             if let sheet = AppEnv.value("FRAGMENT_SHEET") { FragmentThumbnails.writeContactSheet(to: sheet) }
+            if let t = AppEnv.value("TOOL") {
+                // Active tool (EditorTool raw value) for checking its inspector card; VIBEVIEW_HIDE_INSPECTOR=1 too.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                    guard let ed = EditorRegistry.live.last else { return }
+                    if let tool = EditorTool(rawValue: t) { ed.tool = tool }
+                    if AppEnv.isSet("HIDE_INSPECTOR") { ed.showInspector = false }
+                    if let s = AppEnv.value("SELECT") { ed.selection = Set(s.split(separator: ",").compactMap { Int($0).map { $0 - 1 } }) }
+                }
+            }
             if AppEnv.isSet("OPEN_SETTINGS") {
                 // The real Settings scene (glass chrome included), with each window's number on stderr for
                 // `screencapture -l`.

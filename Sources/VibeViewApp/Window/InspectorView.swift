@@ -28,6 +28,8 @@ struct InspectorView: View {
         let m = editor.molecule
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                ToolCard(editor: editor)
+                Divider().padding(.vertical, 4)
                 if let b = editor.selectedBond, m.bond(between: b.a, and: b.b) != nil {
                     BondSection(editor: editor, a: b.a, b: b.b)
                 } else if editor.selection.count == 1, let i = editor.selection.first, m.atoms.indices.contains(i) {

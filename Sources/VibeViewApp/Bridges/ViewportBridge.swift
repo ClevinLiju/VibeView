@@ -305,19 +305,18 @@ struct MoleculeViewport: View {
                     HStack(alignment: .top, spacing: 8) {
                         Group {
                             if editor.modify != nil { ModifyPanel(editor: editor) }
-                            else if editor.tool == .measure || !editor.monitors.isEmpty { MeasurePanel(editor: editor) }
-                            else if editor.tool == .bond { LinkPanel(editor: editor) }
+                            // With the inspector showing, Gauge and Link live in its tool card.
+                            else if !editor.showInspector && (editor.tool == .measure || !editor.monitors.isEmpty) { MeasurePanel(editor: editor) }
+                            else if !editor.showInspector && editor.tool == .bond { LinkPanel(editor: editor) }
                         }
-                        if !editor.molecule.atoms.isEmpty {
-                            ViewportPill(editor: editor, compact: compact)
-                                .padding(10)
-                        }
+                        // Tools on the right, above the inspector where their cards show.
+                        EditPill(editor: editor, compact: compact).padding(10)
                     }
                 }
             }
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 8) {
-                    EditPill(editor: editor, compact: compact)
+                    if !editor.molecule.atoms.isEmpty { ViewportPill(editor: editor, compact: compact) }
                     if let r = editor.result { CalculationInfoCard(result: r, companions: editor.companionSummary,
                                         companionDetail: editor.companions.map { "\($0.fileName): \($0.used ? "used" : "not used") — \($0.note)" }.joined(separator: "\n")) }
                     if let f = editor.frameIndex, let n = editor.result?.steps.count, n > 1 {
