@@ -245,7 +245,31 @@ struct ZMatrixView: View {
 
 extension ZMatrixView {
     /// XYZ text: edit, then Apply (one undo step). Checked as you type; a draft survives structure changes.
-    var xyzPane: some View {
+    /// Above this the text is not kept on screen: it would be regenerated on every redraw (hover, selection,
+    /// MD frames) and a multi-megabyte text view is no place to edit anyway.
+    static let xyzEditableAtoms = 5_000
+
+    @ViewBuilder var xyzPane: some View {
+        if editor.molecule.atoms.count > Self.xyzEditableAtoms { xyzLargePane } else { xyzEditPane }
+    }
+
+    private var xyzLargePane: some View {
+        VStack(spacing: 10) {
+            Text("\(editor.molecule.atoms.count.formatted()) atoms: too many to edit here.").foregroundStyle(.secondary)
+            HStack {
+                Button("Copy XYZ") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(XYZText.make(editor.molecule), forType: .string)
+                }
+                Button("Open as New Document") {
+                    do { try EditorModel.openXYZAsNewDocument(XYZText.make(editor.molecule), title: editor.molecule.title.isEmpty ? "Coordinates" : editor.molecule.title) }
+                    catch { message = error.localizedDescription }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var xyzEditPane: some View {
         let generated = XYZText.make(editor.molecule)
         let current = xyzDraft ?? generated
         let problem: String? = {

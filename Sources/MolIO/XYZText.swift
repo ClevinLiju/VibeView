@@ -32,28 +32,52 @@ public enum XYZText {
         var i = 0
         while i < lines.count, blank(lines[i]) { i += 1 }
         var title = ""
-        if i < lines.count, tokens(lines[i]).count == 1, Int(tokens(lines[i])[0]) != nil {
-            title = i + 1 < lines.count ? lines[i + 1].trimmingCharacters(in: .whitespaces) : ""
-            i += 2
+        if i < lines.count, tokens(lines[i]).count == 1, let n = Int(tokens(lines[i])[0]) {
+            // The line after the count is the title, unless it is an atom and the count only adds up with it
+            // (a count line written without a title line).
+            let rest = lines[(i + 1)...].filter { !blank($0) }
+            let titleIsAtom = i + 1 < lines.count && !blank(lines[i + 1]) && rest.count == n && (try? atom(lines[i + 1], line: i + 2)) != nil
+            if titleIsAtom {
+                i += 1
+            } else {
+                title = i + 1 < lines.count ? lines[i + 1].trimmingCharacters(in: .whitespaces) : ""
+                i += 2
+            }
         }
         var atoms: [Atom] = []
         while i < lines.count {
             defer { i += 1 }
             if blank(lines[i]) { continue }
-            let t = tokens(lines[i])
-            guard t.count >= 4 else { throw XYZTextError(line: i + 1, message: "expected an element and three numbers") }
-            guard let z = IOElements.atomicNumber(label: String(t[0])) else {
-                throw XYZTextError(line: i + 1, message: "unknown element '\(t[0])'")
-            }
-            var xyz: [Double] = []
-            for s in t[1...3] {
-                guard let v = parseFortranDouble(s), v.isFinite else { throw XYZTextError(line: i + 1, message: "'\(s)' is not a number") }
-                xyz.append(v)
-            }
-            atoms.append(Atom(id: atoms.count, atomicNumber: z, position: Vec3(xyz[0], xyz[1], xyz[2])))
+            var a = try atom(lines[i], line: i + 1)
+            a.id = atoms.count
+            atoms.append(a)
         }
         guard !atoms.isEmpty else { throw XYZTextError(line: 1, message: "no atoms") }
         return Molecule(atoms: atoms, title: title)
+    }
+
+    /// One atom line. Besides `El x y z [...]` it reads two common pastes from Gaussian: an input line with a
+    /// freeze flag (`C  -1  x y z`) and a row of the Standard orientation table (`1  6  0  x y z`).
+    private static func atom(_ text: String, line: Int) throws -> Atom {
+        let t = tokens(text)
+        guard t.count >= 4 else { throw XYZTextError(line: line, message: "expected an element and three numbers") }
+        let label: Substring, numbers: ArraySlice<Substring>
+        if t.count >= 6, Int(t[0]) != nil, Int(t[1]) != nil, Int(t[2]) != nil {
+            label = t[1]; numbers = t[3...5]
+        } else if t.count == 5, Int(t[0]) == nil, Int(t[1]) != nil {
+            label = t[0]; numbers = t[2...4]
+        } else {
+            label = t[0]; numbers = t[1...3]
+        }
+        guard let z = IOElements.atomicNumber(label: String(label)) else {
+            throw XYZTextError(line: line, message: "unknown element '\(label)'")
+        }
+        var xyz: [Double] = []
+        for s in numbers {
+            guard let v = parseFortranDouble(s), v.isFinite else { throw XYZTextError(line: line, message: "'\(s)' is not a number") }
+            xyz.append(v)
+        }
+        return Atom(id: 0, atomicNumber: z, position: Vec3(xyz[0], xyz[1], xyz[2]))
     }
 
     /// Same elements in the same order: only positions change (exactly as typed; bonds, colours and labels kept).
@@ -69,6 +93,7 @@ public enum XYZText {
         r.title = m.title
         r.charge = m.charge
         r.multiplicity = m.multiplicity
+        r.cell = m.cell
         r.bonds = []
         r.perceiveBonds()
         r.perceiveBondOrders()

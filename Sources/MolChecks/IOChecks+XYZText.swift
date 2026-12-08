@@ -70,6 +70,25 @@ extension Checks {
             try expect(m.title == "water" && m.charge == 1, "kept title/charge")
             try expect(!m.bonds.isEmpty, "bonds perceived")
         },
+        Check("io.xyztext.countLineWithoutTitle") {
+            // A count line straight followed by atoms (no title): the first atom must not be taken as the title.
+            let p = try XYZText.parse("3\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n")
+            try expect(p.atoms.map(\.atomicNumber) == [8, 1, 1] && p.title.isEmpty, "\(p.atoms.count) atoms, title '\(p.title)'")
+        },
+        Check("io.xyztext.applyRebuildKeepsCell") {
+            var w = xtWater()
+            w.cell = UnitCell(a: Vec3(10, 0, 0), b: Vec3(0, 10, 0), c: Vec3(0, 0, 10))
+            let (m, mode) = XYZText.apply(try XYZText.parse(XYZText.make(w) + "H 0 0 1.1\n"), onto: w)
+            try expect(mode == .replace && m.cell == w.cell, "cell kept on rebuild")
+        },
+        Check("io.xyztext.gaussianPastes") {
+            // Gaussian input with a freeze flag: "C  -1  x y z" / "C 0 x y z".
+            let frz = try XYZText.parse("C  -1  0.5 1.0 2.0\nO   0  1.7 1.0 2.0")
+            try expect(frz.atoms[0].position == Vec3(0.5, 1.0, 2.0) && frz.atoms[1].atomicNumber == 8, "freeze flag: \(frz.atoms.map(\.position))")
+            // A row of Gaussian's Standard orientation table: centre, atomic number, type, x y z.
+            let std = try XYZText.parse("  1   6   0   0.000000   0.000000   0.117300\n  2   1   0   0.000000   0.757200  -0.469200")
+            try expect(std.atoms.map(\.atomicNumber) == [6, 1] && std.atoms[1].position == Vec3(0, 0.7572, -0.4692), "standard orientation: \(std.atoms.map(\.position))")
+        },
     ]
 }
 
