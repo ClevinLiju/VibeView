@@ -283,6 +283,7 @@ extension RenderOptions {
         d(.outlineWidth, &outlineWidth)
         if c.contains(.outlineColor) { outlineColor = try? c.decodeIfPresent(RGBA.self, forKey: .outlineColor) }
         d(.depthOfField, &depthOfField); d(.depthOfFieldFStop, &depthOfFieldFStop); d(.projection, &projection)
+        d(.fogStrength, &fogStrength); d(.fogPosition, &fogPosition); d(.depthBlurStrength, &depthBlurStrength)
         d(.selectionColor, &selectionColor); d(.hoverColor, &hoverColor)
         d(.showHydrogenBonds, &showHydrogenBonds); d(.hydrogenBondMaxDistance, &hydrogenBondMaxDistance)
         d(.hydrogenBondMinAngle, &hydrogenBondMinAngle); d(.hydrogenBondColor, &hydrogenBondColor)

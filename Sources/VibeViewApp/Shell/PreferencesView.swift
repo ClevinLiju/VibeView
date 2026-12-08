@@ -171,7 +171,13 @@ private struct ViewerPrefs: View {
     @AppStorage(ViewKeys.depthCue) private var depthCue = false
     @AppStorage(AppSettings.showLabelsKey) private var labels = false
     @AppStorage(ViewKeys.atomImpostors) private var impostors = true
-    @State private var look = LookSettings.stored
+    /// The stored look itself (AppStorage follows writes from windows), so a toggle here changes only its field.
+    @AppStorage(ViewKeys.look) private var lookData = Data()
+    private var look: LookSettings { (try? JSONDecoder().decode(LookSettings.self, from: lookData)) ?? .default }
+    private func setLook(_ change: (inout LookSettings) -> Void) {
+        var l = look; change(&l)
+        if let d = try? JSONEncoder().encode(l) { lookData = d }
+    }
 
     var body: some View {
         Form {
@@ -186,12 +192,13 @@ private struct ViewerPrefs: View {
                 Toggle("Ambient occlusion", isOn: $ao)
                 Toggle("Axes in the corner", isOn: $axes)
                 Toggle("Depth cueing", isOn: $depthCue)
-                Toggle("Shadows", isOn: Binding(get: { look.shadows }, set: { look.shadows = $0; look.store() }))
-                Toggle("Outline", isOn: Binding(get: { look.outline }, set: { look.outline = $0; look.store() }))
+                Toggle("Shadows", isOn: Binding(get: { look.shadows }, set: { v in setLook { $0.shadows = v } }))
+                Toggle("Outline", isOn: Binding(get: { look.outline }, set: { v in setLook { $0.outline = v } }))
                 HStack {
                     Caption("Changing the style, material or effects in a window also updates these defaults. Sizes and effect strengths are set in a window's ⋯ Display.")
                     Spacer()
-                    Button("Reset Look") { look = .default; look.store() }.disabled(look == .default)
+                    Button("Reset Look") { setLook { $0 = .default } }.disabled(look == .default)
+                        .help("Sizes, effect strengths, shadows, outline and depth blur back to their defaults")
                 }
             }
             Section("Large structures") {

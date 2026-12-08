@@ -73,7 +73,7 @@ struct DisplayPopover: View {
                     Spacer()
                     Button("Reset Look") { editor.resetLook() }
                         .disabled(LookSettings(from: o) == .default)
-                        .help("Atom size, bond thickness and effect strengths back to their defaults")
+                        .help("Atom size, bond thickness, effect strengths, shadows, outline and depth blur back to their defaults")
                 }
             }
             Section("Guides") {

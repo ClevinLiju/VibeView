@@ -44,6 +44,14 @@ extension Checks {
             try expect(LookSettings(from: back) == LookSettings(from: o), "round trip")
             try expect(back.outlineColor == RGBA(1, 0, 0) && back.depthBlurStrength == 0.7)
         },
+        Check("render.look.optionsRoundTripKeepsLook") {
+            // Sessions and window restore store RenderOptions itself (lenient decoder in RenderTypes).
+            var o = RenderOptions()
+            o.fogStrength = 0.4; o.fogPosition = 0.9; o.depthBlurStrength = 1; o.depthOfField = true
+            o.outline = true; o.outlineWidth = 3; o.shadows = false; o.bondRadius = 0.2
+            let back = try JSONDecoder().decode(RenderOptions.self, from: try JSONEncoder().encode(o))
+            try expect(LookSettings(from: back) == LookSettings(from: o), "\(LookSettings(from: back))")
+        },
         Check("render.look.decodesPartialJSON") {
             let l = try JSONDecoder().decode(LookSettings.self, from: Data(#"{"atomScale":0.3}"#.utf8))
             var expected = LookSettings.default; expected.atomScale = 0.3
