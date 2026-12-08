@@ -28,7 +28,14 @@ struct FloatingInspector: View {
                 }
                 .offset(x: -Self.inset / 2 - 2)
             }
-            .padding(Self.inset)
+            // No gap on the leading side: the 3D view and the status bar run up to the card, as they do on the
+            // library sidebar's side.
+            .padding([.top, .bottom, .trailing], Self.inset)
+    }
+
+    /// Width the card takes from the window's trailing edge (card + outer gap), for the content beside it.
+    static func occupiedWidth(_ stored: Double) -> CGFloat {
+        CGFloat(min(max(stored, widthRange.lowerBound), widthRange.upperBound)) + inset
     }
 }
 

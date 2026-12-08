@@ -10,6 +10,7 @@ struct MainWindowView: View {
     let fileURL: URL?
     @StateObject private var editor: EditorModel
     @State private var columns: NavigationSplitViewVisibility = .all
+    @AppStorage("vibeview.panel.inspectorWidth") private var inspectorWidth: Double = 260
     @State private var dropTargeted = false
     // Sizes of the side and bottom panels (remembered).
     @AppStorage("vibeview.panel.drawingWidth") private var drawingWidth: Double = 380
@@ -32,7 +33,6 @@ struct MainWindowView: View {
             LibrarySidebar(editor: editor)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
         } detail: {
-            HStack(spacing: 0) {
             // macOS 26: the detail column runs under the floating glass sidebar and reports it as a leading safe-area
             // inset. Lay everything out beside the sidebar instead (inset is 0 on earlier systems).
             GeometryReader { geo in
@@ -67,15 +67,19 @@ struct MainWindowView: View {
             .padding(.trailing, geo.safeAreaInsets.trailing)
             .ignoresSafeArea(.container, edges: .horizontal)
             }
+            // The content stops at the card's leading edge, so the status bar runs right up to it, as it does to the
+            // library sidebar on the other side.
+            .padding(.trailing, editor.showInspector ? FloatingInspector.occupiedWidth(inspectorWidth) : 0)
             // The inspector floats as a card mirroring the library sidebar (FloatingInspector). It starts below the
             // window toolbar: in the title bar its tab picker sits under the toolbar band and blocks window dragging.
-            // The strip around it takes the 3D view's background, so the card hovers over the canvas instead of
-            // sitting on the window behind it.
-            if editor.showInspector {
-                FloatingInspector(editor: editor)
-                    .background(Color(nsColor: editor.renderOptions.resolvedBackground.nsColor))
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
+            // The gap around it (top, bottom, trailing) takes the 3D view's background, so the card hovers over the
+            // canvas instead of sitting on the window behind it.
+            .overlay(alignment: .trailing) {
+                if editor.showInspector {
+                    FloatingInspector(editor: editor)
+                        .background(Color(nsColor: editor.renderOptions.resolvedBackground.nsColor))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
             .animation(.snappy(duration: 0.25), value: editor.showInspector)
         }
