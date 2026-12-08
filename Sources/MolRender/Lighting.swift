@@ -63,6 +63,7 @@ import MolCore
             }
         }
         depthCue = o.depthCueing
+        fogStrength = o.fogStrength; fogPosition = o.fogPosition
         if o.depthCueing {
             scene.fogColor = o.transparentBackground ? NSColor.clear : bg.nsColor
             scene.fogDensityExponent = 1
@@ -105,10 +106,12 @@ import MolCore
         if let d = distance { lastDistance = d }
         if let r = radius { lastRadius = r }
         guard depthCue else { return }
-        fogStart = max(0, lastDistance - lastRadius * 0.3); fogEnd = lastDistance + lastRadius * 1.2
+        let r = FogRange.range(distance: lastDistance, radius: lastRadius, strength: fogStrength, position: fogPosition)
+        fogStart = r.start; fogEnd = r.end
         scene.fogStartDistance = CGFloat(fogStart); scene.fogEndDistance = CGFloat(fogEnd)
     }
     private var lastDistance = 20.0, lastRadius = 5.0
+    private var fogStrength = 1.0, fogPosition = 0.35
 
     private static var envCache: [Bool: NSImage] = [:]
     /// Procedural equirectangular "photo studio": bright overhead softbox, a warm key softbox on the

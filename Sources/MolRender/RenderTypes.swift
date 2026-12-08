@@ -174,6 +174,9 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var transparentBackground: Bool = false
     public var material: MaterialPreset = .glossy
     public var depthCueing: Bool = false           // fog toward the background color
+    /// Fog strength (0.1...1: how fully the back of the molecule fades) and start (0 = front ... 1 = back).
+    public var fogStrength: Double = 1.0
+    public var fogPosition: Double = 0.35
     public var ambientOcclusion: Bool = true       // SceneKit screen-space AO (darkens crevices)
     /// SSAO strength (0...3) and sampling radius in Å.
     public var ambientOcclusionIntensity: Double = 1.6
@@ -188,6 +191,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     /// Depth of field around the camera target (off by default). `fStop` controls blur strength.
     public var depthOfField: Bool = false
     public var depthOfFieldFStop: Double = 2.8
+    /// Depth blur strength 0...1 (the ⋯ Display slider); mapped to the f-stop by `DepthBlur.fStop`.
+    public var depthBlurStrength: Double = 0.5
     public var projection: ProjectionMode = .perspective
 
     // Round 3 overlays
