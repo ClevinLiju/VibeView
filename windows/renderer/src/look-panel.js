@@ -6,7 +6,7 @@
 //
 // Every control edits the viewport options live; the app saves them (settings.view) as the defaults for new windows
 // and sessions carry them (renderOptions). This module owns the popover's contents; the pill owns where it sits.
-import { h, select, segmented } from './dom.js';
+import { h, select, segmented, liveInput } from './dom.js';
 import { LOOK_DEFAULTS, LOOK_RANGES, isDefaultLook } from './look-settings.js';
 import { CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
 
@@ -25,8 +25,9 @@ export function buildDisplayControls(app) {
     h('div.dp-row' + (sub ? '.sub' : '') + cls, { title }, h('label.dp-label', {}, label), h('div.dp-ctl', {}, ...[].concat(controls)));
   const slider = (label, key, { digits = 2, unit = '', title = '', sub = false } = {}) => {
     const [min, max] = LOOK_RANGES[key];
-    const input = h('input', { type: 'range', min, max, step: (max - min) / 200, value: o()[key] ?? LOOK_DEFAULTS[key],
-      oninput: () => { tip(); set({ [key]: Number(input.value) }); } });
+    // One update per frame while dragging (atom size and bond thickness rebuild the scene).
+    const input = liveInput(h('input', { type: 'range', min, max, step: (max - min) / 200, value: o()[key] ?? LOOK_DEFAULTS[key] }),
+      (v) => set({ [key]: Number(v) }), { preview: () => tip() });
     const tip = () => { input.title = `${Number(input.value).toFixed(digits)}${unit}`; };
     input.dataset.lookKey = key;
     refreshers.push(() => { if (document.activeElement !== input) input.value = o()[key] ?? LOOK_DEFAULTS[key]; tip(); });
@@ -50,12 +51,15 @@ export function buildDisplayControls(app) {
   const section = (title, ...rows) => h('div.dp-section', {}, h('h4', {}, title), h('div.dp-group', {}, ...rows));
 
   // Look
-  const bg = h('input.dp-well', { type: 'color', title: 'Viewer background colour (kept for new windows)', oninput: () => set({ background: bg.value }) });
+  // Dragging in the colour picker only repaints the view's CSS background (what the scene is drawn over); the option,
+  // which also re-tints fog and outlines and is saved, follows when the drag pauses or the picker closes.
+  const bg = liveInput(h('input.dp-well', { type: 'color', title: 'Viewer background colour (kept for new windows)' }),
+    (v) => set({ background: v }), { preview: (v) => { if (vp.container) vp.container.style.background = v; }, settle: 150 });
   const bgTheme = h('button.btn.small', { title: 'Use the scene colour again', onclick: () => set({ background: null }) }, 'Reset');
   refreshers.push(() => { if (document.activeElement !== bg) bg.value = o().background || vp.backgroundHex?.() || '#eef0f4'; bgTheme.hidden = !o().background; });
   const aromaticRow = picker('Aromatic bonds', opts([['kekule', 'Kekulé'], ['dashed', 'Dashed']]), 'aromaticStyle', 'kekule');
   refreshers.push(() => { aromaticRow.hidden = !o().showBondOrders; });
-  const uniform = h('input.dp-well', { type: 'color', title: 'Colour of every atom', oninput: () => set({ uniformColor: uniform.value }) });
+  const uniform = liveInput(h('input.dp-well', { type: 'color', title: 'Colour of every atom' }), (v) => set({ uniformColor: v }), { settle: 120 });   // rebuilds the atoms
   const uniformRow = row('Colour', uniform, { sub: true });
   refreshers.push(() => { if (document.activeElement !== uniform) uniform.value = o().uniformColor || '#909090'; uniformRow.hidden = o().colorScheme !== 'uniform'; });
   const look = section('Look',
@@ -83,7 +87,7 @@ export function buildDisplayControls(app) {
   refreshers.push(() => { proteins.hidden = o().style !== 'cartoon'; });
 
   // Effects
-  const colour = h('input.dp-well', { type: 'color', value: o().outlineColor || '#111111', title: 'Outline colour', oninput: () => set({ outlineColor: colour.value }) });
+  const colour = liveInput(h('input.dp-well', { type: 'color', value: o().outlineColor || '#111111', title: 'Outline colour' }), (v) => set({ outlineColor: v }));
   const auto = h('button.btn.small', { title: 'Near black, matched to the background', onclick: () => set({ outlineColor: null }) }, 'Auto');
   const colourRow = row('Colour', [auto, colour], { sub: true });
   refreshers.push(() => { if (document.activeElement !== colour && o().outlineColor) colour.value = o().outlineColor; auto.hidden = !o().outlineColor; });

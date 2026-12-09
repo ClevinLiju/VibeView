@@ -184,7 +184,7 @@ export function fragmentTile(app, f, { builtIn = false, size = null } = {}) {
   const c = Array.isArray(size) && size[0] > 0 && size[1] > 0
     ? h('canvas', { width: Math.round(size[0] * dpr), height: Math.round(size[1] * dpr), style: { width: `${size[0]}px`, height: `${size[1]}px` } })
     : h('canvas', { width: 144, height: 112 });
-  if (f.sketch) drawFragmentSketch(c, f.sketch); else drawThumbnail(c, f.molecule);   // an engine without sketches (mock)
+  if (f.molecule?.atoms?.length) drawThumbnail(c, f.molecule, { px: size ? dpr : 1 }); else if (f.sketch) drawFragmentSketch(c, f.sketch);   // 3D pictures, as the library rows
   return h('button.frag', {
     dataset: { id: f.id },
     title: `${f.name}: click to pick, then click in the view (or on an atom to attach). Right-click for more`,

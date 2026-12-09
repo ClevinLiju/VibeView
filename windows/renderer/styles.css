@@ -48,6 +48,7 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M2 4.5l3-3 3 3M2 7.5l3 3 3-3' fill='none' stroke='%23666a73' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --window-solid: linear-gradient(180deg, #e8eaee 0%, #dde0e6 100%);
   --window-tint: rgba(238, 240, 244, 0.42);
+  --menu-solid: #ffffff;   /* <select> option lists */
   color-scheme: light;
 }
 :root[data-ui-theme="dark"] {
@@ -83,6 +84,7 @@
   --seg-track: rgba(255, 255, 255, 0.07);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M2 4.5l3-3 3 3M2 7.5l3 3 3-3' fill='none' stroke='%23b4b8c0' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --window-tint: rgba(22, 23, 27, 0.50);
+  --menu-solid: #2c2e34;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -221,6 +223,10 @@ input[type="text"], input[type="number"], input[type="search"], select, textarea
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select { appearance: none; -webkit-appearance: none; padding-right: 24px; background-repeat: no-repeat; background-position: right 7px center; background-size: 10px 12px; background-image: var(--select-chevron); }
 select[multiple], select[size] { background-image: none; padding-right: 8px; }
+/* The option list of a <select> pops up on a solid surface: the controls are see-through (--ctl-bg), and without this
+   the dark theme's light text landed on the popup's white background. */
+select option, select optgroup { background-color: var(--menu-solid); color: var(--text); }
+select option:disabled { color: var(--text-3); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 input[type="range"] { accent-color: var(--accent); width: 100%; }
 input[type="color"] { width: 34px; height: 24px; border: 1px solid var(--ctl-border); border-radius: 7px; padding: 2px; background: var(--ctl-bg); }
@@ -427,7 +433,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border-strong); border-bot
 
 /* measurements panel (top right of the viewer) */
 .measure-panel { position: absolute; top: 10px; right: 10px; z-index: 12; min-width: 250px; max-width: 360px; max-height: calc(100% - 20px); overflow: auto;
-  background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px 8px; backdrop-filter: blur(6px); }
+  background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px 8px; }
 .measure-panel[hidden] { display: none; }
 .measure-panel .mp-head { display: flex; align-items: center; font-weight: 600; font-size: 12px; color: var(--text-2); padding: 2px 2px 6px; text-transform: uppercase; letter-spacing: 0.04em; }
 .measure-panel .mp-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-top: 1px solid var(--border); }
@@ -699,7 +705,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 
 /* modify agent: right-click Modify Bond / Angle / Dihedral panel (modify.js) */
 .modify-panel { position: absolute; top: 10px; right: 10px; z-index: 13; width: 300px; max-height: calc(100% - 20px); overflow: auto;
-  background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 8px 10px 10px; backdrop-filter: blur(6px); }
+  background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 8px 10px 10px; }
 .modify-panel[hidden], .modify-panel [hidden] { display: none; }
 #viewport-wrap.modify-active .measure-panel { display: none; }
 .modify-panel .md-head { display: flex; align-items: center; font-weight: 600; font-size: 13px; padding-bottom: 4px; }
@@ -726,7 +732,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 
 /* ---------- layers agent: overlay layers panel (layers.js) ---------- */
 .layers-panel { position: absolute; top: 10px; left: 10px; z-index: 12; width: 330px; max-height: calc(100% - 20px); overflow: hidden; display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px 8px; backdrop-filter: blur(6px); }
+  background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px 8px; }
 .layers-panel[hidden] { display: none; }
 .layers-panel .ly-head { display: flex; align-items: center; gap: 2px; font-weight: 600; font-size: 12px; color: var(--text-2); padding: 2px 2px 6px; text-transform: uppercase; letter-spacing: 0.04em; }
 .layers-panel .grow { flex: 1; }
@@ -836,7 +842,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 /* ---- Residue focus pill (residue-focus.js) ---- */
 .focus-pill { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 7px;
   background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
-  padding: 3px 4px 3px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; backdrop-filter: blur(6px); white-space: nowrap; }
+  padding: 3px 4px 3px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .focus-pill[hidden] { display: none; }
 .focus-pill .rf-icon { display: inline-flex; color: var(--accent, #2f7cf6); }
 .focus-pill .rf-close { width: 22px; height: 22px; font-size: 11px; }
@@ -1225,7 +1231,7 @@ table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid v
 
 /* ---------- Pills over the 3D view (viewport-pills.js, macOS e4fc030: ViewportControls.swift) ---------- */
 .vp-pill { position: absolute; top: 10px; z-index: 14; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 84%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 84%, transparent); border: 1px solid var(--border);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); }
 .vp-pill[hidden] { display: none; }
 .tool-pill { right: 10px; }
@@ -1273,6 +1279,7 @@ table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid v
 .ctxmenu, .pill-menu { border-radius: 10px; padding: 5px; }
 .ctxmenu button, .pill-menu-item { border-radius: 6px; padding-top: 4px; padding-bottom: 4px; }
 .notif-panel, .display-pop { border-radius: 12px; }
+:root .display-pop { -webkit-backdrop-filter: none; backdrop-filter: none; } /* over the 3D view while its sliders redraw it (inspector.css sets the glass) */
 .palette { border-radius: var(--radius-panel); top: calc(var(--titlebar-h) + 20px); }
 .palette input { padding: 13px 18px; }
 .palette .item { border-radius: 7px; }
@@ -1282,9 +1289,11 @@ table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid v
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--glass-border); }
 :root:not([data-ui-theme="dark"]) .modal { background: rgba(248, 249, 251, 0.94); }
 .modal-foot { background: transparent; border-top-color: var(--border); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
-#busy { background: var(--glass-bg-strong); backdrop-filter: var(--glass-blur); border-color: var(--glass-edge); }
-/* Pills over the 3D view: glass like the side panels. */
-.vp-pill { background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12), inset 0 1px 0 var(--glass-border); }
+#busy { background: var(--glass-bg-strong); border-color: var(--glass-edge); }
+/* Over the 3D view (pills, #busy, the Display popover and the in-view panels): a solid translucent fill, no
+   backdrop-filter. A blurred backdrop over the WebGL canvas is re-rendered by the compositor on every frame the
+   view draws (rotation, zoom, MD playback), on the same GPU as the 3D view. */
+.vp-pill { background: var(--glass-bg-strong); border: 1px solid var(--glass-edge); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12), inset 0 1px 0 var(--glass-border); }
 /* Thin overlay-like scroll bars: a rounded thumb, no track, darker while hovered. */
 ::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }

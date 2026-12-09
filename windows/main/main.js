@@ -52,6 +52,11 @@ if (!cli.smoke && !app.requestSingleInstanceLock()) {
 
 function main() {
   const userDir = path.join(app.getPath('appData'), 'VibeView');
+  // Smoke tests read the user's settings but never write them, and keep browser storage (localStorage: library
+  // folds, panel states) in a throwaway folder, so test runs can't change the user's app.
+  // VIBEVIEW_SMOKE_PROFILE=shared opts out (for tests of saving itself).
+  const smokeIsolated = !!cli.smoke && process.env.VIBEVIEW_SMOKE_PROFILE !== 'shared';
+  if (smokeIsolated) app.setPath('sessionData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'vibeview-smoke-')));
   const logDir = path.join(userDir, 'logs');
   const recentPath = path.join(userDir, 'recent.json');
   const settingsPath = path.join(userDir, 'settings.json');
@@ -214,7 +219,7 @@ function main() {
   });
   ipcMain.handle('xtb:uninstall', () => { if (xtbBusy) throw new Error('an xtb install is running'); return xtbInstall.uninstall(app.getPath('appData')); });
   ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
-  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
+  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object' || smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   // ----- window chrome (renderer titlebar.js): the title bar is ours, the native menus pop up from its text buttons -----
   ipcMain.handle('window:theme', (_e, { dark, source } = {}) => {
     if (['system', 'light', 'dark'].includes(source) && nativeTheme.themeSource !== source) nativeTheme.themeSource = source;   // acrylic tint follows it
@@ -229,7 +234,15 @@ function main() {
     if (!menu) return false;
     return new Promise((resolve) => menu.popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0), callback: () => resolve(true) }));
   });
-  ipcMain.handle('window:setTitle', (_e, t) => { if (win && typeof t === 'string') win.setTitle(t.slice(0, 300)); });
+  // A new title (taskbar, Alt+Tab) makes Windows paint its classic caption, bar and text, into the top of a maximized
+  // window whose title bar is hidden (SetWindowText -> DefWindowProc), over our title bar until the next full repaint.
+  // Setting the background colour again invalidates the whole window, which wipes it. The colour must be the one the
+  // window was made with (transparent under the glass material; getBackgroundColor() drops the alpha).
+  ipcMain.handle('window:setTitle', (_e, t) => {
+    if (!win || typeof t !== 'string' || win.getTitle() === t.slice(0, 300)) return;
+    win.setTitle(t.slice(0, 300));
+    if (process.platform === 'win32') win.setBackgroundColor(useMaterial ? '#00000000' : (windowTheme.dark ?? nativeTheme.shouldUseDarkColors) ? '#16171a' : '#dfe2e7');
+  });
   // ----- reopen documents (renderer window-restore.js): the engine keeps the open documents in restore.vibeview; a
   // marker file left while the app runs means, if it is still there at the next start, that the last run crashed. -----
   const restorePath = path.join(userDir, 'restore.vibeview');

@@ -55,6 +55,29 @@ export function field(label, control, hint) {
   return h('div.field', {}, h('span.field-label', {}, label), control, hint ? h('span.hint', { style: { fontSize: '11px', color: 'var(--text-3)' } }, hint) : null);
 }
 
+/**
+ * Smooth live updates from a colour well or a slider. Dragging fires 'input' at the mouse's rate; `apply(value)` runs at
+ * most once per animation frame, or, with `settle` (ms), only once the drag pauses that long (for updates that rebuild
+ * the scene). `preview(value)`, if given, runs on every event for something cheap (a CSS colour, a number shown).
+ * The final value is always applied on 'change' (picker closed, slider released). Returns the element.
+ */
+export function liveInput(el, apply, { preview = null, settle = 0 } = {}) {
+  let raf = 0, timer = 0, last;
+  const run = () => {
+    if (raf) cancelAnimationFrame(raf);
+    clearTimeout(timer); raf = 0; timer = 0;
+    if (el.value === last) return;
+    last = el.value; apply(el.value);
+  };
+  el.addEventListener('input', () => {
+    preview?.(el.value);
+    if (settle > 0) { clearTimeout(timer); timer = setTimeout(run, settle); } else if (!raf) raf = requestAnimationFrame(run);
+  });
+  el.addEventListener('change', run);
+  el.addEventListener('focus', () => { last = el.value; });   // a value set by code since the last edit
+  return el;
+}
+
 export function select(options, value, onChange) {
   const s = h('select', { onchange: () => onChange(s.value) }, options.map((o) => h('option', { value: String(o.value ?? o), selected: String(o.value ?? o) === String(value) }, o.label ?? o)));
   return s;

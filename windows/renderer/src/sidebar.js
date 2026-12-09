@@ -1,7 +1,7 @@
 // Left library sidebar, laid out like macOS (VibeViewApp/Window/LibrarySidebar.swift): a "Fragments" search field that
 // filters everything below it, My Fragments (my-fragments.js), Elements (a 4-column grid of tinted tiles, the element
 // in use outlined; clicking one offers its hybridized atoms and functional groups in a popover, macOS
-// ElementGroupPicker), "Periodic Table…", then the fragment library by category as plain rows (line-art icon + name).
+// ElementGroupPicker), "Periodic Table…", then the fragment library by category as plain rows (small 3D picture + name).
 // Recent files are in File ▸ Open Recent and the command palette. Also the periodic-table popover.
 import { h, $, clear } from './dom.js';
 import { element, cssColor, textOn, tablePosition, category, ELEMENTS } from './elements.js';
@@ -19,7 +19,7 @@ const ICON = {
 };
 
 // ---------- collapsible sections: as in a macOS sidebar list, a chevron shows on hover; the state is remembered ----------
-const FOLD_KEY = 'vibeview.library.collapsed';   // new key with the macOS layout: every section starts open
+const FOLD_KEY = 'vibeview.library.collapsed.v2';   // new key with the macOS layout: every section starts open
 let foldState = null;
 function folded(key) {
   if (!foldState) { try { foldState = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch { foldState = {}; } }
@@ -56,11 +56,14 @@ function foldSection(cls, key, title, ...body) {
   return sec;
 }
 
-/** A library fragment as a row: line-art icon (drawn for the screen's pixel ratio) and its name. */
+/** CSS size of the fragment pictures in the sidebar rows (sidebar.css .frag canvas). */
+export const FRAG_ICON = [34, 28];
+
+/** A library fragment as a row: a small 3D picture (drawn for the screen's pixel ratio, so it stays sharp) and its name. */
 function fragmentRow(app, f) {
   const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-  const c = h('canvas', { width: Math.round(30 * dpr), height: Math.round(24 * dpr) });
-  if (f.sketch) drawFragmentSketch(c, f.sketch); else drawThumbnail(c, f.molecule);   // an engine without sketches (mock)
+  const c = h('canvas', { width: Math.round(FRAG_ICON[0] * dpr), height: Math.round(FRAG_ICON[1] * dpr) });
+  if (f.molecule?.atoms?.length) drawThumbnail(c, f.molecule, { px: dpr }); else if (f.sketch) drawFragmentSketch(c, f.sketch);
   return h('button.frag.lib-row', {
     type: 'button', dataset: { id: f.id, name: f.name.toLowerCase() },
     title: `${f.name}: click to pick, then click in the view (or on an atom to attach). Right-click for more`,
@@ -97,7 +100,7 @@ export function buildSidebar(app) {
   const frags = h('div.lib-frags');
   const noMatch = h('div.lib-empty', { hidden: true }, 'No matches');
 
-  const mySection = buildMyFragmentsSection(app, foldSection, () => { mark(); filter(); }, { tileSize: [30, 24] });   // my-fragments.js (top, as on macOS)
+  const mySection = buildMyFragmentsSection(app, foldSection, () => { mark(); filter(); }, { tileSize: FRAG_ICON });   // my-fragments.js (top, as on macOS)
   root.append(searchBar, h('div.lib-scroll', {}, mySection, elementSection, frags, noMatch));
 
   // Element tiles: the twelve of macOS, then elements used recently that are not among them (one more row at most).
@@ -160,7 +163,6 @@ export function buildSidebar(app) {
   }
 
   app.on('fragments', () => renderFragments());
-  app.on('ui-theme', () => renderFragments());   // fragment icons are drawn in the theme's ink
   app.on('payload', () => { if (!tiles.querySelector(`.tile[data-z="${app.payload.z}"]`) && (app.payload.kind === 'element' || app.payload.kind === 'group')) renderTiles(); else mark(); });
   renderTiles(); renderFragments();
   app.library = { focusSearch: () => { search.focus(); search.select(); } };
@@ -252,8 +254,8 @@ async function groupItems(z) {
   return items;
 }
 
-/** 2D thumbnail drawn from the fragment's own geometry (depth-sorted discs and bonds). */
-export function drawThumbnail(canvas, mol, { bg = null } = {}) {
+/** 3D-looking thumbnail drawn from the fragment's own geometry (depth-sorted shaded balls and bonds); `px`: canvas pixels per CSS pixel. */
+export function drawThumbnail(canvas, mol, { bg = null, px = 1 } = {}) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
@@ -271,7 +273,9 @@ export function drawThumbnail(canvas, mol, { bg = null } = {}) {
   const cx = P.reduce((s, p) => s + p[0], 0) / P.length, cy = P.reduce((s, p) => s + p[1], 0) / P.length;
   let ext = 0.8;
   for (const p of P) ext = Math.max(ext, Math.abs(p[0] - cx) * (H / W), Math.abs(p[1] - cy));
-  const k = (Math.min(W, H) * 0.42) / (ext + 0.5);
+  // Row icons (under ~48 CSS px) get fuller balls and thicker bonds, so the structure still reads at that size.
+  const small = H / px < 48;
+  const k = (Math.min(W, H) * (small ? 0.46 : 0.42)) / (ext + (small ? 0.4 : 0.5));
   const sx = (p) => W / 2 + (p[0] - cx) * k, sy = (p) => H / 2 - (p[1] - cy) * k;
   const items = [];
   for (const b of mol.bonds) items.push({ z: (P[b.a][2] + P[b.b][2]) / 2 - 0.01, bond: b });
@@ -280,7 +284,7 @@ export function drawThumbnail(canvas, mol, { bg = null } = {}) {
   for (const it of items) {
     if (it.bond) {
       const { a, b, order } = it.bond;
-      ctx.strokeStyle = '#8a8f98'; ctx.lineWidth = Math.max(1.5, k * 0.11); ctx.lineCap = 'round';
+      ctx.strokeStyle = '#8a8f98'; ctx.lineWidth = Math.max(1.2 * px, k * (small ? 0.16 : 0.11)); ctx.lineCap = 'round';
       if (order >= 2) {
         const dx = sx(P[b]) - sx(P[a]), dy = sy(P[b]) - sy(P[a]); const l = Math.hypot(dx, dy) || 1;
         const ox = (-dy / l) * k * 0.09, oy = (dx / l) * k * 0.09;
@@ -292,12 +296,12 @@ export function drawThumbnail(canvas, mol, { bg = null } = {}) {
         ctx.beginPath(); ctx.moveTo(sx(P[a]), sy(P[a])); ctx.lineTo(sx(P[b]), sy(P[b])); ctx.stroke();
       }
     } else {
-      const a = mol.atoms[it.atom]; const r = Math.max(2.5, k * (a.z === 1 ? 0.2 : 0.3));
+      const a = mol.atoms[it.atom]; const r = Math.max((a.z === 1 ? 1.7 : 2.4) * px, k * (a.z === 1 ? (small ? 0.26 : 0.2) : (small ? 0.4 : 0.3)));
       const x = sx(P[it.atom]), y = sy(P[it.atom]);
       const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
       g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, cssColor(a.z)); g.addColorStop(1, shade(cssColor(a.z), 0.55));
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.8 * px; ctx.stroke();
     }
   }
 }

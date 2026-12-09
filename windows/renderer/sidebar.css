@@ -3,17 +3,17 @@
    Layout follows macOS LibrarySidebar.swift: a sidebar list with small grey section headings, no bars. */
 
 /* ---------- library container contents ---------- */
-#library.lib-mac { padding: 0; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
-#library.lib-mac::-webkit-scrollbar { width: 9px; }
-#library.lib-mac::-webkit-scrollbar-track { background: transparent; }
-#library.lib-mac::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 20%, transparent); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
-#library.lib-mac::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 34%, transparent); }
-#library.lib-mac .lib-scroll { padding: 0 8px 12px; }
+/* The search field stays put above the list, which scrolls on its own (nothing scrolls under the field). */
+#library.lib-mac { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+#library.lib-mac .lib-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 8px 12px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+#library.lib-mac .lib-scroll::-webkit-scrollbar { width: 9px; }
+#library.lib-mac .lib-scroll::-webkit-scrollbar-track { background: transparent; }
+#library.lib-mac .lib-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 20%, transparent); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+#library.lib-mac .lib-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 34%, transparent); }
 
 /* search field (macOS .searchable in the sidebar) */
-#library .lib-search { position: sticky; top: 0; z-index: 3; padding: 10px 10px 6px;
-  background: linear-gradient(to bottom, var(--glass-bg-strong, var(--panel)) 70%, transparent);
-  border-radius: var(--radius-panel, 14px) var(--radius-panel, 14px) 0 0; }
+#library .lib-search { flex: none; padding: 10px 10px 6px; }
 #library .lib-search-field { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 7px 0 9px; border-radius: var(--radius-ctl, 8px);
   background: color-mix(in srgb, var(--text) 7%, transparent); border: 1px solid color-mix(in srgb, var(--text) 6%, transparent); cursor: text; }
 #library .lib-search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -38,7 +38,8 @@
 #library.lib-mac .section > h3:has(.grow) .fold-title { flex: 0 1 auto; }
 #library.lib-mac .section > h3 .grow { flex: 1; }
 #library.lib-mac .fold-arrow { opacity: 0; width: 18px; height: 18px; transition: opacity 0.12s; }
-#library.lib-mac .section > h3:hover .fold-arrow, #library.lib-mac .fold-arrow:focus-visible { opacity: 1; }
+#library.lib-mac .section > h3:hover .fold-arrow, #library.lib-mac .fold-arrow:focus-visible,
+#library.lib-mac .section.folded > h3 .fold-arrow { opacity: 1; }   /* a folded section always shows its chevron, so it never looks empty */
 #library.lib-mac .foldable:hover .fold-arrow { background: transparent; }
 #library.lib-mac .section.folded > .section-body { display: none; }
 #library.lib-mac.filtering .section.folded > .section-body { display: block; }   /* matches stay visible while searching */
@@ -55,7 +56,7 @@
   border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; text-align: left; outline: none; cursor: default;
 }
 #library.lib-mac .frag[hidden], #library .lib-row[hidden] { display: none; }
-#library.lib-mac .frag canvas { width: 30px; height: 24px; flex: none; }
+#library.lib-mac .frag canvas { width: 34px; height: 28px; flex: none; }   /* sidebar.js FRAG_ICON */
 #library.lib-mac .frag > span, #library .lib-row > span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #library.lib-mac .frag:hover, #library .lib-row:hover { background: var(--row-hover); border: none; }
 #library.lib-mac .frag.on { background: var(--row-selected); outline: none; }

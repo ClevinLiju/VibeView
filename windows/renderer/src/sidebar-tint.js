@@ -3,7 +3,7 @@
 // CSS (styles.css, "Sidebar colour" block: color-mix of --sidebar-tint into --panel, stronger in the dark UI theme);
 // this module sets --sidebar-tint on the root, or marks the root `data-sidebar-tint="none"` for plain sidebars.
 // Setting: app.settings.sidebarTint = '#RRGGBB' | 'none' (missing = default). Edited in Inspector ▸ Scene.
-import { h } from './dom.js';
+import { h, liveInput } from './dom.js';
 
 export const SIDEBAR_TINT_DEFAULT = '#476F94';
 
@@ -37,8 +37,7 @@ export function setSidebarTint(app, value) {
 
 /** Colour well, None, Reset row (Settings ▸ Appearance builds its own; kept for other hosts). */
 export function buildSidebarTintRow(app) {
-  const well = h('input', { type: 'color', title: 'Sidebar colour: tints the library and inspector sidebars, strongest at the top',
-    oninput: () => setSidebarTint(app, well.value) });
+  const well = liveInput(h('input', { type: 'color', title: 'Sidebar colour: tints the library and inspector sidebars, strongest at the top' }), (v) => setSidebarTint(app, v));
   const none = h('button.btn.small', { title: 'Plain sidebars without a colour wash', onclick: () => setSidebarTint(app, 'none') }, 'None');
   const reset = h('button.btn.small', { title: `Back to the default slate blue (${SIDEBAR_TINT_DEFAULT})`, onclick: () => setSidebarTint(app, SIDEBAR_TINT_DEFAULT) }, 'Reset');
   const row = h('div.row.sidebar-tint-row', { style: { marginTop: '6px' } }, h('label', {}, 'Sidebar colour'), well, none, reset);

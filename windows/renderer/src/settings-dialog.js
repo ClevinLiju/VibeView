@@ -1,7 +1,7 @@
 // Settings dialog (Edit ▸ Settings…, Ctrl+,; macOS Shell/PreferencesView.swift): a sidebar of sections with grouped
 // rows, searchable. Viewer (scene defaults, Large structures ▸ Fast sphere drawing) and Results (orbital, density,
 // molecular surface and MD defaults: result-defaults.js); the other sections open their own dialogs.
-import { h, clear, modal, select } from './dom.js';
+import { h, clear, modal, select, liveInput } from './dom.js';
 import {
   resultDefaults, setResultDefault, resetResultDefaults, RESULT_FACTORY,
   MD_SPEEDS, MD_BUDGETS, SURFACE_KINDS, SURFACE_COLOURINGS, SURFACE_MODES, GRID_QUALITIES, ORBITAL_MODES,
@@ -79,7 +79,7 @@ function isoRow(title, value, lo, hi, onChange) {
 function appearancePage(app) {
   const ui = select([['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => ({ value, label })), app.settings.uiTheme || 'system',
     (v) => { app.settings.uiTheme = v; app.applyUITheme(); app.saveSettingsSoon(); });
-  const well = h('input', { type: 'color', title: 'Tints the library and inspector sidebars, strongest at the top', oninput: () => { setSidebarTint(app, well.value); sync(); } });
+  const well = liveInput(h('input', { type: 'color', title: 'Tints the library and inspector sidebars, strongest at the top' }), (v) => { setSidebarTint(app, v); sync(); });
   const none = h('button.btn', { title: 'Plain sidebars without a colour wash', onclick: () => { setSidebarTint(app, 'none'); sync(); } }, 'None');
   const reset = h('button.btn', { title: `Back to the default slate blue (${SIDEBAR_TINT_DEFAULT})`, onclick: () => { setSidebarTint(app, SIDEBAR_TINT_DEFAULT); sync(); } }, 'Reset');
   const sync = () => {
@@ -157,8 +157,8 @@ function resultsPage(app, rerender) {
   const look = app.settings.orbitalLook;
   const lookChanged = () => { app.saveSettingsSoon(); app.emit('orbital-look', look); app.emit('result-defaults', resultDefaults(app)); };
   const colours = (title, scheme) => row(`${title} colours`,
-    h('input', { type: 'color', value: look[scheme].positive, title: 'Positive lobe', oninput: (e) => { look[scheme].positive = e.target.value; lookChanged(); } }),
-    h('input', { type: 'color', value: look[scheme].negative, title: 'Negative lobe', oninput: (e) => { look[scheme].negative = e.target.value; lookChanged(); } }));
+    liveInput(h('input', { type: 'color', value: look[scheme].positive, title: 'Positive lobe' }), (v) => { look[scheme].positive = v; lookChanged(); }),
+    liveInput(h('input', { type: 'color', value: look[scheme].negative, title: 'Negative lobe' }), (v) => { look[scheme].negative = v; lookChanged(); }));
   const opts = (pairs) => pairs.map(([value, label]) => ({ value, label }));
   const s = rd.surface;
   const probeOut = h('span.settings-num', {}, `${s.probe.toFixed(1)} Å`);

@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { element, cssColor } from './elements.js';
 import { CartoonLayer } from './cartoon.js';
@@ -27,6 +27,39 @@ export const THEMES = {
   black: { bg: 0x000000, fg: '#f2f2f2' },
   white: { bg: 0xffffff, fg: '#1a1a1f' },
 };
+
+/**
+ * The scene pass: draws into its own 4× MSAA half-float target (flagged as an XR target so three.js tone maps the
+ * scene per sample) and copies the resolved image into the composer's single-sample buffer. Depth is not resolved
+ * (nothing reads it), and the key light's shadow map is drawn here once per frame: with three's autoUpdate every
+ * renderer.render (the AO G-buffer, the look depth pre-pass) drew it again.
+ */
+class MSAAScenePass extends Pass {
+  constructor(renderPass) {
+    super();
+    this.renderPass = renderPass;
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, colorSpace: THREE.LinearSRGBColorSpace, resolveDepthBuffer: false });
+    this.target.isXRRenderTarget = true;
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }',
+      blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+    }));
+  }
+  setSize(w, h) { this.target.setSize(w, h); }
+  render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    const sm = renderer.shadowMap;
+    sm.autoUpdate = false;
+    sm.needsUpdate = true;
+    this.renderPass.render(renderer, null, this.target, deltaTime, maskActive);
+    sm.needsUpdate = false;
+    this.copy.material.uniforms.tDiffuse.value = this.target.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.copy.render(renderer);
+  }
+  dispose() { this.target.dispose(); this.copy.material.dispose(); this.copy.dispose(); }
+}
 
 /** Tessellation by atom count (macOS SceneQuality idea): smooth for small molecules, cheap for proteins. */
 function lodSegments(n) {
@@ -417,14 +450,17 @@ export class Viewport {
     //  2. Ambient occlusion is computed from a single-sample G-buffer and multiplied over the resolved image, which
     //     re-introduces aliased steps wherever AO differs across an edge (an atom in front of a shadowed one).
     //     A final SMAA pass (on the sRGB image, where its edge thresholds are tuned) smooths those steps.
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, colorSpace: THREE.LinearSRGBColorSpace });
+    // Only the scene pass is multisampled (MSAAScenePass, its own target); the composer's ping-pong targets are
+    // single-sample, without depth: with the MSAA target as a ping-pong buffer every later full-screen pass (AO
+    // copy and blend, OutputPass) also wrote 4 samples per pixel and paid another colour + depth resolve, which
+    // cost several ms per frame at 1–2 Mpx on integrated GPUs.
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.LinearSRGBColorSpace });
     this.composer = new EffectComposer(this.renderer, rt);
-    // three.js tone maps only when drawing to the canvas or to an XR target; flagging the composer's two ping-pong
-    // targets as such makes the scene materials tone map per sample (the targets' linear colour space keeps the
-    // output linear). The flag has no other effect on half-float linear targets.
+    // three.js tone maps only when drawing to the canvas or to an XR target (see MSAAScenePass); the flag has no
+    // other effect on half-float linear targets, so the ping-pong targets keep it for anything drawn into them.
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) t.isXRRenderTarget = true;
     this.renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(this.renderPass);
+    this.composer.addPass(new MSAAScenePass(this.renderPass));
     // Ground-truth AO with a depth-aware Poisson denoise: smooth contact shadows (macOS SSAO radius 1.4 Å).
     const makeAO = (samples) => {
       // (The AO passes' own G-buffer targets are not flagged: normals and depth must not be tone mapped.)
@@ -456,6 +492,13 @@ export class Viewport {
     for (const p of this.lookFx.passes) this.composer.addPass(p);
     // Tone mapping already happened per sample in the scene pass: OutputPass must only convert to sRGB.
     const output = new OutputPass();
+    // The image is premultiplied (transparent clear; the resolve averages colour and coverage), and the canvas is
+    // composited as premultiplied over the CSS background. Encoding premultiplied values, sRGB(c·a), brightens every
+    // partly covered edge pixel (sRGB is concave): a light fringe along each silhouette. Encode sRGB(c)·a instead.
+    const encode = 'gl_FragColor = sRGBTransferOETF( gl_FragColor );';
+    if (!output.material.fragmentShader.includes(encode)) console.warn('viewport: OutputShader changed; edge encoding not patched');
+    output.material.fragmentShader = output.material.fragmentShader.replace(encode,
+      'float cov = gl_FragColor.a; if ( cov > 0.0 && cov < 1.0 ) gl_FragColor.rgb = sRGBTransferOETF( vec4( gl_FragColor.rgb / cov, 1.0 ) ).rgb * cov; else gl_FragColor = sRGBTransferOETF( gl_FragColor );');
     const outputRender = output.render.bind(output);
     output.render = (renderer, ...rest) => {
       const tm = renderer.toneMapping;
@@ -811,10 +854,15 @@ export class Viewport {
   // ---------- options ----------
   setOptions(patch) {
     const prevStyle = this.options.style;
+    const prevDark = isDarkBackground(this.backgroundColor());
     Object.assign(this.options, patch);
     if ('projection' in patch) this.setProjection(patch.projection);
     this.applyLook();
-    if (!Object.keys(patch).every((k) => EFFECT_ONLY_KEYS.has(k))) this.rebuild();
+    // A background change (colour well drag) rebuilds only when geometry depends on it: the dark/light switch
+    // (measurement plane opacity) or a residue focus fading atoms toward the background.
+    const bgOnly = Object.keys(patch).length > 0 && Object.keys(patch).every((k) => k === 'background' || k === 'theme')
+      && isDarkBackground(this.backgroundColor()) === prevDark && !this.residueFocus.state;
+    if (!bgOnly && !Object.keys(patch).every((k) => EFFECT_ONLY_KEYS.has(k))) this.rebuild();
     if (patch.style && patch.style !== prevStyle && this.options.style === 'spaceFilling') this.dirty = true;
     this.emit('options', this.options);
   }

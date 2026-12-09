@@ -1,5 +1,5 @@
 // Results panel: Summary, Orbitals, Vibrations (+ IR/Raman), UV-Vis and Trajectory tabs.
-import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal } from './dom.js';
+import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal, liveInput } from './dom.js';
 import { request, api, requestWithProgress } from './api.js';
 import { XYChart, LevelDiagram } from './chart.js';
 import { ICONS } from './icons.js';
@@ -311,8 +311,9 @@ function buildOrbitals(app, d, body) {
   iso.addEventListener('change', () => { look.isovalue = Number(iso.value); app.saveSettingsSoon(); show(); });
   const quality = segmented(['draft', 'normal', 'high', 'ultra'].map((q) => ({ value: q, label: q[0].toUpperCase() + q.slice(1) })), look.quality, (v) => { look.quality = v; app.saveSettingsSoon(); show(); });
   const mode = segmented([{ value: 'solid', label: 'Solid' }, { value: 'transparent', label: 'Transparent' }, { value: 'wireframe', label: 'Wireframe' }, { value: 'points', label: 'Points' }], look.mode, (v) => { look.mode = v; app.saveSettingsSoon(); restyle(true); });
-  const opacity = h('input', { type: 'range', min: 0.1, max: 1, step: 0.02, value: look.opacity, oninput: () => { look.opacity = Number(opacity.value); restyle(false); app.saveSettingsSoon(); } });
-  const colorIn = (scheme, key) => h('input', { type: 'color', value: look[scheme][key], title: `${scheme === 'occupied' ? 'Occupied' : 'Virtual'} orbitals, ${key} lobe`, oninput: (e) => { look[scheme][key] = e.target.value; restyle(false); app.saveSettingsSoon(); } });
+  // Slider and colour wells: one restyle per frame while dragging (dom.js liveInput).
+  const opacity = liveInput(h('input', { type: 'range', min: 0.1, max: 1, step: 0.02, value: look.opacity }), (v) => { look.opacity = Number(v); restyle(false); app.saveSettingsSoon(); });
+  const colorIn = (scheme, key) => liveInput(h('input', { type: 'color', value: look[scheme][key], title: `${scheme === 'occupied' ? 'Occupied' : 'Virtual'} orbitals, ${key} lobe` }), (v) => { look[scheme][key] = v; restyle(false); app.saveSettingsSoon(); });
   const vols = d.summary.volumeNames || [];
   const volSel = vols.length ? select(vols, vols[0], () => {}) : null;
   const lab = (t) => h('label', { style: { width: '64px', flex: 'none' } }, t);
