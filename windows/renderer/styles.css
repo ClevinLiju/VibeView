@@ -41,7 +41,7 @@
   --row-selected: rgba(37, 99, 217, 0.14);
   --group-bg: rgba(255, 255, 255, 0.55);
   /* window chrome: the title bar row; the window background without a material, and the veil over the material */
-  --titlebar-h: 44px;
+  --titlebar-h: env(titlebar-area-height, 44px);   /* the caption buttons' height in CSS px, so the title bar still matches them at any interface zoom */
   --ctl-bg: #ffffff;
   --ctl-border: rgba(0, 0, 0, 0.14);
   --seg-track: rgba(0, 0, 0, 0.065);
