@@ -223,6 +223,7 @@ Every parser throws `MolIOError` (never traps) on malformed or truncated input; 
 **Program outputs** (each has `parse(_ text)` / `read(url:)` and a `result: CalculationResult` with `extras` (program, version, finalEnergy, charges by scheme, thermochemistry, HOMO–LUMO gap, convergence))
 - ORCA: `OrcaOutput` (steps/energies, convergence cycles, all/vibrational modes + IR/Raman, orbitals (last block = final geometry), Mulliken/Loewdin/Hirshfeld charges and spins,
   TD-DFT/TDA states incl. ORCA 6 global numbering with triplets, scans, thermochemistry, dipole, gradient), `OrcaHessian` (.hess), `OrcaEngrad` (.engrad), `OrcaInputFile` (reader).
+  ORCA 5, 6 and 7.0 layouts (ORCA 7.0 CASSCF output prints "… ATOMIC CHARGES AND SPIN DENSITIES"). `OrcaOutputOrbitals`: printed MOs (Print[P_MOs] / LargePrint + PrintBasis), fields that run together, ECP metals, several basis sets per element.
 - Q-Chem: `QChemOutput` (per-job geometries, SCF energies, opt convergence, modes, orbitals α/β, Mulliken, dipole, TD-DFT, thermo), `QChemInputFile` (reader).
 - xtb: `XTBOutput` (stdout), `XTBGradientFile`, `XTBChargesFile`, `XTBTrajectory` (xtbopt.log/xtbscan.log), `XTBG98Frequencies` (g98.out).
 

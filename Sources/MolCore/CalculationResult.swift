@@ -26,6 +26,8 @@ public struct OrbitalInfo: Sendable, Codable, Equatable {
     public var energy: Double             // Hartree
     public var occupied: Bool
     public var spin: Spin
+    /// Electrons in the orbital when the file prints a fractional value (natural orbitals); nil otherwise.
+    public var occupation: Double? = nil
 
     public enum Spin: String, Sendable, Codable { case alpha, beta, restricted }
 

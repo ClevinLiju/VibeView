@@ -109,6 +109,9 @@ public struct MOCoefficients: Sendable, Codable, Equatable {
     public var basisCount: Int
     /// Number of occupied orbitals in this set (electrons of this spin; for restricted, nAlpha).
     public var occupiedCount: Int
+    /// Electrons per orbital as the file states them (2/1/0, or fractional for natural orbitals: CASSCF, NEVPT2,
+    /// UNO). Set only when some are fractional; otherwise nil and the occupations follow from `occupiedCount`.
+    public var occupations: [Double]? = nil
 
     public init(energies: [Double], coefficients: [Double], basisCount: Int, occupiedCount: Int) {
         self.energies = energies; self.coefficients = coefficients

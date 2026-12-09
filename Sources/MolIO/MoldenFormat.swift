@@ -214,13 +214,20 @@ public struct MoldenFile: Sendable {
                         c[i * nbf + target] = flip[target] ? -v : v
                     }
                 }
-                return MOCoefficients(energies: list.map(\.ene), coefficients: c, basisCount: nbf, occupiedCount: 0)
+                var m = MOCoefficients(energies: list.map(\.ene), coefficients: c, basisCount: nbf, occupiedCount: 0)
+                // Kept only when fractional (natural orbitals); integer ones follow from occupiedCount.
+                if list.contains(where: { abs($0.occ - $0.occ.rounded()) > 0.02 }) { m.occupations = list.map(\.occ) }
+                return m
             }
             var alpha = build(aMOs)
             let nA: Int, nB: Int
             if hasBeta {
                 nA = Int(aMOs.reduce(0) { $0 + $1.occ }.rounded())
                 nB = Int(bMOs.reduce(0) { $0 + $1.occ }.rounded())
+            } else if aMOs.contains(where: { abs($0.occ - $0.occ.rounded()) > 0.02 }) {
+                // Natural orbitals (fractional occupations): electrons from the occupation sum.
+                let total = Int(aMOs.reduce(0) { $0 + $1.occ }.rounded())
+                nA = (total + 1) / 2; nB = total / 2
             } else {
                 nA = aMOs.filter { $0.occ > 0.5 }.count
                 nB = aMOs.filter { $0.occ > 1.5 }.count

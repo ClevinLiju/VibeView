@@ -182,7 +182,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ### Orbitals
 
-Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, wireframe or point surfaces, with an energy-level diagram. Orbitals come from the `.fchk`, Molden, `.wfn`/`.wfx` or cube file, or straight from an output that prints its MO coefficients (Gaussian `pop=full`, with `gfinput` or a standard basis set; ORCA `Print[P_MOs]` with `PrintBasis`), so no checkpoint is needed. A companion file of the same run is preferred when there is one, since printed coefficients have only 5–6 decimals.
+Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, wireframe or point surfaces, with an energy-level diagram. Orbitals come from the `.fchk`, Molden, `.wfn`/`.wfx` or cube file, or straight from an output that prints its MO coefficients (Gaussian `pop=full`, with `gfinput` or a standard basis set; ORCA `Print[P_MOs]` with `PrintBasis`), so no checkpoint is needed. A companion file of the same run is preferred when there is one, since printed coefficients have only 5–6 decimals. Natural orbitals (CASSCF, MP2 and other correlated densities) keep their fractional occupations ("NO 1.80"), and the HOMO is the highest orbital at least half full.
 
 ![VibeView showing the HOMO of formaldehyde with the orbital list](docs/screenshots/window-orbitals.png)
 

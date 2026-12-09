@@ -15,7 +15,10 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
         public var isHOMO: Bool
         public var isLUMO: Bool
         public var degeneracy: Int { orbitalIndices.count }
-        public var isOccupied: Bool { occupation > 0 }
+        /// Occupied side of the HOMO/LUMO line: occupation > 0, or for natural orbitals at least half full.
+        public var isOccupied: Bool
+        /// Fractional occupation (natural orbital of a CASSCF / NEVPT2 / UNO run).
+        public var isFractional: Bool { abs(occupation - occupation.rounded()) > 0.02 }
         /// Short label, e.g. "HOMO", "LUMO+1", "HOMO−2".
         public var label: String
     }
@@ -42,25 +45,33 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
     public static func column(energies: [Double], occupations: [Double], spin: Column.Spin,
                               tolerance: Double = 1e-3) -> Column {
         let order = energies.indices.sorted { energies[$0] < energies[$1] }
+        // Natural orbitals (some occupations fractional): HOMO is the highest orbital at least half full (≥ 1 electron
+        // restricted, ≥ 0.5 per spin), LUMO the next; the other fractional ones are labelled "NO 1.63".
+        let full: Double = spin == .restricted ? 2 : 1
+        let natural = occupations.contains { abs($0 - $0.rounded()) > 0.02 }
+        func occupied(_ o: Double) -> Bool { natural ? o >= full / 2 - 1e-9 : o > 0 }
         var groups: [[Int]] = []
         for i in order {
-            // Degenerate groups never mix occupied and virtual orbitals (keeps HOMO/LUMO well defined).
+            // Degenerate groups never mix occupied and virtual orbitals (keeps HOMO/LUMO well defined); natural
+            // orbitals of different occupation stay apart.
             if let last = groups.last?.last, abs(energies[i] - energies[last]) <= tolerance,
-               (occupations[i] > 0) == (occupations[last] > 0) {
+               occupied(occupations[i]) == occupied(occupations[last]),
+               !natural || abs(occupations[i] - occupations[last]) <= 0.02 {
                 groups[groups.count - 1].append(i)
             } else { groups.append([i]) }
         }
-        let homoG = groups.lastIndex { g in g.contains { occupations[$0] > 0 } }
+        let homoG = groups.lastIndex { g in g.contains { occupied(occupations[$0]) } }
         let lumoG = homoG.map { $0 + 1 < groups.count ? $0 + 1 : nil } ?? (groups.isEmpty ? nil : 0)
         var levels: [Level] = []
         for (gi, g) in groups.enumerated() {
             let e = g.map { energies[$0] }.reduce(0, +) / Double(g.count)
-            let occ = g.map { occupations[$0] }.max() ?? 0
+            let occ = natural ? g.map { occupations[$0] }.reduce(0, +) / Double(g.count) : (g.map { occupations[$0] }.max() ?? 0)
             var label = ""
-            if let h = homoG, gi <= h { label = gi == h ? "HOMO" : "HOMO−\(h - gi)" }
+            if natural, gi != homoG, gi != lumoG, abs(occ - occ.rounded()) > 0.02 { label = String(format: "NO %.2f", occ) }
+            else if let h = homoG, gi <= h { label = gi == h ? "HOMO" : "HOMO−\(h - gi)" }
             else if let l = lumoG { label = gi == l ? "LUMO" : "LUMO+\(gi - l)" }
-            levels.append(Level(energy: e, orbitalIndices: g, occupation: occ,
-                                isHOMO: gi == homoG, isLUMO: gi == lumoG, label: label))
+            levels.append(Level(energy: e, orbitalIndices: g, occupation: occ, isHOMO: gi == homoG, isLUMO: gi == lumoG,
+                                isOccupied: g.contains { occupied(occupations[$0]) }, label: label))
         }
         return Column(spin: spin, levels: levels)
     }
@@ -71,15 +82,17 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
 
     /// From a wavefunction: one restricted column, or alpha + beta columns when unrestricted.
     public init(wavefunction wf: Wavefunction, tolerance: Double = 1e-3) {
+        // Occupations the file states (natural orbitals) win over the aufbau filling from the electron counts.
+        func stated(_ s: MOCoefficients) -> [Double]? { s.occupations.flatMap { $0.count == s.energies.count ? $0 : nil } }
         if let b = wf.beta, wf.isUnrestricted {
             let nA = wf.alphaElectrons, nB = wf.betaElectrons
             columns = [
-                Self.column(energies: wf.alpha.energies, occupations: wf.alpha.energies.indices.map { $0 < nA ? 1 : 0 }, spin: .alpha, tolerance: tolerance),
-                Self.column(energies: b.energies, occupations: b.energies.indices.map { $0 < nB ? 1 : 0 }, spin: .beta, tolerance: tolerance),
+                Self.column(energies: wf.alpha.energies, occupations: stated(wf.alpha) ?? wf.alpha.energies.indices.map { $0 < nA ? 1 : 0 }, spin: .alpha, tolerance: tolerance),
+                Self.column(energies: b.energies, occupations: stated(b) ?? b.energies.indices.map { $0 < nB ? 1 : 0 }, spin: .beta, tolerance: tolerance),
             ]
         } else {
             let nA = wf.alphaElectrons, nB = wf.betaElectrons
-            let occ = wf.alpha.energies.indices.map { Double(($0 < nA ? 1 : 0) + ($0 < nB ? 1 : 0)) }
+            let occ = stated(wf.alpha) ?? wf.alpha.energies.indices.map { Double(($0 < nA ? 1 : 0) + ($0 < nB ? 1 : 0)) }
             columns = [Self.column(energies: wf.alpha.energies, occupations: occ, spin: .restricted, tolerance: tolerance)]
         }
         degeneracyTolerance = tolerance
@@ -93,7 +106,10 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
             guard !os.isEmpty else { continue }
             var e = [Double](repeating: 0, count: (os.map(\.index).max() ?? 0))
             var o = [Double](repeating: 0, count: e.count)
-            for x in os where x.index >= 1 { e[x.index - 1] = x.energy; o[x.index - 1] = x.occupied ? (spin == .restricted ? 2 : 1) : 0 }
+            for x in os where x.index >= 1 {
+                e[x.index - 1] = x.energy
+                o[x.index - 1] = x.occupation ?? (x.occupied ? (spin == .restricted ? 2 : 1) : 0)
+            }
             // Indices that were not printed stay at 0 energy; drop them by building from the printed set only.
             let printed = Set(os.map { $0.index - 1 })
             var c = Self.column(energies: e, occupations: o, spin: spin == .restricted ? .restricted : (spin == .alpha ? .alpha : .beta),
