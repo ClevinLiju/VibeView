@@ -27,8 +27,8 @@ enum AutoOptimizeEngine: String, CaseIterable, Identifiable {
 /// change merges into one undo step ("Auto-Optimise").
 extension EditorModel {
     /// UFF steps per burst and the gradient (kcal/mol/Å, RMS) below which the structure counts as relaxed.
-    static let autoOptimizeSteps = 8
-    static let autoOptimizeTolerance = 5e-3
+    nonisolated static let autoOptimizeSteps = 8
+    nonisolated static let autoOptimizeTolerance = 5e-3
 
     /// ORCA 7+ for SURFF, or nil.
     nonisolated static func surffORCA() async -> URL? {

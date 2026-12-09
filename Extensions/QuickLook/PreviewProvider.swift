@@ -56,10 +56,11 @@ enum QuickLookRenderer {
             details.append(("Method", "\(f.method)/\(f.basisName)"))
         case .cube?:
             m = try CubeFile.parse(text).molecule
-        case .orcaOutput?, .qchemOutput?:
-            let r = fmt == .orcaOutput ? try OrcaOutput.parse(text).result : try QChemOutput.parse(text).result
+        case .orcaOutput?, .qchemOutput?, .nwchemOutput?:
+            let r = fmt == .orcaOutput ? try OrcaOutput.parse(text).result
+                  : fmt == .nwchemOutput ? try NWChemOutput.parse(text).result : try QChemOutput.parse(text).result
             m = r.steps.last ?? Molecule()
-            details.append(("Program", fmt == .orcaOutput ? "ORCA" : "Q-Chem"))
+            details.append(("Program", fmt == .orcaOutput ? "ORCA" : fmt == .nwchemOutput ? "NWChem" : "Q-Chem"))
             if let e = r.energies.last { details.append(("Final energy", String(format: "%.6f Eh", e))) }
             if r.steps.count > 1 { details.append(("Geometries", "\(r.steps.count)")) }
             if !r.normalModes.isEmpty { details.append(("Frequencies", "\(r.normalModes.count) modes")) }

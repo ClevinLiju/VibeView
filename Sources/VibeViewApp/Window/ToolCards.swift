@@ -33,7 +33,7 @@ extension EditorModel {
         for i in selection where !out.contains(i) { out.formUnion(molecule.fragment(containing: i)) }
         selection = out
     }
-    static let cleanUpAtomLimit = 500
+    nonisolated static let cleanUpAtomLimit = 500
     func cleanUpGeometry() {
         guard molecule.atoms.count <= Self.cleanUpAtomLimit else { return }
         apply("Clean Up") { $0 = Cleanup.minimize($0).molecule }
