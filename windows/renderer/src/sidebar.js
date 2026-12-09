@@ -412,7 +412,8 @@ export function openPeriodicTable(app) {
  * `<groupId>` places it in empty space, `<groupId>@H` clicks the last hydrogen, `<groupId>@<n>` clicks atom n,
  * `periodic:<Symbol>` opens the periodic-table popover with that element picked (left open for the screenshot),
  * `elements:open` opens the element picker of the current element's tile (left open), `search:<text>` types in the
- * library's search field, `fold:<key>` clicks a section heading (fold or unfold it).
+ * library's search field, `fold:<key>` clicks a section heading (fold or unfold it), `click:<button text>` clicks a
+ * visible button (e.g. `click:Move exactly`), `type:<field aria-label>=<text>` types into a field (`type:Rotate Z=60`).
  */
 export async function smokeBuild(app, spec, log) {
   let ok = true;
@@ -433,6 +434,19 @@ export async function smokeBuild(app, spec, log) {
         continue;
       }
       if (step.startsWith('myfrag:')) { await smokeMyFragments(app, step.slice(7), log); continue; }   // my-fragments.js
+      if (step.startsWith('click:')) {   // click:<button text>, e.g. click:Move exactly (unfolds that tool-card section)
+        const b = [...document.querySelectorAll('button')].find((x) => x.offsetParent !== null && x.textContent.trim() === step.slice(6));
+        b?.click();
+        log('build: ' + step + (b ? '' : ' (not found)'));
+        continue;
+      }
+      if (step.startsWith('type:')) {   // type:<field aria-label>=<text>, e.g. type:Rotate Z=60
+        const [label, text = ''] = step.slice(5).split('=');
+        const input = document.querySelector(`input[aria-label="${label}"]`);
+        if (input) { input.value = text; input.dispatchEvent(new Event('input')); }
+        log('build: ' + step + (input ? '' : ' (not found)'));
+        continue;
+      }
       if (step.startsWith('command:')) { Promise.resolve(app.command(step.slice(8))).catch(() => {}); await new Promise((r) => setTimeout(r, 800)); log('build: ' + step); continue; }   // e.g. command:help.about
       if (step.startsWith('fold:')) {   // clicks the heading of a sidebar section (fold:element, fold:frag:<Category>)
         const key = step.slice(5);

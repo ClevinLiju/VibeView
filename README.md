@@ -14,7 +14,10 @@ Licensed under the MIT License (see `LICENSE`).
   - A 2D editor (Ctrl+Alt+K) with rings, chains, wedges and hashes; Render 3D builds the drawing in 3D.
   - Structure from SMILES (Ctrl+Alt+M), offline: @/@@ and / \ stereo is kept when building 3D.
   - Copy, cut and paste fragments (Ctrl+C/X/V). With a terminal atom selected, Paste (or Ctrl+Shift+V) puts the copied fragment in its place: copy a TMS group and paste it over a hydrogen.
+  - **My Fragments** at the top of the library sidebar: save the structure or the selection as a fragment, make one from a SMILES, or pin a library fragment (right-click ▸ Add to My Fragments). Right-click a saved fragment to rename it or move its attachment point. The Place tool attaches them like any library fragment.
 - **Editing:** link, gauge (distance, angle and dihedral monitors, each with a slider that changes the value live) and selection tools. All edits can be undone.
+  - The inspector shows the active tool's card on top. Select ▸ **Move exactly** translates and rotates by exact amounts (Å, degrees) around the origin, the selection's centre or an atom, and can centre the structure or turn its principal axes onto x, y and z. Console: `shift 1 0 0`, `shift rotate 0 0 90 atom 3`, `shift principal`.
+  - **Coordinates** (View ▸ Show Coordinates, or `coords`): the structure as XYZ text, a Z-matrix (Gaussian or ORCA style) or a table. Copy it, or edit the text and press Apply (one undo step).
 - **Name lookup:** name → structure (search by name, CAS number, SMILES or CID) and structure → name (IUPAC name, common name, SMILES, InChIKey, CAS) through PubChem.
 - **Calculations:** job setup for xtb, ORCA, Gaussian and Q-Chem, with or without a molecule in the viewer (paste a geometry or import a .txt, .xyz or input file).
   - Large lists of functionals and basis sets for each program.
@@ -24,6 +27,7 @@ Licensed under the MIT License (see `LICENSE`).
   - Gaussian checkpoints are turned into `.fchk` files with `formchk` automatically.
 - **Reading files:** Gaussian, ORCA, Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full) and ORCA outputs.
 - **Display:**
+  - The **⋯** button at the top left of the view opens the Display popover: scene, background, material, labels, atom colours, atom size, bond thickness, bond orders, and the effects (ambient occlusion, shadows, depth cueing…), each with its sliders under the switch.
   - Ball-and-stick, spacefill and Kekulé bonds.
   - Protein cartoon with helices and sheets.
   - Orbitals and density surfaces.
@@ -48,11 +52,13 @@ Licensed under the MIT License (see `LICENSE`).
 - **Excited states:** select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98 %…) and draw it: the **difference density** (green where the excitation adds density, blue where it removes it), the **hole and electron** densities with the distance between their centres (large for charge-transfer states), or the main **natural transition orbitals** with their share of the excitation. Works for TD-DFT/TDA/CIS outputs from Gaussian and ORCA together with their `.fchk` or Molden file (or a Gaussian log with pop=full); long grids show progress and can be cancelled. Console: `excited 2 hole`, `excited 1 nto`.
 - **Molecular dynamics:** open a **GROMACS XTC or TRR**, a **DCD** (CHARMM, NAMD, OpenMM) or an **AMBER mdcrd** trajectory and VibeView finds the structure it belongs to (a same-named or same-sized PDB, GRO or mmCIF in the folder); or open the structure and drop the trajectory on its window (File ▸ Load MD Trajectory…). Multi-frame **GRO** files carry their own atoms. The **MD** tab plays the frames (loop, a speed slider from 1 to 60 frames per second, frame slider), keeps molecules whole across the periodic box (also when the file itself splits them, in rectangular or triclinic boxes), removes drift by superposing every frame on the first, and charts the **RMSD** or **radius of gyration** (protein Cα atoms, else the solute's heavy atoms); click the chart to jump to a frame. **Use This Frame** makes the frame the structure, to save it or set up a calculation. A trajectory that would need more memory than the limit in Settings ▸ Results (1 GB by default; raise it or turn it off) keeps every 2nd, 3rd… frame: the frames kept are exact, only the time resolution drops. The console's `traj` does all this too (`traj load run.xtc`, `traj 120`, `traj play`, `traj speed 10`, `traj whole on`, `traj align on`, `traj use`).
 - **Crystals:** CIF (symmetry expanded), POSCAR/CONTCAR and extended XYZ open with their unit cell drawn; Inspector ▸ Unit Cell shows a, b, c, α, β, γ, volume and density, builds supercells and wraps atoms into the cell. Console: `cell`, `supercell 2 2 1`.
-- **Export:** XYZ, PDB, MOL/SDF, CML, crystal CIF (P1), VASP POSCAR, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations.
+- **Export:** XYZ, PDB, MOL/SDF, CML, crystal CIF (P1), VASP POSCAR, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations. File ▸ Export Image… (Ctrl+E) ▸ **Ray-traced** renders the view with exact spheres and cylinders, soft shadows and ambient occlusion (Draft, Good or Best), in the background with a progress bar; text labels are not drawn. Console: `export image fig.png width 3000 raytrace samples 64`.
 - **Command line:** a built-in console with history and Tab completion (`open`, `save`, `smiles`, `layer`, `rmsd`, `convert`, `charges`, `cell`, `supercell`, `surface`, `density`, `excited`, `traj`, `export`…; `help` lists them).
 - **AI agents (MCP):** Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor, LM Studio and other MCP clients can drive VibeView through the bundled `vibeview-mcp` server (see [Driving VibeView from an AI agent](#driving-vibeview-from-an-ai-agent-mcp)).
 
 ## Screenshots
+
+All screenshots show VibeView 0.7.0 with the dark interface.
 
 ![Formaldehyde HOMO drawn as an orbital surface, with the orbital energy diagram below](docs/screenshots/orbital.png)
 *Orbitals: the HOMO of formaldehyde from an ORCA TD-DFT run, with the energy level diagram and surface controls.*
@@ -66,6 +72,9 @@ Licensed under the MIT License (see `LICENSE`).
 ![Haemoglobin focused on a heme group with dashed polar contacts](docs/screenshots/protein-focus.png)
 *Protein focus: a heme of haemoglobin (PDB 4HHB) with its neighbouring residues and dashed polar contacts with distances.*
 
+![The MD tab with a water box trajectory, playback controls and the radius of gyration chart](docs/screenshots/md-trajectory.png)
+*Molecular dynamics: a GROMACS XTC trajectory on its GRO structure in the MD tab, with the frame slider, speed, whole molecules, drift removal and the radius of gyration over time.*
+
 ![Two toluene conformers overlaid as layers and aligned, with their RMSD](docs/screenshots/layers-rmsd.png)
 *Layers: two toluene conformers with shuffled atom order, matched through the bonds, aligned on heavy atoms and shown with their RMSD.*
 
@@ -78,14 +87,29 @@ Licensed under the MIT License (see `LICENSE`).
 ![Toluene with a TMS group pasted in place of the para hydrogen](docs/screenshots/clipboard-tms.png)
 *Fragments: a TMS group copied from phenyltrimethylsilane and pasted over the para hydrogen of toluene.*
 
+![My Fragments in the library sidebar with a pinned benzene, a Boc group made from SMILES and a methyl saved from a structure](docs/screenshots/my-fragments.png)
+*My Fragments: a pinned benzene, a Boc group made from SMILES and a methyl saved from ethanol; the Boc group has just been attached in place of a hydrogen.*
+
 ![Benzene with its D6h symmetry elements drawn in 3D and listed with checkboxes](docs/screenshots/symmetry-elements.png)
 *Symmetry: the D6h elements of benzene (C6, C2 axes, mirror planes, inversion centre, S6), each with its own checkbox.*
 
 ![Ethanol measurements with a slider for each distance, angle and dihedral](docs/screenshots/gauge-sliders.png)
-*Gauge: every measurement has a slider that changes the bond, angle or dihedral live; here the H–C–C–O dihedral was set to 60°.*
+*Gauge: every measurement has a slider in the Gauge card that changes the bond, angle or dihedral live; here the H–C–C–O dihedral was set to 60°.*
+
+![The Move exactly section of the Select tool card, rotating a selected methyl group by 120° about z](docs/screenshots/tool-cards.png)
+*Tool cards: Select ▸ Move exactly translates or rotates the selection by exact amounts around the origin, its centre or an atom; here a methyl group of ethanol is about to turn 120° about z.*
+
+![The Coordinates tab showing ibuprofen as XYZ text, with Copy, Open as New Document and Apply](docs/screenshots/coordinates.png)
+*Coordinates: ibuprofen as XYZ text, ready to copy or edit and apply, with the Z-matrix tools beside it.*
 
 ![Acetic acid dimer with its two hydrogen bonds drawn as dashed lines](docs/screenshots/hydrogen-bonds.png)
 *Hydrogen bonds: the acetic acid dimer, with its two O–H···O bonds drawn dashed.*
+
+![The Display popover open over ibuprofen: scene, material, labels, atom size, bond thickness and the effect switches with their sliders](docs/screenshots/display-look.png)
+*Display: the ⋯ popover with the look of the scene (background, material, atom size, bond thickness, bond orders) and the effects, each with its sliders.*
+
+![Haemoglobin rendered by the ray tracer: cartoon chains, hemes and waters with soft shadows](docs/screenshots/raytraced.png)
+*Ray-traced export: haemoglobin (PDB 4HHB) from File ▸ Export Image… ▸ Ray-traced (1600 px wide, 32 samples per pixel; cropped).*
 
 ![A SMILES collection shown as a grid of 2D drawings](docs/screenshots/collection.png)
 *Collections: a SMILES file as a grid, with search, substructure filter and a preview of the selected entry.*
@@ -93,8 +117,8 @@ Licensed under the MIT License (see `LICENSE`).
 ![Energy diagram for the HCN to HNC isomerisation](docs/screenshots/energy-diagram.png)
 *Energy diagram: HCN → TS → HNC from three Gaussian outputs, ΔG in kcal/mol, the transition state found from its imaginary frequency.*
 
-![The Files browser in the right sidebar with an ORCA folder open](docs/screenshots/files-browser.png)
-*Files browser: folders in the right sidebar; click an output to open it.*
+![The Files browser in the right sidebar with the test-data folder and its ORCA subfolder open](docs/screenshots/files-browser.png)
+*Files browser: folders in the right sidebar (here the repository's test data, with the ORCA folder open); click an output to open it.*
 
 ![Calculation Setup dialog with an editable ORCA input for ethanol](docs/screenshots/calculation.png)
 *Calculations: ORCA job setup for ethanol, with the input file you can edit before it runs.*
