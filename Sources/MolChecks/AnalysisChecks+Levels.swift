@@ -62,6 +62,9 @@ extension Checks {
         },
         Check("analysis.evaluateAsync.cancel") {
             // Regression: cancellation used to be invisible to the concurrentPerform workers.
+            // CPU path: the GPU finishes this grid before the cancel arrives (its cancellation: analysis.gpu.cancelAndFallback).
+            GPUOrbitalGrid.isEnabled = false
+            defer { GPUOrbitalGrid.isEnabled = true }
             guard let wf = try MoldenFile.read(url: orca("h2co_tddft.molden.input")).wavefunction else { throw CheckFailure(description: "no wf") }
             let ev = OrbitalEvaluator(wavefunction: wf)
             let grid = GridSpec.automatic(around: WavefunctionSurfaces.atomPositions(wf), padding: 6, spacing: 0.04, maxPoints: 40_000_000)

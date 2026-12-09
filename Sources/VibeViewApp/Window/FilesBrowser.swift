@@ -230,6 +230,7 @@ struct FileKind {
     static let orca = Color.orange
     static let qchem = Color.teal
     static let xtb = Color.pink
+    static let nwchem = Color.green
 
     init(url: URL, format: MoleculeFileFormat?) {
         let ext = url.pathExtension.lowercased()
@@ -248,6 +249,7 @@ struct FileKind {
         case .orcaOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.orca, "ORCA output")
         case .qchemOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.qchem, "Q-Chem output")
         case .xtbOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.xtb, "xtb output")
+        case .nwchemOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.nwchem, "NWChem output")
         case .formattedCheckpoint?: (symbol, colour, name) = ("circle.hexagongrid.fill", Self.gaussian, "Formatted checkpoint")
         case .molden?: (symbol, colour, name) = ("circle.hexagongrid", .yellow, "Molden orbitals")
         case .aimWavefunction?: (symbol, colour, name) = ("circle.hexagongrid", .orange, "AIM wavefunction")

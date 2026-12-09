@@ -115,6 +115,13 @@ extension OrbitalEvaluator {
     /// Fast single-orbital grid evaluation (no BLAS): per grid line, each shell is clipped to the sub-segment inside its
     /// cutoff sphere, contributions are accumulated with vectorized exp. Parallel over x-slabs. `nil` if cancelled.
     public func evaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
+        if let g = gpuEvaluate(.orbital(coefficients), on: grid, isCancelled: isCancelled, progress: progress) { return g }
+        if let isCancelled, isCancelled() { return nil }
+        return cpuEvaluateOrbitalFast(coefficients, on: grid, isCancelled: isCancelled, progress: progress)
+    }
+
+    /// The shell-clipped CPU evaluation (double precision).
+    public func cpuEvaluateOrbitalFast(_ coefficients: [Double], on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
         var values = [Float](repeating: 0, count: nx * ny * nz)
         let b2a = PhysConst.angstromToBohr

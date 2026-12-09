@@ -113,6 +113,9 @@ public enum IOBridge {
         case .qchemOutput:
             let r = try QChemOutput.parse(text).result
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+        case .nwchemOutput:
+            let r = try NWChemOutput.parse(text).result
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
         case .orcaInput:
             return LoadedFile(molecule: try OrcaInputFile.parse(text).molecule, result: nil)
         case .qchemInput:
@@ -152,6 +155,8 @@ public enum IOBridge {
         if frames.count == 1 { return LoadedFile(molecule: first, result: nil) }
         var r = CalculationResult()
         r.steps = frames
+        // Energies in the comment lines (xtb/ORCA trajectories, GOAT ensembles) drive the energy chart.
+        if let e = XYZFormat.frameEnergies(frames) { r.energies = e }
         r.normalTermination = true
         return LoadedFile(molecule: frames.last ?? first, result: r)
     }

@@ -124,6 +124,34 @@ public struct OrbitalEvaluator: Sendable {
 
     /// Evaluates `field` on `grid` (Å). Returns `nil` if `isCancelled` became true.
     public func evaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
+        if let g = gpuEvaluate(field, on: grid, isCancelled: isCancelled, progress: progress) { return g }
+        if let isCancelled, isCancelled() { return nil }
+        return cpuEvaluate(field, on: grid, isCancelled: isCancelled, progress: progress)
+    }
+
+    /// The field on the GPU (GPUOrbitalGrid), or nil to use the CPU.
+    func gpuEvaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)?, progress: GridProgress?) -> VolumeGrid? {
+        guard GPUOrbitalGrid.isEnabled, grid.pointCount * functionCount >= GPUOrbitalGrid.minimumWork, GPUOrbitalGrid.isAvailable else { return nil }
+        let cols: [[Double]], w: [Double], squared: Bool
+        switch field {
+        case .orbital(let c):
+            guard c.count == functionCount else { return nil }
+            cols = [c]; w = [1]; squared = false
+        case .orbitalDensity(let orbs, let ws):
+            let keep = orbs.indices.filter { $0 < ws.count && ws[$0] != 0 && orbs[$0].count == functionCount }
+            guard !keep.isEmpty else { return nil }
+            cols = keep.map { orbs[$0] }; w = keep.map { ws[$0] }; squared = true
+        case .densityMatrix(let p):
+            guard let e = GPUOrbitalGrid.orbitals(fromDensityMatrix: p, n: functionCount), !e.orbs.isEmpty else { return nil }
+            cols = e.orbs; w = e.w; squared = true
+        }
+        guard let v = GPUOrbitalGrid.evaluate(shells: shells, offsets: offsets, functionCount: functionCount, columns: cols, weights: w,
+                                              squared: squared, grid: grid, isCancelled: isCancelled, progress: progress) else { return nil }
+        return grid.volumeGrid(values: v)
+    }
+
+    /// The double-precision CPU evaluation (also the reference the GPU checks compare with).
+    public func cpuEvaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
         let nbf = functionCount
         var values = [Float](repeating: 0, count: nx * ny * nz)

@@ -390,6 +390,9 @@ struct VibeViewCommands: Commands {
             Button("New Calculation…") { editor?.showCalcSetup = true }
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
+            Button("Conformer Search (GOAT)…") { editor?.showConformerSearch() }
+                .disabled(!hasAtoms)
+            Divider()
             Button("Optimize with xtb") { editor?.optimizeWithXTB() }
                 .disabled(!hasAtoms)
             Button("xtb Settings…") { editor?.showXTBSettings = true }
@@ -397,6 +400,7 @@ struct VibeViewCommands: Commands {
                 .disabled(editor == nil)
             Divider()
             Button("Show Job Queue") { openWindow(id: "job-queue") }
+            Button("Energy Diagram…") { openWindow(id: "energy-diagram") }
         }
     }
 }

@@ -95,6 +95,10 @@ extension CalcSetup {
             b.append("end")
             blocks.append(b.joined(separator: "\n"))
         case .nmr: simple.append("NMR")
+        case .conformerSearch:
+            // GOAT writes <job>.finalensemble.xyz (every conformer, energies in the comment lines) and
+            // <job>.globalminimum.xyz next to the output.
+            simple.append("GOAT")
         }
         switch solvation {
         case .none: break
@@ -163,6 +167,7 @@ extension CalcSetup {
         case .optFreq: lines = job("opt", read: false) + ["", "@@@", ""] + job("freq", read: true)
         case .transitionState: lines = job("ts", read: false)
         case .nmr: lines = job("nmr", read: false)
+        case .conformerSearch: lines = job("opt", read: false)   // ORCA only (supportedJobTypes)
         case .irc:
             var ex = ["RPATH_MAX_CYCLES \(ircMaxPoints)"]
             if ircDirection == .forward { ex.append("RPATH_DIRECTION 1") } else if ircDirection == .reverse { ex.append("RPATH_DIRECTION -1") }

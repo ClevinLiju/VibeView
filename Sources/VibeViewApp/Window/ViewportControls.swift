@@ -108,28 +108,6 @@ struct EditPill: View {
     }
 }
 
-/// Compute menu (window toolbar): hydrogens, xtb, calculation setup, job queue, energy diagram.
-struct ComputeMenu: View {
-    @ObservedObject var editor: EditorModel
-    var body: some View {
-        Menu {
-            Button("Add Hydrogens") { editor.addHydrogens() }
-            Divider()
-            Button("Optimize with xtb") { editor.optimizeWithXTB() }
-                .disabled(editor.molecule.atoms.isEmpty || editor.busyMessage != nil)
-            Button("xtb Settings…") { editor.showXTBSettings = true }
-                .disabled(editor.molecule.atoms.isEmpty)
-            Button("Calculation Setup…") { editor.showCalcSetup = true }
-            Divider()
-            Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
-            Button("Energy Diagram…") { NotificationCenter.default.post(name: .vibeviewShowEnergyDiagram, object: nil) }
-        } label: {
-            Text("Compute")
-        }
-        .help("Add hydrogens, optimise with xtb, set up Gaussian/ORCA/Q-Chem/xtb calculations, job queue")
-    }
-}
-
 /// What Sketch places (element, fragment or group): opens the periodic table with groups.
 struct SketchPayloadButton: View {
     @ObservedObject var editor: EditorModel

@@ -68,7 +68,18 @@ public enum XYZFormat {
             if j < tk.count, tk[j] == "=" || tk[j] == ":" { j += 1 }
             if j < tk.count, let v = parseFortranDouble(tk[j]), v.isFinite { return v }
         }
+        // ORCA GOAT ensembles: "-17.7229971459 converged=true" (a decimal energy, then only key=value flags).
+        let words = title.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        if let first = words.first, first.contains("."), words.dropFirst().allSatisfy({ $0.contains("=") }),
+           let v = parseFortranDouble(first), v.isFinite { return v }
         return nil
+    }
+
+    /// Energies of every frame when each comment line states one (a trajectory or a conformer ensemble), else nil.
+    public static func frameEnergies(_ frames: [Molecule]) -> [Double]? {
+        guard frames.count > 1 else { return nil }
+        let e = frames.map { commentEnergy($0.title) }
+        return e.allSatisfy { $0 != nil } ? e.compactMap { $0 } : nil
     }
 
     /// Gradient norm in a trajectory comment ("gnorm: 0.0123", xtb), or nil.

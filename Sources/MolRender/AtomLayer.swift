@@ -12,7 +12,12 @@ public enum AtomLayerBuilder {
     static let isolatedMarkerRadius = 0.1
     /// Above this many displayed atoms (and the same atom-count criterion for bonds) the layers use merged
     /// chunked geometry ("atoms:merged:<n>" / "bonds:merged:<n>") instead of one node per atom/bond.
-    nonisolated(unsafe) public static var mergeThreshold = 1200
+    /// Measured (release, M-series, 1280×800): per-atom nodes cost ~8.6 ms/frame at 343 atoms and 23.6 ms at 1000;
+    /// merged geometry stays under 1 ms. Up to 300 atoms the nodes are kept (48-segment spheres, cheap enough).
+    nonisolated(unsafe) public static var mergeThreshold = 300
+    /// Above this many atoms merged atoms are drawn as GPU impostor spheres (when RenderOptions.atomImpostors is on);
+    /// below it as mesh spheres tessellated like the per-atom nodes, so the picture is unchanged.
+    nonisolated(unsafe) public static var impostorThreshold = 1200
 
     /// Atom indices that get a node, ascending.
     static func displayedAtoms(molecule: Molecule, options: RenderOptions) -> [Int] {

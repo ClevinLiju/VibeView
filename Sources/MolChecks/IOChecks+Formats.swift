@@ -809,7 +809,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 20)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx
+            try expect(MoleculeFileFormat.allCases.count == 21)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx, NWChem
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })

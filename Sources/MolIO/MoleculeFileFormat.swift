@@ -12,6 +12,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case gro
     // AIM wavefunction files (.wfn AIMPAC, .wfx AIMAll): basis primitives + MO coefficients (AIMWavefunction.swift).
     case aimWavefunction
+    // NWChem output (NWChemOutput.swift, shared parsing in ProgramOutputCommon.swift); usually .out/.nwo, found by content.
+    case nwchemOutput
 
     public var fileExtensions: [String] {
         switch self {
@@ -35,6 +37,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return ["vasp", "poscar"]
         case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
         case .gro: return ["gro"]
+        case .nwchemOutput: return ["nwout", "nwo"]
         }
     }
 
@@ -60,19 +63,20 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return "VASP POSCAR"
         case .crystalCIF: return "Crystal CIF"
         case .gro: return "GROMACS GRO"
+        case .nwchemOutput: return "NWChem Output"
         }
     }
 
     public var canRead: Bool { true }
     public var canWrite: Bool {
         switch self {
-        case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint, .aimWavefunction: return false
+        case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint, .aimWavefunction, .nwchemOutput: return false
         default: return true
         }
     }
 
     /// Output of a quantum-chemistry program (results, possibly several geometries).
-    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction].contains(self) }
+    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction, .nwchemOutput].contains(self) }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
     private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", "cif", ""]
@@ -95,7 +99,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         var head = ""
         if let h = try? FileHandle(forReadingFrom: url) {
             defer { try? h.close() }
-            if let d = try? h.read(upToCount: 4096) {
+            if let d = try? h.read(upToCount: 65536) {   // NWChem prints its banner after the input echo
                 head = String(decoding: d, as: UTF8.self)
                 // a UTF-8 sequence cut at the 4 KB boundary decodes to a replacement char: harmless
             }
@@ -129,6 +133,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         if head.range(of: "[Molden Format]", options: .caseInsensitive) != nil { return .molden }
         if head.contains("<Number of Nuclei>") || head.contains("<Number of Primitives>") { return .aimWavefunction }
         if lines.count > 2, lines.prefix(4).contains(where: { $0.hasPrefix("GAUSSIAN") && $0.contains("MOL ORBITALS") && $0.contains("PRIMITIVES") }) { return .aimWavefunction }
+        // NWChem echoes its input file before the banner, so look a little further than the usual 4 KB.
+        if NWChemOutput.looksLike(head) || NWChemOutput.looksLike(String(contents.prefix(65536))) { return .nwchemOutput }
         if head.contains("$orca_hessian_file") { return .orcaHessian }
         // fchk: title, "type method basis", then "Number of atoms   I   n"
         for k in 2..<max(2, min(5, lines.count)) where lines[k].hasPrefix("Number of atoms") {

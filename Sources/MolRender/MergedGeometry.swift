@@ -158,8 +158,14 @@ enum MergedGeometry {
         }
     }
 
+    /// Impostor spheres for big structures only: mid-size ones (merged for frame rate) keep mesh spheres, which shade
+    /// exactly like the per-atom nodes (same material, same specular highlight).
+    static func usesImpostors(_ options: RenderOptions, count: Int) -> Bool {
+        options.atomImpostors && options.style != .wireframe && count > AtomLayerBuilder.impostorThreshold
+    }
+
     static func buildAtoms(_ layer: SCNNode, idx: [Int], molecule: Molecule, options: RenderOptions, colors: [RGBA], materials: MaterialLibrary) {
-        if options.atomImpostors && options.style != .wireframe {
+        if usesImpostors(options, count: idx.count) {
             AtomImpostors.build(layer, idx: idx, molecule: molecule, options: options, colors: colors, materials: materials)
             return
         }
@@ -188,9 +194,9 @@ enum MergedGeometry {
     static func updateAtoms(_ layer: SCNNode, idx: [Int], molecule: Molecule, options: RenderOptions) -> Bool {
         let children = layer.childNodes
         if let first = children.first, AtomImpostors.isImpostor(first) {
-            return options.atomImpostors && options.style != .wireframe && AtomImpostors.update(layer, idx: idx, molecule: molecule)
+            return usesImpostors(options, count: idx.count) && AtomImpostors.update(layer, idx: idx, molecule: molecule)
         }
-        if options.atomImpostors && options.style != .wireframe && !idx.isEmpty { return false }
+        if usesImpostors(options, count: idx.count) && !idx.isEmpty { return false }
         guard children.count == (idx.count + atomChunk - 1) / atomChunk else { return false }
         let (lon, lat) = atomSegments(options, idx.count)
         let tpl = unitSphere(lon: lon, lat: lat)

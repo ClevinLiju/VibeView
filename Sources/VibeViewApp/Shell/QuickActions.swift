@@ -17,6 +17,20 @@ enum XTBAvailability {
 }
 
 extension EditorModel {
+    /// Calculate ▸ Conformer Search (GOAT)…: Calculation Setup with ORCA's GOAT on GFN2-xTB (ORCA runs xtb itself,
+    /// through the otool_xtb it ships). The run opens its final ensemble, every conformer with its energy.
+    func showConformerSearch() {
+        guard !molecule.atoms.isEmpty else { return }
+        CalcSetupSheet.nextPreset = { s in
+            s.setProgram(.orca)
+            s.jobType = .conformerSearch
+            s.method = "GFN2-XTB"
+            s.basis = ""
+            s.solvation = .none
+        }
+        showCalcSetup = true
+    }
+
     /// Fast semi-empirical optimization; degrades to an explanatory alert when xtb is missing.
     func optimizeWithXTB() {
         guard !molecule.atoms.isEmpty, busyMessage == nil else { return }

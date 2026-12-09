@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
 import MolBuild
+import MolIO
 
 // Checks for CalcSetup (route + input generation + validation). Expected strings are hand-written.
 
@@ -228,6 +229,7 @@ extension Checks {
                 case .irc: try has(t, " IRC", "%irc", "Direction both")
                 case .excitedStates: try has(t, "%tddft\n  nroots 10\nend")
                 case .nmr: try has(t, " NMR")
+                case .conformerSearch: try has(t, " GOAT")
                 case .scan: try has(t, "%geom\n  Scan\n    B 0 1 = ", ", 11\n  end\nend")
                 }
             }
@@ -249,6 +251,30 @@ extension Checks {
             s.solvation = .smd("Water"); s.nprocs = 4
             t = s.inputText(molecule: water())
             try has(t, "! B3LYP def2-SVP Opt CPCM", "%cpcm\n  smd true\n  SMDsolvent \"water\"\nend")
+        },
+        Check("build.calc.orca.goat") {
+            // Calculate ▸ Conformer Search (GOAT): ORCA, GFN2-xTB through ORCA's own xtb, no basis.
+            var s = setup(.gaussian, .optimize)
+            try expect(!s.supportedJobTypes.contains(.conformerSearch), "GOAT is ORCA only")
+            s.setProgram(.orca); s.jobType = .conformerSearch; s.method = "GFN2-XTB"; s.basis = ""; s.nprocs = 1
+            let t = s.inputText(molecule: water())
+            print("    " + t.components(separatedBy: "\n").prefix(3).joined(separator: " | "))
+            try has(t, "! GFN2-XTB GOAT", "* xyz 0 1\n"); try hasNot(t, "def2", "RIJCOSX", "D3", "%pal")
+            try expect(s.methodIsBasisFree, "xtb needs no basis")
+            try expect(s.validate(molecule: water()).isEmpty, "valid: \(s.validate(molecule: water()))")
+            // ORCA's names for the other xtb levels (checked against ORCA 7.0.0).
+            try expect(CalcSetup.methods(for: .orca).contains("XTB1") && CalcSetup.methods(for: .orca).contains("GFN-FF"), "xtb levels for ORCA")
+            try expect(JobType.conformerSearch.title == "Conformer Search (GOAT)")
+            // The run info names the job; the real ensemble (ORCA 7.0.0, GOAT XTB on 1-butanol) has every conformer's energy.
+            let i = OrcaOutput.runInfo(text: "", inputLines: ["! GFN2-XTB GOAT"], keywordLines: ["! GFN2-XTB GOAT"])
+            try expect(i.jobTypes == ["Conformer search (GOAT)"], "jobs \(i.jobTypes)")
+            let ens = try XYZFormat.parse(try readText(testDataURL("io/orca/butanol_goat.finalensemble.xyz")))
+            let e = XYZFormat.frameEnergies(ens) ?? []
+            try expect(ens.count == 16 && e.count == 16 && ens.allSatisfy { $0.atoms.count == 15 }, "\(ens.count) conformers, \(e.count) energies")
+            try expect(e == e.sorted(), "lowest energy first")
+            try expectClose(e[0], -17.7229971459, tol: 1e-10)
+            // GOAT's table: conformer 15 is 3.212 kcal/mol above the minimum.
+            try expectClose((e[15] - e[0]) * 627.509474, 3.212, tol: 2e-3)
         },
         Check("build.calc.orca.iefpcm") {
             // ORCA 7 MOIST: "! IEFPCM(solvent)" with ORCA's solvent keyword; other programs write their (IEF-)PCM.
@@ -288,6 +314,7 @@ extension Checks {
                 case .irc: try has(t, "JOBTYPE rpath", "RPATH_MAX_CYCLES 20")
                 case .excitedStates: try has(t, "CIS_N_ROOTS 10", "RPA TRUE")
                 case .nmr: try has(t, "JOBTYPE nmr")
+                case .conformerSearch: throw CheckFailure(description: "GOAT is ORCA only")
                 case .scan: try has(t, "JOBTYPE pes_scan", "$scan\nstre 1 2 ")
                 }
                 if job != .optFreq { try expect(jobs == 0, "no @@@ for \(job)") }

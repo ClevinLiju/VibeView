@@ -128,6 +128,9 @@ public enum MolecularFileLoader {
         case .aimWavefunction:
             let w = try AIMWavefunctionFile.parse(text)
             return try done([w.molecule], result: w.result, wf: w.wavefunction)
+        case .nwchemOutput:
+            let r = try ProgramOutputs.parse(text, format: f)   // ProgramOutputCommon.swift
+            return try done(r.steps, result: r)
         }
     }
 

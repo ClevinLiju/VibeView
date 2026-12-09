@@ -197,8 +197,11 @@ extension Checks {
             try expectClose(TransmittanceScale(maxIntensity: 0).percent(7), 100, tol: 0)
         },
         Check("analysis.lineshape.settingsPersist") {
-            let suite = "vibeview.checks.lineshape.\(UUID().uuidString)"
+            // One fixed suite, emptied before and after: a fresh name per run would leave an empty
+            // ~/Library/Preferences/<suite>.plist behind every time (macOS keeps the file of a removed domain).
+            let suite = "vibeview.checks.lineshape"
             guard let d = UserDefaults(suiteName: suite) else { throw CheckFailure(description: "no defaults suite") }
+            d.removePersistentDomain(forName: suite)
             defer { d.removePersistentDomain(forName: suite) }
             let key = SpectrumDisplaySettings.vibrationalKey
             // Nothing stored: default is Lorentzian with %T on.

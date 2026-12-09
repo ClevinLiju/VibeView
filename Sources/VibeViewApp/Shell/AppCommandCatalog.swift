@@ -32,6 +32,8 @@ enum AppCommandCatalog {
             c("center", "Center at Origin", "scope", "Structure", enabled: has) { e.centerAtOrigin() },
             c("rebond", "Rebuild Bonds", "link", "Structure", kw: ["connectivity", "perceive"], enabled: has) { e.rebuildBonds() },
             c("calc", "New Calculation…", "function", "Calculate", "⌥⌘C", kw: ["gaussian", "orca", "qchem", "q-chem", "xtb", "dft", "input"], enabled: has) { e.showCalcSetup = true },
+            c("goat", "Conformer Search (GOAT)…", "square.stack.3d.down.right", "Calculate", kw: ["conformers", "orca", "ensemble", "global optimization", "crest"], enabled: has) { e.showConformerSearch() },
+            c("energydiagram", "Energy Diagram…", "chart.bar.xaxis", "Calculate", "⌥⌘E", kw: ["reaction profile", "barrier"]) { openWindow(id: "energy-diagram") },
             c("jobs", "Show Job Queue", "tray.full", "Calculate", "⌥⌘J", kw: ["running", "log"]) { openWindow(id: "job-queue") },
             c("fit", "Fit to Window", "arrow.up.left.and.arrow.down.right", "View", "⌘0", kw: ["zoom", "reset"]) { e.fitView() },
             c("hydrogens", e.renderOptions.showHydrogens ? "Hide Hydrogens" : "Show Hydrogens", "eye", "View", "⌃⌘H") { e.toggleHydrogens() },

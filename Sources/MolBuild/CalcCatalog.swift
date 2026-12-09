@@ -177,9 +177,10 @@ public enum CalcCatalog {
             m("CCSD(T)", nil, wft, .wavefunction, .none, kw("CCSD(T)", "CCSD(T)", "CCSD(T)")),
             m("DLPNO-CCSD(T)", nil, wft, .wavefunction, .none, ri: true, kw(nil, "DLPNO-CCSD(T)", nil)),
             m("DLPNO-CCSD(T1)", nil, wft, .wavefunction, .none, ri: true, kw(nil, "DLPNO-CCSD(T1)", nil)),
-            m("GFN2-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN2-xTB"]),
-            m("GFN1-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN1-xTB"]),
-            m("GFN-FF", nil, "xtb", .xtb, .builtin, [.xtb: "GFN-FF"]),
+            // ORCA runs these through its bundled xtb (otool_xtb); keywords checked against ORCA 7.0.0.
+            m("GFN2-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN2-xTB", .orca: "GFN2-XTB"]),
+            m("GFN1-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN1-xTB", .orca: "XTB1"]),
+            m("GFN-FF", nil, "xtb", .xtb, .builtin, [.xtb: "GFN-FF", .orca: "GFN-FF"]),
         ]
     }()
 

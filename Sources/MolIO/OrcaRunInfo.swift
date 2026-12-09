@@ -53,6 +53,7 @@ extension OrcaOutput {
         else if up.contains(where: { ["OPT", "TIGHTOPT", "VERYTIGHTOPT", "LOOSEOPT", "COPT", "ZOPT"].contains($0) }) {
             info.jobTypes.append(blocks.has("geom", containing: "scan") ? "Relaxed scan" : "Optimization")
         }
+        if up.contains(where: { $0.hasPrefix("GOAT") }) { info.jobTypes.append("Conformer search (GOAT)") }
         if up.contains("IRC") { info.jobTypes.append("IRC") }
         if up.contains("FREQ") || up.contains("NUMFREQ") { info.jobTypes.append("Frequencies") }
         if up.contains("NMR") { info.jobTypes.append("NMR") }

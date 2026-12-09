@@ -12,6 +12,8 @@ struct JobRunResult {
     /// xtb: `xtbopt.xyz`; ORCA: `job.xyz` when present; Q-Chem / Gaussian: nil.
     var finalGeometryURL: URL?
     var directory: URL
+    /// ORCA GOAT: `<job>.finalensemble.xyz` (every conformer, energy in each comment line), opened instead of the output.
+    var ensembleURL: URL? = nil
 }
 
 struct JobRun: Identifiable, Equatable {
@@ -66,7 +68,16 @@ struct JobRun: Identifiable, Equatable {
         return nil
     }
 
-    var result: JobRunResult { JobRunResult(status: status, outputURL: outputURL, finalGeometryURL: finalGeometryURL, directory: directory) }
+    /// ORCA GOAT conformer search: the final ensemble, when it was written.
+    var ensembleURL: URL? {
+        guard program == .orca, setup.jobType == .conformerSearch else { return nil }
+        let u = directory.appendingPathComponent(inputURL.deletingPathExtension().lastPathComponent + ".finalensemble.xyz")
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    var result: JobRunResult {
+        JobRunResult(status: status, outputURL: outputURL, finalGeometryURL: finalGeometryURL, directory: directory, ensembleURL: ensembleURL)
+    }
 }
 
 enum JobSubmitError: LocalizedError {
@@ -289,7 +300,9 @@ final class JobQueue: ObservableObject {
                 }
             }
         }
-        if fm.fileExists(atPath: r.outputURL.path) { tryOpen(r.outputURL, fallback: r.finalGeometryURL) }
+        // GOAT: the conformer ensemble (frames sorted by energy) is the result; the output stays one click away.
+        if let e = r.ensembleURL { tryOpen(e, fallback: r.outputURL) }
+        else if fm.fileExists(atPath: r.outputURL.path) { tryOpen(r.outputURL, fallback: r.finalGeometryURL) }
         else if let g = r.finalGeometryURL { tryOpen(g, fallback: nil) }
     }
 

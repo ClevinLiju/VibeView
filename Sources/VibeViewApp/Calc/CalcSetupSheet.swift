@@ -22,6 +22,8 @@ struct CalcSetupSheet: View {
 
     /// Self-test hook: the next sheet opens with its preview edited by this function (used once).
     static var nextInitialEdit: ((String) -> String)?
+    /// The next sheet starts from this setup change (used once), e.g. Calculate ▸ Conformer Search (GOAT).
+    static var nextPreset: ((inout CalcSetup) -> Void)?
 
     /// `initialEdit` (gallery/self-test only) starts the sheet with the preview already edited.
     init(editor: EditorModel, initialEdit: ((String) -> String)? = nil) {
@@ -32,6 +34,7 @@ struct CalcSetupSheet: View {
         let program = d.string(forKey: AppSettings.lastProgramKey).flatMap(QCProgram.init(rawValue:)) ?? .gaussian
         var s = CalcSetup(molecule: editor.molecule, program: program)
         Self.applyStored(&s, defaults: d)
+        if let preset = Self.nextPreset { preset(&s); Self.nextPreset = nil }
         let base = Self.baseName(editor)
         s.checkpoint = base + ".chk"
         s.title = editor.molecule.title

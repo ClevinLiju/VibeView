@@ -23,6 +23,8 @@ import simd
 
 public enum JobType: String, CaseIterable, Identifiable, Sendable, Codable {
     case energy, optimize, frequency, optFreq, scan, irc, transitionState, excitedStates, nmr
+    /// ORCA's GOAT global optimizer (ORCA 6+): a conformer ensemble and the global minimum.
+    case conformerSearch
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -35,6 +37,7 @@ public enum JobType: String, CaseIterable, Identifiable, Sendable, Codable {
         case .transitionState: "Transition-State Search"
         case .excitedStates: "Excited States (TD-DFT)"
         case .nmr: "NMR Shielding"
+        case .conformerSearch: "Conformer Search (GOAT)"
         }
     }
 }
@@ -193,7 +196,8 @@ public struct CalcSetup: Sendable, Codable, Equatable {
 
     public static func supportedJobTypes(for program: QCProgram) -> [JobType] {
         switch program {
-        case .gaussian, .orca, .qchem: JobType.allCases
+        case .orca: JobType.allCases
+        case .gaussian, .qchem: JobType.allCases.filter { $0 != .conformerSearch }
         case .xtb: [.energy, .optimize, .frequency, .optFreq]
         }
     }
@@ -298,6 +302,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
             }
             parts.append("TD=(" + o.joined(separator: ",") + ")")
         case .nmr: parts.append("NMR=GIAO")
+        case .conformerSearch: parts.append("Opt")   // ORCA only (supportedJobTypes); never offered for Gaussian
         }
         switch solvation {
         case .none: break
