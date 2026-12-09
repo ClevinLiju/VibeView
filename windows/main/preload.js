@@ -32,7 +32,12 @@ contextBridge.exposeInMainWorld('vibeview', {
   onOpenFile: (fn) => on('open-file', fn),
   onSmokeTest: (fn) => on('smoke-test', fn),
   openFileDialog: (opts) => ipcRenderer.invoke('dialog:open', opts),
-  saveFileDialog: (opts) => ipcRenderer.invoke('dialog:save', opts),
+  saveFileDialog: (opts) => ipcRenderer.invoke('dialog:save', opts),   // native Windows dialog (fallback, Settings ▸ General)
+  // In-app Save dialog (save-dialog.js): read-only listings, New Folder, and the chosen path onto the write allowlist.
+  savePlaces: () => ipcRenderer.invoke('savefs:places'),
+  listFolder: (dir) => ipcRenderer.invoke('savefs:list', dir),
+  makeFolder: (parent, name) => ipcRenderer.invoke('savefs:mkdir', parent, name),
+  chooseSavePath: (p) => ipcRenderer.invoke('savefs:choose', p),
   messageBox: (opts) => ipcRenderer.invoke('dialog:message', opts),
   recentFiles: () => ipcRenderer.invoke('recent:list'),
   addRecentFile: (p) => ipcRenderer.invoke('recent:add', p),

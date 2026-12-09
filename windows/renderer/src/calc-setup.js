@@ -6,6 +6,7 @@
 // Run checks the geometry first (calc.preflight); after an ORCA job the engine converts the .gbw to Molden (orca_2mkl).
 import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api, copyText } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { openJobLog, confirmGeometry, openInstallXtb, prompt } from './dialogs.js';
 import { PROGRAM_TITLES, METHODS, BASES, DISPERSIONS, ORCA_AUX, OTHER, methodsFor, basesFor, findMethod, findBasis, resolve, splitExtraKeywords } from './calc-catalog.js';
 
@@ -726,7 +727,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   }
   const saveInputBtn = h('button.btn', { onclick: async () => {
     const ext = INPUT_EXT[st.program];
-    const p = await api.saveFileDialog({ title: 'Save Input File', defaultPath: `${spec.title || 'job'}.${ext}`, filters: [{ name: 'Input file', extensions: [ext] }] });
+    const p = await saveFileDialog({ title: 'Save Input File', defaultPath: `${spec.title || 'job'}.${ext}`, filters: [{ name: 'Input file', extensions: [ext] }] });
     if (!p) return;
     if (st.program === 'xtb') {
       // The file is the XYZ part; the command line is shown so the run can be repeated by hand.

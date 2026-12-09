@@ -161,6 +161,8 @@ The code is in `windows/main/agent-server.js` (pipe, token, permission check), `
 | `VIBEVIEW_UPDATE_AUTO=print` | Checks GitHub for the newest `windows-v*` release at launch and writes the result to stdout instead of asking. `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version (development builds are otherwise never checked). |
 | `VIBEVIEW_SMOKE_PROFILE=shared` | Smoke runs normally read the user's settings without writing them and keep browser storage in a temporary folder; `shared` uses the real profile. |
 | `VIBEVIEW_SMOKE_GLASS=1` / `VIBEVIEW_MATERIAL=none\|mica\|acrylic` | Show a smoke window on screen with the window material / override the material. |
+| `VIBEVIEW_SMOKE_SAVE=<name>\|<folder>` | Smoke mode: drives the in-app Save dialog (save, overwrite sheet, cancel, new folder, typed path) into `<folder>`. |
+| `VIBEVIEW_SMOKE_TIMEOUT=<s>` | Smoke mode: give up after `<s>` seconds instead of 90 (large outputs). |
 
 End to end (from `windows/`):
 

@@ -16,7 +16,7 @@ const SECTIONS = [
   { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'reopen', 'restore', 'start', 'documents', 'window'] },
   { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu', 'shadow', 'outline', 'fog', 'depth', 'cueing', 'look', 'reset'] },
   { id: 'results', title: 'Results', keywords: ['orbital', 'isovalue', 'density', 'spin', 'esp', 'electrostatic', 'excited', 'nto', 'surface', 'probe', 'hydrophobicity', 'trajectory', 'md', 'playback', 'quality', 'grid', 'memory', 'frames', 'default'] },
-  { id: 'general', title: 'General', keywords: ['crash', 'report', 'github', 'problem', 'bug', 'issue'] },
+  { id: 'general', title: 'General', keywords: ['save', 'dialog', 'file', 'windows', 'export', 'crash', 'report', 'github', 'problem', 'bug', 'issue'] },
   { id: 'xtb', title: 'xtb', keywords: ['xtb', 'gfn', 'solvent', 'optimize'], open: (app) => openXTBSettings(app) },
   { id: 'programs', title: 'Programs', keywords: ['path', 'executable', 'gaussian', 'orca', 'qchem', 'formchk', 'xtb'], open: (app) => openProgramPaths(app) },
   { id: 'agents', title: 'AI Agents', keywords: ['ai', 'agent', 'mcp', 'claude', 'gemini', 'codex', 'cursor'], open: (app) => openAgentSettings(app) },
@@ -104,6 +104,9 @@ function appearancePage(app) {
 // ---------- General (macOS GeneralPrefs ▸ Crashes, 7432581) ----------
 function generalPage(app) {
   return [
+    group('Files',
+      check('Use Windows file dialogs for saving', app.settings.nativeSaveDialogs === true, (v) => { app.settings.nativeSaveDialogs = v; app.saveSettingsSoon?.(); }),
+      caption('Save As, Save Session and every export normally use VibeView’s own Save dialog. Turn this on to use the standard Windows Save dialog instead. Opening files always uses the Windows dialog.')),
     // macOS 45c7706 (Settings ▸ General ▸ Updates); main/update-check.js reads settings.json `checkForUpdates`.
     group('Updates',
       check('Check for updates automatically', app.settings.checkForUpdates !== false, (v) => { app.settings.checkForUpdates = v; app.saveSettingsSoon?.(); }),

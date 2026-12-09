@@ -37,6 +37,7 @@ import { installWavefunction } from './wavefunction.js';
 import { smokeCell } from './unit-cell.js';
 import { smokeProgress } from './activity.js';
 import { smokeSettings } from './settings-dialog.js';
+import { installSaveDialog, smokeSaveDialog } from './save-dialog.js';
 import { installSurfaces, smokeSurface } from './surfaces.js';
 import { installMD, smokeMD } from './md.js';
 import { buildToolCards } from './tool-cards.js';
@@ -54,6 +55,7 @@ document.addEventListener('paste', (e) => {
 }, true);
 async function start() {
   const app = new App();
+  installSaveDialog(app); // in-app Save dialog (save-dialog.js)
   window.__vibeview = app; // for DevTools debugging
   await app.init();
   app.applyUITheme();
@@ -115,7 +117,7 @@ async function start() {
   api.crashCheck?.().then((r) => { if (r?.disableOffer) { app.settings.offerCrashReports = false; app.saveSettingsSoon?.(); } }, () => {});
 }
 
-async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy, charges, cell, restore, shortcuts, drop, md, surface, progress, settings }) {
+async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy, charges, cell, restore, shortcuts, drop, md, surface, progress, settings, saveDialog }) {
   const log = (s) => api.smokeLog(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; let message = '';
@@ -169,6 +171,7 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (sketch) { const r = await smokeSketch(app, sketch, log); ok = ok && r.ok; message += `sketch ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // sketch-editor.js
     if (progress) { const r = await smokeProgress(app, progress, log); ok = ok && r.ok; message += `progress ${r.outcome} ${r.ok ? 'ok' : 'FAILED'}; `; } // activity.js (status-bar progress + Cancel)
     if (settings) { const r = await smokeSettings(app, settings, log); ok = ok && r.ok; message += `settings ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // settings-dialog.js
+    if (saveDialog) { const r = await smokeSaveDialog(app, saveDialog, log); ok = ok && r.ok; message += `save dialog ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // save-dialog.js
     if (exportSpec) { const r = await runSmokeExports(app, exportSpec, log); ok = ok && r.ok; message += `exports ${r.count} ${r.ok ? 'ok' : 'FAILED'}; `; }
     app.viewport.dirty = true;
     await wait(300);

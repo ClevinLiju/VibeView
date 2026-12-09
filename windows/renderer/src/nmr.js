@@ -6,6 +6,7 @@
 // Sources/MolAnalysis/NMRShifts.swift); the curve is drawn here.
 import { h, clear, segmented, select, toast } from './dom.js';
 import { request, api, copyText } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { XYChart } from './chart.js';
 
 const PREFS_KEY = 'vibeview.nmr';
@@ -316,7 +317,7 @@ export function buildNMRTab(app, d, body) {
 
   async function exportCSV() {
     const base = (d.name || 'nmr').replace(/\.[^.]+$/, '');
-    const p = await api.saveFileDialog({ title: 'Export NMR shifts', defaultPath: `${base}-nmr.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    const p = await saveFileDialog({ title: 'Export NMR shifts', defaultPath: `${base}-nmr.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (!p) return;
     try { await api.writeTextFile(p, tsv(',')); toast(`Saved ${p.split(/[\\/]/).pop()}`, { kind: 'ok' }); }
     catch (e) { toast(`Couldn't save: ${e.message}`, { kind: 'warn' }); }

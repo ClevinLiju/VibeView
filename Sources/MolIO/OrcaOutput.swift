@@ -1,7 +1,7 @@
 import Foundation
 import MolCore
 
-// ORCA output (.out) parser, written from the public ORCA output layout (ORCA 5/6 text).
+// ORCA output (.out) parser, written from the public ORCA output layout (ORCA 5/6/7 text).
 //
 // Truncation policy (documented for job monitoring):
 //  * Text that does not look like an ORCA output (no ORCA banner / "Program Version" line) throws `MolIOError`.
@@ -228,12 +228,14 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             var k = start
             var q: [Double] = [], s: [Double] = []
             while k < L.count {
-                let t = tokens(L[k])
+                var t = tokens(L[k])
+                // "   1 N :   -0.130164" but "   0 Ir:    1.053772" (two-letter elements touch the colon)
+                if t.count >= 3, t[1].count > 1, t[1].hasSuffix(":") { t.insert(":", at: 2); t[1] = t[1].dropLast() }
                 if t.count >= 4, Int(t[0]) != nil, t[2] == ":", let c = parseFortranDouble(t[3]) {
                     q.append(c)
                     if t.count >= 5, let sp = parseFortranDouble(t[4]) { s.append(sp) }
                     k += 1
-                } else if t.first == "Sum" || t.first == "Sum" { return (q, s, k) }
+                } else if t.first == "Sum" { return (q, s, k) }
                 else { return (q, s, k) }
             }
             throw fail(L.count - 1, "truncated atomic charge table")
@@ -333,15 +335,29 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                     ended = true; break
                 }
                 guard ended, !rows.isEmpty else { throw fail(L.count - 1, "truncated orbital energy table") }
+                // Natural orbitals (CASSCF: 1.9317, 0.8181, 0.0656 …): keep the occupations; "occupied" = at least half full.
+                let occs = L[(i + 2)..<k].compactMap { l -> Double? in
+                    let t = tokens(l)
+                    return t.count >= 3 && Int(t[0]) != nil ? Double(t[1]) : nil
+                }
+                if occs.count == rows.count, occs.contains(where: { abs($0 - $0.rounded()) > 0.02 }) {
+                    for n in rows.indices {
+                        rows[n].occupation = occs[n]
+                        rows[n].occupied = occs[n] >= (rows[n].spin == .restricted ? 1 : 0.5)
+                    }
+                }
                 out.orbitals = rows
                 i = k; continue
             }
-            if header(i, "MULLIKEN ATOMIC CHARGES") || header(i, "MULLIKEN ATOMIC CHARGES AND SPIN POPULATIONS") {
+            // ORCA 7 prints "… AND SPIN DENSITIES" (ORCA 5/6: "… AND SPIN POPULATIONS").
+            if header(i, "MULLIKEN ATOMIC CHARGES") || header(i, "MULLIKEN ATOMIC CHARGES AND SPIN POPULATIONS")
+                || header(i, "MULLIKEN ATOMIC CHARGES AND SPIN DENSITIES") {
                 let b = try chargeBlock(i + 2, spin: true)
                 guard b.next < L.count else { throw fail(L.count - 1, "truncated Mulliken table") }
                 out.mullikenCharges = b.q; out.mullikenSpins = b.s; i = b.next; continue
             }
-            if header(i, "LOEWDIN ATOMIC CHARGES") || header(i, "LOEWDIN ATOMIC CHARGES AND SPIN POPULATIONS") {
+            if header(i, "LOEWDIN ATOMIC CHARGES") || header(i, "LOEWDIN ATOMIC CHARGES AND SPIN POPULATIONS")
+                || header(i, "LOEWDIN ATOMIC CHARGES AND SPIN DENSITIES") {
                 let b = try chargeBlock(i + 2, spin: true)
                 guard b.next < L.count else { throw fail(L.count - 1, "truncated Loewdin table") }
                 out.loewdinCharges = b.q; out.loewdinSpins = b.s; i = b.next; continue
@@ -577,6 +593,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             }
             out.thermochemistry = thermo
         }
+        // The first coordinate block comes before the SCF settings that state charge and multiplicity.
+        for k in out.geometries.indices { out.geometries[k].charge = out.charge; out.geometries[k].multiplicity = out.multiplicity }
         out.normalTermination = (text.contains("ORCA TERMINATED NORMALLY") || tailLine.contains("ORCA TERMINATED NORMALLY")) && !out.errorTermination
         if out.optimizationConverged == nil, out.keywordLines.joined(separator: " ").uppercased().split(separator: " ").contains(where: { $0 == "OPT" || $0 == "TIGHTOPT" || $0 == "OPTTS" }) {
             out.optimizationConverged = false

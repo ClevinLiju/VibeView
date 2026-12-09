@@ -401,7 +401,7 @@ export class LevelDiagram {
         const n = lv.orbitalIndices.length;
         const sp = n > 1 ? Math.min(8, Math.max(3, (x1 - x0) * 0.06)) : 0;
         const segW = Math.max(4, (x1 - x0 - (n - 1) * sp) / n);
-        const occ = lv.occupation > 0.01;
+        const occ = lv.isOccupied ?? lv.occupation > 0.01; // natural orbitals: at least half full
         const color = occ ? C.occ : C.virt;
         const hov = this.hover && this.hover.level === lv;
         const anySel = this.isSelected(col, lv);
@@ -422,7 +422,8 @@ export class LevelDiagram {
           }
           // electrons: α up, β down (both in a restricted column)
           const ah = Math.min(15, room * 0.9);
-          if (occ && ah >= 7 && segW >= 10) {
+          // No electron arrows on natural orbitals with a fractional occupation (1.63 is not a pair).
+          if (occ && !lv.isFractional && ah >= 7 && segW >= 10) {
             const mid = a + segW / 2;
             const ups = col.spin === 'beta' ? 0 : 1;
             const downs = col.spin === 'beta' ? 1 : col.spin === 'alpha' ? 0 : lv.occupation > 1.5 ? 1 : 0;
@@ -484,7 +485,7 @@ export class LevelDiagram {
     ctx.fillStyle = C.border; ctx.globalAlpha = 0.35; ctx.fillRect(lay.miniX, lay.T, lay.miniW, lay.ph); ctx.globalAlpha = 1;
     ctx.lineWidth = 1;
     for (const col of this.columns) for (const lv of col.levels) {
-      ctx.strokeStyle = lv.occupation > 0.01 ? C.occ : C.virt; ctx.globalAlpha = 0.8;
+      ctx.strokeStyle = (lv.isOccupied ?? lv.occupation > 0.01) ? C.occ : C.virt; ctx.globalAlpha = 0.8;
       const y = snap(my(lv.energyEV)); ctx.beginPath(); ctx.moveTo(lay.miniX + 1, y); ctx.lineTo(lay.miniX + lay.miniW - 1, y); ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -506,7 +507,7 @@ export class LevelDiagram {
       const lines = [
         [`${lv.label || 'Orbital'} · #${hv.orbital + 1}${spin}`, true],
         [`${fmtE(lv.energyEV)} eV  (${fmtE(lv.energy, 5)} Eh)`, false],
-        [`${lv.occupation > 0.01 ? `occupied, ${+lv.occupation.toFixed(3)} e⁻` : 'virtual'}${lv.orbitalIndices.length > 1 ? ` · ${lv.orbitalIndices.length}-fold degenerate` : ''}`, false],
+        [`${lv.isFractional ? `natural orbital, ${+lv.occupation.toFixed(3)} e⁻` : (lv.isOccupied ?? lv.occupation > 0.01) ? `occupied, ${+lv.occupation.toFixed(3)} e⁻` : 'virtual'}${lv.orbitalIndices.length > 1 ? ` · ${lv.orbitalIndices.length}-fold degenerate` : ''}`, false],
       ];
       ctx.font = font(11);
       const tw = Math.max(...lines.map(([t, b]) => { ctx.font = font(11, b ? '600' : ''); return ctx.measureText(t).width; })) + 16;

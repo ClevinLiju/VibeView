@@ -166,6 +166,68 @@ function main() {
     userChosen.add(norm(r.filePath));
     return r.filePath;
   });
+  // ----- in-app Save dialog (renderer save-dialog.js): a folder browser over read-only listings, New Folder, and
+  // savefs:choose, which puts the picked path on the write allowlist as the native dialog does. Paths must be plain
+  // absolute paths (no \\?\ or \\.\ device paths, no reserved names, no alternate data streams). -----
+  const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+  const BLOCKED_EXT = /\.(exe|dll|sys|drv|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|msc|msi|msp|scr|cpl|pif|lnk|url|hta|reg|inf|jar|application|appref-ms|gadget|scf)$/i;
+  const isPlainPath = (p) => {
+    if (!isAbsPath(p) || /^[\\/]{2}[?.][\\/]/.test(p)) return false;
+    const rest = process.platform === 'win32' ? p.replace(/^[a-zA-Z]:/, '') : p;
+    if (process.platform === 'win32' && /[<>:"|?*\x00-\x1f]/.test(rest)) return false;
+    return !path.resolve(p).split(/[\\/]/).some((c) => RESERVED.test(c.trim()));
+  };
+  const HIDDEN_NAMES = new Set(['desktop.ini', 'thumbs.db', 'ntuser.ini', 'appdata', 'application data', 'cookies', 'local settings', 'nethood', 'printhood',
+    'recent', 'sendto', 'start menu', 'templates', 'my documents', 'my music', 'my pictures', 'my videos', 'system volume information', 'recovery',
+    'config.msi', 'documents and settings', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log', 'dumpstack.log.tmp', 'intelgraphicsprofiles']);
+  const isHiddenName = (n) => n.startsWith('.') || n.startsWith('$') || n.startsWith('~$') || HIDDEN_NAMES.has(n.toLowerCase()) || /^ntuser\.(dat|pol)/i.test(n);
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+  ipcMain.handle('savefs:places', async () => {
+    const known = {};
+    for (const k of ['home', 'desktop', 'documents', 'downloads']) { try { known[k] = app.getPath(k); } catch { /* none */ } }
+    const drives = [];
+    if (process.platform === 'win32') {
+      const letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+      const found = await Promise.all(letters.map((l) => withTimeout(fs.promises.stat(`${l}:\\`).then(() => true, () => false), 600)));
+      letters.forEach((l, i) => { if (found[i]) drives.push(`${l}:\\`); });
+    } else drives.push('/');
+    return { ...known, drives };
+  });
+  ipcMain.handle('savefs:list', async (_e, dir) => {
+    if (!isPlainPath(dir)) throw new Error('not a valid folder path');
+    const abs = path.resolve(dir);
+    const dirents = await fs.promises.readdir(abs, { withFileTypes: true });
+    const entries = [];
+    for (const de of dirents.slice(0, 5000)) {
+      if (isHiddenName(de.name)) continue;
+      let dirFlag = de.isDirectory(); let size = 0; let mtime = 0;
+      try {
+        const st = await fs.promises.stat(path.join(abs, de.name));   // follows junctions / links
+        dirFlag = st.isDirectory(); size = dirFlag ? 0 : st.size; mtime = st.mtimeMs;
+      } catch { if (de.isSymbolicLink()) continue; }
+      if (!dirFlag && !de.isFile() && !de.isSymbolicLink()) continue;
+      entries.push({ name: de.name, dir: dirFlag, size, mtime });
+    }
+    return { path: abs, parent: path.dirname(abs) === abs ? null : path.dirname(abs), entries };
+  });
+  ipcMain.handle('savefs:mkdir', async (_e, parent, name) => {
+    if (!isPlainPath(parent) || typeof name !== 'string' || !name.trim() || name.length > 255 || /[\\/<>:"|?*\x00-\x1f]/.test(name) || RESERVED.test(name.trim()) || /^\.+$/.test(name.trim()) || /[. ]$/.test(name)) {
+      throw new Error('That name can’t be used for a folder.');
+    }
+    const p = path.join(path.resolve(parent), name.trim());
+    await fs.promises.mkdir(p);   // not recursive: the parent must exist; fails if the name is taken
+    return p;
+  });
+  ipcMain.handle('savefs:choose', async (_e, p) => {
+    if (!isPlainPath(p) || BLOCKED_EXT.test(p)) throw new Error('That file name can’t be used.');
+    const abs = path.resolve(p);
+    try { if (!fs.statSync(path.dirname(abs)).isDirectory()) throw new Error(); } catch { throw new Error('The folder doesn’t exist.'); }
+    let isDir = false;
+    try { isDir = fs.statSync(abs).isDirectory(); } catch { /* new file */ }
+    if (isDir) throw new Error('A folder with that name already exists.');
+    userChosen.add(norm(abs));
+    return abs;
+  });
   ipcMain.handle('dialog:message', async (_e, opts = {}) => {
     const r = await dialog.showMessageBox(win, {
       type: opts.type || 'info', title: opts.title || 'VibeView', message: opts.message || '', detail: opts.detail,
@@ -280,7 +342,7 @@ function main() {
     rendererReady = true;
     updates?.scheduleAtLaunch(() => win);
     const files = pendingOpen.splice(0);
-    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null });
+    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null, saveDialog: process.env.VIBEVIEW_SMOKE_SAVE || null });
     else for (const f of files) win.webContents.send('open-file', f);
   });
   ipcMain.handle('smoke:done', async (_e, { ok, message, viewportPngB64 }) => {
@@ -356,7 +418,8 @@ function main() {
     win.on('closed', () => { win = null; });
     if (cli.smoke) {
       win.webContents.on('console-message', (_e, level, message) => process.stdout.write(`[console:${level}] ${message}\n`));
-      setTimeout(() => { process.stdout.write('smoke-test: timed out\n'); app.exit(2); }, 90_000);
+      // VIBEVIEW_SMOKE_TIMEOUT=<s> for large files (default 90 s).
+      setTimeout(() => { process.stdout.write('smoke-test: timed out\n'); app.exit(2); }, (Number(process.env.VIBEVIEW_SMOKE_TIMEOUT) || 90) * 1000);
     }
   }
 

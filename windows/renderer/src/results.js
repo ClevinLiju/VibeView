@@ -1,6 +1,7 @@
 // Results panel: Summary, Orbitals, Vibrations (+ IR/Raman), UV-Vis and Trajectory tabs.
 import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal, liveInput } from './dom.js';
 import { request, api, requestWithProgress } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { XYChart, LevelDiagram } from './chart.js';
 import { ICONS } from './icons.js';
 import { hasResultData } from './shell.js';
@@ -379,7 +380,7 @@ function buildOrbitals(app, d, body) {
     const tb = h('tbody');
     for (let i = entries.length - 1; i >= 0; i--) { // highest energy first, like the diagram
       const en = entries[i], lv = en.level;
-      const occ = lv.occupation > 0.01;
+      const occ = lv.isOccupied ?? lv.occupation > 0.01; // natural orbitals: at least half full
       tb.append(h('tr' + (occ ? '.occ' : '.virt') + (lv.isHOMO || lv.isLUMO ? '.frontier' : ''), {
         dataset: { k: i }, onclick: () => choose({ orbital: en.orbital, spin: en.spin, level: lv }, { now: true }),
       },
@@ -407,7 +408,7 @@ function buildOrbitals(app, d, body) {
     const lv = sel.level;
     const spin = channels().length > 1 ? (sel.spin === 'beta' ? ' β' : ' α') : '';
     if (!lv) return `Orbital ${sel.orbital + 1}${spin}`;
-    return `${lv.label ? lv.label + ' · ' : ''}orbital ${sel.orbital + 1}${spin} · ${lv.energyEV.toFixed(3).replace('-', '−')} eV · ${lv.occupation > 0.01 ? 'occupied' : 'virtual'}`;
+    return `${lv.label ? lv.label + ' · ' : ''}orbital ${sel.orbital + 1}${spin} · ${lv.energyEV.toFixed(3).replace('-', '−')} eV · ${(lv.isOccupied ?? lv.occupation > 0.01) ? 'occupied' : 'virtual'}${lv.isFractional ? ` (natural orbital, ${+lv.occupation.toFixed(3)} e⁻)` : ''}`;
   }
 
   // --- selection and navigation ---
@@ -507,7 +508,7 @@ function buildOrbitals(app, d, body) {
       return;
     }
     const sel = selected;
-    const occ = sel.level ? sel.level.occupation > 0.01 : true;
+    const occ = sel.level ? (sel.level.isOccupied ?? sel.level.occupation > 0.01) : true;
     let res;
     try {
       res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0 }, `orbital ${sel.orbital + 1}`, occ);
@@ -626,7 +627,8 @@ function noSurfacesText(d, orbs, err) {
   } else if (/orca/.test(prog)) {
     steps.push(`Open a Molden file of the run (${base}.molden.input), or put it next to the output: VibeView picks it up automatically.`);
     steps.push(`Only the .gbw? Convert it with orca_2mkl ${base} -molden.`);
-    steps.push('Re-running? Add ! LargePrint (or %output Print[P_MOs] 1 end) to print the orbital coefficients.');
+    // The engine's reason already says what the output lacks and which input lines it does not have yet.
+    if (!engineReason) steps.push('Re-running? Add ! PrintBasis and %output Print[P_MOs] 1 end to print the basis set and the orbital coefficients.');
   } else if (/q-?chem/.test(prog)) {
     steps.push('Open the .fchk written by Q-Chem (GUI = 2 in $rem), or a Molden file (MOLDEN_FORMAT = TRUE, PRINT_ORBITALS = TRUE).');
   } else if (/xtb/.test(prog)) {
@@ -828,7 +830,7 @@ function buildVibrations(app, d, body) {
     let csv = `${spectrum.xLabel},${spectrum.yLabel}\n`;
     for (let i = 0; i < x.length; i++) csv += `${x[i]},${y[i]}\n`;
     csv += `\nstick x,height,label\n` + spectrum.sticks.map((s) => `${s.x},${s.height},${s.label || ''}`).join('\n');
-    api.saveFileDialog({ title: 'Export spectrum', defaultPath: `${d.name.replace(/\.[^.]+$/, '')}-${st.kind}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] }).then((p) => p && api.writeTextFile(p, csv));
+    saveFileDialog({ title: 'Export spectrum', defaultPath: `${d.name.replace(/\.[^.]+$/, '')}-${st.kind}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] }).then((p) => p && api.writeTextFile(p, csv));
   }
   (async () => {
     try {

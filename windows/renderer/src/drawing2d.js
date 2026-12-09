@@ -4,6 +4,7 @@
 // Engine: drawing.depict / drawing.export (Methods+Drawing.swift). Ported from the macOS DrawingPanel (flat view).
 import { h, clear, toast, modal } from './dom.js';
 import { api, request, copyText } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
 const EDIT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/></svg>';
@@ -74,7 +75,7 @@ async function exportAs(app, d, format, opts = {}) {
     const r = await request('drawing.export', depictParams(d, { format, ...opts }));
     if (r.status !== 'ok' || !r.text) { toast(r.message || 'Nothing to export.', { kind: 'warn' }); return; }
     const f = FORMATS[format];
-    const p = await api.saveFileDialog({ title: `Save 2D structure as ${f.name}`, defaultPath: `${baseName(d)}-2d.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }, { name: 'All files', extensions: ['*'] }] });
+    const p = await saveFileDialog({ title: `Save 2D structure as ${f.name}`, defaultPath: `${baseName(d)}-2d.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }, { name: 'All files', extensions: ['*'] }] });
     if (!p) return;
     await api.writeTextFile(p, r.text);
     app.status(`Saved ${p.split(/[\\/]/).pop()}`);

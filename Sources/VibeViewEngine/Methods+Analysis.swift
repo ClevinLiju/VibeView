@@ -66,7 +66,8 @@ extension Engine {
             obj(["spin": c.spin.rawValue, "homoLumoGapEV": c.homoLumoGapEV,
                  "levels": JSON.array(c.levels.map { l in
                      obj(["energy": l.energy, "energyEV": l.energyEV, "orbitalIndices": l.orbitalIndices, "occupation": l.occupation,
-                          "isHOMO": l.isHOMO, "isLUMO": l.isLUMO, "label": l.label, "degeneracy": l.degeneracy])
+                          "isHOMO": l.isHOMO, "isLUMO": l.isLUMO, "label": l.label, "degeneracy": l.degeneracy,
+                          "isOccupied": l.isOccupied, "isFractional": l.isFractional])
                  })])
         }
         // Orbitals without coefficients (a log that prints only some of them, Gaussian pop=regular).

@@ -70,12 +70,21 @@ enum WavefunctionDiagnostics {
             if let t = text {
                 let o = OrcaOutputOrbitals.diagnose(t)
                 if !o.hasCoefficients || !o.hasBasisPrintout {
+                    // Say what is missing from the output, and only suggest input lines the input does not have.
+                    let asked = o.inputHasLargePrint || o.inputPrintsMOs
                     var missing: [String] = []
-                    if !o.hasBasisPrintout { missing.append("! PrintBasis") }
-                    if !o.hasCoefficients { missing.append("%output Print[P_MOs] 1 end") }
-                    s = "\(name) does not print the \(o.hasCoefficients ? "basis set" : (o.hasBasisPrintout ? "MO coefficients" : "basis set or MO coefficients")). Add \(missing.joined(separator: " and ")) to the input"
+                    if !o.hasBasisPrintout && !o.inputHasPrintBasis { missing.append("! PrintBasis") }
+                    if !o.hasCoefficients && !asked { missing.append("%output Print[P_MOs] 1 end") }
+                    s = "\(name) does not print the \(o.hasCoefficients ? "basis set" : (o.hasBasisPrintout ? "MO coefficients" : "basis set or MO coefficients"))."
+                    if !o.hasBasisPrintout && o.inputHasLargePrint && !o.inputHasPrintBasis {
+                        s += " Its input has LargePrint, but the output has no BASIS SET IN INPUT FORMAT block, which VibeView needs with the coefficients."
+                    }
+                    if (!o.hasCoefficients && asked) || (!o.hasBasisPrintout && o.inputHasPrintBasis) {
+                        s += " The input asks for \(!o.hasCoefficients && asked ? "the orbitals" : "the basis set"), but the output has no such block (the run may have stopped before it was printed)."
+                    }
+                    s += missing.isEmpty ? " Re-run it" : " Add \(missing.joined(separator: " and ")) to the input"
                 } else {
-                    s = "\(name) prints MO coefficients, but they cannot be used: \(o.failure ?? "unknown format")"
+                    s = "\(name) prints MO coefficients and the basis set, but VibeView could not read them: \(o.failure ?? "unknown format"). Open a Molden file of the run instead"
                 }
             } else { s = "ORCA outputs carry orbitals only with ! PrintBasis and Print[P_MOs]" }
             s += ", or convert the orbitals with `orca_2mkl \(stem) -molden` and open \(stem).molden.input (VibeView picks it up automatically when it is next to the output)."

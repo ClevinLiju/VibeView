@@ -15,10 +15,10 @@ import MolAnalysis
 // Logs are trimmed after the population analysis (Density Matrix / Mulliken blocks removed).
 // Set VIBEVIEW_WFN_EXTRA to a folder with more <name>.log/.wfn/.fchk triples to compare those too.
 
-fileprivate func wfnURL(_ n: String) -> URL { testDataURL("io/wfn/" + n) }
+func wfnURL(_ n: String) -> URL { testDataURL("io/wfn/" + n) }
 
 /// Deterministic sample points (Bohr) around the nuclei.
-fileprivate func wfnPoints(_ wf: Wavefunction, count: Int = 60) -> [Vec3] {
+func wfnPoints(_ wf: Wavefunction, count: Int = 60) -> [Vec3] {
     var s: UInt64 = 0x9E3779B97F4A7C15
     func r() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) * 2 - 1 }
     var out: [Vec3] = []
@@ -30,7 +30,7 @@ fileprivate func wfnPoints(_ wf: Wavefunction, count: Int = 60) -> [Vec3] {
 }
 
 /// Max deviation (relative to the largest value) between orbital `a` of `x` and orbital `b` of `y`, up to sign.
-fileprivate func wfnOrbitalDeviation(_ x: Wavefunction, _ a: Int, _ y: Wavefunction, _ b: Int, beta: Bool = false) -> Double {
+func wfnOrbitalDeviation(_ x: Wavefunction, _ a: Int, _ y: Wavefunction, _ b: Int, beta: Bool = false) -> Double {
     let pts = wfnPoints(x)
     let sx = beta ? (x.beta ?? x.alpha) : x.alpha, sy = beta ? (y.beta ?? y.alpha) : y.alpha
     let vx = OrbitalEvaluator(wavefunction: x).values(coefficients: Array(sx.orbital(a)), atBohr: pts)
@@ -54,7 +54,7 @@ fileprivate func wfnDensity(_ wf: Wavefunction, _ pts: [Vec3]) -> [Double] {
     return rho
 }
 
-fileprivate func wfnFchk(_ n: String) throws -> Wavefunction {
+func wfnFchk(_ n: String) throws -> Wavefunction {
     guard let w = try FormattedCheckpoint.read(url: wfnURL(n)).wavefunction else { throw CheckFailure(description: "\(n): no wavefunction") }
     return w
 }
@@ -262,7 +262,7 @@ extension Checks {
             let plain = try readText(testDataURL("io/orca/h2co_tddft.out"))
             try expect(OrcaOutputOrbitals.read(plain) == nil && !OrcaOutputOrbitals.diagnose(plain).hasBasisPrintout)
         },
-    ] + wavefunctionExtra
+    ] + orcaPrintedMOs + wavefunctionExtra
 
     /// Optional: every <name>.wfn / <name>.log in $VIBEVIEW_WFN_EXTRA against <name>.fchk (more basis sets).
     static var wavefunctionExtra: [Check] {

@@ -1,6 +1,7 @@
 // Dialogs: name lookup, calculation setup, xtb settings, image export, job log, about, shortcuts.
 import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { escapeHTML } from './app.js';
 import { identifyActive, openByName } from './naming.js';
 import { openCalcSetup as openCalcSetupForXtb } from './calc-setup.js';
@@ -385,7 +386,7 @@ export function openExportImage(app) {
     const W = Math.max(64, Math.min(8192, Number(w.value) || 1600)), H = Math.max(64, Math.min(8192, Number(hh.value) || 1200));
     app.settings.export = { width: W, height: H, transparent: transparent.checked }; app.saveSettingsSoon();
     const name = (app.active?.name || 'molecule').replace(/\.[^.]+$/, '');
-    const p = await api.saveFileDialog({ title: 'Export Image', defaultPath: `${name}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }] });
+    const p = await saveFileDialog({ title: 'Export Image', defaultPath: `${name}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }] });
     if (!p) return;
     dlg.close();
     const url = vp.exportPNG(W, H, { transparent: transparent.checked });

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mdView, restoreMD } from './md.js';
 import { api, engine, request } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { Viewport, DEFAULT_OPTIONS } from './viewport.js';
 import { sessionOutlineColor, outlineColorHex } from './look-settings.js';
 import { element, elementBySymbol } from './elements.js';
@@ -59,6 +60,10 @@ export class App {
       if (Array.isArray(saved.pinnedFragments)) this.settings.pinnedFragments = saved.pinnedFragments.filter((x) => typeof x === 'string');   // My Fragments pins (my-fragments.js)
       // Settings ▸ General switches the main process reads from settings.json (crash-report.js, update-check.js).
       for (const k of ['offerCrashReports', 'checkForUpdates']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
+      // Save dialog (save-dialog.js): Windows dialogs instead, the last folder per kind, recent folders.
+      if (typeof saved.nativeSaveDialogs === 'boolean') this.settings.nativeSaveDialogs = saved.nativeSaveDialogs;
+      if (saved.saveFolders && typeof saved.saveFolders === 'object') this.settings.saveFolders = Object.fromEntries(Object.entries(saved.saveFolders).filter(([, v]) => typeof v === 'string'));
+      if (Array.isArray(saved.recentSaveFolders)) this.settings.recentSaveFolders = saved.recentSaveFolders.filter((x) => typeof x === 'string').slice(0, 6);
     }
     this.viewport = new Viewport($('#viewport'), $('#overlay'));
     this.viewport.setOptions(this.settings.view);
@@ -245,8 +250,8 @@ export class App {
     const writable = !path || /\.(log|out|fchk|fch|cube|cub|molden|hess|cif|mmcif|wfn|wfx)$/i.test(path);
     if (as || writable) {
       const base = (d.path ? d.path.replace(/\.[^.\\/]+$/, '') : (d.summary.title || 'molecule')) + (d.molecule.cell ? '.cif' : '.xyz'); // crystals: P1 CIF (unit-cell.js)
-      path = await api.saveFileDialog({
-        title: 'Save As', defaultPath: base,
+      path = await saveFileDialog({
+        title: 'Save As', defaultPath: base, kind: 'document',
         filters: [
           { name: 'XYZ', extensions: ['xyz'] }, { name: 'MDL Molfile', extensions: ['mol'] }, { name: 'SDF', extensions: ['sdf'] },
           { name: 'PDB', extensions: ['pdb'] }, { name: 'CML', extensions: ['cml'] },
@@ -268,7 +273,7 @@ export class App {
   }
 
   async saveSession(path) {
-    if (!path) path = await api.saveFileDialog({ title: 'Save Session', defaultPath: 'session.vibeview', filters: [{ name: 'VibeView session', extensions: ['vibeview'] }] });
+    if (!path) path = await saveFileDialog({ title: 'Save Session', kind: 'session', defaultPath: 'session.vibeview', filters: [{ name: 'VibeView session', extensions: ['vibeview'] }] });
     if (!path) return false;
     try {
       const views = {};

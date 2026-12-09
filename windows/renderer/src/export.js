@@ -3,6 +3,7 @@
 // Files are written only to paths picked in a Save dialog (main.js keeps that allowlist).
 import { h, clear, modal, select, segmented, toast, decodeF32 } from './dom.js';
 import { api, request } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 import { GifEncoder, buildPalette, frameDelays } from './gif.js';
 import { RT_QUALITY, rayTraceView } from './raytrace.js';
 
@@ -103,7 +104,7 @@ function buildStructurePane(app, d, ctx) {
   ctx.run = async () => {
     const f = current(); if (!f || f.available === false) return;
     const exts = f.extensions || ['txt'];
-    const p = await api.saveFileDialog({ title: `Export ${f.name}`, defaultPath: `${baseName(d)}.${exts[0]}`, filters: [{ name: f.name, extensions: exts }, { name: 'All files', extensions: ['*'] }] });
+    const p = await saveFileDialog({ title: `Export ${f.name}`, defaultPath: `${baseName(d)}.${exts[0]}`, filters: [{ name: f.name, extensions: exts }, { name: 'All files', extensions: ['*'] }] });
     if (!p) return;
     try {
       const r = await exportStructureText(d, params(), f.legacy);
@@ -193,7 +194,7 @@ function buildImagePane(app, d, ctx) {
     const W = Math.max(64, Math.min(8192, Number(w.value) || 1600)), H = Math.max(64, Math.min(8192, Number(hh.value) || 1200));
     app.settings.exportImage2 = { width: W, height: H, format, transparent: transparent.checked, quality: Number(quality.value) || 92, raytrace: raytrace.checked, rtSamples }; app.saveSettingsSoon();
     const ext = format === 'png' ? 'png' : 'jpg';
-    const p = await api.saveFileDialog({ title: 'Export Image', defaultPath: `${baseName(d)}.${ext}`, filters: [format === 'png' ? { name: 'PNG image', extensions: ['png'] } : { name: 'JPEG image', extensions: ['jpg', 'jpeg'] }] });
+    const p = await saveFileDialog({ title: 'Export Image', defaultPath: `${baseName(d)}.${ext}`, filters: [format === 'png' ? { name: 'PNG image', extensions: ['png'] } : { name: 'JPEG image', extensions: ['jpg', 'jpeg'] }] });
     if (!p) return;
     if (raytrace.checked) {
       // In the background, like macOS: the dialog closes, the status bar shows progress and Cancel.
@@ -568,7 +569,7 @@ function buildAnimationPane(app, d, ctx, initial = {}) {
     const ext = st.format === 'gif' ? 'gif' : st.format;
     const src = srcSel.value;
     const suffix = src === 'vibration' ? `-mode${Number(modeSel.value) + 1}` : src === 'spin' ? '-spin' : '-trajectory';
-    const p = await api.saveFileDialog({ title: 'Export Animation', defaultPath: `${baseName(d)}${suffix}.${ext}`, filters: [{ name: `${ext.toUpperCase()} animation`, extensions: [ext] }] });
+    const p = await saveFileDialog({ title: 'Export Animation', defaultPath: `${baseName(d)}${suffix}.${ext}`, filters: [{ name: `${ext.toUpperCase()} animation`, extensions: [ext] }] });
     if (!p) return;
     running = { cancel: false };
     progRow.hidden = false; ctx.setRunLabel('Cancel');
@@ -685,7 +686,7 @@ function buildDataPane(app, d, ctx) {
     const t = tables.find((x) => x.id === chosen); if (!t) return;
     try {
       const csv = await t.make();
-      const p = await api.saveFileDialog({ title: `Export ${t.label}`, defaultPath: `${baseName(d)}-${t.id}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      const p = await saveFileDialog({ title: `Export ${t.label}`, defaultPath: `${baseName(d)}-${t.id}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
       if (!p) return;
       await api.writeTextFile(p, csv);
       savedToast(p); ctx.close();

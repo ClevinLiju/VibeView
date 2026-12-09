@@ -102,6 +102,26 @@ extension OrcaOutput {
         if let h = settingValue(text, label: "Hartree-Fock type") {
             info.reference = isDFT ? (h == "RHF" ? "RKS" : h == "UHF" ? "UKS" : h == "ROHF" ? "ROKS" : h) : h
         }
+        if (info.method == nil || info.methodFamily == "HF"), let cas = blocks.block("casscf") {
+            // %casscf … PTMethod FIC_NEVPT2 / SC_NEVPT2 / DLPNO-NEVPT2 / CASPT2 (ORCA prints HFTyp CASSCF).
+            let pt = cas.compactMap { l -> String? in
+                let p = l.split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard p.count >= 2, p[0].lowercased() == "ptmethod" else { return nil }
+                let u = p[1].uppercased()
+                return u.contains("NEVPT2") ? "NEVPT2" : u.contains("CASPT2") ? "CASPT2" : nil
+            }.first
+            func int(_ key: String) -> String? {
+                cas.compactMap { l -> String? in
+                    let p = l.split(whereSeparator: { $0 == " " || $0 == "\t" })
+                    return p.count >= 2 && p[0].lowercased() == key ? String(p[1]) : nil
+                }.first
+            }
+            var m = "CASSCF"
+            if let n = int("nel"), let o = int("norb") { m += "(\(n),\(o))" }
+            info.method = pt.map { "\(m)/\($0)" } ?? m
+            info.methodFamily = "Multireference"
+            if info.reference == "CASSCF" { info.reference = nil }
+        }
         if info.method == nil {
             if isDFT, let x = info.exchangeFunctional {
                 info.method = [x, info.correlationFunctional].compactMap { $0 }.joined(separator: "/")
@@ -190,11 +210,13 @@ struct OrcaInputBlocks {
         var body: [String] = []
         for raw in lines {
             let l = raw.trimmingCharacters(in: .whitespaces)
+            // A "%" line always starts a new block: close one left open (a one-liner such as %moinp "x.gbw").
+            if current != nil, l.hasPrefix("%") { blocks[current!, default: []] += body; current = nil; body = [] }
             if current == nil, l.hasPrefix("%") {
                 let parts = l.dropFirst().split(separator: " ", omittingEmptySubsequences: true)
                 guard let name = parts.first?.lowercased() else { continue }
                 let rest = parts.dropFirst().joined(separator: " ")
-                if name == "maxcore" { continue }                       // one-liner, not a block
+                if ["maxcore", "moinp", "base"].contains(name) { continue }   // one-liners, not blocks
                 if rest.lowercased().hasSuffix(" end") || rest.lowercased() == "end" {   // "%pal nprocs 4 end"
                     blocks[name, default: []].append(String(rest.dropLast(3)).trimmingCharacters(in: .whitespaces))
                     continue

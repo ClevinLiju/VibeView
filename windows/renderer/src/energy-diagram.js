@@ -6,6 +6,7 @@
 // diagram (energy.diagram, MolAnalysis/EnergyDiagram.swift), so the preview and every export share one layout.
 import { h, clear, toast, modal, segmented } from './dom.js';
 import { api, request } from './api.js';
+import { saveFileDialog } from './save-dialog.js';
 
 const KINDS = [
   { value: 'electronic', label: 'Electronic E', badge: 'E' },
@@ -232,7 +233,7 @@ export function openEnergyDiagram(app) {
   async function exportAs(fmt) {
     const base = (model.title || 'energy-diagram').replace(/[\\/:*?"<>|]+/g, '_');
     const names = { png: 'PNG image (4× resolution)', pdf: 'PDF (vector)', svg: 'SVG (vector)' };
-    const path = await api.saveFileDialog({ title: 'Export Energy Diagram', defaultPath: `${base}.${fmt}`, filters: [{ name: names[fmt], extensions: [fmt] }] });
+    const path = await saveFileDialog({ title: 'Export Energy Diagram', defaultPath: `${base}.${fmt}`, filters: [{ name: names[fmt], extensions: [fmt] }] });
     if (!path) return;
     try {
       if (fmt === 'svg') { const r = await request('energy.diagram', diagramParams('svg')); await api.writeTextFile(path, r.svg); }

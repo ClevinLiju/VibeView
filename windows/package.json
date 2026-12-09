@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -37,6 +37,7 @@
       "renderer/styles.css",
       "renderer/sidebar.css",
       "renderer/inspector.css",
+      "renderer/save-dialog.css",
       "renderer/dist/**",
       "package.json"
     ],
