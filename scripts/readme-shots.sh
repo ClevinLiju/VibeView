@@ -56,6 +56,11 @@ run window-vibrations-ir "vibration 2"                       "$TD/io/orca/h2co_o
 run window-uvvis        ""                                   "$H2CO" VIBEVIEW_RESULTS_TAB=uvvis
 run window-excited-state "excited 1 difference"              "$H2CO" VIBEVIEW_RESULTS_TAB=uvvis
 run window-nmr          "nmr H labels"                       "$TD/io/orca/ethanol_nmr_sscc.out" VIBEVIEW_RESULTS_TAB=nmr
+run window-irc-profile  ""                                   "$TD/io/orca/hcn_irc.out" VIBEVIEW_RESULTS_TAB=trajectory
+DELAY=12 run window-localized "orbital localised on; orbital 3; turn y 90"  "$H2CO" VIBEVIEW_RESULTS_TAB=orbitals $SOLID
+DELAY=12 run window-nci "density nci 0.6; turn y -45; turn x 15"            "$TD/analysis/water_dimer_b3lyp_svp.molden" VIBEVIEW_RESULTS_TAB=orbitals
+DELAY=12 run window-elf "density elf"                        "$TD/analysis/water_dimer_b3lyp_svp.molden" VIBEVIEW_RESULTS_TAB=orbitals $SOLID
+run protein-glycans     "style cartoon; focus 1002"          "$TD/io/pdb_1hew_chitotriose.pdb" VIBEVIEW_KEEP_VIEW=1
 
 # Crops and other windows: shot_window NAME INDEX WIDTH "cmd" [file] [env…] — window INDEX (0 = document, 1 = the
 # extra window a hook opens), scaled to WIDTH pixels.
@@ -76,6 +81,7 @@ runw() { local n=$1; shift; if want "$n"; then shot_window "$n" "$@"; fi; }
 
 # VIBEVIEW_SHOT= (empty) turns the document-window hook off, so the extra window stays in front.
 runw settings-agents 1 1000 "" "" VIBEVIEW_SHOT= VIBEVIEW_OPEN_SETTINGS=1 VIBEVIEW_SETTINGS_SECTION=agents
+runw settings-auto-optimise 1 1000 "" "" VIBEVIEW_SHOT= VIBEVIEW_OPEN_SETTINGS=1 VIBEVIEW_SETTINGS_SECTION=autoOptimize
 runw display-look    1 500  "smiles 'CC(=O)Oc1ccccc1C(=O)O'" "" VIBEVIEW_SHOT= VIBEVIEW_DISPLAY_DEMO=1 VIBEVIEW_LOOK_ALL=1
 if want my-fragments; then
     run my-fragments "smiles 'CC(C)(C)OC(=O)Nc1ccccc1'" "" VIBEVIEW_FRAGMENTS_DIR="$WORK/fragments" VIBEVIEW_FRAGMENT_SEED=1 VIBEVIEW_TOOL=build

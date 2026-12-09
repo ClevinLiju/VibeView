@@ -359,6 +359,8 @@ struct VibeViewCommands: Commands {
             Button("Optimize with xtb") { editor?.optimizeWithXTB() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
+            Toggle("Auto-Optimise (UFF)", isOn: Binding(get: { editor?.autoOptimize ?? false }, set: { editor?.autoOptimize = $0 }))
+                .disabled(editor == nil)
             Divider()
             Button("Invert Through Center") { editor?.invertStructure() }.disabled(!hasAtoms)
             Button("Mirror Through XY Plane") { editor?.mirrorStructure() }.disabled(!hasAtoms)

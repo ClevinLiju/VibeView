@@ -3,6 +3,7 @@ import AppKit
 import MolBuild
 import MolRender
 import MolAnalysis
+import enum MolCompute.OrcaVersion
 
 /// Settings: a sidebar of sections with grouped rows, searchable.
 struct PreferencesView: View {
@@ -31,6 +32,7 @@ struct PreferencesView: View {
                 case .results: ResultsPrefs()
                 case .calculations: CalcPrefs()
                 case .xtb: XTBPrefs()
+                case .autoOptimize: AutoOptimizePrefs()
                 case .programs: ProgramsPrefs()
                 case .agents: AgentPrefs()
                 }
@@ -58,18 +60,18 @@ private struct SettingsWindowStyle: NSViewRepresentable {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case general, viewer, proteins, results, calculations, xtb, programs, agents
+    case general, viewer, proteins, results, calculations, xtb, autoOptimize, programs, agents
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"; case .viewer: "Viewer"; case .proteins: "Proteins"; case .results: "Results"; case .calculations: "Calculations"
-        case .xtb: "xtb"; case .programs: "Programs"; case .agents: "AI Agents"
+        case .xtb: "xtb"; case .autoOptimize: "Auto-Optimise"; case .programs: "Programs"; case .agents: "AI Agents"
         }
     }
     var symbol: String {
         switch self {
         case .general: "gearshape"; case .viewer: "cube"; case .proteins: "scribble.variable"; case .results: "circle.hexagongrid"; case .calculations: "function"
-        case .xtb: "bolt"; case .programs: "terminal"; case .agents: "sparkles"
+        case .xtb: "bolt"; case .autoOptimize: "wand.and.stars"; case .programs: "terminal"; case .agents: "sparkles"
         }
     }
     /// Words that find this section in the search box.
@@ -81,6 +83,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .results: ["orbital", "isovalue", "density", "spin", "excited", "nto", "surface", "probe", "hydrophobicity", "trajectory", "md", "playback", "quality", "grid", "default"]
         case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
         case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
+        case .autoOptimize: ["surff", "uff", "force field", "auto", "optimise", "optimize", "relax", "orca", "folder", "delete", "converged"]
         case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
         case .agents: ["mcp", "claude", "gemini", "codex", "ai", "agent", "socket"]
         }
@@ -348,12 +351,33 @@ private struct ProteinPrefs: View {
 }
 
 private struct CalcPrefs: View {
+    @AppStorage(CalcFolders.rootKey) private var calcFolder = ""
     @AppStorage(AppSettings.defaultMethodKey) private var method = "B3LYP"
     @AppStorage(AppSettings.defaultBasisKey) private var basis = "6-31G(d)"
     @AppStorage(AppSettings.processorsKey) private var procs = 4
     @AppStorage(AppSettings.memoryKey) private var memory = "4GB"
     var body: some View {
         Form {
+            Section("Calculations folder") {
+                LabeledContent("Save calculations in") {
+                    HStack {
+                        Text(calcFolder.isEmpty ? CalcFolders.display(CalcFolders.defaultRoot) : calcFolder)
+                            .lineLimit(1).truncationMode(.head).foregroundStyle(calcFolder.isEmpty ? .secondary : .primary)
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+                            panel.prompt = "Use Folder"
+                            if panel.runModal() == .OK, let u = panel.url { calcFolder = u.path }
+                        }
+                        Button("Show") {
+                            try? FileManager.default.createDirectory(at: CalcFolders.root, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(CalcFolders.root)
+                        }
+                        if !calcFolder.isEmpty { Button("Use Default") { calcFolder = "" } }
+                    }
+                }
+                Caption("Every job (Gaussian, ORCA, Q-Chem, xtb) gets its own folder here, named like aspirin-orca-20261209-143012; SURFF runs go to surff_runs. Names use _ instead of spaces.")
+            }
             Section("Defaults for new calculations") {
                 TextField("Method", text: $method)
                 TextField("Basis set", text: $basis)
@@ -365,6 +389,56 @@ private struct CalcPrefs: View {
     }
 }
 
+private struct AutoOptimizePrefs: View {
+    @AppStorage(AutoOptimizeEngine.key) private var engine = AutoOptimizeEngine.surff.rawValue
+    @AppStorage(SURFFOutputOptions.folderKey) private var folder = ""
+    @AppStorage(SURFFOutputOptions.deleteConvergedKey) private var deleteConverged = true
+    @State private var orcaVersion: String? = nil
+    @State private var checked = false
+    var body: some View {
+        Form {
+            Section("Force field") {
+                Picker("Relax with", selection: $engine) {
+                    ForEach(AutoOptimizeEngine.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                if checked {
+                    if let v = orcaVersion, (OrcaVersion.major(v) ?? 0) >= 7 {
+                        Caption("ORCA \(v) found: SURFF (Simple, Universal and Robust Force Field) is used. Every element, polarisable charges, hydrogen and halogen bonds; about 0.15 s per small molecule.")
+                    } else {
+                        Caption(orcaVersion.map { "ORCA \($0) found; SURFF needs ORCA 7 or later, so UFF is used." } ?? "ORCA was not found; UFF is used. Set ORCA's location under Programs.")
+                    }
+                }
+            }
+            Section("SURFF Runs") {
+                LabeledContent("Save runs in") {
+                    HStack {
+                        Text(folder.isEmpty ? CalcFolders.display(SURFFOutputOptions.defaultFolder) : folder)
+                            .lineLimit(1).truncationMode(.head).foregroundStyle(folder.isEmpty ? .secondary : .primary)
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+                            panel.prompt = "Use Folder"
+                            if panel.runModal() == .OK, let u = panel.url { folder = u.path }
+                        }
+                        Button("Show") { 
+                            try? FileManager.default.createDirectory(at: SURFFOutputOptions.folder, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(SURFFOutputOptions.folder)
+                        }
+                        if !folder.isEmpty { Button("Use Default") { folder = "" } }
+                    }
+                }
+                Toggle("Delete runs that converge", isOn: $deleteConverged)
+                Caption("Each edit is one ORCA run (input, output, .surff.tmp topology, trajectory). Runs that fail or don't converge are always kept so you can look at them.")
+            }
+        }
+        .formStyle(.grouped)
+        .task {
+            if let o = ProgramLocator.locate(.orca) { orcaVersion = await OrcaVersion.detect(orca: o) }
+            checked = true
+        }
+    }
+}
+
 private struct XTBPrefs: View {
     @AppStorage(XTBOutputOptions.folderKey) private var folder = ""
     @AppStorage(XTBOutputOptions.deleteLogsKey) private var deleteLogs = false
@@ -373,7 +447,7 @@ private struct XTBPrefs: View {
             Section("Output") {
                 LabeledContent("Save runs in") {
                     HStack {
-                        Text(folder.isEmpty ? "Next to the document (or ~/Documents/VibeView Calculations)" : folder)
+                        Text(folder.isEmpty ? "The calculations folder (\(CalcFolders.display(CalcFolders.root)))" : folder)
                             .lineLimit(1).truncationMode(.head).foregroundStyle(folder.isEmpty ? .secondary : .primary)
                         Button("Choose…") {
                             let panel = NSOpenPanel()

@@ -8,6 +8,12 @@ struct OrbitalsView: View {
 
     @State private var spin: OrbitalInfo.Spin = .alpha
 
+    private var isBeta: Bool { unrestricted && spin == .beta }
+    private var localized: OrbitalLocalization.Result? { editor.showLocalizedOrbitals ? editor.localizedOrbitals[isBeta] : nil }
+
+    private func localizeIfNeeded() { if editor.showLocalizedOrbitals { editor.ensureLocalizedOrbitals(beta: isBeta) } }
+    private var localizing: Bool { editor.activities.contains { $0.key == "localize" } }
+
     private var levelDiagram: OrbitalLevelDiagram { OrbitalLevelDiagram(orbitals: result.orbitals) }
 
     private var unrestricted: Bool { result.orbitals.contains { $0.spin == .beta } }
@@ -47,6 +53,20 @@ struct OrbitalsView: View {
                     Picker("", selection: $spin) {
                         Text("Alpha").tag(OrbitalInfo.Spin.alpha); Text("Beta").tag(OrbitalInfo.Spin.beta)
                     }.pickerStyle(.segmented).labelsHidden()
+                    .onChange(of: spin) { _, _ in localizeIfNeeded(); editor.refreshOrbitalSurface() }
+                }
+                if editor.wavefunction != nil {
+                    Picker("", selection: Binding(get: { editor.showLocalizedOrbitals }, set: { v in
+                        editor.showLocalizedOrbitals = v; localizeIfNeeded(); editor.refreshOrbitalSurface()
+                    })) {
+                        Text("Canonical").tag(false); Text("Localised").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .help("Localised: the occupied orbitals rotated into bonds, lone pairs and cores (Pipek–Mezey). They span the same space, so the density is unchanged; empty orbitals stay canonical.")
+                    if let l = localized {
+                        Text("\(l.orbitals.count) localised occupied orbitals (\(l.sweeps) sweeps). Energies are ⟨F⟩ from the canonical ones.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if localizing { ProgressView().controlSize(.small) }
                 }
                 if let h = homo, let l = lumo {
                     let gap = (l.energy - h.energy) * SpectrumMath.hartreeToEV
@@ -85,7 +105,38 @@ struct OrbitalsView: View {
                 set: { editor.orbitalIsovalue = 0.005 * pow(20, $0) })
     }
 
-    private var orbitalList: some View {
+    @ViewBuilder private var orbitalList: some View {
+        if let l = localized { localizedList(l) } else { canonicalList }
+    }
+
+    /// Localised occupied orbitals (named by where they sit) above the canonical empty ones.
+    private func localizedList(_ l: OrbitalLocalization.Result) -> some View {
+        let virtuals = shown.filter { !$0.occupied }
+        let occ = Array(l.orbitals.enumerated()).reversed()
+        return List(selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) {
+            ForEach(virtuals, id: \.index) { o in
+                HStack(spacing: 8) {
+                    Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(.secondary)
+                    Text(label(o)).frame(width: 150, alignment: .leading)
+                    Spacer()
+                    Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+                }
+                .monospacedDigit().font(.callout).tag(Optional(o.index))
+            }
+            ForEach(occ, id: \.offset) { k, o in
+                HStack(spacing: 8) {
+                    Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Color.accentColor)
+                    Text(o.label).frame(minWidth: 150, alignment: .leading)
+                        .help(o.atoms.prefix(3).map { String(format: "atom %d: %.2f e", $0.atom + 1, $0.population) }.joined(separator: ", "))
+                    Spacer()
+                    Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+                }
+                .monospacedDigit().font(.callout).tag(Optional(k + 1))
+            }
+        }
+    }
+
+    private var canonicalList: some View {
         ScrollViewReader { sp in
             List(shown, id: \.index, selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) { o in
                 HStack(spacing: 8) {

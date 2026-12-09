@@ -52,6 +52,7 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 - **Gauge** (⌘6) keeps distance, angle and dihedral monitors on screen; type a new value and the smaller side moves.
 - **Colours** per atom, per selection or per element (right-click ▸ Colour).
 - **Tool cards:** the inspector shows the active tool's controls on top. Shift moves or rotates by exact amounts (Å, degrees) around the origin, the selection's centre or an atom, and can centre the structure or turn its principal axes onto x, y and z; Pick selects by element, whole fragment, one bond further or atom numbers (`1-5, 8`); Orbit looks along an axis; Sketch adds hydrogens or cleans up the geometry; Link and Gauge keep their bond order and measurements there.
+- **Auto-optimise while editing** (Structure ▸ Auto-Optimise, the Sketch card, or `autoopt on`): the structure relaxes as you build, and the whole relaxation undoes in one step. With ORCA 7 it uses **SURFF** (ORCA's Simple, Universal and Robust Force Field: every element, polarisable charges, hydrogen and halogen bonds; about 0.15 s per edit for small molecules), with VibeView's bonds as the topology; otherwise the built-in UFF, which you can watch settle. Atoms moved with the Shift tool stay put. Settings ▸ Auto-Optimise picks the force field, where SURFF runs are saved (`~/calcs/vibeview/surff_runs`), and whether runs that converge are deleted (on by default; failed runs are kept).
 - **Coordinates** (View ▸ Show Coordinates, ⌥⌘Z, or `coords`): the structure as XYZ text, a Z-matrix or a table. Copy it, or edit it and press Apply (one undo step): the same atoms move in place, added or removed lines rebuild the structure.
 
 <p align="center"><img src="docs/screenshots/modify-dihedral.png" width="62%" alt="Modify Dihedral panel on cis-2-butene with numbered atoms, highlighted moving methyl group and two dihedral planes"></p>
@@ -59,6 +60,8 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 <p align="center"><img src="docs/screenshots/tool-cards.png" width="62%" alt="The Shift tool card in the inspector: translate and rotate by exact amounts, around the origin, the selection or an atom"></p>
 
 <p align="center"><img src="docs/screenshots/my-fragments.png" width="62%" alt="My Fragments at the top of the library sidebar: a pinned benzene, a Boc group made from SMILES and a methyl cut from a structure"></p>
+
+<p align="center"><img src="docs/screenshots/settings-auto-optimise.png" width="56%" alt="Settings ▸ Auto-Optimise: SURFF with ORCA 7.0.0 found, SURFF runs saved in ~/calcs/vibeview/surff_runs, converged runs deleted"></p>
 
 <p align="center"><img src="docs/screenshots/window-coordinates.png" width="62%" alt="The Coordinates tab showing ibuprofen as XYZ text, with Copy, Open as New Document and Apply"></p>
 
@@ -116,10 +119,13 @@ Two pills float over the 3D view. The **display pill** (top left) holds the styl
 
 - Cartoons from the file's helix/sheet records or a simplified DSSP; ligand bond orders are worked out.
 - Chains get their own colours, ligand carbons take their chain's colour, and waters are small spheres.
+- **Glycans as 3D-SNFG symbols** on the cartoon: blue cube GlcNAc, green sphere mannose, yellow sphere galactose, red cone fucose, purple diamond sialic acid, orange star xylose…, placed on each sugar ring with grey sticks for the glycosidic links.
 - Hover to name the residue ("Water · HOH 301 · A", "GLU 43 · A · OE1").
 - **Click** a water, ligand, residue or any part of the ribbon to **focus** it: the view zooms in, the residues around it are drawn as atoms, and polar contacts are drawn as dashed lines.
 
 ![A water in hemoglobin focused, with the residues it contacts and dashed hydrogen-bond lines](docs/screenshots/protein-focus.png)
+
+![Hen lysozyme (1HEW) as a cartoon with its bound chitotriose drawn as three blue GlcNAc cubes joined by link sticks](docs/screenshots/protein-glycans.png)
 
 ### Molecular surfaces
 
@@ -158,8 +164,9 @@ The inspector shows the point group and lists its elements. Tick any combination
 ## Calculate
 
 - Everything is in the **Calculate** menu: New Calculation (⌥⌘C), Conformer Search (GOAT), Optimize with xtb, xtb Settings, Job Queue and Energy Diagram.
+- Every calculation is written to **`~/calcs/vibeview`** (one folder per job, e.g. `aspirin-orca-20261209-143012`; change it in Settings ▸ Calculations). Folder and file names VibeView makes use `_` instead of spaces.
 - Job setup for **xtb, ORCA, Gaussian and Q-Chem**; the generated input is editable, and "Revert to Generated" undoes your edits. Solvent models: PCM (CPCM in ORCA, ALPB in xtb) and SMD; with ORCA 7 or later, also IEF-PCM through ORCA's MOIST toolkit.
-- **Conformer search with ORCA's GOAT** (ORCA 6 or later): Calculate ▸ Conformer Search (GOAT)… sets up `! GFN2-XTB GOAT` (ORCA runs xtb itself; other methods can be picked). When the run finishes, the final ensemble opens with every conformer and its energy, lowest first; the output stays one click away in the job queue. ORCA's GFN1-xTB (`XTB1`) and GFN-FF are in the method list too.
+- **Conformer search with ORCA's GOAT**: Calculate ▸ Conformer Search (GOAT)… sets up `! SURFF GOAT` with ORCA 7 (1-butanol: about 40 s on one core), with a switch to GFN2-xTB (`! GFN2-XTB GOAT`, about 5 min; ORCA runs xtb itself, and it is used automatically with ORCA 6). When the run finishes, the final ensemble opens with every conformer and its energy, lowest first; the output stays one click away in the job queue. ORCA's GFN1-xTB (`XTB1`) and GFN-FF are in the method list too.
 - An **xtb settings** sheet (GFN level, optimisation level, cycles, solvent, charge/UHF, temperature, threads) with a command preview. Choose where runs are saved and whether `.log` files are deleted after a successful run.
 - A **job queue** with a live log viewer (search, follow mode, Reveal in Finder). Outputs open straight back in VibeView.
 - After ORCA jobs, orbitals are converted to Molden automatically (`orca_2mkl`); Gaussian input is checked as you type, with a Repair button.
@@ -186,9 +193,23 @@ Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, tr
 </p>
 <p align="center"><sub>Formaldehyde, B3LYP/def2-SVP: HOMO (solid), LUMO (solid) and LUMO (wireframe)</sub></p>
 
+**Localised orbitals:** switch the Orbitals tab from Canonical to **Localised** (or `orbital localised`) and the occupied orbitals are rotated into bonds, lone pairs and cores (Pipek–Mezey), each named by where it sits ("C1–O2 bond (2)", "O2 lone pair (1)", "C1 core"). They span the same space, so the density is unchanged; their energies are ⟨F⟩ from the canonical ones. Empty orbitals stay canonical.
+
+![Localised orbitals of formaldehyde: the C–O σ bond, with the Canonical / Localised switch in the Orbitals tab](docs/screenshots/window-localized.png)
+
 ### Electron and spin density
 
 Orbitals ▸ **Density** draws the total electron density, the density coloured by the **electrostatic potential** (red negative, blue positive, with the range on the surface in a.u. and kcal/mol), or for open-shell structures the **spin density** (α − β: blue where α electrons are in excess, orange for β), from the `.fchk` or Molden file. The file's own density matrix is used when it has one (correct for ROHF and post-HF densities), otherwise the occupied orbitals. Large orbital and density grids are computed on the GPU (Metal), checked against the CPU result so the surfaces are the same; small ones stay on the CPU, which is quicker for them. The console has `density spin 0.004` and `density esp`.
+
+The same menu draws two bonding pictures from the wavefunction, with analytic density gradients on the GPU:
+- **ELF**, the electron localisation function (isovalue 0–1, 0.8 by default): atomic shells, bonds and lone pairs (`density elf 0.85`).
+- **NCI**, non-covalent interactions: the reduced density gradient surface (s = 0.5) coloured by sign(λ₂)ρ, blue for hydrogen bonds, green for van der Waals contacts, red for steric clashes (`density nci`).
+
+<p align="center">
+  <img src="docs/screenshots/window-nci.png" width="49%" alt="NCI of the water dimer: a blue disc at the hydrogen bond">
+  <img src="docs/screenshots/window-elf.png" width="49%" alt="ELF of the water dimer: oxygen lone pairs and O–H bonds">
+</p>
+<p align="center"><sub>Water dimer, B3LYP-D3/def2-SVP (ORCA 7): NCI (left, the hydrogen bond in blue) and ELF at 0.8 (right)</sub></p>
 
 ![Spin density of the OH radical, with the Density picker in the Orbitals tab](docs/screenshots/window-spin-density.png)
 
@@ -202,7 +223,9 @@ With a wavefunction loaded, Summary ▸ **Wavefunction** works out the electron 
 
 ### Vibrations and spectra
 
-Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotation stays smooth). IR (%T or absorbance), Raman and UV-Vis with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes. Optimisations play back with per-step forces and an energy chart.
+Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotation stays smooth). IR (%T or absorbance), Raman and UV-Vis with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes. Optimisations play back with per-step forces and an energy chart. **Relaxed scans and IRCs** (ORCA and Gaussian) get a profile chart against the scanned bond, angle or dihedral, or the reaction coordinate, with the TS or highest point marked and the barriers from each end; step through the points to see each geometry, copy the data as CSV, or use a geometry. ORCA IRC paths read their geometries from `<job>_IRC_Full_trj.xyz`; Gaussian scans and IRCs take them from the log, and a Gaussian scan without a summary table is plotted against the ModRedundant coordinate measured on each point.
+
+![The IRC path of HCN ⇌ HNC (ORCA 7, GFN2-xTB) with the transition state marked and the barriers from each end](docs/screenshots/window-irc-profile.png)
 
 ![Vibrations tab with the broadened IR spectrum and normal-mode table](docs/screenshots/window-vibrations-ir.png)
 

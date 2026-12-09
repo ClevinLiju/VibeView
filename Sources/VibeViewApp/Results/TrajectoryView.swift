@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Charts
 import MolCore
 
@@ -10,6 +11,13 @@ struct TrajectoryView: View {
     @State private var mode: PlayMode = .loop
     @State private var smooth = true
     @State private var speed = 4.0   // frames per second
+    /// Scan / IRC results: show the energy profile along the scanned or path coordinate (default) or the raw steps.
+    @State private var showSteps = false
+
+    private var profile: ReactionProfile? {
+        guard let p = result.extras?.profile, p.points.count > 1 else { return nil }
+        return p
+    }
 
     /// What happens at the last frame.
     enum PlayMode: String, CaseIterable, Identifiable {
@@ -31,9 +39,20 @@ struct TrajectoryView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if hasFrames { transport }
-            chart
-            footer
+            if let p = profile {
+                Picker("", selection: $showSteps) {
+                    Text(p.kind == .irc ? "IRC Path" : "Scan Profile").tag(false)
+                    Text("Optimisation Steps").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            if let p = profile, !showSteps {
+                ReactionProfileView(editor: editor, profile: p, restore: { restoreStepFrame() })
+            } else {
+                if hasFrames { transport }
+                chart
+                footer
+            }
         }
         .padding(10)
         .task(id: "\(playing)-\(speed)-\(smooth)-\(mode)") { await runPlayback() }
@@ -139,6 +158,11 @@ struct TrajectoryView: View {
         .font(.caption)
     }
 
+    /// Back to the step frame after the profile showed its own geometries.
+    private func restoreStepFrame() {
+        if result.steps.indices.contains(current) { editor.viewport.renderer.updatePositions(result.steps[current].positions) }
+    }
+
     private func go(_ i: Int) {
         guard hasFrames else { return }
         editor.frameIndex = min(max(i, 0), count - 1)
@@ -202,5 +226,119 @@ struct TrajectoryView: View {
                 go(i)
             }
         }
+    }
+}
+
+
+/// Energy along a relaxed scan or an IRC path (x = scanned / path coordinate). Clicking the chart or stepping
+/// through the points shows each point's geometry in the 3D view; "Use This Geometry" adopts it.
+struct ReactionProfileView: View {
+    @ObservedObject var editor: EditorModel
+    let profile: ReactionProfile
+    let restore: () -> Void
+    @State private var index: Int? = nil
+    @State private var playing = false
+
+    private var n: Int { profile.points.count }
+    private var current: Int { min(max(index ?? (profile.peakIndex ?? 0), 0), n - 1) }
+    private var rel: [Double] { profile.relativeKcal }
+    private var hasGeometry: Bool { profile.points.allSatisfy { $0.geometry?.atoms.count == editor.molecule.atoms.count } }
+
+    private struct Pt: Identifiable { var i: Int; var x: Double; var y: Double; var id: Int { i } }
+    private var pts: [Pt] { profile.points.indices.map { Pt(i: $0, x: profile.points[$0].coordinate, y: rel[$0]) } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if hasGeometry {
+                HStack(spacing: 6) {
+                    Button { show(0) } label: { Image(systemName: "backward.end.fill") }.help("First point")
+                    Button { show(current - 1) } label: { Image(systemName: "backward.frame.fill") }.help("Previous point")
+                    Button { playing.toggle() } label: { Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 16) }
+                        .help(playing ? "Pause" : "Play along the path")
+                    Button { show(current + 1) } label: { Image(systemName: "forward.frame.fill") }.help("Next point")
+                    Button { show(n - 1) } label: { Image(systemName: "forward.end.fill") }.help("Last point")
+                    Slider(value: Binding(get: { Double(current) }, set: { show(Int($0.rounded())) }), in: 0...Double(max(n - 1, 1)), step: 1)
+                    Text("\(current + 1) / \(n)").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
+                }
+                .buttonStyle(.borderless)
+            }
+            Chart {
+                ForEach(pts) { p in
+                    LineMark(x: .value("x", p.x), y: .value("ΔE", p.y)).foregroundStyle(Color.accentColor.opacity(0.7))
+                    PointMark(x: .value("x", p.x), y: .value("ΔE", p.y)).symbolSize(p.i == current ? 0 : 22).foregroundStyle(Color.accentColor)
+                }
+                if let k = profile.peakIndex, profile.points.indices.contains(k) {
+                    PointMark(x: .value("x", pts[k].x), y: .value("ΔE", pts[k].y))
+                        .symbol(.diamond).symbolSize(90).foregroundStyle(Color.red)
+                        .annotation(position: .top) { Text(profile.kind == .irc ? "TS" : "max").font(.caption2).foregroundStyle(.red) }
+                }
+                RuleMark(x: .value("x", pts[current].x)).foregroundStyle(.secondary.opacity(0.6))
+                PointMark(x: .value("x", pts[current].x), y: .value("ΔE", pts[current].y)).symbolSize(70).foregroundStyle(Color.orange)
+            }
+            .chartXAxisLabel(profile.coordinateLabel)
+            .chartYAxisLabel("Relative energy (kcal/mol)")
+            .chartYScale(domain: 0...max((rel.max() ?? 1) * 1.15, 1e-3))
+            .chartXScale(domain: (pts.map(\.x).min() ?? 0)...max((pts.map(\.x).max() ?? 1), (pts.map(\.x).min() ?? 0) + 1e-6))
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                            guard let plot = proxy.plotFrame else { return }
+                            let x = v.location.x - geo[plot].origin.x
+                            guard let c: Double = proxy.value(atX: x) else { return }
+                            if let k = pts.min(by: { abs($0.x - c) < abs($1.x - c) })?.i { show(k) }
+                        })
+                }
+            }
+            .frame(minHeight: 90)
+            HStack(spacing: 12) {
+                let p = profile.points[current]
+                Text(String(format: "%@ = %.4f", profile.kind == .irc ? "s" : "x", p.coordinate)).monospacedDigit()
+                Text(String(format: "E = %.8f Ha", p.energy)).monospacedDigit()
+                Text(String(format: "ΔE = %.2f kcal/mol", rel[current])).monospacedDigit().foregroundStyle(.secondary)
+                if let b = profile.barriers {
+                    Text(String(format: "Barrier %.2f (from first) · %.2f (from last) kcal/mol", b.forward, b.reverse))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                        .help("Highest point minus the first point, and minus the last point")
+                }
+                Spacer()
+                Button("Copy Data") { copyCSV() }.controlSize(.small).help("Copy coordinate, energy (Hartree) and relative energy (kcal/mol) as CSV")
+                if hasGeometry, let g = profile.points[current].geometry {
+                    Button("Use This Geometry") { editor.replaceMolecule(g, actionName: "Use Path Geometry"); editor.frameIndex = nil }
+                        .controlSize(.small)
+                }
+            }
+            .font(.caption)
+        }
+        .task(id: playing) { await play() }
+        .onAppear { show(current) }
+        .onDisappear { playing = false; restore() }
+    }
+
+    private func show(_ k: Int) {
+        let k = min(max(k, 0), n - 1)
+        index = k
+        guard hasGeometry, let g = profile.points[k].geometry else { return }
+        editor.viewport.renderer.updatePositions(g.positions)
+    }
+
+    private func play() async {
+        guard playing, n > 1 else { return }
+        var dir = 1
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 125_000_000)
+            if Task.isCancelled { break }
+            var k = current + dir
+            if k >= n || k < 0 { dir = -dir; k = current + dir }
+            show(k)
+        }
+    }
+
+    private func copyCSV() {
+        var out = "\(profile.coordinateLabel),energy (Eh),relative (kcal/mol)\n"
+        for (k, p) in profile.points.enumerated() { out += String(format: "%.6f,%.10f,%.4f\n", p.coordinate, p.energy, rel[k]) }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(out, forType: .string)
+        editor.statusMessage = "Copied \(n) profile points"
     }
 }

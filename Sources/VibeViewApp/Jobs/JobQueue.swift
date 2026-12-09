@@ -141,12 +141,10 @@ final class JobQueue: ObservableObject {
         let base: URL
         if program == .xtb {
             base = XTBOutputOptions.folder(documentURL: documentURL)   // xtb sheet ▸ Output
-        } else if let d = documentURL {
-            base = d.deletingLastPathComponent()
         } else {
-            base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("VibeView/Jobs", isDirectory: true)
+            base = CalcFolders.root                                   // Settings ▸ Calculations (~/calcs/vibeview)
         }
+        _ = fm
         let dir = base.appendingPathComponent(folder, isDirectory: true)
         var effective = setup
         var note: String? = nil
@@ -184,13 +182,7 @@ final class JobQueue: ObservableObject {
 
     /// Fresh job directory under the same root `submit` uses.
     static func newJobDirectory(name: String, program: QCProgram, documentURL: URL? = nil) -> URL {
-        let base: URL
-        if let d = documentURL {
-            base = d.deletingLastPathComponent()
-        } else {
-            base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("VibeView/Jobs", isDirectory: true)
-        }
+        let base = program == .xtb ? XTBOutputOptions.folder(documentURL: documentURL) : CalcFolders.root
         return base.appendingPathComponent("\(safeName(name))-\(program.rawValue)-\(stamp())", isDirectory: true)
     }
 

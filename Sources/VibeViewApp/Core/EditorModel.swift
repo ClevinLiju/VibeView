@@ -65,13 +65,19 @@ public final class EditorModel: ObservableObject {
     /// Orbital surface look (persisted app-wide in UserDefaults by `OrbitalLook`).
     @Published public var orbitalLook: OrbitalLook = .load()          // e.g. "Computing…", "Needs a .fchk file"
     @Published public var showDisplacementArrows: Bool = false // arrows for the active normal mode
+    /// Structure ▸ Auto-Optimise (UFF): relax the structure continuously while editing (AutoOptimize.swift).
+    @Published var autoOptimize = false { didSet { if autoOptimize != oldValue { autoOptimize ? startAutoOptimize() : stopAutoOptimize() } } }
+    var autoOptimizeTask: Task<Void, Never>?
     @Published public var isPlayingFrames: Bool = false        // frame player running (results panel)
     @Published public var statusMessage: String = ""
     @Published public var fileURL: URL? = nil
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
-    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil } }
+    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:] } }
+    /// Orbitals tab ▸ Localised: Pipek–Mezey occupied orbitals per spin set (false = alpha/restricted, true = beta).
+    @Published var localizedOrbitals: [Bool: OrbitalLocalization.Result] = [:]
+    @Published var showLocalizedOrbitals = false
     /// Long-running background work (xtb, PubChem…) shown in the status bar.
     @Published public var busyMessage: String? = nil
     /// Window chrome toggled from menus / the command palette.

@@ -188,6 +188,14 @@ struct CalcSetupSheet: View {
         if let orca = ProgramLocator.locate(.orca) { version = await OrcaVersion.detect(orca: orca) } else { version = nil }
         orcaMajorVersion = version.flatMap(OrcaVersion.major)
         if !offersIEFPCM, case .iefpcm(let s) = setup.solvation { setup.solvation = .pcm(s) }
+        // SURFF needs ORCA 7: an older ORCA runs GOAT (and everything else) on GFN2-xTB instead.
+        if (orcaMajorVersion ?? 0) < 7, setup.method.uppercased() == "SURFF" { setup.method = "GFN2-XTB"; setup.basis = "" }
+    }
+
+    /// GOAT's potential: SURFF (ORCA 7, default) or GFN2-xTB.
+    private var goatEngine: Binding<String> {
+        Binding(get: { setup.method.uppercased() == "SURFF" ? "SURFF" : "GFN2-XTB" },
+                set: { setup.method = $0; setup.basis = "" })
     }
 
     private var implicitModelName: String {
@@ -202,6 +210,13 @@ struct CalcSetupSheet: View {
                 ForEach(setup.supportedJobTypes) { Text($0.title).tag($0) }
             }
             switch setup.jobType {
+            case .conformerSearch:
+                Picker("Energies from", selection: goatEngine) {
+                    Text("SURFF").tag("SURFF").disabled((orcaMajorVersion ?? 0) < 7)
+                    Text("GFN2-xTB").tag("GFN2-XTB")
+                }
+                .pickerStyle(.segmented)
+                .help("SURFF (ORCA 7's force field) is fast: 1-butanol takes about 40 s on one core. GFN2-xTB is a semi-empirical method, slower (about 5 min for 1-butanol) and usually closer to DFT conformer energies.")
             case .scan:
                 ScanCoordinateEditor(coordinates: $setup.scanCoordinates, picks: editor.measurePicks, atomCount: editor.molecule.atoms.count)
             case .irc:

@@ -26,6 +26,15 @@ public enum GPUOrbitalGrid {
     /// 109 ms vs 314 ms for the ultra-quality density; water/STO-3G (7 functions) is faster on the CPU.
     nonisolated(unsafe) public static var minimumWork = 20_000_000
 
+        /// True when the density-derivative kernel (ELF / NCI) compiled.
+    public static var derivativesAvailable: Bool {
+        #if canImport(Metal)
+        return Engine.shared?.derivativePipeline != nil
+        #else
+        return false
+        #endif
+    }
+
         /// True when a Metal device and the kernel are available.
     public static var isAvailable: Bool {
         #if canImport(Metal)
@@ -83,6 +92,8 @@ public enum GPUOrbitalGrid {
         let device: MTLDevice
         let queue: MTLCommandQueue
         let pipeline: MTLComputePipelineState
+        /// ρ, ∇ρ, τ (DensityFields.swift); nil if it failed to compile (the orbital kernel still works).
+        let derivativePipeline: MTLComputePipelineState?
 
         static let shared: Engine? = Engine()
 
@@ -92,10 +103,38 @@ public enum GPUOrbitalGrid {
                 let lib = try d.makeLibrary(source: kernelSource, options: nil)
                 guard let f = lib.makeFunction(name: "orbitalGrid") else { return nil }
                 pipeline = try d.makeComputePipelineState(function: f)
+                derivativePipeline = try? lib.makeFunction(name: "densityDerivatives").map { try d.makeComputePipelineState(function: $0) }
             } catch {
                 return nil
             }
             device = d; queue = q
+        }
+
+        /// Shell data packed for the kernels: shF (centre − origin, cutoff²), shI (9 ints per shell), primitives
+        /// (exponent, l-radial, s-radial), monomials, transforms. Buffers 0…4 in that order.
+        struct ShellTables {
+            var shF: [Float] = [], shI: [Int32] = [], prim: [Float] = [], mono: [Int32] = [], tr: [Float] = []
+            init(shells: [PreparedShell], offsets: [Int], origin o: Vec3) {
+                for (si, s) in shells.enumerated() {
+                    let c = s.center - o
+                    shF += [Float(c.x), Float(c.y), Float(c.z), Float(s.cutoff2)]
+                    shI += [Int32(s.l), Int32(s.exponents.count), Int32(prim.count / 3), s.sRadial == nil ? 0 : 1,
+                            Int32(offsets[si]), Int32(s.lFunctionCount), Int32(s.monomials.count), Int32(mono.count / 3), Int32(tr.count)]
+                    for p in s.exponents.indices { prim += [Float(s.exponents[p]), Float(s.radial[p]), Float(s.sRadial?[p] ?? 0)] }
+                    for m in s.monomials { mono += [Int32(m.0), Int32(m.1), Int32(m.2)] }
+                    tr += s.transform.map(Float.init)
+                }
+            }
+            static func buffer<T>(_ a: [T], _ device: MTLDevice) -> MTLBuffer? {
+                let bytes = max(16, a.count * MemoryLayout<T>.stride)
+                if a.isEmpty { return device.makeBuffer(length: bytes, options: .storageModeShared) }
+                return a.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
+            }
+            func buffers(_ device: MTLDevice) -> [MTLBuffer]? {
+                guard let a = Self.buffer(shF, device), let b = Self.buffer(shI, device), let c = Self.buffer(prim, device),
+                      let d = Self.buffer(mono, device), let e = Self.buffer(tr, device) else { return nil }
+                return [a, b, c, d, e]
+            }
         }
 
         struct Params {
@@ -112,24 +151,11 @@ public enum GPUOrbitalGrid {
             guard total > 0 else { return [] }
             // Shell tables. Positions relative to the grid origin (Bohr) keep single precision accurate.
             let b2a = PhysConst.angstromToBohr
-            let o = grid.origin * b2a
-            var shF: [Float] = [], shI: [Int32] = [], prim: [Float] = [], mono: [Int32] = [], tr: [Float] = []
-            for (si, s) in shells.enumerated() {
-                let c = s.center - o
-                shF += [Float(c.x), Float(c.y), Float(c.z), Float(s.cutoff2)]
-                shI += [Int32(s.l), Int32(s.exponents.count), Int32(prim.count / 3), s.sRadial == nil ? 0 : 1,
-                        Int32(offsets[si]), Int32(s.lFunctionCount), Int32(s.monomials.count), Int32(mono.count / 3), Int32(tr.count)]
-                for p in s.exponents.indices { prim += [Float(s.exponents[p]), Float(s.radial[p]), Float(s.sRadial?[p] ?? 0)] }
-                for m in s.monomials { mono += [Int32(m.0), Int32(m.1), Int32(m.2)] }
-                tr += s.transform.map(Float.init)
-            }
-            func buffer<T>(_ a: [T]) -> MTLBuffer? {
-                let bytes = max(16, a.count * MemoryLayout<T>.stride)
-                if a.isEmpty { return device.makeBuffer(length: bytes, options: .storageModeShared) }
-                return a.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
-            }
-            guard let bF = buffer(shF), let bI = buffer(shI), let bP = buffer(prim), let bM = buffer(mono), let bT = buffer(tr),
+            let tables = ShellTables(shells: shells, offsets: offsets, origin: grid.origin * b2a)
+            func buffer<T>(_ a: [T]) -> MTLBuffer? { ShellTables.buffer(a, device) }
+            guard let tb = tables.buffers(device),
                   let out = device.makeBuffer(length: total * MemoryLayout<Float>.stride, options: .storageModeShared) else { return nil }
+            let (bF, bI, bP, bM, bT) = (tb[0], tb[1], tb[2], tb[3], tb[4])
 
             func v4(_ v: Vec3) -> SIMD4<Float> { SIMD4(Float(v.x), Float(v.y), Float(v.z), 0) }
             let a0 = grid.axes[0] * b2a, a1 = grid.axes[1] * b2a, a2 = grid.axes[2] * b2a
@@ -250,6 +276,82 @@ public enum GPUOrbitalGrid {
         } else {
             out[idx] = acc[0];
         }
+    }
+
+    // ρ = Σ ψ², ∇ρ = 2 Σ ψ∇ψ, τ = ½ Σ |∇ψ|² for up to 16 orbitals of weight 1; out has 5 floats per point.
+    kernel void densityDerivatives(device const float4* shF [[buffer(0)]],
+                                   device const int* shI [[buffer(1)]],
+                                   device const float* prim [[buffer(2)]],
+                                   device const int* mono [[buffer(3)]],
+                                   device const float* tr [[buffer(4)]],
+                                   device const float* coef [[buffer(5)]],
+                                   constant Params& P [[buffer(7)]],
+                                   device float* out [[buffer(8)]],
+                                   uint gid [[thread_position_in_grid]]) {
+        if ((int)gid >= P.slabPoints) return;
+        int k = (int)gid % P.nz;
+        int j = ((int)gid / P.nz) % P.ny;
+        int i = P.slabStart + (int)gid / (P.nz * P.ny);
+        float3 r = float(i) * P.a0.xyz + float(j) * P.a1.xyz + float(k) * P.a2.xyz;
+        float psi[16]; float3 gp[16];
+        for (int c = 0; c < P.ncol; c++) { psi[c] = 0.0f; gp[c] = float3(0.0f); }
+        float mv[28], mx[28], my[28], mz[28];
+        float px[8], py[8], pz[8];
+        for (int s = 0; s < P.nShells; s++) {
+            float4 cf = shF[s];
+            float3 d = r - cf.xyz;
+            float r2 = dot(d, d);
+            if (r2 >= cf.w) continue;
+            device const int* si = shI + s * 9;
+            int l = si[0], np = si[1], po = si[2], hasS = si[3], base = si[4], nf = si[5], nm = si[6], mo = si[7], to = si[8];
+            float rad = 0.0f, rad1 = 0.0f, srad = 0.0f, srad1 = 0.0f;
+            for (int p = 0; p < np; p++) {
+                float a = prim[(po + p) * 3];
+                float e = exp(-a * r2);
+                float cl = prim[(po + p) * 3 + 1], cs = prim[(po + p) * 3 + 2];
+                rad += cl * e; rad1 += cl * (-2.0f * a) * e;
+                srad += cs * e; srad1 += cs * (-2.0f * a) * e;
+            }
+            int lOff = hasS;
+            if (hasS) {
+                float v = srad; float3 g = d * srad1;
+                for (int c = 0; c < P.ncol; c++) { float w = coef[c * P.nbf + base]; psi[c] += w * v; gp[c] += w * g; }
+            }
+            if (l == 0) {
+                float t0 = tr[to];
+                float v = t0 * rad; float3 g = d * (t0 * rad1);
+                for (int c = 0; c < P.ncol; c++) { float w = coef[c * P.nbf + base + lOff]; psi[c] += w * v; gp[c] += w * g; }
+            } else if (l == 1) {
+                for (int f = 0; f < 3; f++) {
+                    float Pf = f == 0 ? d.x : (f == 1 ? d.y : d.z);
+                    float3 dP = float3(f == 0 ? 1.0f : 0.0f, f == 1 ? 1.0f : 0.0f, f == 2 ? 1.0f : 0.0f);
+                    float v = Pf * rad; float3 g = dP * rad + d * (Pf * rad1);
+                    for (int c = 0; c < P.ncol; c++) { float w = coef[c * P.nbf + base + lOff + f]; psi[c] += w * v; gp[c] += w * g; }
+                }
+            } else {
+                px[0] = 1.0f; py[0] = 1.0f; pz[0] = 1.0f;
+                for (int e = 1; e <= l; e++) { px[e] = px[e - 1] * d.x; py[e] = py[e - 1] * d.y; pz[e] = pz[e - 1] * d.z; }
+                for (int m = 0; m < nm; m++) {
+                    int a = mono[(mo + m) * 3], b = mono[(mo + m) * 3 + 1], cc = mono[(mo + m) * 3 + 2];
+                    mv[m] = px[a] * py[b] * pz[cc];
+                    mx[m] = a > 0 ? float(a) * px[a - 1] * py[b] * pz[cc] : 0.0f;
+                    my[m] = b > 0 ? float(b) * px[a] * py[b - 1] * pz[cc] : 0.0f;
+                    mz[m] = cc > 0 ? float(cc) * px[a] * py[b] * pz[cc - 1] : 0.0f;
+                }
+                for (int f = 0; f < nf; f++) {
+                    float Pf = 0.0f; float3 dP = float3(0.0f);
+                    device const float* row = tr + to + f * nm;
+                    for (int m = 0; m < nm; m++) { float w = row[m]; Pf += w * mv[m]; dP += w * float3(mx[m], my[m], mz[m]); }
+                    float v = Pf * rad; float3 g = dP * rad + d * (Pf * rad1);
+                    for (int c = 0; c < P.ncol; c++) { float w = coef[c * P.nbf + base + lOff + f]; psi[c] += w * v; gp[c] += w * g; }
+                }
+            }
+        }
+        float rho = 0.0f, tau = 0.0f; float3 g = float3(0.0f);
+        for (int c = 0; c < P.ncol; c++) { rho += psi[c] * psi[c]; g += 2.0f * psi[c] * gp[c]; tau += 0.5f * dot(gp[c], gp[c]); }
+        int idx = (i * P.ny * P.nz + j * P.nz + k) * 5;
+        if (P.accumulate != 0) { out[idx] += rho; out[idx + 1] += g.x; out[idx + 2] += g.y; out[idx + 3] += g.z; out[idx + 4] += tau; }
+        else { out[idx] = rho; out[idx + 1] = g.x; out[idx + 2] = g.y; out[idx + 3] = g.z; out[idx + 4] = tau; }
     }
     """
     #endif

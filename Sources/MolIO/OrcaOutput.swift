@@ -64,6 +64,14 @@ public struct OrcaScanPoint: Sendable, Codable, Equatable {
     public var energy: Double
 }
 
+/// One row of ORCA's "IRC PATH SUMMARY" (step, energy, signed displacement; the TS row is marked "<= TS").
+public struct OrcaIRCPoint: Sendable, Codable, Equatable {
+    public var step: Int
+    public var energy: Double
+    public var displacement: Double
+    public var isTS: Bool
+}
+
 public struct OrcaOutput: Sendable, Codable, Equatable {
     public var programVersion: String?
     public var inputLines: [String] = []
@@ -95,6 +103,9 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public var thermochemistry: ThermochemistrySummary?
     public var gradients: [[Vec3]] = []
     public var scanSurface: [OrcaScanPoint] = []
+    /// `geometries.count` when each "RELAXED SURFACE SCAN STEP n" began (its converged geometry is the last one before the next).
+    public var scanStepStarts: [Int] = []
+    public var ircPath: [OrcaIRCPoint] = []
     public var messages: [String] = []
     public var normalTermination = false
     public var errorTermination = false
@@ -106,6 +117,37 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public static let debyePerAU = 2.541746
 
     public static func read(url: URL) throws -> OrcaOutput { try parse(try readText(url)) }
+
+    /// Relaxed scan (the converged geometry of each scan step) or IRC path (geometries come from the
+    /// `<job>_IRC_Full_trj.xyz` companion, see Companions.swift).
+    public var reactionProfile: ReactionProfile? {
+        if !ircPath.isEmpty {
+            return ReactionProfile(kind: .irc, coordinateLabel: "Reaction coordinate",
+                                   points: ircPath.map { ReactionProfile.Point(coordinate: $0.displacement, energy: $0.energy) })
+        }
+        guard !scanSurface.isEmpty else { return nil }
+        var label = "Scan coordinate"
+        if let atoms = scanAtoms(), let m = geometries.first { label = ScanCoordinateLabel.label(atoms: atoms, in: m) }
+        let ends = scanStepStarts.count == scanSurface.count ? Array(scanStepStarts.dropFirst()) + [geometries.count] : []
+        let pts = scanSurface.enumerated().map { k, p -> ReactionProfile.Point in
+            let g = k < ends.count && ends[k] > 0 && ends[k] <= geometries.count ? geometries[ends[k] - 1] : nil
+            return ReactionProfile.Point(coordinate: p.coordinate, energy: p.energy, geometry: g)
+        }
+        return ReactionProfile(kind: .scan, coordinateLabel: label, points: pts)
+    }
+
+    /// 0-based atoms of the first scanned coordinate in the %geom Scan block ("B 0 1 = 0.9, 1.0, 3").
+    func scanAtoms() -> [Int]? {
+        guard let start = inputLines.firstIndex(where: { $0.lowercased().contains("scan") }) else { return nil }
+        for l in inputLines[start...] {
+            let t = l.replacingOccurrences(of: "=", with: " = ").split(separator: " ").map(String.init)
+            guard let kind = t.first?.uppercased(), let eq = t.firstIndex(of: "=") else { continue }
+            let n = ["B": 2, "A": 3, "D": 4][kind]
+            let ids = t[1..<eq].compactMap { Int($0) }
+            if let n, ids.count == n { return ids }
+        }
+        return nil
+    }
 
     /// Detailed vibrational modes without translation/rotation.
     public var vibrationalModes: [NormalMode] {
@@ -170,6 +212,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             if b.isEmpty { x.homoLumoGapEV = gap(a) }
             else if let ga = gap(a), let gb = gap(b) { x.homoLumoGapEV = min(ga, gb) }
         }
+        x.profile = reactionProfile
         r.extras = x
         if var n = nmr {
             if n.levelOfTheory == nil { n.levelOfTheory = info?.levelOfTheory }
@@ -541,6 +584,19 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             else if line.hasPrefix("Final Gibbs free energy"), let v = eh(String(line)) { thermo.totalGibbs = v }
             else if line.hasPrefix("G-E(el)"), let v = eh(String(line)) { thermo.gibbsCorrection = v }
 
+            if line.contains("RELAXED SURFACE SCAN STEP") { out.scanStepStarts.append(out.geometries.count) }
+            if line.contains("IRC PATH SUMMARY") {
+                // Step  E(Eh)  dE(kcal/mol)  max(|G|)  RMS(G)  SDispl.  [<= TS]   (checked against ORCA 7.0.0)
+                var k = i + 1, pts: [OrcaIRCPoint] = []
+                while k < L.count {
+                    let t = tokens(L[k])
+                    if t.count >= 6, let st = Int(t[0]), let e = Double(t[1]), let d = Double(t[5]) {
+                        pts.append(OrcaIRCPoint(step: st, energy: e, displacement: d, isTS: L[k].contains("<= TS")))
+                    } else if !pts.isEmpty { break }
+                    k += 1
+                }
+                if !pts.isEmpty { out.ircPath = pts; i = k; continue }
+            }
             if header(i, "RELAXED SURFACE SCAN RESULTS") {
                 var k = i + 2
                 var seen = false

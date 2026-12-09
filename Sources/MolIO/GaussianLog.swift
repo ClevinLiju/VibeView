@@ -193,6 +193,8 @@ public struct GaussianLog: Sendable, Codable, Equatable {
     public var scanPoints: [ScanPoint] = []
     public var scanSummary: [ScanSummaryRow] = []
     public var ircPoints: [IRCPoint] = []
+    /// Atoms (0-based) of the scanned ModRedundant coordinate ("B 1 2 S 10 0.1" → [0, 1]), when the log echoes it.
+    public var scanAtoms: [Int]?
 
     /// Vibrations of the last frequency calculation (high-precision modes preferred when present).
     public var vibrations: [Vibration] = []
@@ -375,6 +377,20 @@ struct GaussianLogParser {
                 if t.hasPrefix("Thermal correction to") { handleThermoLine(t); i += 1 }
                 else if t.hasPrefix("Temperature ") && t.contains("Kelvin") { handleTemperature(t); i += 1 }
                 else if t.hasPrefix("Total Energy, E(") { handleTotalEnergy(t); i += 1 }
+                else if t.hasPrefix("The following ModRedundant input section has been read:") {
+                    // " B       1       2 S  10 0.1000": the scanned coordinate (1-based atoms, "S" = scan).
+                    var k = i + 1
+                    while k < lines.count {
+                        let tk = tokens(lines[k])
+                        guard let kind = tk.first, ["B", "A", "D", "R", "L"].contains(kind.uppercased()) || Int(kind) != nil else { break }
+                        if log.scanAtoms == nil, let si = tk.firstIndex(where: { $0.uppercased() == "S" }) {
+                            let ids = tk[..<si].compactMap { Int($0) }
+                            if (2...4).contains(ids.count) { log.scanAtoms = ids.map { $0 - 1 } }
+                        }
+                        k += 1
+                    }
+                    i = max(k, i + 1)
+                }
                 else { i += 1 }
             case "M":
                 if t.hasPrefix("Mulliken charges") || t.hasPrefix("Mulliken atomic charges") { i = try handleMulliken(i, t) }
@@ -579,6 +595,7 @@ struct GaussianLogParser {
         if !log.optimizationSteps.isEmpty { x.optimizationConverged = log.optimizationCompleted || log.stationaryPointFound }
         if let m = log.errorMessage, log.errorTermination { x.messages.append(m) }
         x.stepInfo = stepInfo
+        x.profile = GaussianLog.reactionProfile(log)
         r.extras = x
         r.dropRepeatedSteps()
         log.result = r
@@ -670,5 +687,44 @@ extension GaussianLog {
             if let i = tk.firstIndex(of: "deMon"), i + 1 < tk.count, tk[i + 1].first?.isNumber == true { return String(tk[i + 1]) }
         }
         return ""
+    }
+}
+
+extension GaussianLog {
+    /// Relaxed scan ("Summary of the potential surface scan", else the per-point energies) or IRC
+    /// ("Net reaction coordinate"; reverse path negative, sorted so the TS sits at 0), with geometries.
+    public static func reactionProfile(_ log: GaussianLog) -> ReactionProfile? {
+        if !log.ircPoints.isEmpty {
+            var pts: [(Double, Int, ReactionProfile.Point)] = []
+            for (n, p) in log.ircPoints.enumerated() {
+                guard let e = p.energy else { continue }
+                let mag = abs(p.reactionCoordinate ?? Double(p.point))
+                let x = p.path == 2 ? -mag : mag
+                pts.append((x, n, ReactionProfile.Point(coordinate: x, energy: e, geometry: p.geometry)))
+            }
+            guard !pts.isEmpty else { return nil }
+            pts.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
+            return ReactionProfile(kind: .irc, coordinateLabel: "Reaction coordinate", points: pts.map(\.2))
+        }
+        if !log.scanSummary.isEmpty {
+            let label = log.scanAtoms.flatMap { a in log.scanPoints.first?.geometry.map { ScanCoordinateLabel.label(atoms: a, in: $0) } } ?? "Scan coordinate"
+            let pts = log.scanSummary.map { row in
+                ReactionProfile.Point(coordinate: row.coordinates.first ?? Double(row.index), energy: row.energy,
+                                      geometry: log.scanPoints.first { $0.index == row.index }?.geometry)
+            }
+            return ReactionProfile(kind: .scan, coordinateLabel: label, points: pts)
+        }
+        // No summary table: the scanned coordinate measured on each converged geometry when the atoms are known.
+        let atoms = log.scanAtoms
+        let pts = log.scanPoints.compactMap { sp -> ReactionProfile.Point? in
+            guard let e = sp.energy else { return nil }
+            let x = atoms.flatMap { a in sp.geometry.flatMap { ScanCoordinateLabel.value(atoms: a, in: $0) } } ?? Double(sp.index)
+            return ReactionProfile.Point(coordinate: x, energy: e, geometry: sp.geometry)
+        }
+        guard pts.count > 1 else { return nil }
+        let label = atoms.flatMap { a in log.scanPoints.first?.geometry.map { ScanCoordinateLabel.label(atoms: a, in: $0) } } ?? "Scan point"
+        let measured = atoms != nil && log.scanPoints.allSatisfy { $0.energy == nil || $0.geometry != nil }
+        return ReactionProfile(kind: .scan, coordinateLabel: measured ? label : "Scan point", points: measured ? pts : log.scanPoints.compactMap { sp in
+            sp.energy.map { ReactionProfile.Point(coordinate: Double(sp.index), energy: $0, geometry: sp.geometry) } })
     }
 }

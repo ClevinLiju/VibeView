@@ -178,6 +178,8 @@ public enum CalcCatalog {
             m("DLPNO-CCSD(T)", nil, wft, .wavefunction, .none, ri: true, kw(nil, "DLPNO-CCSD(T)", nil)),
             m("DLPNO-CCSD(T1)", nil, wft, .wavefunction, .none, ri: true, kw(nil, "DLPNO-CCSD(T1)", nil)),
             // ORCA runs these through its bundled xtb (otool_xtb); keywords checked against ORCA 7.0.0.
+            // ORCA 7: SURFF (Simple, Universal and Robust Force Field), all elements; L-Opt is its fast optimiser.
+            m("SURFF", nil, "Force field", .semiEmpirical, .builtin, [.orca: "SURFF"]),
             m("GFN2-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN2-xTB", .orca: "GFN2-XTB"]),
             m("GFN1-xTB", nil, "xtb", .xtb, .builtin, [.xtb: "GFN1-xTB", .orca: "XTB1"]),
             m("GFN-FF", nil, "xtb", .xtb, .builtin, [.xtb: "GFN-FF", .orca: "GFN-FF"]),

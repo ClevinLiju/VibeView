@@ -55,6 +55,21 @@ final class OrbitalSurfaceCache {
 }
 
 extension EditorModel {
+    /// Pipek–Mezey orbitals for a spin set (computed once per wavefunction, in the background), then redraw.
+    func ensureLocalizedOrbitals(beta: Bool) {
+        guard localizedOrbitals[beta] == nil, let wf = wavefunction,
+              !activities.contains(where: { $0.key == "localize" }) else { refreshOrbitalSurface(); return }
+        let prog = beginActivity("Localising orbitals (Pipek–Mezey)…", key: "localize")
+        Task.detached(priority: .userInitiated) {
+            let r = OrbitalLocalization.pipekMezey(wf, spin: beta ? .beta : .alpha, isCancelled: { prog.isCancelled })
+            await MainActor.run {
+                self.endActivity(prog)
+                if let r, self.wavefunction == wf { self.localizedOrbitals[beta] = r; self.refreshOrbitalSurface() }
+                else if r == nil, !prog.isCancelled { self.statusMessage = "These orbitals could not be localised." }
+            }
+        }
+    }
+
     /// Recompute (or clear) the isosurface for `activeOrbitalIndex` (1-based) at `orbitalIsovalue`.
     func refreshOrbitalSurface() {
         let r = viewport.renderer
@@ -76,14 +91,18 @@ extension EditorModel {
             if let g { show(grid: g, iso: iso, gen: gen, label: "MO \(mo)"); return }
         }
         // 2. Evaluate from the basis set + MO coefficients.
-        guard let wf = wavefunction else {
+        guard let fileWF = wavefunction else {
             r.removeIsosurface(id: "orbital")
             orbitalStatus = "Open the formatted checkpoint (.fchk), Molden file or a cube file to draw orbital surfaces."
             return
         }
-        guard mo >= 1, mo <= wf.alpha.orbitalCount else { orbitalStatus = "Orbital \(mo) is not in the wavefunction."; return }
+        guard mo >= 1, mo <= fileWF.alpha.orbitalCount else { orbitalStatus = "Orbital \(mo) is not in the wavefunction."; return }
         let quality = orbitalLook.quality
-        let key = "\(ObjectIdentifier(self).hashValue)-\(spinBeta ? "b" : "a")\(mo)-\(quality.rawValue)"
+        // Localised mode: occupied orbitals come from the Pipek–Mezey wavefunction (virtuals are the same).
+        let loc = showLocalizedOrbitals ? localizedOrbitals[spinBeta] : nil
+        let useLocal = loc.map { mo <= $0.orbitals.count } ?? false
+        let wf = useLocal ? loc!.wavefunction : fileWF
+        let key = "\(ObjectIdentifier(self).hashValue)-\(spinBeta ? "b" : "a")\(useLocal ? "L" : "")\(mo)-\(quality.rawValue)"
         if let g = cache.grid(key) { show(grid: g, iso: iso, gen: gen, label: "MO \(mo)"); return }
         orbitalStatus = "Computing orbital \(mo) (\(quality.title.lowercased()) grid)…"
         let prog = beginActivity("Computing orbital \(mo) (\(quality.title.lowercased()) grid)…", key: "orbital")

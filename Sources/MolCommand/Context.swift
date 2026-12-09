@@ -29,6 +29,8 @@ public protocol CommandContext: AnyObject {
     /// Synchronous entry point; the app may start its own Task.
     func runXTBOptimization(options: [String]) throws
     func showOrbital(_ which: OrbitalSelector) throws
+    /// Orbitals ▸ Localised (Pipek–Mezey) on or off.
+    func setLocalizedOrbitals(_ on: Bool) throws
     /// 1-based mode number; nil or 0 stops the animation.
     func showVibration(_ mode: Int?) throws
     func exportImage(to url: URL, width: Int?, height: Int?) throws
@@ -62,6 +64,7 @@ public extension CommandContext {
     func addHydrogens() throws { throw CommandError("addh is not supported here") }
     func runXTBOptimization(options: [String]) throws { throw CommandError("xtb is not supported here") }
     func showOrbital(_ which: OrbitalSelector) throws { throw CommandError("orbital display is not supported here") }
+    func setLocalizedOrbitals(_ on: Bool) throws { throw CommandError("localised orbitals are not supported here") }
     func showVibration(_ mode: Int?) throws { throw CommandError("vibration display is not supported here") }
     func exportImage(to url: URL, width: Int?, height: Int?) throws { throw CommandError("image export is not supported here") }
     func exportImage(_ request: ImageExportRequest, to url: URL) throws {

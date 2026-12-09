@@ -73,13 +73,14 @@ select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|
 label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb (optimise)
 charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb
 surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh] [selection]
-density total|esp|spin|off [iso]   electron density, ESP-mapped density or spin density from the wavefunction
+density total|esp|spin|elf|nci|off [iso]   electron/ESP/spin density, ELF (0–1) or NCI (s) from the wavefunction
+autoopt [on|off] [uff|surff]   relax continuously while editing (SURFF with ORCA 7, else UFF)
 wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond orders, dipole (colour atoms by them)
 nmr [H|C…] [labels|off] chemical shifts from computed shieldings (NMR tab); labels writes δ on the atoms
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
 traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories
-orbital homo|lumo|<n>   vibration <n>           export image fig.png [width 2000] [transparent]
+orbital homo|lumo|<n> | orbital localised [on|off]   vibration <n>           export image fig.png [width 2000] [transparent]
 export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 help [command]
 ```

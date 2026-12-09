@@ -8,9 +8,14 @@ struct DensityIsovalueSlider: View {
     var lo = 0.0002, hi = 0.1
     var body: some View {
         HStack {
-            Text("Isovalue").font(.caption).foregroundStyle(.secondary)
+            Text(editor.densityView == .nci ? "s" : "Isovalue").font(.caption).foregroundStyle(.secondary)
+            if let r = editor.densityView?.isovalueRange {
+                Slider(value: Binding(get: { min(max(editor.densityIsovalue, r.lowerBound), r.upperBound) },
+                                      set: { editor.densityIsovalue = $0 }), in: r)
+            } else {
             Slider(value: Binding(get: { log(max(editor.densityIsovalue, lo) / lo) / log(hi / lo) },
                                   set: { editor.densityIsovalue = lo * pow(hi / lo, $0) }), in: 0...1)
+            }
             Text(String(format: "%.4f", editor.densityIsovalue)).monospacedDigit().font(.caption)
                 .frame(width: 46, alignment: .trailing)
         }
@@ -22,7 +27,7 @@ struct DensityControls: View {
     @ObservedObject var editor: EditorModel
 
     var body: some View {
-        let ground: DensityView? = [.total, .spin, .esp].contains(editor.densityView) ? editor.densityView : nil
+        let ground: DensityView? = [.total, .spin, .esp, .elf, .nci].contains(editor.densityView) ? editor.densityView : nil
         let spin = editor.wavefunction.map(WavefunctionSurfaces.hasSpin) ?? false
         HStack {
             Text("Density").font(.caption).foregroundStyle(.secondary)
@@ -31,11 +36,14 @@ struct DensityControls: View {
                 Text("Electron density").tag(DensityView?.some(.total))
                 Text("ESP on the density").tag(DensityView?.some(.esp))
                 if spin { Text("Spin density").tag(DensityView?.some(.spin)) }
+                Divider()
+                Text("ELF (bonds and lone pairs)").tag(DensityView?.some(.elf))
+                Text("NCI (non-covalent interactions)").tag(DensityView?.some(.nci))
             }
             .labelsHidden().fixedSize()
             .disabled(editor.wavefunction == nil)
             .help(editor.wavefunction == nil ? "Needs the .fchk or Molden file of the calculation"
-                  : "Draw the total electron density, the density coloured by the electrostatic potential (red negative, blue positive), or the spin density (α − β: blue α excess, orange β excess) of an open-shell structure")
+                  : "Draw the total electron density, the density coloured by the electrostatic potential (red negative, blue positive), the spin density (α − β: blue α excess, orange β excess) of an open-shell structure, the electron localisation function (ELF), or non-covalent interactions (NCI: blue hydrogen bonds, green van der Waals, red steric clashes)")
         }
         if ground != nil {
             DensityIsovalueSlider(editor: editor)

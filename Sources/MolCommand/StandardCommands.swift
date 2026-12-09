@@ -214,8 +214,15 @@ extension CommandRegistry {
             try inv.context.runXTBOptimization(options: Array(inv.arguments.dropFirst()))
             return CommandOutput("xtb optimisation started")
         }
-        add("orbital", ["mo"], "orbital homo|lumo|homo-N|lumo+N|N", "Show a molecular orbital.") { inv in
-            try need(inv, 1, "orbital homo|lumo|homo-N|lumo+N|N")
+        add("orbital", ["mo"], "orbital homo|lumo|homo-N|lumo+N|N | orbital localised [on|off]",
+            "Show a molecular orbital. 'orbital localised' switches the occupied orbitals to Pipek–Mezey localised ones (bonds, lone pairs, cores).") { inv in
+            try need(inv, 1, "orbital homo|lumo|homo-N|lumo+N|N | orbital localised [on|off]")
+            if ["localised", "localized", "local", "canonical"].contains(inv.arguments[0].lowercased()) {
+                let a = inv.arguments.dropFirst().first?.lowercased()
+                let on = inv.arguments[0].lowercased() != "canonical" && a != "off"
+                try inv.context.setLocalizedOrbitals(on)
+                return CommandOutput(on ? "localised orbitals on" : "canonical orbitals")
+            }
             guard let o = OrbitalSelector.parse(inv.arguments.joined()) else { throw CommandError("bad orbital '\(inv.arguments.joined(separator: " "))'") }
             try inv.context.showOrbital(o)
             return CommandOutput("showing orbital \(inv.arguments.joined())")

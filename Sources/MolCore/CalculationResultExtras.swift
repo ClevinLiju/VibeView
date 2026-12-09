@@ -107,6 +107,8 @@ public struct CalculationExtras: Sendable, Codable, Equatable {
     /// Optimizer convergence data per geometry step, parallel to `CalculationResult.steps` (an empty entry when
     /// the program printed nothing for that step). Nil when the output has no optimizer data.
     public var stepInfo: [OptimizationStepInfo]?
+    /// Relaxed scan or IRC: energy along the scanned / path coordinate (ReactionProfile.swift).
+    public var profile: ReactionProfile?
     public init() {}
 }
 

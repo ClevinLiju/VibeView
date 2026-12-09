@@ -218,6 +218,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var cartoonColoring: CartoonColoring = .auto
     /// Hide water molecules (HOH, WAT…) while the cartoon is shown; otherwise each water is a small oxygen sphere.
     public var cartoonHidesWater: Bool = false
+    /// Draw sugars as 3D-SNFG symbols (blue cube GlcNAc, green sphere Man…) while the cartoon is shown.
+    public var glycanSymbols: Bool = true
     /// Set by the renderer (see `AtomVisibilityMask`); leave empty.
     public var atomMask: AtomVisibilityMask = .none
 
@@ -290,6 +292,6 @@ extension RenderOptions {
         if c.contains(.slabNear) { slabNear = try? c.decodeIfPresent(Double.self, forKey: .slabNear) }
         if c.contains(.slabFar) { slabFar = try? c.decodeIfPresent(Double.self, forKey: .slabFar) }
         d(.showAxes, &showAxes); d(.showScaleBar, &showScaleBar); d(.scaleBarUnit, &scaleBarUnit)
-        d(.cartoonColoring, &cartoonColoring); d(.cartoonHidesWater, &cartoonHidesWater)
+        d(.cartoonColoring, &cartoonColoring); d(.cartoonHidesWater, &cartoonHidesWater); d(.glycanSymbols, &glycanSymbols)
     }
 }

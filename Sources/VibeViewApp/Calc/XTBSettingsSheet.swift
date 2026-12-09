@@ -311,7 +311,7 @@ struct XTBSettingsSheet: View {
                 }
             }
             Text(outputFolder.isEmpty
-                 ? "Default: next to the document, or ~/Documents/VibeView Calculations for unsaved structures. Each run gets its own folder."
+                 ? "Default: the calculations folder (\(CalcFolders.display(CalcFolders.root)), set in Settings ▸ Calculations). Each run gets its own folder."
                  : "Each run gets its own folder inside this one.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Delete .log files after a successful run", isOn: $deleteLogs)

@@ -14,12 +14,8 @@ enum XTBOutputOptions {
 
     static var deleteLogs: Bool { UserDefaults.standard.bool(forKey: deleteLogsKey) }
 
-    /// Default: next to the document when it has been saved, else ~/Documents/VibeView Calculations.
-    static func defaultFolder(documentURL: URL?) -> URL {
-        if let d = documentURL { return d.deletingLastPathComponent() }
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("VibeView Calculations", isDirectory: true)
-    }
+    /// Default: the calculations folder (Settings ▸ Calculations, ~/calcs/vibeview).
+    static func defaultFolder(documentURL: URL?) -> URL { CalcFolders.root }
 
     static func folder(documentURL: URL?) -> URL { customFolder ?? defaultFolder(documentURL: documentURL) }
 

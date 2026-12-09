@@ -359,6 +359,7 @@ public struct PickEvent: Sendable {
             || old.showBondOrders != options.showBondOrders || old.aromaticStyle != options.aromaticStyle || old.dashedBonds != options.dashedBonds
             || old.showHydrogens != options.showHydrogens || old.geometryQuality != options.geometryQuality || old.atomImpostors != options.atomImpostors
             || old.cartoonColoring != options.cartoonColoring || old.cartoonHidesWater != options.cartoonHidesWater
+            || old.glycanSymbols != options.glycanSymbols
         if old.material != options.material { geometryChanged = true }
         if geometryChanged {
             rebuildAll()
@@ -445,6 +446,10 @@ public struct PickEvent: Sendable {
         var st = CartoonLayerBuilder.Stats()
         let node = CartoonLayerBuilder.build(protein: proteinStructure(), molecule: molecule, options: options, materials: materials, stats: &st)
         cartoonStats = st
+        if options.glycanSymbols, let recs = proteinRecords,
+           let g = GlycanLayerBuilder.build(GlycanSymbols.analyze(records: recs, molecule: molecule), materials: materials) {
+            node.addChildNode(g)
+        }
         replace(&cartoonLayer, with: node)
     }
 

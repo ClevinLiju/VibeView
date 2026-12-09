@@ -100,6 +100,14 @@ final class AppCommandContext: @preconcurrency CommandContext {
         e.showResults = true
     }
 
+    func setLocalizedOrbitals(_ on: Bool) throws {
+        let e = try ed
+        guard e.wavefunction != nil else { throw CommandError("localised orbitals need a wavefunction (.fchk, Molden or .wfn file)") }
+        e.showLocalizedOrbitals = on
+        if on { e.ensureLocalizedOrbitals(beta: false) } else { e.refreshOrbitalSurface() }
+        e.showResults = true
+    }
+
     func showVibration(_ mode: Int?) throws {
         let e = try ed
         guard let m = mode, m > 0 else { e.activeModeIndex = nil; return }

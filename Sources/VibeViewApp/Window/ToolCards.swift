@@ -203,6 +203,16 @@ private struct SketchCard: View {
                       : "Tidy the geometry with the UFF force field")
         }
         .controlSize(.small).disabled(editor.molecule.atoms.isEmpty)
+        Toggle("Auto-optimise while editing", isOn: $editor.autoOptimize)
+            .controlSize(.small)
+            .help("Relax the structure continuously as you edit (UFF, or SURFF with ORCA 7) (up to \(EditorModel.cleanUpAtomLimit) atoms); atoms moved with the Shift tool stay put. Undo takes back the whole relaxation.")
+        if editor.autoOptimize {
+            Picker("Force field", selection: Binding(get: { AutoOptimizeEngine.saved }, set: { AutoOptimizeEngine.saved = $0; editor.objectWillChange.send() })) {
+                ForEach(AutoOptimizeEngine.allCases) { Text($0.title).tag($0) }
+            }
+            .controlSize(.small)
+            .help("UFF relaxes in small steps you can watch. SURFF (ORCA 7's Simple, Universal and Robust Force Field: every element, polarisable charges, hydrogen bonds) runs ORCA once per edit and is usually more accurate for non-covalent contacts and conformers.")
+        }
         Text("Click empty space to place · click a hydrogen to substitute it · click a heavy atom to replace it in place · ⌥-click an atom to grow from it · click a bond to cycle its order")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }

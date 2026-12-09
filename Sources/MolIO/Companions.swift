@@ -277,7 +277,36 @@ public enum CompanionFiles {
             }
         }
         if loaded.format == .xtbOutput { report += mergeXTB(into: &loaded, directory: url.deletingLastPathComponent()) }
+        if let c = mergeIRCPath(into: &loaded, primaryURL: url) { report.append(c) }
         return report
+    }
+
+    /// ORCA IRC: `<job>_IRC_Full_trj.xyz` holds the whole path in the order of the IRC PATH SUMMARY table
+    /// (reverse end → TS → forward end); its frames become the profile's geometries.
+    static func mergeIRCPath(into loaded: inout LoadedMolecularFile, primaryURL url: URL) -> CompanionFile? {
+        guard var r = loaded.result, var x = r.extras, var prof = x.profile, prof.kind == .irc,
+              prof.points.contains(where: { $0.geometry == nil }) else { return nil }
+        let stem = url.deletingPathExtension().lastPathComponent
+        let u = url.deletingLastPathComponent().appendingPathComponent(stem + "_IRC_Full_trj.xyz")
+        guard FileManager.default.fileExists(atPath: u.path) else { return nil }
+        guard let frames = try? XYZFormat.read(url: u).filter({ !$0.atoms.isEmpty }) else {
+            return CompanionFile(url: u, role: .trajectory, used: false, note: "unreadable")
+        }
+        guard frames.count == prof.points.count else {
+            return CompanionFile(url: u, role: .trajectory, used: false, note: "skipped: \(frames.count) frames for \(prof.points.count) IRC points")
+        }
+        let prim = loaded.molecule
+        for k in prof.points.indices {
+            var m = frames[k]
+            if prim.atoms.count == m.atoms.count {   // keep the primary's topology, take the path positions
+                var t = prim
+                for i in t.atoms.indices { t.atoms[i].position = m.atoms[i].position }
+                m = t
+            }
+            prof.points[k].geometry = m
+        }
+        x.profile = prof; r.extras = x; loaded.result = r
+        return CompanionFile(url: u, role: .trajectory, used: true, note: "IRC path (\(frames.count) geometries)")
     }
 
     /// xtb writes fixed names (not the input's stem): read them when the primary is an xtb log.

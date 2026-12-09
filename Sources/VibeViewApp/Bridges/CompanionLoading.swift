@@ -62,6 +62,9 @@ extension EditorModel {
         if r.normalModes.isEmpty && !extra.normalModes.isEmpty { r.normalModes = extra.normalModes; changed = true }
         if r.orbitals.isEmpty && !extra.orbitals.isEmpty { r.orbitals = extra.orbitals; changed = true }
         if r.steps.count <= 1 && extra.steps.count > 1 { r.steps = IOBridge.preparedSteps(extra.steps); changed = true }
+        if let p = extra.extras?.profile, p.geometries.count > (r.extras?.profile?.geometries.count ?? 0) {
+            var x = r.extrasOrEmpty; x.profile = p; r.extras = x; changed = true
+        }
         if changed { result = r }
     }
 

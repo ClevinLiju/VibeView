@@ -265,6 +265,11 @@ extension Checks {
             // ORCA's names for the other xtb levels (checked against ORCA 7.0.0).
             try expect(CalcSetup.methods(for: .orca).contains("XTB1") && CalcSetup.methods(for: .orca).contains("GFN-FF"), "xtb levels for ORCA")
             try expect(JobType.conformerSearch.title == "Conformer Search (GOAT)")
+            // SURFF (ORCA 7), the default potential for GOAT: no basis, no dispersion keyword.
+            s.method = "SURFF"; s.basis = ""
+            let ts = s.inputText(molecule: water())
+            try has(ts, "! SURFF GOAT"); try hasNot(ts, "def2", "D3")
+            try expect(s.methodIsBasisFree && s.validate(molecule: water()).isEmpty, "SURFF valid: \(s.validate(molecule: water()))")
             // The run info names the job; the real ensemble (ORCA 7.0.0, GOAT XTB on 1-butanol) has every conformer's energy.
             let i = OrcaOutput.runInfo(text: "", inputLines: ["! GFN2-XTB GOAT"], keywordLines: ["! GFN2-XTB GOAT"])
             try expect(i.jobTypes == ["Conformer search (GOAT)"], "jobs \(i.jobTypes)")

@@ -4,7 +4,7 @@ import MolIO
 
 // I/O team checks (Lead 2). Sub-arrays live in IOChecks+<Area>.swift, one per worker.
 extension Checks {
-    static let io: [Check] = ioCommon + ioGaussianInput + ioGaussianOutput + ioFormats + ioOrca + ioXTB + ioMolden + ioQChem + ioCalcSpec + ioDetect + ioRunInfo + ioRunInfo2 + ioCompanions + ioPDBOrders + ioZMatrixTable + ioPDBProtein + ioGaussianInputCheck + ioMMCIF + ioOptTrajectory + ioCrystal + ioClipboard + ioCharges + ioMD + ioDemon + ioXYZText + ioNWChem
+    static let io: [Check] = ioCommon + ioGaussianInput + ioGaussianOutput + ioFormats + ioOrca + ioXTB + ioMolden + ioQChem + ioCalcSpec + ioDetect + ioRunInfo + ioRunInfo2 + ioCompanions + ioPDBOrders + ioZMatrixTable + ioPDBProtein + ioGaussianInputCheck + ioMMCIF + ioOptTrajectory + ioCrystal + ioClipboard + ioCharges + ioMD + ioDemon + ioXYZText + ioNWChem + ioProfile
 
     static let ioCommon: [Check] = [
         Check("io.folderListing.foldersFirstOpenableOnly") {
@@ -37,9 +37,9 @@ extension Checks {
             try expect(back.format == .sdf && back.molecules.count == nIn && !(back.molecules.first?.bonds.isEmpty ?? true), "sdf frames/bonds")
             let mol = try FileConversion.convert(traj, to: .mol)
             try expect(mol.frameCount == 1, "mol one frame")
-            // Never overwrites: a second conversion gets " 2".
+            // Never overwrites: a second conversion gets "_2" (no spaces in generated names).
             let again = try FileConversion.convert(traj, to: .sdf)
-            try expect(again.url.lastPathComponent == "traj 2.sdf", again.url.lastPathComponent)
+            try expect(again.url.lastPathComponent == "traj_2.sdf", again.url.lastPathComponent)
             // A Gaussian output gives its final geometry, with the job's charge/multiplicity, as an ORCA input.
             let log = dir.appendingPathComponent("water.log")
             try fm.copyItem(at: testDataURL("io/gaussian/water_optfreq_td.log"), to: log)

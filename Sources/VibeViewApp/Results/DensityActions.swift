@@ -13,6 +13,15 @@ enum DensityView: Hashable, Codable {
     case esp
     /// `state` is 0-based into `result.excitedStates`.
     case excited(state: Int, kind: ExcitedPicture)
+    /// Electron localisation function (isovalue 0…1): bonds, lone pairs and shells.
+    case elf
+    /// Non-covalent interactions: reduced density gradient isosurface coloured by sign(λ₂)ρ (isovalue = s).
+    case nci
+
+    /// ELF and NCI isovalues are not densities: linear sliders over their own ranges.
+    var isovalueRange: ClosedRange<Double>? {
+        switch self { case .elf: 0.5...0.98; case .nci: 0.2...1.0; default: nil }
+    }
 
     var defaultIsovalue: Double {
         switch self {
@@ -20,6 +29,8 @@ enum DensityView: Hashable, Codable {
         case .spin: ResultDefaults.double(ResultDefaults.spinIsoKey)
         case .esp: ResultDefaults.double(ResultDefaults.espIsoKey)
         case .excited(_, let k): k.defaultIsovalue
+        case .elf: 0.8
+        case .nci: 0.5
         }
     }
     var title: String {
@@ -28,6 +39,8 @@ enum DensityView: Hashable, Codable {
         case .spin: "Spin density"
         case .esp: "Electrostatic potential on the density"
         case .excited(let s, let k): "S\(s + 1) \(k.title.lowercased())"
+        case .elf: "ELF"
+        case .nci: "NCI"
         }
     }
 }
@@ -153,6 +166,29 @@ extension EditorModel {
                 var s = Isosurface(id: Self.densityID, meshes: MarchingCubes.orbitalLobes(grid: g, isovalue: iso))
                 s.positiveColor = RGBA(0.20, 0.45, 0.95); s.negativeColor = RGBA(0.95, 0.60, 0.15)
                 surfaces = [s]
+            case .elf:
+                guard let g = await grid("elf", {
+                    RealSpaceAnalysis.fields(wf, grid: Self.realSpaceGrid(wf, quality), isCancelled: { prog.isCancelled }, progress: prog).map { RealSpaceAnalysis.elf($0) }
+                }) else { return }
+                var m = MarchingCubes.extract(grid: g, isovalue: iso); m.sign = .positive
+                var s = Isosurface(id: Self.densityID, meshes: [m]); s.positiveColor = RGBA(0.25, 0.72, 0.62)
+                surfaces = [s]
+                extra = " · high in bonds, lone pairs and atomic shells"
+            case .nci:
+                var sg = await MainActor.run(body: { cache.grid(base + "nci-s") })
+                var lg = await MainActor.run(body: { cache.grid(base + "nci-l") })
+                if sg == nil || lg == nil {
+                    guard let f = RealSpaceAnalysis.fields(wf, grid: Self.realSpaceGrid(wf, quality, nci: true), isCancelled: { prog.isCancelled }, progress: prog),
+                          !prog.isCancelled else { return }
+                    let (s0, l0) = RealSpaceAnalysis.nci(f)
+                    sg = s0; lg = l0
+                    await MainActor.run { cache.store(base + "nci-s", s0); cache.store(base + "nci-l", l0) }
+                }
+                guard let sg, let lg else { return }
+                let m = RealSpaceAnalysis.nciSurface(s: sg, signedRho: lg, isovalue: iso)
+                var s = Isosurface(id: Self.densityID, meshes: [m]); s.positiveColor = RGBA(1, 1, 1)
+                surfaces = [s]
+                extra = " · blue attractive (H-bonds), green van der Waals, red steric clash; sign(λ₂)ρ −0.035…0.02 a.u."
             case .excited(let k, let kind):
                 guard let a else { return }
                 let p0 = a.pairs[0]
@@ -195,9 +231,20 @@ extension EditorModel {
                 MoleculeRenderer.releaseFreedMemory()
                 if self.densityNeedsFit { self.densityNeedsFit = false; self.fitView() }
                 let tri = shown.reduce(0) { $0 + $1.meshes.reduce(0) { $0 + $1.indices.count / 3 } }
-                self.densityInfo = tri == 0 ? "\(view.title): nothing at \(iso) — try a smaller isovalue"
-                                            : String(format: "%@ at %.4g a.u.", view.title, iso) + note
+                let what = view == .nci ? String(format: "NCI at s = %.2f", iso) : view == .elf ? String(format: "ELF at %.2f", iso)
+                                                                    : String(format: "%@ at %.4g a.u.", view.title, iso)
+                self.densityInfo = tri == 0 ? "\(view.title): nothing at \(iso) — try \(view == .elf ? "a smaller" : view == .nci ? "a larger" : "a smaller") isovalue"
+                                            : what + note
             }
         }
+    }
+}
+
+extension EditorModel {
+    /// Grid for ELF / NCI: finer than the orbital grids (both need the density's shape between atoms).
+    nonisolated static func realSpaceGrid(_ wf: Wavefunction, _ q: OrbitalGridQuality, nci: Bool = false) -> GridSpec {
+        let spacing: Double = switch q { case .draft: 0.2; case .normal: 0.12; case .high: 0.09; case .ultra: 0.07 }
+        return GridSpec.automatic(around: WavefunctionSurfaces.atomPositions(wf), padding: nci ? 2.5 : 3.0,
+                                  spacing: spacing, maxPoints: q == .ultra ? 12_000_000 : 6_000_000)
     }
 }

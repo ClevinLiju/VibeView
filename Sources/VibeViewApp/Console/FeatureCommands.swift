@@ -299,28 +299,48 @@ extension CommandRegistry {
             }
         })
 
-        register(CommandDefinition(name: "density", aliases: [], usage: "density total|esp|spin|off [<isovalue>]",
-                                   summary: "Draw the electron density, the density coloured by the electrostatic potential, or the spin density (α − β) from the wavefunction (.fchk, Molden, .wfn or printed orbitals), at an optional isovalue in a.u.") { inv in
+        register(CommandDefinition(name: "autoopt", aliases: ["autooptimise", "autooptimize"], usage: "autoopt [on|off] [uff|surff]",
+                                   summary: "Relax the structure continuously with the UFF force field while you edit (up to \(EditorModel.cleanUpAtomLimit) atoms). Atoms moved with the Shift tool stay put; undo takes back the whole relaxation.") { inv in
+            try onEditor(inv) { e in
+                var args = inv.arguments.map { $0.lowercased() }
+                if let ff = args.first(where: { $0 == "uff" || $0 == "surff" }) {
+                    AutoOptimizeEngine.saved = ff == "surff" ? .surff : .uff
+                    args.removeAll { $0 == ff }
+                    if args.isEmpty { args = ["on"] }
+                }
+                let a = args.first
+                let on = a == nil ? !e.autoOptimize : (a == "on" || a == "1" || a == "true")
+                if a != nil, !["on", "off", "1", "0", "true", "false"].contains(a!) { throw CommandError("usage: autoopt [on|off] [uff|surff]") }
+                if on, e.molecule.atoms.count > EditorModel.cleanUpAtomLimit { throw CommandError("auto-optimise runs for up to \(EditorModel.cleanUpAtomLimit) atoms") }
+                e.autoOptimize = on
+                return CommandOutput(on ? "auto-optimise on (\(AutoOptimizeEngine.saved == .surff ? "SURFF" : "UFF"))" : "auto-optimise off")
+            }
+        })
+
+        register(CommandDefinition(name: "density", aliases: [], usage: "density total|esp|spin|elf|nci|off [<isovalue>]",
+                                   summary: "Draw the electron density, the density coloured by the electrostatic potential, the spin density (α − β), the electron localisation function (elf, isovalue 0–1) or non-covalent interactions (nci, isovalue = reduced gradient s, default 0.5) from the wavefunction (.fchk, Molden, .wfn or printed orbitals).") { inv in
             try onEditor(inv) { e in
                 let args = inv.arguments.map { $0.lowercased() }
-                guard let what = args.first else { throw CommandError("usage: density total|esp|spin|off [isovalue]") }
+                guard let what = args.first else { throw CommandError("usage: density total|esp|spin|elf|nci|off [isovalue]") }
                 if what == "off" || what == "hide" { e.showDensity(nil); return CommandOutput("density hidden") }
                 guard let wf = e.wavefunction else { throw CommandError("needs the wavefunction: open the .fchk or Molden file") }
                 let v: DensityView
                 switch what {
                 case "total", "electron", "rho": v = .total
                 case "esp", "potential", "mep": v = .esp
+                case "elf": v = .elf
+                case "nci", "rdg": v = .nci
                 case "spin":
                     guard WavefunctionSurfaces.hasSpin(wf) else { throw CommandError("closed shell: the spin density is zero") }
                     v = .spin
-                default: throw CommandError("density: say total, esp, spin or off")
+                default: throw CommandError("density: say total, esp, spin, elf, nci or off")
                 }
                 e.showDensity(v)
                 if args.count > 1 {
-                    guard let iso = Double(args[1]), iso > 0, iso < 1 else { throw CommandError("isovalue: a number between 0 and 1") }
+                    guard let iso = Double(args[1]), iso > 0, iso < (v == .nci ? 2 : 1) else { throw CommandError("isovalue: a number between 0 and \(v == .nci ? 2 : 1)") }
                     e.densityIsovalue = iso
                 }
-                return CommandOutput(String(format: "%@ at %.4g a.u.", v.title, e.densityIsovalue))
+                return CommandOutput(String(format: "%@ at %.4g", v.title, e.densityIsovalue))
             }
         })
 

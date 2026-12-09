@@ -3,6 +3,7 @@ import MolCore
 import MolIO
 import MolBuild
 import MolCompute
+import simd
 
 /// ORCA for live checks: `VIBEVIEW_ORCA`, then PATH, then ~/Library/orca*/orca and /Applications/orca*/orca.
 private func checkLocateORCA() -> URL? {
@@ -48,6 +49,42 @@ extension Checks {
             try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/Users/a/Library/orca_6_1_1/orca")) == "6.1.1")
             try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/homebrew/bin/orca")) == nil)
             try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/orca_latest/orca")) == nil)
+        },
+        Check("compute.surff.relax") {
+            // Input: SURFF with L-Opt, connectivity from VibeView's bonds (MolFile).
+            let inp = SURFFRelax.input(charge: -1, multiplicity: 1)
+            try expect(inp.hasPrefix("! SURFF L-Opt\n") && inp.contains("* MolFile -1 1 job.mol"), inp)
+            try expect(SURFFRelax.input(charge: 0, multiplicity: 1, maxIterations: 5).contains("MaxIter 5"))
+            guard let orca = checkLocateORCA(),
+                  let v = try computeRunAsync(timeout: 30, { await OrcaVersion.detect(orca: orca) }), (OrcaVersion.major(v) ?? 0) >= 7 else {
+                print("    SKIP live run (ORCA 7 not installed)"); return
+            }
+            // Ethanol with C–C squeezed to 1.30 Å relaxes to a normal C–C single bond; atoms and bonds keep their order.
+            var m = Molecule(atoms: [
+                Atom(id: 0, atomicNumber: 6, position: Vec3(-1.0, 0, 0)), Atom(id: 1, atomicNumber: 6, position: Vec3(0.3, 0, 0)),
+                Atom(id: 2, atomicNumber: 8, position: Vec3(1.0, 1.2, 0)), Atom(id: 3, atomicNumber: 1, position: Vec3(-1.4, 1.0, 0)),
+                Atom(id: 4, atomicNumber: 1, position: Vec3(-1.4, -0.5, 0.87)), Atom(id: 5, atomicNumber: 1, position: Vec3(-1.4, -0.5, -0.87)),
+                Atom(id: 6, atomicNumber: 1, position: Vec3(0.6, -0.5, 0.9)), Atom(id: 7, atomicNumber: 1, position: Vec3(0.6, -0.5, -0.9)),
+                Atom(id: 8, atomicNumber: 1, position: Vec3(1.9, 1.0, 0))])
+            m.perceiveBonds()
+            let mol = m
+            let r = try computeRunAsync(timeout: 120) { try await SURFFRelax.relax(mol, orca: orca) }
+            let cc = simd_length(r.molecule.atoms[0].position - r.molecule.atoms[1].position)
+            print(String(format: "    SURFF L-Opt %.2f s, C–C %.3f Å, E %@", r.seconds, cc, r.energy.map { String($0) } ?? "nil"))
+            try expect(cc > 1.48 && cc < 1.58, "C–C \(cc)")
+            try expect(r.molecule.bonds == m.bonds && r.molecule.atoms.map(\.atomicNumber) == m.atoms.map(\.atomicNumber), "topology kept")
+            try expect(r.converged && r.directory == nil, "converged, temporary folder removed")
+            // A run folder: kept when asked to, deleted after convergence otherwise.
+            let base = FileManager.default.temporaryDirectory.appendingPathComponent("vibeview-surff-check-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: base) }
+            let keepDir = base.appendingPathComponent("keep"), dropDir = base.appendingPathComponent("drop")
+            let k = try computeRunAsync(timeout: 120) { try await SURFFRelax.relax(mol, orca: orca, directory: keepDir, deleteIfConverged: false) }
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: keepDir.path)) ?? []
+            try expect(k.directory == keepDir && ["job.inp", "job.mol", "job.out", "job.xyz"].allSatisfy(files.contains), "kept: \(files.sorted())")
+            try expect(files.contains { $0.hasSuffix(".surff.tmp") }, "SURFF topology file kept")
+            let d = try computeRunAsync(timeout: 120) { try await SURFFRelax.relax(mol, orca: orca, directory: dropDir, deleteIfConverged: true) }
+            try expect(d.converged && d.directory == nil && !FileManager.default.fileExists(atPath: dropDir.path), "converged run deleted")
+            try expect(SURFFRelax.converged("***        THE OPTIMIZATION HAS CONVERGED     ***") && !SURFFRelax.converged("The optimization has not yet converged"))
         },
         // `orca --version` on the installed ORCA: a version comes back, from the banner.
         Check("compute.orcaVersion.live") {
