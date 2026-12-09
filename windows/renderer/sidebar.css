@@ -1,0 +1,113 @@
+/* Left sidebar (library: search, My Fragments, elements, fragments) and Files browser. Loaded after styles.css.
+   Use the shared tokens from styles.css :root (--glass-*, --radius-panel, --radius-ctl, --text*, --accent...).
+   Layout follows macOS LibrarySidebar.swift: a sidebar list with small grey section headings, no bars. */
+
+/* ---------- library container contents ---------- */
+#library.lib-mac { padding: 0; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+#library.lib-mac::-webkit-scrollbar { width: 9px; }
+#library.lib-mac::-webkit-scrollbar-track { background: transparent; }
+#library.lib-mac::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 20%, transparent); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+#library.lib-mac::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 34%, transparent); }
+#library.lib-mac .lib-scroll { padding: 0 8px 12px; }
+
+/* search field (macOS .searchable in the sidebar) */
+#library .lib-search { position: sticky; top: 0; z-index: 3; padding: 10px 10px 6px;
+  background: linear-gradient(to bottom, var(--glass-bg-strong, var(--panel)) 70%, transparent);
+  border-radius: var(--radius-panel, 14px) var(--radius-panel, 14px) 0 0; }
+#library .lib-search-field { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 7px 0 9px; border-radius: var(--radius-ctl, 8px);
+  background: color-mix(in srgb, var(--text) 7%, transparent); border: 1px solid color-mix(in srgb, var(--text) 6%, transparent); cursor: text; }
+#library .lib-search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#library .lib-search-icon { display: inline-flex; color: var(--text-3); flex: none; }
+#library .lib-search-input { flex: 1; min-width: 0; height: 26px; min-height: 0; border: none; background: transparent; padding: 0; box-shadow: none; font-size: 13px; color: var(--text); }
+#library .lib-search-input:focus { box-shadow: none; border: none; }
+#library .lib-search-input::placeholder { color: var(--text-3); }
+#library .lib-search-clear { display: inline-flex; border: none; background: transparent; padding: 0; color: var(--text-3); cursor: default; --lib-clear-x: var(--panel); }
+#library .lib-search-clear[hidden] { display: none; }
+#library .lib-search-clear:hover { color: var(--text-2); }
+
+/* sections: small grey heading, the chevron only on hover (sidebar list style) */
+#library.lib-mac .section { padding: 0; border: none; background: none; margin-top: 6px; }
+#library.lib-mac .section[hidden] { display: none; }
+#library.lib-mac .section > h3,
+:root #library.lib-mac .section > h3 {
+  margin: 0; padding: 6px 6px 3px 8px; min-height: 0; height: 26px; box-sizing: border-box; background: none; border: none;
+  font-size: 11.5px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-3); display: flex; align-items: center; gap: 4px;
+}
+#library.lib-mac .section > h3 .fold-title { flex: 1 1 auto; }
+#library.lib-mac .section > h3 .grow + .fold-arrow, #library.lib-mac .section > h3 .grow ~ * { flex: none; }
+#library.lib-mac .section > h3:has(.grow) .fold-title { flex: 0 1 auto; }
+#library.lib-mac .section > h3 .grow { flex: 1; }
+#library.lib-mac .fold-arrow { opacity: 0; width: 18px; height: 18px; transition: opacity 0.12s; }
+#library.lib-mac .section > h3:hover .fold-arrow, #library.lib-mac .fold-arrow:focus-visible { opacity: 1; }
+#library.lib-mac .foldable:hover .fold-arrow { background: transparent; }
+#library.lib-mac .section.folded > .section-body { display: none; }
+#library.lib-mac.filtering .section.folded > .section-body { display: block; }   /* matches stay visible while searching */
+#library.lib-mac .myfrag-add { width: 20px; height: 20px; border-radius: 5px; color: var(--text-2); font-size: 17px; font-weight: 400; }
+#library.lib-mac .myfrag-add:hover { background: var(--row-hover); color: var(--text); }
+#library.lib-mac .myfrag-hint { padding: 2px 8px 4px; font-size: 11.5px; color: var(--text-3); line-height: 1.4; text-align: left; }
+#library .lib-empty { padding: 10px 8px; font-size: 12px; color: var(--text-3); }
+#library .lib-empty[hidden] { display: none; }
+
+/* rows: fragments (library and My Fragments), Periodic Table… — icon + name, rounded hover, accent when in use */
+#library.lib-mac .frags, #library.lib-mac .lib-list { display: flex; flex-direction: column; gap: 1px; }
+#library.lib-mac .frag, #library .lib-row {
+  display: flex; flex-direction: row; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; margin: 0;
+  border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; text-align: left; outline: none; cursor: default;
+}
+#library.lib-mac .frag[hidden], #library .lib-row[hidden] { display: none; }
+#library.lib-mac .frag canvas { width: 30px; height: 24px; flex: none; }
+#library.lib-mac .frag > span, #library .lib-row > span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#library.lib-mac .frag:hover, #library .lib-row:hover { background: var(--row-hover); border: none; }
+#library.lib-mac .frag.on { background: var(--row-selected); outline: none; }
+#library.lib-mac .frag:focus-visible, #library .lib-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+#library .lib-row-icon { display: inline-flex; width: 30px; justify-content: center; color: var(--text-2); flex: none; }
+
+/* element tiles (macOS ElementTile: CPK colour at low opacity, hairline edge, accent ring when in use) */
+#library .lib-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 4px 6px 6px; }
+#library .lib-tile {
+  aspect-ratio: auto; height: 30px; padding: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--el) 30%, transparent); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  font: 600 13px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.01em; outline: none; position: relative;
+}
+:root[data-ui-theme="dark"] #library .lib-tile { background: color-mix(in srgb, var(--el) 32%, rgba(38, 40, 46, 0.85)); border-color: rgba(255, 255, 255, 0.10); }
+#library .lib-tile[hidden] { display: none; }
+#library .lib-tile:hover { filter: brightness(1.08); border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+#library .lib-tile.on { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), inset 0 0 0 1px var(--accent); }
+#library .lib-tile:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+#library .lib-tile.recent::after { content: ''; position: absolute; top: 4px; right: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+#library .lib-periodic { margin-top: 2px; }
+
+/* ---------- element group picker popover (macOS ElementGroupPicker) ---------- */
+.egp { position: fixed; z-index: 60; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 12px 12px 10px;
+  border-radius: var(--radius-panel, 14px); border: 1px solid var(--glass-border, var(--border));
+  background: var(--glass-bg-strong, var(--panel)); backdrop-filter: var(--glass-blur, none); -webkit-backdrop-filter: var(--glass-blur, none);
+  box-shadow: var(--glass-shadow, 0 10px 30px rgba(0, 0, 0, 0.25)), 0 0 0 1px var(--glass-edge, transparent); }
+.egp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; min-width: 0; }
+.egp-title { font-weight: 600; font-size: 14px; flex: none; }
+.egp-hint { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.egp-sec { font-size: 11px; font-weight: 600; color: var(--text-3); margin: 6px 0 4px; }
+.egp-grid { display: grid; grid-template-columns: repeat(auto-fill, 72px); gap: 4px; }
+.egp-item { width: 72px; height: 74px; padding: 3px 2px 2px; display: flex; flex-direction: column; align-items: center; gap: 0; border-radius: 7px;
+  border: 1px solid transparent; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); overflow: hidden; }
+.egp-item canvas { width: 40px; height: 32px; flex: none; }
+.egp-item:hover { background: var(--row-hover); border-color: color-mix(in srgb, var(--text) 14%, transparent); }
+.egp-item.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
+.egp-label { font-size: 10.5px; font-weight: 600; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.egp-sub { font-size: 9px; color: var(--text-3); line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Files browser (right sidebar ▸ Files): rows like the library list ---------- */
+#inspector .fb-head { padding: 10px 8px 4px 14px; }
+#inspector .fb-head .fb-title { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+#inspector .fb-head .icon-btn { width: 24px; height: 24px; border-radius: 6px; color: var(--text-2); }
+#inspector .fb-head .icon-btn:hover { background: var(--row-hover); color: var(--text); }
+#inspector .fb-tree { padding: 0 8px 12px; }
+#inspector .fb-row { height: 28px; gap: 6px; border-radius: 7px; font-size: 13px; padding-right: 8px; }
+#inspector .fb-row:hover { background: var(--row-hover); }
+#inspector .fb-row.current { background: var(--row-selected); }
+#inspector .fb-row.current .fb-name { color: var(--text); font-weight: 600; }
+#inspector .fb-chev { width: 10px; color: var(--text-3); }
+#inspector .fb-folder.root .fb-name { font-weight: 600; }
+#inspector .fb-note { font-size: 11.5px; color: var(--text-3); height: 22px; line-height: 22px; }
+#inspector .fb-empty { padding: 36px 24px; color: var(--text-3); font-size: 12.5px; line-height: 1.45; }
+#inspector .fb-empty .btn { border-radius: var(--radius-ctl, 8px); }

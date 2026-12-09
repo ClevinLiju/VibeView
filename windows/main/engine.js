@@ -12,6 +12,8 @@ const LONG_METHODS = new Set([
   'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'session.load', 'command.execute',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
+// Ray-traced exports at print size and high sample counts can take longer (cancellable from the status bar).
+const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000]]);
 
 function newestExe(root) {
   // ..\.build-*\{debug,release}\vibeview-engine.exe (also x86_64-unknown-windows-msvc subfolders).
@@ -178,7 +180,7 @@ class EngineClient extends EventEmitter {
         return;
       }
       const id = this.nextId++;
-      const ms = timeoutMs ?? (LONG_METHODS.has(method) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+      const ms = timeoutMs ?? VERY_LONG_METHODS.get(method) ?? (LONG_METHODS.has(method) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
       const timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);

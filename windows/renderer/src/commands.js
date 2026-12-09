@@ -5,7 +5,8 @@ import { openPeriodicTable } from './sidebar.js';
 import { detectSymmetry } from './inspector.js';
 import { openLookup, openCalcSetup, openXTBSettings, runXTB, defaultXTBSettings, openExportImage, openJobLog, openChargeDialog, openAbout, openShortcuts, openProgramPaths, openInstallXtb } from './dialogs.js';
 import { toast } from './dom.js';
-import { openZMatrixDialog, showZMatrixTab } from './zmatrix.js';
+import { openZMatrixDialog, showZMatrixTab, showCoordinates } from './zmatrix.js';
+import { myFragments } from './my-fragments.js';
 import { openExport } from './export.js';
 import { identifyActive } from './naming.js';
 import { toggleDrawingSection } from './drawing2d.js';
@@ -53,8 +54,11 @@ export const CATALOG = [
   { id: 'build.symmetrize', title: 'Symmetrize', category: 'Build' },
   { id: 'build.charge', title: 'Set charge and multiplicity…', category: 'Build' },
   { id: 'build.periodic', title: 'Periodic table…', category: 'Build', key: 'Ctrl+T' },
+  { id: 'build.saveFragment', title: 'Save selection or structure as fragment…', category: 'Build', keywords: 'my fragments library save group substituent' },
+  { id: 'build.fragmentFromSmiles', title: 'New fragment from SMILES…', category: 'Build', keywords: 'my fragments library smiles group substituent' },
   { id: 'build.zmatrix', title: 'Build from Z-matrix…', category: 'Build', keywords: 'zmatrix internal coordinates gaussian orca paste molden' },
   { id: 'results.zmatrix', title: 'Z-matrix editor', category: 'Results', keywords: 'zmatrix internal coordinates table molden' },
+  { id: 'view.coordinates', title: 'Show coordinates (XYZ)', category: 'View', keywords: 'coordinates xyz cartesian text edit copy coords' },
   { id: 'results.wavefunction', title: 'Wavefunction analysis (charges, bond orders, dipole)', category: 'Results', keywords: 'wfn mulliken lowdin löwdin becke mayer wiberg bond order population dipole spin' },
   { id: 'results.densityESP', title: 'Show ESP on the electron density', category: 'Results', keywords: 'electrostatic potential mep esp map density' },
   { id: 'tool.select', title: 'Select tool', category: 'Tool', key: 'Ctrl+1' },
@@ -167,8 +171,11 @@ export function installCommands(app) {
     'build.symmetrize': () => app.edit({ type: 'symmetrize', tolerance: app.symmetryTolerance ?? 0.1 }, { keepSelection: true, message: 'Symmetrized' }).then(() => detectSymmetry(app)),
     'build.charge': () => openChargeDialog(app),
     'build.periodic': () => openPeriodicTable(app),
+    'build.saveFragment': () => myFragments(app).saveAsFragment(),   // My Fragments (my-fragments.js)
+    'build.fragmentFromSmiles': () => myFragments(app).fromSMILES(),
     'build.zmatrix': () => openZMatrixDialog(app),
     'results.zmatrix': () => showZMatrixTab(app),
+    'view.coordinates': () => showCoordinates(app, 'xyz'), // View ▸ Show Coordinates (zmatrix.js)
     'results.wavefunction': () => {   // Summary ▸ Wavefunction (wavefunction.js)
       const d = app.active;
       if (!d?.summary?.hasWavefunction) { toast('Needs the wavefunction: open the .fchk, Molden or .wfn file.', { kind: 'warn' }); return; }

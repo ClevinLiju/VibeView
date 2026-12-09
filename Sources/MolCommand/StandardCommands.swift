@@ -236,6 +236,7 @@ extension CommandRegistry {
             case let .image(path, req):
                 let url = inv.url(path)
                 try inv.context.exportImage(req, to: url)
+                if req.raytrace { return CommandOutput("ray tracing \(url.path) in the background (progress in the status bar)") }
                 return CommandOutput("exported \(url.path)")
             case let .animation(path, req):
                 let url = inv.url(path)

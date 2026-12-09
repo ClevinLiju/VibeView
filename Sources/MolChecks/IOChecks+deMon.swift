@@ -54,6 +54,7 @@ extension Checks {
             try expect(abs(modes[0].frequency - 1595) < 1e-9 && modes[0].displacements.count == 3)
             // Atom 2 isn't listed: it doesn't move in these modes.
             try expect(modes[0].displacements[1] == Vec3(0, 0, 0) && abs(modes[0].displacements[2].y - 0.43) < 1e-9, "\(modes[0].displacements)")
+            try expect(f.result?.extras?.program == "demon" && f.result?.extras?.programVersion == "2002", "program \(f.result?.extras?.program ?? "nil")")
             // A real MDL molfile is still an MDL molfile.
             try expect(MoleculeFileFormat.detect(contents: try readText(testDataURL("io/mol_ethanol.mol")), fileName: "x.mol") == .mol)
         },

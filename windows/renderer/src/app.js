@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mdView, restoreMD } from './md.js';
 import { api, engine, request } from './api.js';
 import { Viewport, DEFAULT_OPTIONS } from './viewport.js';
+import { sessionOutlineColor, outlineColorHex } from './look-settings.js';
 import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
 import { colorMenuItems } from './atom-colors.js';
@@ -55,6 +56,9 @@ export class App {
       if (typeof saved.sidebarTint === 'string') this.settings.sidebarTint = saved.sidebarTint;   // sidebar colour (sidebar-tint.js)
       if (saved.resultDefaults && typeof saved.resultDefaults === 'object') this.settings.resultDefaults = { ...saved.resultDefaults };   // Settings ▸ Results (result-defaults.js)
       if (typeof saved.fastSpheres === 'boolean') this.settings.fastSpheres = saved.fastSpheres;   // Settings ▸ Viewer ▸ Fast sphere drawing
+      if (Array.isArray(saved.pinnedFragments)) this.settings.pinnedFragments = saved.pinnedFragments.filter((x) => typeof x === 'string');   // My Fragments pins (my-fragments.js)
+      // Settings ▸ General switches the main process reads from settings.json (crash-report.js, update-check.js).
+      for (const k of ['offerCrashReports', 'checkForUpdates']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
     }
     this.viewport = new Viewport($('#viewport'), $('#overlay'));
     this.viewport.setOptions(this.settings.view);
@@ -269,6 +273,7 @@ export class App {
     try {
       const views = {};
       const { colorScheme, uniformColor, background, ...renderOptions } = this.settings.view;
+      renderOptions.outlineColor = sessionOutlineColor(renderOptions.outlineColor); // macOS RGBA or null (look-settings.js)
       for (const d of this.docs) {
         views[d.docId] = { renderOptions, monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })), frameIndex: d.frame, ...mdView(d) };   // mdView: md.js
       }
@@ -303,6 +308,7 @@ export class App {
         // Only take known, primitive options (also accepts the macOS RenderOptions keys that match).
         const patch = {};
         for (const [k, v] of Object.entries(ro)) if (k in DEFAULT_OPTIONS && k !== 'colorScheme' && typeof v === typeof DEFAULT_OPTIONS[k]) patch[k] = v;
+        if ('outlineColor' in ro) patch.outlineColor = outlineColorHex(ro.outlineColor); // look: macOS RGBA or "#rrggbb"
         this.viewport.setOptions(patch);
       }
       if (last) this.activate(last, { fit: true });
@@ -722,6 +728,7 @@ export class App {
     if (pick?.kind === 'atom') items.push(...colorMenuItems(this, d, pick.index)); // atom-colors.js
     if (this.modify) items.push(...this.modify.menuItems(pick)); // Modify Bond/Angle/Dihedral… (modify.js)
     if (this.clipboard) items.push(...this.clipboard.menuItems(pick)); // Copy / Cut / Paste / Replace with Copied Fragment (clipboard.js)
+    if (this.myFragments) items.push(...this.myFragments.menuItems(pick)); // Save Selection / Structure as Fragment… (my-fragments.js)
     showContextMenu(e.clientX, e.clientY, items);
   }
 

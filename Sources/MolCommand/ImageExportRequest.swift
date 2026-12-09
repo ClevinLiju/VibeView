@@ -20,6 +20,10 @@ public struct ImageExportRequest: Equatable, Sendable {
     /// Zoom so the molecule (and any orbital surface) fills the view before exporting. This also refits the
     /// on-screen view.
     public var fit = false
+    /// Ray-trace the picture (exact spheres and cylinders, soft shadows, ambient occlusion) instead of the GPU render.
+    public var raytrace = false
+    /// Ray-tracing samples per pixel (nil = the default, 16).
+    public var samples: Int?
 
     public init() {}
 
@@ -36,7 +40,7 @@ public struct ImageExportRequest: Equatable, Sendable {
     }
 
     public static let usage = "export image <file.png|jpg|tiff|heic> [W H] [width W] [height H] [scale S] [dpi D] "
-        + "[transparent] [fit] [look studio|whitepaper|darkstage|illustration] [supersample N] [quality Q] [4k|publication]"
+        + "[transparent] [fit] [look studio|whitepaper|darkstage|illustration] [supersample N] [quality Q] [4k|publication] [raytrace [samples N]]"
 
     /// Parses the words after the file path. Accepts the older positional form `<W> <H>`.
     public static func parse(path: String, options words: [String]) throws -> ImageExportRequest {
@@ -82,10 +86,14 @@ public struct ImageExportRequest: Equatable, Sendable {
             case "quality", "q":
                 let q = try number(try value(), "quality")
                 r.quality = q > 1 ? min(q / 100, 1) : q            // accepts 0.9 or 90
+            case "raytrace", "raytraced", "rt": r.raytrace = true
+            case "samples", "spp":
+                guard let n = Int(try value()), (1...256).contains(n) else { throw CommandError("samples must be 1–256") }
+                r.samples = n; r.raytrace = true
             case "4k": r.width = 3840; r.height = 2160
             case "publication", "pub": r.width = 4200; r.height = 3000; r.dpi = 600; r.look = r.look ?? "whitepaper"
             default:
-                guard positional.count < 2, let n = Int(w) else { throw CommandError("unknown export option '\(words[i])'") }
+                guard positional.count < 2, Int(w) != nil else { throw CommandError("unknown export option '\(words[i])'") }
                 positional.append(try pixels(w))
             }
             i += 1

@@ -1,4 +1,6 @@
-// Z-Matrix tab (results panel) and the Build > From Z-Matrix… dialog.
+// Coordinates tab (results panel; Table, Gaussian / ORCA Z-matrix text, XYZ text) and the Build > From Z-Matrix… dialog.
+// macOS 78d12bb / 28876fd: the Z-Matrix tab became "Coordinates" with an XYZ view; View > Show Coordinates and the
+// console `coords [xyz|zmatrix|table]` open it.
 //
 // - Table of the current molecule as a Z-matrix (connectivity-following or input order). Hovering a row highlights the
 //   atom and its reference atoms in the viewport, clicking selects the atom. Editing a distance/angle/dihedral moves the
@@ -7,6 +9,10 @@
 //   match, otherwise it replaces the structure; "New document" opens it as a new document.
 // - Incremental builder: element + reference atoms (default: selection / last atom and its neighbours) + distance,
 //   angle and dihedral (defaults from covalent radii and hybridisation via `zmatrix.addAtom {dryRun}`).
+// - XYZ view (engine `xyztext.*`, MolIO XYZText): the structure as XYZ text. Edits are checked as you type (the first
+//   problem shows as "Line N: …" and Apply waits until it is fixed); Apply moves the atoms when the elements match line
+//   for line, otherwise rebuilds the structure (one undo step). A draft survives structure changes; above 5,000 atoms
+//   only Copy and Open as New Document are offered.
 import { h, clear, segmented, modal, toast } from './dom.js';
 import { request, copyText } from './api.js';
 import { elementBySymbol } from './elements.js';
@@ -17,7 +23,7 @@ let activeTab = null;
 const STATE = new WeakMap();
 function stateOf(d) {
   let s = STATE.get(d);
-  if (!s) { s = { ordering: 'connectivity', view: 'table', variables: false, order: null, refs: null, builder: { symbol: 'C', bondOrder: 1, addH: false } }; STATE.set(d, s); }
+  if (!s) { s = { ordering: 'connectivity', view: 'table', variables: false, order: null, refs: null, xyzDraft: null, builder: { symbol: 'C', bondOrder: 1, addH: false } }; STATE.set(d, s); }
   return s;
 }
 
@@ -60,16 +66,16 @@ export function buildZMatrixTab(app, d, body) {
   const content = h('div.zm-content');
   const status = h('div.zm-status');
   left.append(tools, content, status);
-  let data = null; let disposed = false; let seq = 0; let skipRefresh = false; let rowEls = []; let hoverRow = -1;
+  let data = null; let dataError = null; let disposed = false; let seq = 0; let skipRefresh = false; let rowEls = []; let hoverRow = -1;
 
   const orderingSeg = segmented([{ value: 'connectivity', label: 'Connectivity', title: 'Order atoms along bonds (references are bonded neighbours)' }, { value: 'input', label: 'Input order', title: 'Keep the document atom order' }],
     st.ordering, (v) => { st.ordering = v; st.order = null; st.refs = null; refresh(); });
-  const viewSeg = segmented([{ value: 'table', label: 'Table' }, { value: 'gaussian', label: 'Gaussian' }, { value: 'orca', label: 'ORCA' }], st.view, (v) => { st.view = v; render(); });
+  const viewSeg = segmented([{ value: 'table', label: 'Table' }, { value: 'gaussian', label: 'Gaussian', title: 'Z-matrix text, Gaussian style' }, { value: 'orca', label: 'ORCA', title: 'Z-matrix text, ORCA * int block' }, { value: 'xyz', label: 'XYZ', title: 'Cartesian coordinates as XYZ text: copy, edit and apply' }], st.view, (v) => { st.view = v; if (v === 'xyz') refreshXYZ(); render(); });
   const varsBox = h('input', { type: 'checkbox', checked: st.variables, onchange: () => { st.variables = varsBox.checked; render(); } });
   const varsLabel = h('label.zm-check', { title: 'Gaussian text with a variables section (R2, A3, D4…)' }, varsBox, 'Variables');
-  tools.append(orderingSeg, viewSeg, varsLabel, h('span.grow'),
-    h('button.btn.small', { title: 'Copy the Z-matrix text', onclick: () => copyZMatrix() }, 'Copy'),
-    h('button.btn.small', { title: 'Type or paste a Z-matrix (Build > From Z-Matrix…)', onclick: () => openZMatrixDialog(app) }, 'Paste…'));
+  const copyBtn = h('button.btn.small', { title: 'Copy the Z-matrix text', onclick: () => copyZMatrix() }, 'Copy');
+  const pasteBtn = h('button.btn.small', { title: 'Type or paste a Z-matrix (Build > From Z-Matrix…)', onclick: () => openZMatrixDialog(app) }, 'Paste…');
+  tools.append(viewSeg, orderingSeg, varsLabel, h('span.grow'), copyBtn, pasteBtn);
 
   const label = (atom) => {
     const a = d.molecule.atoms[atom];
@@ -89,18 +95,24 @@ export function buildZMatrixTab(app, d, body) {
     } catch (e) {
       if (disposed || my !== seq) return;
       if (params.refs) { st.refs = null; st.order = null; refresh(); return; }
-      data = null; clear(content).append(h('div.empty', {}, e.message)); status.textContent = '';
+      data = null; dataError = e.message; render();
     }
   }
   function take(r) {
-    data = r; st.order = r.order; st.refs = r.refs;
+    data = r; dataError = null; st.order = r.order; st.refs = r.refs;
     render();
   }
 
   function render() {
     viewSeg.setValue(st.view);
     varsLabel.hidden = st.view !== 'gaussian';
+    const isXYZ = st.view === 'xyz';
+    orderingSeg.hidden = isXYZ; pasteBtn.hidden = isXYZ; copyBtn.hidden = isXYZ; // the XYZ pane has its own Copy
+    copyBtn.title = isXYZ ? 'Copy the XYZ text' : 'Copy the Z-matrix text';
+    if (isXYZ) { renderXYZ(); return; }
+    xyzPane = null;
     clear(content); rowEls = [];
+    if (!data && dataError) { content.append(h('div.empty', {}, dataError)); status.textContent = ''; return; }
     if (!data) { content.append(h('div.empty', {}, d.molecule.atoms.length ? 'Loading…' : 'No atoms yet: add one with the builder on the right, or paste a Z-matrix.')); status.textContent = ''; return; }
     if (st.view === 'table') renderTable(); else renderText();
     const bondedRefs = data.rows.filter((r) => r.row > 0 && !r.bonded).length;
@@ -197,6 +209,7 @@ export function buildZMatrixTab(app, d, body) {
   }
 
   async function copyZMatrix() {
+    if (st.view === 'xyz') { copyXYZ(); return; }
     const t = st.view === 'orca' ? data?.orca : (st.variables ? data?.gaussianVariables : data?.gaussian);
     if (!t) return;
     try { await copyText(t); app.status('Z-matrix copied'); } catch (e) { toast(`Copy failed: ${e.message}`, { kind: 'error' }); }
@@ -232,6 +245,100 @@ export function buildZMatrixTab(app, d, body) {
   function syncSelection() {
     if (!data) return;
     data.rows.forEach((row, k) => rowEls[k]?.classList.toggle('on', d.selection.has(row.atom)));
+  }
+
+  // ---------- XYZ text (engine xyztext.*) ----------
+  let xyz = null; let xyzSeq = 0; let xyzPane = null; let xyzCheckT = null; let xyzProblem = null; let xyzParseSeq = 0;
+  const docTitle = () => (d.molecule.title || d.name || 'Coordinates').replace(/\.[^.]+$/, '');
+  async function refreshXYZ() {
+    const my = ++xyzSeq;
+    if (!d.molecule.atoms.length) { xyz = null; if (st.view === 'xyz') render(); return; }
+    try {
+      const r = await request('xyztext.get', { docId: d.docId });
+      if (disposed || my !== xyzSeq) return;
+      xyz = r;
+    } catch (e) { if (disposed || my !== xyzSeq) return; xyz = { error: e.message }; }
+    if (st.view === 'xyz') render();
+  }
+  /** The full text (large structures fetch it on demand). */
+  async function fullXYZ() {
+    if (st.xyzDraft != null) return st.xyzDraft;
+    if (xyz?.text != null) return xyz.text;
+    return (await request('xyztext.get', { docId: d.docId, full: true })).text;
+  }
+  async function copyXYZ() {
+    try { await copyText(await fullXYZ()); app.status('XYZ copied'); } catch (e) { toast(`Copy failed: ${e.message}`, { kind: 'error' }); }
+  }
+  async function openXYZAsNew() {
+    try {
+      const r = await request('xyztext.apply', { text: await fullXYZ(), newDocument: true, title: docTitle() });
+      openCreated(app, r);
+    } catch (e) { toast(e.message, { kind: 'error' }); }
+  }
+  function renderXYZ() {
+    const n = d.molecule.atoms.length;
+    // A draft being typed keeps its text area (and caret) while the structure or table refreshes.
+    if (xyzPane && content.contains(xyzPane) && st.xyzDraft != null && xyz?.editable) { xyzPane.update(); return; }
+    clear(content); rowEls = []; xyzPane = null;
+    if (!n) { content.append(h('div.empty', {}, 'No atoms.')); status.textContent = ''; return; }
+    if (!xyz) { content.append(h('div.empty', {}, 'Loading…')); status.textContent = ''; if (!xyzSeq) refreshXYZ(); return; }
+    if (xyz.error) { content.append(h('div.empty', {}, xyz.error)); status.textContent = ''; return; }
+    if (!xyz.editable) {
+      content.append(h('div.empty.xyz-large', {},
+        h('div', {}, `${n.toLocaleString('en-US')} atoms: too many to edit here.`),
+        h('div.btn-row', {}, h('button.btn.small', { onclick: copyXYZ }, 'Copy XYZ'), h('button.btn.small', { onclick: openXYZAsNew }, 'Open as New Document'))));
+      status.textContent = `${n} atoms · the XYZ editor is limited to ${xyz.maxEditableAtoms.toLocaleString('en-US')} atoms`;
+      return;
+    }
+    const ta = h('textarea.zm-text.xyz-text', { spellcheck: false, value: st.xyzDraft ?? xyz.text, 'aria-label': 'XYZ coordinates' });
+    const note = h('div.xyz-note');
+    const revert = h('button.btn.small', { onclick: () => { st.xyzDraft = null; xyzProblem = null; ta.value = xyz.text; update(); } }, 'Revert');
+    const openNew = h('button.btn.small', { onclick: openXYZAsNew }, 'Open as New Document');
+    const apply = h('button.btn.small.primary', { title: 'Update the structure from this text: the same atoms move in place, added or removed lines rebuild it (Ctrl+Enter). One undo step.', onclick: () => applyXYZ() }, 'Apply');
+    const update = () => {
+      const edited = st.xyzDraft != null;
+      ta.classList.toggle('edited', edited && !xyzProblem);
+      ta.classList.toggle('invalid', !!xyzProblem);
+      clear(note);
+      if (xyzProblem) note.append(h('span.xyz-err', {}, '⚠ ' + xyzProblem));
+      else if (edited) note.append(h('span.xyz-edited', {}, '✎ Edited'));
+      revert.hidden = !edited;
+      apply.disabled = !edited || !!xyzProblem;
+      openNew.disabled = !!xyzProblem;
+      status.textContent = `${n} atoms · XYZ in Å · ${edited ? 'Apply updates the structure (Ctrl+Enter); Revert discards the edit' : 'edit the text, then Apply (Ctrl+Z undoes)'}`;
+    };
+    const check = async () => {
+      const my = ++xyzParseSeq;
+      if (st.xyzDraft == null) { xyzProblem = null; update(); return; }
+      try {
+        const r = await request('xyztext.parse', { text: st.xyzDraft });
+        if (disposed || my !== xyzParseSeq) return;
+        xyzProblem = r.ok ? null : r.error.text;
+      } catch (e) { if (my === xyzParseSeq) xyzProblem = e.message; }
+      update();
+    };
+    ta.addEventListener('input', () => {
+      st.xyzDraft = ta.value === xyz.text ? null : ta.value;
+      if (st.xyzDraft == null) xyzProblem = null;
+      update();
+      clearTimeout(xyzCheckT); xyzCheckT = setTimeout(check, 200);
+    });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); if (!apply.disabled) applyXYZ(); } });
+    content.append(ta, h('div.btn-row.xyz-row', {}, note, revert, h('span.grow'),
+      h('button.btn.small', { onclick: copyXYZ }, 'Copy'), openNew, apply));
+    xyzPane = ta; xyzPane.update = update;
+    update();
+    if (st.xyzDraft != null) check();
+  }
+  async function applyXYZ() {
+    const text = st.xyzDraft;
+    if (text == null) return;
+    try {
+      const r = await request('xyztext.apply', { docId: d.docId, text });
+      st.xyzDraft = null; xyzProblem = null; xyzPane = null;
+      applyResult(app, d, r, { fit: r.mode === 'replace' });
+      app.status(r.message);
+    } catch (e) { xyzProblem = e.message; xyzPane?.update?.(); }
   }
 
   // ---------- builder ----------
@@ -312,14 +419,24 @@ export function buildZMatrixTab(app, d, body) {
 
   const offSel = app.on('selection', () => { syncSelection(); suggest(); });
   let molT = null;
-  const onMolecule = () => { if (skipRefresh) return; clearTimeout(molT); molT = setTimeout(() => { if (!disposed) { refresh(); suggest(); } }, 60); };
+  const onMolecule = () => {
+    if (st.view === 'xyz') { clearTimeout(xyzMolT); xyzMolT = setTimeout(() => { if (!disposed) refreshXYZ(); }, 60); }
+    else xyz = null; // fetched again when the XYZ view opens
+    if (skipRefresh) return; clearTimeout(molT); molT = setTimeout(() => { if (!disposed) { refresh(); suggest(); } }, 60);
+  };
+  let xyzMolT = null;
   refresh(); suggest();
+  if (st.view === 'xyz') refreshXYZ();
   const tab = {
     onMolecule,
-    dispose() { disposed = true; offSel(); clearTimeout(molT); if (hoverRow >= 0) highlight(-1); if (activeTab === tab) activeTab = null; },
+    dispose() { disposed = true; offSel(); clearTimeout(molT); clearTimeout(xyzMolT); clearTimeout(xyzCheckT); if (hoverRow >= 0) highlight(-1); if (activeTab === tab) activeTab = null; },
     // smoke-test hooks
     get data() { return data; }, highlight, editValue, refresh,
-    setView(v) { st.view = v; render(); },
+    setView(v) { st.view = v; if (v === 'xyz') refreshXYZ(); render(); },
+    get xyz() { return xyz; }, get xyzProblem() { return xyzProblem; },
+    /** Smoke: type text into the XYZ editor (as if typed), wait for the check. */
+    async typeXYZ(text) { const ta = content.querySelector('textarea.xyz-text'); if (!ta) return false; ta.value = text; ta.dispatchEvent(new Event('input')); await new Promise((r) => setTimeout(r, 600)); return true; },
+    applyXYZ,
     setBuilder({ symbol, refs = [], values = [] }) { if (symbol) { elIn.value = symbol; b.symbol = symbol; } refs.forEach((x, i) => { refIns[i].value = x ?? ''; }); values.forEach((x, i) => { valIns[i].value = x ?? ''; }); return suggest(); },
     addAtom,
   };
@@ -372,15 +489,49 @@ export function openZMatrixDialog(app, { text = '' } = {}) {
   return dlg;
 }
 
-/** Opens the Z-Matrix results tab. */
-export function showZMatrixTab(app) {
+/** Opens the Coordinates results tab (formerly Z-Matrix); `view` picks table, gaussian, orca or xyz. */
+export function showZMatrixTab(app, view) {
+  if (view && app.active) {
+    const st = stateOf(app.active);
+    st.view = view;
+    if (activeTab && view === 'xyz') activeTab.setView('xyz');
+  }
   app.zmatrixOpen = true;
   app.emit('results-tab', 'zmatrix');
 }
 
+/** View ▸ Show Coordinates and the console `coords` (macOS 78d12bb): the Coordinates tab, XYZ text by default. */
+export function showCoordinates(app, mode = 'xyz') {
+  const view = { xyz: 'xyz', zmatrix: 'gaussian', 'z-matrix': 'gaussian', zmat: 'gaussian', table: 'table' }[mode] || 'xyz';
+  showZMatrixTab(app, view);
+}
+
+export const COORDS_USAGE = 'coords [xyz|zmatrix|table]';
+export const COORDS_SUMMARY = 'Show the Coordinates tab (XYZ text by default).';
+
+/** Console `coords [xyz|zmatrix|table]` (aliases `coordinates`, `xyz`): a front-end command chained with the others. */
+export function installCoordinatesCommand(app) {
+  const names = ['coords', 'coordinates', 'xyz'];
+  const prev = app.consoleIntercept;
+  app.consoleIntercept = async (line, print) => {
+    const words = line.trim().split(/\s+/);
+    const w0 = words[0]?.toLowerCase();
+    if (w0 === 'help' && names.includes(words[1]?.toLowerCase()) && words.length === 2) { print(`usage: ${COORDS_USAGE}`); print(COORDS_SUMMARY); return true; }
+    if (!names.includes(w0) || line.includes(';')) return prev ? prev(line, print) : false;
+    const arg = (words[1] || 'xyz').toLowerCase();
+    const titles = { xyz: 'XYZ', zmatrix: 'Z-matrix', 'z-matrix': 'Z-matrix', zmat: 'Z-matrix', table: 'Table' };
+    if (!titles[arg] || words.length > 2) { print('coords: use xyz, zmatrix or table', 'error'); return true; }
+    if (!app.active || !app.active.molecule.atoms.length) { print('coords: no atoms', 'error'); return true; }
+    showCoordinates(app, arg);
+    print(`Coordinates: ${titles[arg]}`, 'success');
+    return true;
+  };
+}
+
 /** Smoke test (VIBEVIEW_SMOKE_ZMATRIX): steps separated by ';' —
  *  `tab`, `view:table|gaussian|orca`, `vars`, `edit:<row>:<bond|angle|dihedral>:<value>`, `hover:<row>`,
- *  `add:<symbol>[:<bondAtom>:<angleAtom>:<dihedralAtom>]` (1-based atom numbers), `undo`, `dialog[:<text>]`. */
+ *  `add:<symbol>[:<bondAtom>:<angleAtom>:<dihedralAtom>]` (1-based atom numbers), `undo`, `dialog[:<text>]`,
+ *  `coords[:xyz|zmatrix|table]`, `xyztype:<line>:<new text>` (edit one line of the XYZ text), `xyzapply`. */
 export async function smokeZMatrix(app, spec, log) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms = 5000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await wait(50); return f(); };
@@ -395,6 +546,9 @@ export async function smokeZMatrix(app, spec, log) {
       else if (cmd === 'hover') activeTab.highlight(Number(a[0]));
       else if (cmd === 'add') { await activeTab.setBuilder({ symbol: a[0], refs: a.slice(1, 4) }); await activeTab.addAtom(); await wait(300); await until(() => activeTab?.data?.rows.length === app.active.molecule.atoms.length); }
       else if (cmd === 'undo') { await app.undo(); await wait(300); }
+      else if (cmd === 'coords') { showCoordinates(app, a[0] || 'xyz'); await until(() => activeTab?.xyz?.text != null || activeTab?.xyz?.editable === false); }
+      else if (cmd === 'xyztype') { const t = activeTab.xyz?.text || ''; const lines = t.split('\n'); const k = Number(a[0]) - 1; lines[k] = a.slice(1).join(':'); await activeTab.typeXYZ(lines.join('\n')); log(`xyz problem: ${activeTab.xyzProblem || 'none'}`); }
+      else if (cmd === 'xyzapply') { await activeTab.applyXYZ(); await wait(400); }
       else if (cmd === 'dialog') { openZMatrixDialog(app, { text: a.length ? a.join(':').replace(/\\n/g, '\n') : SAMPLE }); await wait(600); }
       else { log(`zmatrix smoke: unknown step ${step}`); ok = false; continue; }
       await wait(150);

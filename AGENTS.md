@@ -91,7 +91,7 @@ layer snapshot          copy the current structure into a layer
 layer align [heavy|all] superpose every layer on the structure (Kabsch) and show RMSD
 layer list | show N | hide N | opacity N|all 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
-traj load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off   MD trajectories (XTC, TRR, DCD, mdcrd, GRO)
+traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories (XTC, TRR, DCD, mdcrd, GRO)
 convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/cif/vasp/gjf/inp/qcin (next to it, never overwrites)
 cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
 supercell 2 | 2 2 1     repeat the periodic cell
@@ -102,10 +102,14 @@ wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond order
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off] [iso]   draw an excited state (TD-DFT output + wavefunction)
 select <atoms>          color <atoms> <colour>   style ball|stick|spacefill|wire|cartoon
+shift dx dy dz [all]    move the selection (or everything) by Å;  shift rotate x y z [origin|centre|atom N] [all]
+shift origin|principal  centre the structure / align its principal axes;  select grow|fragment;  tool select|place|link|gauge|delete
 label on|off [atoms|charges]   measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
 orbital homo|lumo|<n>   vibration <n>            symmetry [show|hide]
 nmr [H|C|N|F|P|Si] [labels|off]   chemical shifts from the computed shieldings; labels writes δ on the atoms
+coords [xyz|zmatrix|table]   show the Coordinates tab: the structure as XYZ text (copy, edit, Apply) or as a Z-matrix
 export image fig.png [width 2000] [transparent]  help [command]
+export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 ```
 
 `layer …` and `rmsd …` paths with spaces: use `vibeview_compare_structures` or `vibeview_open_file` with
@@ -154,6 +158,7 @@ The code is in `windows/main/agent-server.js` (pipe, token, permission check), `
 | `VIBEVIEW_APP=path` | The program `vibeview-mcp` starts when the app isn't running. |
 | `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stdout. |
+| `VIBEVIEW_UPDATE_AUTO=print` | Checks GitHub for the newest `windows-v*` release at launch and writes the result to stdout instead of asking. `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version (development builds are otherwise never checked). |
 
 End to end (from `windows/`):
 

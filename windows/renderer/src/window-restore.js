@@ -116,7 +116,7 @@ export async function restoreAtStart(app, { ask = askRestore } = {}) {
   return restored;
 }
 
-/** Inspector ▸ Scene row: "Reopen documents at start". */
+/** "Reopen documents at start" checkbox (Settings ▸ Appearance ▸ Start has the same setting). */
 export function buildRestoreRow(app) {
   const box = h('input', { type: 'checkbox', checked: enabled(app), onchange: () => { app.settings.reopenDocuments = box.checked; app.saveSettingsSoon(); } });
   return h('label.check.wr-row', { title: 'Documents open when VibeView quits come back at the next start, with their view and unsaved changes. After a crash VibeView always offers to restore them.', style: { marginTop: '6px' } },

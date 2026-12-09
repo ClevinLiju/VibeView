@@ -10,6 +10,7 @@
 //   rd.orbitalIsovalue, rd.orbitalLook                       orbitals
 //   rd.surface = {kind, colouring, mode, opacity, probe}     molecular surface
 //   rd.mdWhole, rd.mdAlign, rd.mdSpeed, rd.mdBudgetMB        MD (mdBudgetMB 0 = no limit); mdBudgetBytes(app)
+//   rd.mdVSync, rd.mdMaxSpeed                                MD playback timed to the display / as fast as possible
 //
 // Changes emit app.emit('result-defaults', resultDefaults(app)).
 
@@ -30,12 +31,16 @@ export const RESULT_FACTORY = Object.freeze({
   surface: SURFACE_FACTORY,
   mdWhole: true,       // keep molecules whole across periodic boundaries
   mdAlign: false,      // remove drift (superpose on the first frame)
-  mdSpeed: 15,         // frames per second
+  mdSpeed: 15,         // frames per second (1–MD_MAX_RATE)
+  mdVSync: true,       // playback timed to the display refresh (macOS ee0434b)
+  mdMaxSpeed: false,   // as fast as possible instead of mdSpeed
   mdBudgetMB: 1024,    // memory for trajectory frames; 0 = no limit (every frame)
 });
 
 /** Choices offered on the Settings page (macOS PreferencesView). */
-export const MD_SPEEDS = [5, 15, 30, 60];
+export const MD_SPEEDS = [5, 15, 30, 60, 120, 240];
+/** Highest playback rate on the speed slider and for `traj speed` (macOS ResultDefaults.mdMaxRate). */
+export const MD_MAX_RATE = 240;
 export const MD_BUDGETS = [[512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [4096, '4 GB'], [8192, '8 GB'], [0, 'No limit (every frame)']];
 export const SURFACE_KINDS = [['vdw', 'Van der Waals'], ['sas', 'Solvent accessible'], ['ses', 'Solvent excluded']];
 export const SURFACE_COLOURINGS = [['uniform', 'Single colour'], ['element', 'Element'], ['chain', 'Chain / molecule'], ['hydrophobicity', 'Hydrophobicity'], ['charge', 'Electrostatics (charges)']];
@@ -63,6 +68,8 @@ export function resultDefaults(app) {
     mdWhole: typeof s.mdWhole === 'boolean' ? s.mdWhole : f.mdWhole,
     mdAlign: typeof s.mdAlign === 'boolean' ? s.mdAlign : f.mdAlign,
     mdSpeed: num(s.mdSpeed, f.mdSpeed),
+    mdVSync: typeof s.mdVSync === 'boolean' ? s.mdVSync : f.mdVSync,
+    mdMaxSpeed: typeof s.mdMaxSpeed === 'boolean' ? s.mdMaxSpeed : f.mdMaxSpeed,
     mdBudgetMB: Number.isFinite(budget) && budget >= 0 && s.mdBudgetMB != null ? budget : f.mdBudgetMB,
   };
 }

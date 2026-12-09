@@ -57,6 +57,17 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
   issue link to stdout (also in smoke mode). `VIBEVIEW_CRASH_DIR=dir` keeps the crash state files
   (`crash-events.jsonl`, `crash-last.json`) in `dir` instead of `%APPDATA%VibeView`; with
   `VIBEVIEW_CRASH_UNEXPECTED=1` (print mode only) the last run counts as an unexpected quit.
+- `VIBEVIEW_UPDATE_AUTO=print`: checks GitHub for the newest `windows-v*` release at launch (main/update-check.js) and
+  prints `update-check: current …, latest …, newer …` and the release page to stdout instead of asking (also in smoke
+  mode); `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version. Otherwise the check runs once a day at launch in
+  the installed app (Settings ▸ General ▸ Updates) and from Help ▸ Check for Updates…; a newer release is offered
+  with View Release (the release page in the browser), Later or Skip This Version. Nothing is installed automatically.
+- `VIBEVIEW_SMOKE_ZMATRIX` also takes the Coordinates tab's XYZ steps: `coords[:xyz|zmatrix|table]`,
+  `xyztype:<line>:<new text>` (edits one line of the XYZ text, logs the "Line N: …" problem if any) and `xyzapply`.
+- `VIBEVIEW_FRAGMENTS_DIR=dir`: the engine keeps My Fragments (one JSON per fragment, the macOS format) in `dir`
+  instead of `%APPDATA%\VibeView\Fragments`. Smoke runs: `VIBEVIEW_SMOKE_BUILD` steps `myfrag:save=<name>[@atoms]`,
+  `myfrag:smiles=<SMILES>|<name>`, `myfrag:pin=<id>`, `myfrag:anchor=<name>:<atom>`, `myfrag:dialog=anchor:<name>`,
+  `myfrag:menu=<name>` (my-fragments.js).
 
 ## Layout
 
@@ -78,7 +89,15 @@ renderer/
                      measurements, isosurfaces, vibrations, arrows, PNG export, SAO
   src/shell.js       toolbar, document tabs, status bar, splitters, drag and drop
   src/sidebar.js     element tiles, periodic table, fragment library thumbnails, recent files
+  src/my-fragments.js  My Fragments: saved / pinned / SMILES fragments, attachment point (engine fragments.*)
+  src/fragment-sketch.js  skeletal fragment icons (engine FragmentSketch geometry; stub points right)
   src/inspector.js   style, labels, colours, theme, molecule info, measurements
+  src/tool-cards.js  the active tool's card at the top of the inspector (Select: pick, view, move exactly; Place, Link,
+                     Gauge, Delete), console `tool`, `shift`, `select grow|fragment`
+  src/viewport-pills.js  tool pill (top right, beside the inspector) and display pill (top left) over the 3D view
+  src/look-panel.js  the display pill's ⋯ popover: look, effects with their sliders, guides, Reset Look
+  src/look-settings.js  tunable look: defaults, ranges, fog range, blur and AO mappings (dev/look-settings-test.mjs)
+  src/look-effects.js  depth cueing, key-light shadows, depth blur and outline passes for the viewport
   src/symmetry-layer.js  symmetry elements: inspector checklist + axes/planes/inversion centre in 3D
   src/layers.js      Layers panel: overlay structures, Align (heavy/all atoms), RMSD, console layer/rmsd
   src/layer-overlay.js  three.js drawing of the layers (opacity, tint, visibility)
@@ -87,6 +106,7 @@ renderer/
   src/results.js     Summary, Orbitals, Vibrations + IR/Raman, UV-Vis, Trajectory tabs
   src/chart.js       canvas spectra, profiles and orbital level diagrams (no chart library)
   src/export.js      File > Export: structure formats (doc.exportAs), PNG/JPEG, GIF/WebM/MP4 animations, CSV tables
+  src/raytrace.js    ray-traced image export: the three.js scene as spheres/cylinders/triangles for render.rayTrace
   src/unit-cell.js   crystals: unit cell box + a/b/c labels, Inspector ▸ Unit Cell (supercell, wrap), View ▸ Periodic Cell
   src/gif.js         GIF89a encoder: median-cut palette, optional dithering, LZW, changed-rectangle frames
   src/console.js     console with history and Tab completion (command.complete)
@@ -100,6 +120,18 @@ scripts/build.js     esbuild bundling
 
 ## Mouse and keyboard
 
+- The tools sit in the pill at the top right of the 3D view, next to the inspector; the inspector's **tool card** shows the
+  active tool's controls on top (macOS e4fc030). Select: All / None / Invert, by element, whole fragment, Grow (one bond
+  further), atom numbers (`1-5, 8`, `C,O`); View (fit, look along X/Y/Z, orthographic); **Move exactly**: translate and
+  rotate by typed amounts (Å, degrees) around the origin, the centre of the moving atoms or an atom, Apply = one undo step,
+  plus Centre at Origin and Principal Axes. Place shows what is placed, Add Hydrogens and Clean Up; Link the bond order;
+  Gauge the measurements (they float in the view while the inspector is hidden or on Files). The display pill (top left)
+  holds style, hydrogens, labels, more display settings (⋯), the 2D structure and layers. Both side panels float as
+  rounded cards.
+- **Fine-tune the look** in ⋯ Display (macOS fd5a9b1): atom size and bond thickness, ambient occlusion (strength,
+  radius), shadows, depth cueing (fog strength and where it starts), depth blur and an outline (width, colour). Sliders
+  appear under each effect while it is on, changes are remembered for new windows and kept in sessions, and Reset Look
+  puts them back. Settings ▸ Viewer has the Depth cueing, Shadows and Outline switches and Reset Look too.
 - Left drag rotates (Alt: roll), right or middle drag pans, Ctrl+right drag or the wheel zooms.
 - Select tool: click, Shift-click adds, Ctrl-click toggles, double-click selects a fragment, Shift-drag on empty
   space draws a selection box. Dragging selected atoms moves them, Alt-drag rotates them (one undo step).

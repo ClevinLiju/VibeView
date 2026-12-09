@@ -1,0 +1,183 @@
+/* Right sidebar (inspector: tool card, molecule, charges, surface, symmetry) and the Display popover.
+   Loaded after styles.css. Use the shared tokens from styles.css :root (--glass-*, --radius-panel, --radius-ctl, ...).
+   macOS InspectorView / DisplayPopover: bold 13 px section titles (no uppercase bars), thin dividers between
+   sections, "Label  value" rows, switches, compact popups. */
+
+/* ---------- shared controls ---------- */
+
+/* Switch (macOS .toggleStyle(.switch)): a checkbox drawn as a pill with a knob. */
+input.vv-switch[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; margin: 0;
+  width: 32px; height: 19px; border-radius: 10px; border: none; cursor: default;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+  transition: background 0.16s ease;
+}
+input.vv-switch[type="checkbox"]::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+  background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 0.16s ease;
+}
+input.vv-switch[type="checkbox"]:checked { background: var(--accent); }
+input.vv-switch[type="checkbox"]:checked::before { transform: translateX(13px); }
+input.vv-switch[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; box-shadow: none; }
+input.vv-switch[type="checkbox"]:disabled { opacity: 0.45; }
+
+/* ---------- Inspector | Files switch ---------- */
+#inspector .rs-switch { padding: 10px 12px 6px; border-bottom: none; background: transparent; }
+#inspector .rs-switch .segmented {
+  background: color-mix(in srgb, var(--text) 7%, transparent); border: none; border-radius: 9px; padding: 3px; gap: 3px;
+}
+#inspector .rs-switch .segmented button { padding: 5px 8px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--text); }
+#inspector .rs-switch .segmented button.on { background: var(--accent); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); font-weight: 600; }
+
+/* ---------- sections ---------- */
+#inspector .rs-inspector { padding: 0 2px 10px; }
+#inspector .rs-inspector .section {
+  padding: 12px 12px 12px; margin: 0 2px; border-bottom: none; background: transparent; font-size: 13px;
+  position: relative;
+}
+/* Thin inset divider between visible sections (macOS Divider). */
+#inspector .rs-inspector .section + .section::before,
+#inspector .rs-inspector .tool-card-host + .section::before {
+  content: ''; position: absolute; top: 0; left: 12px; right: 12px; height: 1px; background: var(--border); opacity: 0.8;
+}
+#inspector .rs-inspector .section[hidden] + .section::before { display: block; }
+#inspector .rs-inspector .section h3 {
+  margin: 0 0 8px; padding: 0; min-height: 22px; background: none !important; border: none;
+  font-size: 13px; font-weight: 700; text-transform: none; letter-spacing: normal; color: var(--text);
+  display: flex; align-items: center; gap: 6px;
+}
+#inspector .rs-inspector .section h3 .grow { flex: 1; }
+#inspector .rs-inspector .section h3 .btn { font-weight: 500; }
+#inspector .rs-inspector .row { margin-bottom: 6px; }
+#inspector .rs-inspector .row label { color: var(--text); font-size: 12.5px; }
+#inspector .rs-inspector .check { font-size: 12.5px; margin: 5px 0; }
+#inspector .rs-inspector .kv { font-size: 12.5px; gap: 3px 10px; }
+#inspector .rs-inspector .kv .k { color: var(--text-2); }
+#inspector .rs-inspector input[type="text"], #inspector .rs-inspector input[type="number"], #inspector .rs-inspector input[type="search"],
+#inspector .rs-inspector select {
+  min-height: 26px; padding: 3px 7px; border-radius: var(--radius-ctl, 8px); border-color: var(--border);
+  background-color: color-mix(in srgb, var(--raised) 80%, transparent); font-size: 12.5px;
+}
+#inspector .rs-inspector select { padding-right: 22px; background-position: right 6px center; }
+#inspector .rs-inspector .btn { border-radius: var(--radius-ctl, 8px); border-color: var(--border); background: color-mix(in srgb, var(--raised) 85%, transparent); }
+#inspector .rs-inspector .btn.primary { background: var(--accent); border-color: var(--accent); }
+#inspector .rs-inspector .btn.small { height: 24px; padding: 0 9px; font-size: 12px; }
+#inspector .rs-inspector .segmented { border: none; border-radius: var(--radius-ctl, 8px); background: color-mix(in srgb, var(--text) 7%, transparent); }
+#inspector .rs-inspector .segmented button { border-radius: 6px; }
+#inspector .rs-inspector .segmented button.on { color: var(--text); }
+
+/* "Label  value" rows (macOS LabeledContent). */
+.ins-row { display: flex; align-items: center; gap: 8px; min-height: 26px; margin: 1px 0; font-size: 13px; }
+.ins-row[hidden] { display: none; }
+.ins-k { color: var(--text); flex: none; white-space: nowrap; }
+.ins-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ins-v .dim, .ins-row .dim { color: var(--text-3); }
+.ins-v b { font-weight: 700; }
+.ins-unit { color: var(--text-2); font-size: 12.5px; }
+.ins-caption { font-size: 11.5px; color: var(--text-2); margin: 6px 0 2px; }
+.ins-keep { font-size: 12px; text-decoration: none; margin-left: auto; }
+.ins-keep:hover { text-decoration: underline; }
+#inspector .rs-inspector .ins-row select.ins-pop { width: auto; max-width: 150px; min-height: 24px; padding: 2px 22px 2px 7px; }
+#inspector .rs-inspector input.ins-title { width: 100%; margin: 0 0 6px; min-height: 28px; }
+#inspector .rs-inspector input.ins-num { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+.ins-xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 4px; }
+.ins-xyz-field { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--text-3); }
+#inspector .rs-inspector .ins-xyz input.ins-num { width: 100%; min-width: 0; padding: 3px 5px; font-size: 12px; }
+.ins-tail { display: flex; gap: 6px; }
+.ins-tail:empty { display: none; }
+.ins-tail .btn { margin-top: 6px; }
+#inspector .ins-color-row { margin-top: 4px; }
+#inspector .ins-color-row label { width: auto !important; }
+#inspector .rs-inspector input[type="color"] { width: 40px; height: 22px; border-radius: 11px; padding: 2px; border: 1px solid var(--border); background: transparent; }
+#inspector .rs-inspector input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+#inspector .rs-inspector input[type="color"]::-webkit-color-swatch { border: none; border-radius: 9px; }
+
+/* Charge / Multiplicity steppers (macOS Stepper). */
+.ins-stepper-row { gap: 6px; }
+.ins-step-text { font-variant-numeric: tabular-nums; }
+.ins-stepper { display: inline-flex; flex-direction: column; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ins-step-btn { width: 18px; height: 12px; border: none; background: transparent; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
+.ins-step-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+.ins-step-btn:disabled { opacity: 0.35; }
+.ins-step-btn svg { width: 9px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- tool card ---------- */
+#inspector .rs-inspector .tool-card { padding-top: 8px; }
+#inspector .tc-head { font-size: 13px; font-weight: 700; margin-bottom: 8px; gap: 7px; }
+#inspector .tc-head .tc-icon svg { width: 17px; height: 17px; }
+#inspector .tc-head .tc-key { font-weight: 400; }
+#inspector .tc-row { gap: 5px; }
+#inspector .tc-row select { flex: 1; min-width: 0; }
+#inspector .tc-label { font-size: 12.5px; color: var(--text); white-space: nowrap; }
+#inspector .tc-label.block { color: var(--text-2); font-size: 11.5px; }
+#inspector .tc-caption { font-size: 11.5px; }
+#inspector .tc-sub { border-top: none; margin-top: 4px; padding-top: 0; }
+#inspector .tc-sub-head { padding: 4px 0; font-size: 12.5px; font-weight: 600; color: var(--text); border-radius: 6px; }
+#inspector .tc-sub-head:hover { color: var(--accent); }
+#inspector .tc-sub.folded + .tc-sub { margin-top: 0; }
+#inspector .tc-sub-body { padding: 2px 0 4px; }
+.tc-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; min-height: 26px; }
+#inspector .tool-card-measures { padding-top: 10px; }
+
+/* ---------- 2D structure (drawing2d.js) ---------- */
+#inspector .drawing2d h3 .d2-close { width: 20px; height: 20px; font-size: 11px; color: var(--text-3); }
+#inspector .drawing2d h3 .d2-close:hover { background: var(--row-hover, var(--hover)); color: var(--text); }
+
+/* ---------- Surface: the switch sits in the header ---------- */
+#inspector .surface-section h3 { margin-bottom: 0; }
+#inspector .surface-section h3 + div:not([hidden]) { margin-top: 8px; }
+
+/* ---------- Symmetry ---------- */
+#inspector .sym-section { margin-top: 0; }
+#inspector .sym-head { margin: 6px 0 2px; }
+#inspector .sym-head-title { font-size: 12.5px; font-weight: 600; }
+#inspector .sym-item { font-size: 12.5px; padding: 3px 6px; }
+
+/* ---------- Name ---------- */
+#inspector .naming h3 { margin-bottom: 4px; }
+#inspector .naming-status { margin-top: 0; }
+
+/* ---------- ⋯ Display popover (look-panel.js; macOS DisplayPopover, Form .grouped) ---------- */
+.display-pop {
+  width: 330px; padding: 0 12px 12px; font-size: 13px;
+  background: var(--glass-bg-strong, var(--panel)); border: 1px solid var(--glass-border, var(--border));
+  border-radius: var(--radius-panel, 14px); box-shadow: var(--glass-shadow, var(--shadow)), 0 0 0 0.5px var(--glass-edge, transparent);
+  -webkit-backdrop-filter: var(--glass-blur, none); backdrop-filter: var(--glass-blur, none);
+  overscroll-behavior: contain;
+}
+.display-pop .dp-title { position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 10px 16px 6px; font-size: 13px; font-weight: 600; color: var(--text-2);
+  background: linear-gradient(var(--glass-bg-strong, var(--panel)) 70%, transparent); }
+.display-pop .dp-section { padding: 4px 0 6px; border-bottom: none; }
+.display-pop h4 { margin: 10px 4px 6px; font-size: 13px; font-weight: 700; letter-spacing: normal; text-transform: none; color: var(--text); }
+.display-pop .dp-group { background: var(--group-bg, var(--panel-2)); border-radius: 10px; padding: 0 12px; border: 0.5px solid color-mix(in srgb, var(--text) 8%, transparent); }
+.display-pop .dp-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 0; }
+.display-pop .dp-row + .dp-row, .display-pop .dp-row[hidden] + .dp-row { border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
+.display-pop .dp-group > .dp-row:first-child { border-top: none; }
+.display-pop .dp-row.sub { padding-left: 16px; }
+.display-pop .dp-row .dp-label { flex: 1; min-width: 0; color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.display-pop .dp-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex: none; }
+.display-pop .dp-row.slider .dp-label { flex: none; width: 104px; }
+.display-pop .dp-row.slider.sub .dp-label { width: 88px; }
+.display-pop .dp-row.slider .dp-ctl { flex: 1; min-width: 0; }
+.display-pop .dp-row.slider input[type="range"] { width: 100%; margin: 0; }
+.display-pop select.dp-pop {
+  width: auto; max-width: 170px; min-height: 24px; padding: 2px 22px 2px 8px; border: none; border-radius: 6px;
+  background-color: color-mix(in srgb, var(--text) 7%, transparent); background-position: right 6px center; font-size: 12.5px;
+}
+.display-pop select.dp-pop:hover { background-color: color-mix(in srgb, var(--text) 12%, transparent); }
+.display-pop input.dp-well { width: 44px; height: 24px; border-radius: 12px; padding: 2px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); background: transparent; }
+.display-pop input.dp-well::-webkit-color-swatch-wrapper { padding: 0; }
+.display-pop input.dp-well::-webkit-color-swatch { border: none; border-radius: 10px; }
+.display-pop .btn.small { height: 22px; padding: 0 8px; border-radius: 6px; border-color: transparent; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.display-pop .btn.small:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.display-pop .dp-end { justify-content: flex-end; }
+.display-pop .segmented.dp-seg { padding: 2px; border: none; border-radius: 7px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.display-pop .segmented.dp-seg button { padding: 2px 8px; font-size: 12px; border-radius: 5px; }
+.display-pop .segmented.dp-seg button.on { color: var(--text); }
+
+/* 2D structure actions: wrap instead of widening the sidebar. */
+#inspector .rs-inspector { overflow-x: hidden; }
+#inspector .drawing2d .d2-actions { flex-wrap: wrap; row-gap: 4px; }
+#inspector .drawing2d .d2-actions .btn.small { padding: 0 6px; font-size: 11.5px; }
+#inspector .drawing2d .d2-card { border-radius: 10px; border-color: color-mix(in srgb, var(--text) 10%, transparent); }

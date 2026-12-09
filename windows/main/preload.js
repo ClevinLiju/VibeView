@@ -52,6 +52,10 @@ contextBridge.exposeInMainWorld('vibeview', {
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   setTitle: (t) => ipcRenderer.invoke('window:setTitle', t),
   closeWindow: () => ipcRenderer.invoke('window:close'),
+  // Title bar (titlebar.js): native submenus popped up from its text buttons; theme → caption buttons, acrylic tint.
+  menuNames: () => ipcRenderer.invoke('menu:names'),
+  popupMenu: (name, x, y) => ipcRenderer.invoke('menu:popup', name, x, y),
+  setWindowTheme: (t) => ipcRenderer.invoke('window:theme', t),
   appInfo: () => ipcRenderer.invoke('app:info'),
   restoreInfo: () => ipcRenderer.invoke('restore:info'),   // window-restore.js
   restoreClear: () => ipcRenderer.invoke('restore:clear'),

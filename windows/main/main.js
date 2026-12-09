@@ -1,13 +1,15 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, net, crashReporter } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
-const { buildMenu } = require('./menu');
+const { buildMenu, buildComputeMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
 const { AgentBridge } = require('./agent-server');
 const { FolderWatcher } = require('./folder-watch');
 const { CrashReporting } = require('./crash-report');
+const { UpdateChecker } = require('./update-check');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const OPENABLE = ['xyz', 'pdb', 'cif', 'vasp', 'poscar', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
@@ -55,7 +57,17 @@ function main() {
   const settingsPath = path.join(userDir, 'settings.json');
   let win = null;
   let crash = null;   // CrashReporting (below)
+  let updates = null; // UpdateChecker (update-check.js, below)
   let rendererReady = false;
+  // Acrylic needs Windows 11 22H2 (build 22621). Smoke screenshots capture the page only (no desktop behind it), so
+  // they use the solid background unless VIBEVIEW_SMOKE_GLASS=1 (window on screen). VIBEVIEW_MATERIAL=none|mica|acrylic.
+  const MATERIAL = ['mica', 'acrylic', 'tabbed'].includes(process.env.VIBEVIEW_MATERIAL) ? process.env.VIBEVIEW_MATERIAL : 'acrylic';
+  const smokeGlass = !!cli.smoke && process.env.VIBEVIEW_SMOKE_GLASS === '1';
+  const useMaterial = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22621
+    && process.env.VIBEVIEW_MATERIAL !== 'none' && (!cli.smoke || smokeGlass);
+  let windowTheme = {};
+  const TITLEBAR_H = 44;
+  const overlayFor = (dark) => ({ color: '#00000000', symbolColor: dark ? '#e6e7eb' : '#1c1d21', height: TITLEBAR_H });
   const pendingOpen = [...cli.files];
   const tokens = new Map(); // renderer cancel token -> engine request id
   const userChosen = new Set(); // normalized paths returned by Save dialogs (write allowlist)
@@ -78,7 +90,7 @@ function main() {
   }
   function refreshMenu() {
     Menu.setApplicationMenu(buildMenu({ send: sendMenu, recent: readRecent(), openPath, clearRecent: () => { writeRecent([]); try { app.clearRecentDocuments(); } catch { } refreshMenu(); }, logDir, dev: cli.dev,
-      reportProblem: () => crash?.reportProblem(win) }));
+      reportProblem: () => crash?.reportProblem(win), checkUpdates: () => updates?.check({ manual: true, win }) }));
   }
   function sendMenu(cmd, arg) {
     if (win) win.webContents.send('menu', cmd, arg);
@@ -203,6 +215,20 @@ function main() {
   ipcMain.handle('xtb:uninstall', () => { if (xtbBusy) throw new Error('an xtb install is running'); return xtbInstall.uninstall(app.getPath('appData')); });
   ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
   ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
+  // ----- window chrome (renderer titlebar.js): the title bar is ours, the native menus pop up from its text buttons -----
+  ipcMain.handle('window:theme', (_e, { dark, source } = {}) => {
+    if (['system', 'light', 'dark'].includes(source) && nativeTheme.themeSource !== source) nativeTheme.themeSource = source;   // acrylic tint follows it
+    windowTheme = { dark: !!dark };
+    if (win) { try { win.setTitleBarOverlay(overlayFor(!!dark)); } catch { /* no overlay */ } }
+  });
+  ipcMain.handle('menu:names', () => (Menu.getApplicationMenu()?.items || []).filter((i) => i.submenu && i.visible !== false).map((i) => i.label.replace(/&(?!&)/g, '')));
+  ipcMain.handle('menu:popup', (_e, name, x, y) => {
+    if (!win || typeof name !== 'string') return false;
+    const menu = name === 'compute' ? buildComputeMenu({ send: sendMenu })
+      : (Menu.getApplicationMenu()?.items || []).find((i) => i.submenu && i.label.replace(/&(?!&)/g, '') === name)?.submenu;
+    if (!menu) return false;
+    return new Promise((resolve) => menu.popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0), callback: () => resolve(true) }));
+  });
   ipcMain.handle('window:setTitle', (_e, t) => { if (win && typeof t === 'string') win.setTitle(t.slice(0, 300)); });
   // ----- reopen documents (renderer window-restore.js): the engine keeps the open documents in restore.vibeview; a
   // marker file left while the app runs means, if it is still there at the next start, that the last run crashed. -----
@@ -218,6 +244,8 @@ function main() {
   if (!cli.smoke) CrashReporting.startDumps(crashReporter);
   crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
   crash.watch({ app, engine });
+  // Update check (update-check.js, macOS 45c7706): daily at launch, Help ▸ Check for Updates…
+  updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged });
   ipcMain.handle('crash:check', () => crash.checkAtLaunch(win));
   ipcMain.handle('crash:reportProblem', () => crash.reportProblem(win));
   ipcMain.handle('restore:info', () => {
@@ -234,9 +262,10 @@ function main() {
   }));
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
   const agents = new AgentBridge({ userDir, getWindow: () => win, isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
-  ipcMain.handle('app:info', () => ({ version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors }));
+  ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors }));
   ipcMain.on('renderer:ready', () => {
     rendererReady = true;
+    updates?.scheduleAtLaunch(() => win);
     const files = pendingOpen.splice(0);
     if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null });
     else for (const f of files) win.webContents.send('open-file', f);
@@ -276,12 +305,17 @@ function main() {
   });
 
   function createWindow() {
+    const dark = windowTheme.dark ?? nativeTheme.shouldUseDarkColors;
     win = new BrowserWindow({
       width: cli.width, height: cli.height, minWidth: 900, minHeight: 600,
       show: !cli.smoke,
       skipTaskbar: !!cli.smoke,
       title: 'VibeView',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171a' : '#dfe2e7',
+      // Our own title bar (renderer titlebar.js) with the system caption buttons drawn over its right end.
+      titleBarStyle: 'hidden',
+      titleBarOverlay: overlayFor(dark),
+      // Windows 11 glass: the desktop shows blurred through the chrome; the page paints the panels over it.
+      ...(useMaterial ? { backgroundMaterial: MATERIAL, backgroundColor: '#00000000' } : { backgroundColor: dark ? '#16171a' : '#dfe2e7' }),
       icon: path.join(APP_ROOT, 'build', 'icon.ico'),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -294,8 +328,8 @@ function main() {
     });
     win.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
     if (cli.smoke) {
-      // A hidden window does not composite WebGL, so show it without focus, far off-screen.
-      win.webContents.once('did-finish-load', () => { win.setPosition(-cli.width - 4000, 0); win.showInactive(); });
+      // A hidden window does not composite WebGL, so show it without focus, far off-screen (VIBEVIEW_SMOKE_GLASS=1: on screen, with the material).
+      win.webContents.once('did-finish-load', () => { if (!smokeGlass) win.setPosition(-cli.width - 4000, 0); win.showInactive(); });
     }
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e) => e.preventDefault());

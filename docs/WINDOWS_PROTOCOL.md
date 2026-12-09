@@ -80,8 +80,11 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `analysis.secondaryStructure` | `{ docId, "frame": int\|null, "source": "auto"\|"file"\|"computed" = "auto" }` | see "Protein secondary structure" in the change log |
 | `analysis.molecularSurface` | `{ docId, "kind": "ses"\|"sas"\|"vdw" = "ses", "probe": num=1.4, "colouring": str="element", "atoms": [int]?, "hydrogens": bool=true, "charges": [num]?, "chargeScheme": str?, "spacing": num?, "frame": int? }` | see "Molecular surfaces" in the change log (cancellable, progress) |
 | `build.groups` | `{ "element": int\|null }` | see "Element groups" in the change log |
+| `fragments.list` / `.save` / `.fromSmiles` / `.rename` / `.setAnchor` / `.delete` | see "My Fragments" in the change log | the user's saved fragments |
+| `render.rayTrace` | see "Ray-traced images" in the change log | ray-traced picture (cancellable, progress) |
 | `layer.load` / `.add` / `.addFrames` / `.list` / `.remove` / `.align` / `.reset` / `.rmsd` | see "Layers" in the change log | overlay structures, Kabsch alignment, RMSD |
 | `zmatrix.get` / `.edit` / `.parse` / `.apply` / `.addAtom` | see "Z-matrix" in the change log | |
+| `xyztext.get` / `.parse` / `.apply` | see "XYZ text" in the change log | Coordinates tab ▸ XYZ |
 | `doc.exportFormats` / `doc.exportAs` | see "Export" in the change log | |
 | `calc.programs` | – | same as `engine.info.programs` |
 | `calc.preview` | `{ docId, "spec": CalcSpecJSON }` | `{ "input": str, "errors": [str], "files": [str], "commandLine": str }` |
@@ -473,6 +476,18 @@ document atom index shown in that row. Every edit is one undo step.
   hybridization, and the dihedral to the roomiest staggered position. `dryRun` returns only `defaults` and `position`. Undo
   "Add Atom (Z-Matrix)".
 
+**XYZ text** (`Sources/VibeViewEngine/Methods+XYZText.swift`, MolIO `XYZText`; Coordinates tab ▸ XYZ, macOS 506a568/78d12bb/28876fd).
+- `xyztext.get {docId, full?: bool}` → `{text, atomCount, editable: bool, maxEditableAtoms: 5000}`: count line, title line, `El  x y z` (Å, 6
+  decimals). Above 5,000 atoms `text` is only sent with `full` (the front end then offers Copy and Open as New Document only).
+- `xyztext.parse {text}` → `{ok: true, atomCount, title}` or `{ok: false, error: {line, message, text: "Line N: …"}}` (never an
+  RPC error for bad text). A lone integer on the first line is the count line (ignored: the atom lines decide; the next line is
+  the title unless it is an atom and the count only adds up with it). Also reads Gaussian freeze-flag lines (`C -1 x y z`) and
+  Standard orientation rows (`1 6 0 x y z`).
+- `xyztext.apply {docId?, text, newDocument?: bool, title?}` → `{summary, molecule, mode: "positions"|"replace"|"new", docId,
+  message}`. Same count and elements in the same order: positions only (bonds, colours, labels kept; undo "Edit Coordinates").
+  Otherwise the structure is rebuilt with bonds from distances, keeping title, charge, multiplicity and cell (undo "Replace
+  from XYZ"). Without `docId` or with `newDocument` a new document is created. Bad text gives `parse_error` "Line N: …".
+
 **Jobs: input files, viewers, geometry check, ORCA orbitals** (`Sources/VibeViewEngine/Methods+Jobs.swift`, `Methods+Calc.swift`)
 - `calc.preview` adds `inputFile` (the name the input is written to). For xtb, `input` is the editable preview: the command line
   as a comment, then the XYZ file (`# xtb job.xyz --opt --chrg 0 …`, `# job.xyz:`, blank line, XYZ; `MolBuild.XTBInputPreview`).
@@ -810,3 +825,46 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
   The spectrum runs from high to low δ; clicking it or a table row selects the signal and its atoms in the 3D view, and atoms
   picked in the view mark their signal. Width, unit, MHz, equivalence and multiplets are remembered (`localStorage`
   `vibeview.nmr`).
+
+### Ray-traced images (macOS 6c6b59a; engine `RayTracer.swift`, `Methods+RayTrace.swift`, renderer `raytrace.js`)
+- `render.rayTrace {width, height (1–16384, ≤ 64 megapixels), samples (1–256, 16), aoRays? (2 × samples, ≥ 16; 0 = no
+  ambient occlusion), aoDistance? (Å, 3.5), shadows? (true), background? [r, g, b, a] (sRGB 0…1; a = 0 transparent),
+  specular?, shininess?, flat?, camera: {origin, forward, up, fovY? (degrees) | tanHalfFovY?, orthographic?,
+  orthoHalfHeight?}, spheresB64? (float32 × 8: centre, radius, sRGB colour, alpha), cylindersB64? (float32 × 11: a, b,
+  radius, colour, alpha), meshes?: [{positionsB64, normalsB64?, colorsB64? (float32 rgb per vertex), indicesB64? (uint32
+  triangles), color?, alpha?}]}` → `{width, height, rgbaB64 (RGBA, straight alpha, top row first), samples, primitives,
+  seconds}`. Exact spheres and capped cylinders, triangles, soft key-light shadows, ray-traced ambient occlusion, see-through
+  primitives (alpha < 0.9 casts no shadow), jittered antialiasing, on all cores. Reports `request.progress`, cancellable;
+  bad_request for an empty scene. The front end builds the scene from the three.js view and draws labels and
+  measurements over the result.
+- Console `export image <file> … raytrace [samples N]` (MolCommand `ImageExportRequest`): the `exportImage` view change
+  carries `raytrace: true, samples`; the command answers "ray tracing … in the background" and the front end writes the file
+  through `command.writeExport` when the trace is done.
+
+### My Fragments (macOS 2c7e232 / c2e0f36 / ddd0007 / 42261e9; MolBuild `UserFragments.swift`, engine `Methods+MyFragments.swift`, renderer `my-fragments.js`)
+The engine keeps the user's fragments as one JSON file each (MolBuild `UserFragments` format, version 1, the same files
+as macOS) in `%APPDATA%\VibeView\Fragments` (`VIBEVIEW_FRAGMENTS_DIR` overrides it). Every fragment read or written is
+registered with the fragment library, so the `placeFragment` edit op places it like a built-in one. Pins of built-in
+fragments are a front-end setting (`pinnedFragments`).
+- `fragments.list` → `{directory, fragments: [UserFragment]}` (sorted by name; corrupt or foreign files are skipped).
+- `fragments.save {docId, atoms?: [int], name}` → `{fragment}`: the selection, or the whole structure. One selected
+  hydrogen: the whole structure, attached through it; a selection cut out of a bigger structure: attached through the
+  first cut bond, other cut bonds capped with hydrogens.
+- `fragments.fromSmiles {smiles, name?}` → `{fragment}` (attached through the first carbon with a hydrogen).
+- `fragments.rename {id, name}`, `fragments.setAnchor {id, anchor, preview?}` (preview: nothing is written) → `{fragment}`.
+- `fragments.delete {id}` → `{deleted: bool}`; ids that are not `user-…` are refused (`bad_request`).
+- `UserFragment = {id, name, category: "user", categoryTitle, anchor, leaving, molecule, sketch, candidates: [{atom, label}]}`;
+  `sketch = {nodes: [{x, y, label, z}], edges: [{a, b, order}], stub: {anchor, x, y}|null}` (unit square; also on every
+  `build.fragments` entry, for the icons).
+
+### Tool cards: exact moves and selections (macOS 53e0e84 / e4fc030 / 2296c41; MolBuild `Manipulate.swift`, engine `Methods+Manipulate.swift`, renderer `tool-cards.js`)
+- `edit.apply manipulate {atoms?, translate? [x,y,z] Å, rotate? [x,y,z] °, centre? "origin"|"selection"|"atom", atom?}` →
+  "Move Atoms" (one undo step). Empty or missing `atoms` = everything; out-of-range indices are ignored. Rotation about the
+  fixed X axis, then Y, then Z, through the centre (`selection` = centroid of the moving atoms, the default; `atom` with a
+  missing index falls back to it), then the translation. Moving everything carries a periodic cell along.
+- `edit.apply alignPrincipalAxes {}` → "Align to Principal Axes": centre of mass to the origin, principal axes (smallest
+  moment first) on x, y, z, right-handed; cells turn with the atoms. `edit.apply centerAtOrigin {}` → "Centre at Origin".
+- `selection.grow {docId, atoms}` → `{atoms}` (plus every bonded atom); `selection.fragments {docId, atoms}` → `{atoms}`
+  (the whole molecules); `selection.parse {docId, spec, selection?}` → `{atoms}`: the console's atom spec (`1-5, 8`,
+  `C , O`, `sel`, …); bad_request with a readable message (`unexpected '8'`, out-of-range atoms).
+- The front-end console commands `tool`, `shift …` and `select grow|fragment` (tool-cards.js) use these.

@@ -222,12 +222,14 @@ enum SelfTest {
         await runCalcText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+CalcText.swift
         await runNaming(call: call, check: check, err: err)     // SelfTest+Naming.swift
         await runModify(call: call, check: check, err: err)     // SelfTest+Modify.swift
+        await runManipulate(call: call, check: check, err: err)     // SelfTest+Manipulate.swift (tool cards)
         await runAtomColors(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+AtomColors.swift
         await runWavefunction(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Wavefunction.swift
         await runLayers(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Layers.swift
         await runDrawing(call: call, check: check, err: err)     // SelfTest+Drawing.swift (2D structure)
         await runSymmetry(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Symmetry.swift
         await runClipboard(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Clipboard.swift
+        await runMyFragments(call: call, check: check, err: err)     // SelfTest+MyFragments.swift (My Fragments)
         await runSMILES(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+SMILES.swift (SMILES → 3D, sketch, stereo)
         await runCollections(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Collections.swift
         await runFiles(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Files.swift
@@ -236,9 +238,11 @@ enum SelfTest {
         await runCrystal(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Crystal.swift
         await runMD(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+MD.swift (MD trajectories)
         await runSurface(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Surface.swift
+        await runRayTrace(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+RayTrace.swift (ray-traced export)
         await runDensity(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Density.swift (densities, excited states)
         await runWfnAnalysis(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+WfnAnalysis.swift (Summary ▸ Wavefunction, `wfn`, `name`)
         await runNMR(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+NMR.swift (NMR tab, `nmr`)
+        await runXYZText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+XYZText.swift (Coordinates tab ▸ XYZ)
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

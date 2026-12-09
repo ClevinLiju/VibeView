@@ -194,7 +194,10 @@ export class InteractionLayer {
     if (!this.mesh && !this.enabled()) return;
     if (!fresh && this.enabled() && vp.positionsVersion !== this.detectedVersion) {
       const n = vp.molecule.atoms.length;
-      if (n <= HEAVY_ATOMS || performance.now() - this.detectedAt > HEAVY_REFRESH_MS) { this.detect(); this.ensureCapacity(this.group); }
+      // MD playback sets minDetectMs (md.js, macOS ee0434b): the contacts are found again at most that often while the
+      // lines themselves follow every frame; pausing clears it and re-detects.
+      const every = Math.max(n > HEAVY_ATOMS ? HEAVY_REFRESH_MS : 0, this.minDetectMs || 0);
+      if (!every || performance.now() - this.detectedAt > every) { this.detect(); this.ensureCapacity(this.group); }
     }
     if (!this.mesh) return;
     const P = vp.positions, { M, q, s, up, u, a, mid } = T;

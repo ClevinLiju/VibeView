@@ -29,6 +29,20 @@ extension Checks {
             try expect(s.width == nil && s.height == nil && s.scale == 4 && !s.fit)
             try expect(try ImageExportRequest.parse(path: "fig.png", options: ["fit"]).fit)
         },
+        // Windows: `export image … raytrace [samples N]` (macOS 6c6b59a); samples alone also asks for a ray trace.
+        Check("command.export.raytrace") {
+            let plain = try ImageExportRequest.parse(path: "fig.png", options: ["width", "900"])
+            try expect(!plain.raytrace && plain.samples == nil)
+            let r = try ImageExportRequest.parse(path: "fig.png", options: ["width", "900", "raytrace", "samples", "64"])
+            try expect(r.raytrace && r.samples == 64 && r.width == 900)
+            try expect(try ImageExportRequest.parse(path: "fig.png", options: ["rt"]).raytrace)
+            try expect(try ImageExportRequest.parse(path: "fig.png", options: ["spp", "4"]).raytrace)
+            for bad in [["samples", "0"], ["samples", "257"], ["samples", "x"], ["samples"]] {
+                do { _ = try ImageExportRequest.parse(path: "fig.png", options: bad); throw CheckFailure(description: "\(bad) accepted") }
+                catch is CommandError {}
+            }
+            try expect(ImageExportRequest.usage.contains("raytrace"))
+        },
         Check("command.export.errors") {
             let bad: [(String, [String])] = [
                 ("a.jpg", ["transparent"]),          // JPEG has no alpha

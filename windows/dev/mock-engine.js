@@ -161,6 +161,14 @@ function summary(d) {
 function clone(m) { return JSON.parse(JSON.stringify(m)); }
 function err(code, message) { return Object.assign(new Error(message), { code }); }
 
+const MOCK_USER_FRAGS = new Map();   // fragments.* (My Fragments)
+function mockUserFrag(name, molecule) {
+  const heavy = molecule.atoms.findIndex((a) => a.z > 1);
+  const f = { id: 'user-mock-' + (MOCK_USER_FRAGS.size + 1), name: String(name || 'Fragment'), category: 'user', categoryTitle: 'My Fragments', anchor: Math.max(0, heavy), leaving: molecule.atoms.findIndex((a) => a.z === 1), molecule, sketch: null,
+    candidates: molecule.atoms.map((a, i) => (a.z > 1 ? { atom: i, label: (a.symbol || 'X') + (i + 1) } : null)).filter(Boolean) };
+  MOCK_USER_FRAGS.set(f.id, f);
+  return { fragment: f };
+}
 const FRAGMENTS = [
   { id: 'benzene', name: 'Benzene', category: 'Rings' },
   { id: 'methyl', name: 'Methyl', category: 'Groups' },
@@ -227,6 +235,15 @@ function applyEdit(d, op) {
     case 'deleteBond': { const i = bondIdx(op.a, op.b); if (i >= 0) m.bonds.splice(i, 1); break; }
     case 'setBondOrder': { const i = bondIdx(op.a, op.b); if (i >= 0) m.bonds[i].order = op.order; break; }
     case 'moveAtoms': for (const i of op.atoms) m.atoms[i].pos = m.atoms[i].pos.map((v, c) => v + op.delta[c]); break;
+    case 'manipulate': case 'centerAtOrigin': case 'alignPrincipalAxes': { // tool cards (mock: translation, rotation about Z only; principal axes = centre)
+      const all = m.atoms.map((_, i) => i); const ids = op.type === 'manipulate' && op.atoms?.length ? op.atoms : all;
+      const c = ids.reduce((s, i) => s.map((v, k) => v + m.atoms[i].pos[k] / ids.length), [0, 0, 0]);
+      const t = op.type === 'manipulate' ? (op.translate || [0, 0, 0]) : c.map((v) => -v);
+      const centre = op.centre === 'origin' ? [0, 0, 0] : op.centre === 'atom' && m.atoms[op.atom] ? m.atoms[op.atom].pos : c;
+      const a = ((op.type === 'manipulate' && op.rotate?.[2]) || 0) * Math.PI / 180;
+      for (const i of ids) { const [x, y, z] = m.atoms[i].pos.map((v, k) => v - centre[k]); m.atoms[i].pos = [x * Math.cos(a) - y * Math.sin(a) + centre[0] + t[0], x * Math.sin(a) + y * Math.cos(a) + centre[1] + t[1], z + centre[2] + t[2]]; }
+      break;
+    }
     case 'growAtom': {
       const a = m.atoms[op.from]; const dir = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
       const l = Math.hypot(...dir) || 1; const r = (COV[a.z] || 0.8) + (COV[op.z] || 0.8);
@@ -365,7 +382,40 @@ const ZMATRIX_METHODS = {
     m.atoms.push(atom(p.z, pos)); if (a != null) m.bonds.push({ a, b: n, order: Number(p.bondOrder) || 1 });
     return { ...commit(d, m), defaults, position: pos, atom: n };
   },
+  // Coordinates tab ▸ XYZ (Methods+XYZText.swift subset: count line + title, or bare "El x y z" lines).
+  'xyztext.get': (p) => {
+    const m = getDoc(p).molecule;
+    const text = `${m.atoms.length}\n${m.title || ''}\n` + m.atoms.map((a) => `${a.symbol.padEnd(3)} ${a.pos.map((v) => v.toFixed(6).padStart(12)).join(' ')}`).join('\n') + '\n';
+    return { text, atomCount: m.atoms.length, editable: m.atoms.length <= 5000, maxEditableAtoms: 5000 };
+  },
+  'xyztext.parse': (p) => { try { const m = mockXYZ(p.text); return { ok: true, atomCount: m.atoms.length, title: m.title }; } catch (e) { return { ok: false, error: e.info }; } },
+  'xyztext.apply': (p) => {
+    let m; try { m = mockXYZ(p.text); } catch (e) { throw err('parse_error', e.info.text); }
+    if (!p.docId || p.newDocument) { m.title = m.title || p.title || 'Coordinates'; const d = newDoc(m); return { summary: summary(d), molecule: m, mode: 'new', docId: d.id, message: 'Opened as a new document' }; }
+    const d = getDoc(p); const old = d.molecule;
+    const same = old.atoms.length === m.atoms.length && old.atoms.every((a, i) => a.z === m.atoms[i].z);
+    const out = same ? { ...clone(old), atoms: old.atoms.map((a, i) => ({ ...a, pos: m.atoms[i].pos })) } : { ...m, title: old.title, charge: old.charge, multiplicity: old.multiplicity };
+    return { ...commit(d, out), mode: same ? 'positions' : 'replace', docId: d.id, message: same ? `Applied: ${out.atoms.length} atoms moved` : `Replaced the structure: ${out.atoms.length} atoms from the XYZ text` };
+  },
 };
+function mockXYZ(text) {
+  const fail = (line, message) => { const e = new Error(message); e.info = { line, message, text: `Line ${line}: ${message}` }; throw e; };
+  const lines = String(text).replace(/\r/g, '').split('\n');
+  let i = 0; while (i < lines.length && !lines[i].trim()) i++;
+  let title = '';
+  if (/^\d+$/.test((lines[i] || '').trim())) { title = (lines[i + 1] || '').trim(); i += 2; }
+  const atoms = [];
+  for (; i < lines.length; i++) {
+    const t = lines[i].trim().split(/\s+/); if (!lines[i].trim()) continue;
+    if (t.length < 4) fail(i + 1, 'expected an element and three numbers');
+    const z = SYMBOLS.findIndex((x) => x.toLowerCase() === t[0].toLowerCase()); if (z < 1) fail(i + 1, `unknown element '${t[0]}'`);
+    const xyz = t.slice(1, 4).map(Number); const bad = t.slice(1, 4).find((s) => !Number.isFinite(Number(s)));
+    if (bad != null) fail(i + 1, `'${bad}' is not a number`);
+    atoms.push(atom(z, xyz));
+  }
+  if (!atoms.length) fail(1, 'no atoms');
+  return { title, charge: 0, multiplicity: 1, atoms, bonds: perceiveBonds(atoms) };
+}
 
 // ---------- synthetic analysis ----------
 function b64f(arr) { return Buffer.from(new Float32Array(arr).buffer).toString('base64'); }
@@ -560,8 +610,26 @@ const handlers = {
   },
   'doc.frames': (p) => { const d = getDoc(p); const e = d.energies.slice(0, d.frames.length); const e0 = Math.min(...e); return { count: d.frames.length, energies: e, profile: e.length > 1 ? { coordinates: e.map((_, i) => i), relativeKcal: e.map((x) => (x - e0) * 627.5095) } : null }; },
   'edit.apply': (p) => applyEdit(getDoc(p), p.op),
+  // Tool cards (real engine: Methods+Manipulate.swift): Pick ▸ Grow / Fragment / atom spec (mock: numbers and ranges only).
+  'selection.grow': (p) => { const m = getDoc(p).molecule; const s = new Set(p.atoms); for (const b of m.bonds) if (p.atoms.includes(b.a) || p.atoms.includes(b.b)) { s.add(b.a); s.add(b.b); } return { atoms: [...s].sort((a, b) => a - b) }; },
+  'selection.fragments': (p) => { const m = getDoc(p).molecule; const s = new Set(p.atoms); let grew = true; while (grew) { grew = false; for (const b of m.bonds) if (s.has(b.a) !== s.has(b.b)) { s.add(b.a); s.add(b.b); grew = true; } } return { atoms: [...s].sort((a, b) => a - b) }; },
+  'selection.parse': (p) => {
+    const n = getDoc(p).molecule.atoms.length; const out = new Set();
+    for (const part of String(p.spec).split(/[\s,]+/).filter(Boolean)) {
+      const r = part.match(/^(\d+)(?:-(\d+))?$/); if (!r) throw err('bad_request', `unexpected '${part}'`);
+      for (let i = Number(r[1]); i <= Number(r[2] || r[1]); i++) { if (i < 1 || i > n) throw err('bad_request', `atom ${i} is out of range (1-${n})`); out.add(i - 1); }
+    }
+    return { atoms: [...out].sort((a, b) => a - b) };
+  },
   'build.groups': (p) => ({ groups: MOCK_GROUPS.filter((g) => p.element == null || g.element === p.element).map((g) => ({ ...g, anchor: 0, leaving: 1, molecule: groupMolecule(g) })) }),
   'build.fragments': () => ({ fragments: FRAGMENTS.map((f) => ({ ...f, molecule: fragmentMolecule(f.id) })) }),
+  // My Fragments (real engine: Methods+MyFragments.swift, files in %APPDATA%\VibeView\Fragments); mock: in memory, no icon sketch.
+  'fragments.list': () => ({ directory: '(mock)', fragments: [...MOCK_USER_FRAGS.values()].sort((a, b) => a.name.localeCompare(b.name)) }),
+  'fragments.save': (p) => mockUserFrag(p.name, JSON.parse(JSON.stringify(getDoc(p).molecule))),
+  'fragments.fromSmiles': (p) => mockUserFrag(p.name || p.smiles, fragmentMolecule(FRAGMENTS[0].id)),
+  'fragments.rename': (p) => { const f = MOCK_USER_FRAGS.get(p.id); if (!f) throw err('not_found', 'no saved fragment'); f.name = String(p.name); return { fragment: f }; },
+  'fragments.setAnchor': (p) => { const f = MOCK_USER_FRAGS.get(p.id); if (!f) throw err('not_found', 'no saved fragment'); const g = { ...f, anchor: p.anchor }; if (!p.preview) MOCK_USER_FRAGS.set(f.id, g); return { fragment: g }; },
+  'fragments.delete': (p) => ({ deleted: MOCK_USER_FRAGS.delete(p.id) }),
   'analysis.measure': (p) => {
     const m = getDoc(p).molecule; const P = p.atoms.map((i) => m.atoms[i].pos);
     const sub = (a, b) => a.map((v, i) => v - b[i]); const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -757,6 +825,17 @@ const handlers = {
       entries: [...dirs.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: true, format: null })), ...files.map((n) => ({ name: n, path: path.join(p.folder, n), isFolder: false, format: null }))] };
   },
   'files.convert': () => { throw err('bad_request', 'file conversion needs the real engine (MolIO FileConversion)'); },
+  // Ray-traced export (real engine: Methods+RayTrace.swift): the mock returns the background with a grey disc.
+  'render.rayTrace': (p) => {
+    const W = Math.max(1, Math.min(4096, p.width | 0 || 64)), H = Math.max(1, Math.min(4096, p.height | 0 || 48));
+    const bg = (p.background || [1, 1, 1, 1]).map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
+    const px = Buffer.alloc(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 4, inside = (x - W / 2) ** 2 + (y - H / 2) ** 2 < (Math.min(W, H) / 4) ** 2;
+      if (inside) px.set([150, 150, 150, 255], o); else px.set([bg[0], bg[1], bg[2], bg[3] ?? 255], o);
+    }
+    return { width: W, height: H, rgbaB64: px.toString('base64'), samples: p.samples || 16, primitives: 1, seconds: 0 };
+  },
   cancel: () => ({}),
 };
 

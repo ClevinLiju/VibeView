@@ -87,16 +87,13 @@ function copyButton(app, text, what) {
   });
 }
 
-/** The inspector's "Name" section. */
+/** The inspector's "Name" section (macOS NamingSection, at the bottom): Identify and what PubChem knows.
+ *  Name → structure is Build ▸ Name → Structure… (Ctrl+L, lookup dialog). */
 export function buildNamingSection(app) {
-  const input = h('input.naming-query', { type: 'search', placeholder: 'Name → structure', title: 'Type a name (aspirin, 2-methylpropan-2-ol, caffeine…), CAS number or SMILES and press Enter: the PubChem 3D structure opens as a new document' });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); openByName(app, input.value).then((ok) => { if (ok) input.value = ''; }); }
-  });
-  const more = h('button.btn.small', { title: 'Search PubChem, the PDB, ChEMBL, DrugBank and CACTUS (Ctrl+L)', onclick: () => app.command('lookup.open', input.value.trim()) }, 'More…');
   const identifyBtn = h('button.btn.small', { title: 'Find the name of the structure in the viewer on PubChem (Ctrl+Shift+L)', onclick: () => identifyActive(app, { force: true }) }, 'Identify');
   const body = h('div.naming-body');
   const status = h('div.naming-status');
+  const root = h('div.section.naming', {}, h('h3', {}, h('span', {}, 'Name'), h('span.grow'), identifyBtn), body, status);
 
   const row = (label, value, { copy = true, mono = false, link = null, wrap = false } = {}) => {
     if (value == null || value === '') return null;
@@ -107,13 +104,14 @@ export function buildNamingSection(app) {
 
   const render = () => {
     const d = app.active; clear(body); clear(status);
+    root.hidden = !d || !d.molecule.atoms.length || !!d.molecule.cell;
     identifyBtn.disabled = !d || !d.molecule.atoms.length || !!d?.cache.identityPending;
     identifyBtn.textContent = d?.cache.identity ? 'Re-identify' : 'Identify';
     if (!d) return;
     if (d.cache.identityPending) { status.append(h('span.spinner'), ' Asking PubChem…'); return; }
     const id = d.cache.identity;
     if (!id) {
-      status.textContent = d.molecule.atoms.length ? 'Identify finds the IUPAC name, common name, InChIKey and CID on PubChem.' : '';
+      status.textContent = d.molecule.atoms.length ? 'Find out what this structure is called.' : '';
       return;
     }
     const r = id.result || {};
@@ -151,10 +149,7 @@ export function buildNamingSection(app) {
   app.on('molecule', render);
   render();
 
-  return h('div.section.naming', {},
-    h('h3', {}, 'Name', h('span.grow'), identifyBtn),
-    h('div.naming-query-row', {}, input, more),
-    body, status);
+  return root;
 }
 
 

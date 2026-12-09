@@ -30,7 +30,7 @@ export function buildResults(app) {
     { id: 'uvvis', label: 'UV-Vis', show: (d) => d.summary.excitedStateCount > 0, build: buildUVVis },
     { id: 'nmr', label: 'NMR', show: (d) => d.summary.nmrNucleusCount > 0, build: buildNMRTab }, // nmr.js
     { id: 'trajectory', label: 'Trajectory', show: (d) => d.summary.frameCount > 1, build: buildTrajectory },
-    { id: 'zmatrix', label: 'Z-Matrix', show: (d) => true, build: buildZMatrixTab }, // zmatrix.js
+    { id: 'zmatrix', label: 'Coordinates', show: (d) => true, build: buildZMatrixTab }, // zmatrix.js
   ];
   let current = null; let builtFor = null;
   const seen = new Set(); // documents the panel has shown (a calculation output first opens on Summary)
@@ -52,11 +52,13 @@ export function buildResults(app) {
       }
     }
     if (!visible.some((t) => t.id === state.tab)) state.tab = visible[0].id;
-    for (const t of visible) tabsEl.append(h('button.tab' + (t.id === state.tab ? '.on' : ''), { onclick: () => { state.tab = t.id; render(); } }, t.label));
-    tabsEl.append(h('span.grow'));
+    // macOS: a centred segmented control; the Play button and the close button sit at the right.
+    const seg = h('div.seg-tabs', { role: 'tablist' }, visible.map((t) => h('button.tab' + (t.id === state.tab ? '.on' : ''), { role: 'tab', 'aria-selected': String(t.id === state.tab), onclick: () => { state.tab = t.id; render(); } }, t.label)));
+    const side = h('div.tabs-side.right');
+    tabsEl.append(h('div.tabs-side'), seg, side);
     if (frames > 1) {
       const what = isCalcOutput ? 'optimization' : d.summary.format === 'pdb' ? 'models' : 'frames';
-      tabsEl.append(h('button.btn.small' + (state.tab === 'trajectory' ? '' : '.primary'), {
+      side.append(h('button.btn.small' + (state.tab === 'trajectory' ? '' : '.primary'), {
         style: { marginRight: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px' },
         title: `Animate the ${frames} ${isCalcOutput ? 'optimization steps' : what} in the 3D view (Trajectory tab)`,
         onclick: () => {
@@ -67,7 +69,7 @@ export function buildResults(app) {
         },
       }, h('span', { innerHTML: ICONS.play.replace('<svg ', '<svg width="12" height="12" '), style: { display: 'inline-flex' } }), `Play ${what} (${frames})`));
     }
-    tabsEl.append(h('button.icon-btn', { title: 'Hide results (Ctrl+Alt+R)', innerHTML: '&#x2715;', onclick: () => app.command('panel.results') }));
+    side.append(h('button.icon-btn', { title: 'Hide results (Ctrl+Alt+R)', innerHTML: '&#x2715;', onclick: () => app.command('panel.results') }));
     const s = d.summary;
     const key = `${d.docId}:${state.tab}:${s.modeCount}:${s.orbitalCount}:${s.frameCount}:${s.excitedStateCount}:${s.atomCount}:${!!s.hasWavefunction}:${!!s.formchkPending}:${d.md ? d.md.info.path : ''}`;
     if (builtFor === key) return;

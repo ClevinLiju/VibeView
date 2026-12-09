@@ -16,7 +16,8 @@ const FULL_TEXT = 'Agents can do everything the command line can, including savi
 const FRONTEND_COMMANDS = [
   ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
   ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
-  ['traj [load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off]', 'MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure (md.js)'],
+  ['coords [xyz|zmatrix|table]', 'Show the Coordinates tab (XYZ text by default; zmatrix.js)'],
+  ['traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off]', 'MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure (md.js)'],
 ];
 
 let agentInfo = null;

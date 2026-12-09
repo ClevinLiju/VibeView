@@ -4,6 +4,7 @@
 import { h, clear, modal, select, segmented, toast, decodeF32 } from './dom.js';
 import { api, request } from './api.js';
 import { GifEncoder, buildPalette, frameDelays } from './gif.js';
+import { RT_QUALITY, rayTraceView } from './raytrace.js';
 
 const KCAL = 627.509474;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -140,6 +141,28 @@ export async function renderImage(vp, { width, height, format = 'png', transpare
   return c.toDataURL('image/jpeg', quality).split(',')[1];
 }
 
+/** Encodes a canvas as PNG / JPEG / TIFF bytes (dpi written into the file when given). */
+export async function encodeCanvas(canvas, format, { quality = 0.92, dpi = 0, transparent = false } = {}) {
+  const W = canvas.width, H = canvas.height;
+  if (format === 'tiff') return encodeTIFF(canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, W, H, { alpha: transparent, dpi: dpi || 300 });
+  let src = canvas;
+  if (format === 'jpeg') {
+    // JPEG has no alpha: flatten over white (a transparent ray trace only happens for PNG/TIFF anyway).
+    src = document.createElement('canvas'); src.width = W; src.height = H;
+    const g = src.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(canvas, 0, 0);
+  }
+  const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const blob = await new Promise((res, rej) => src.toBlob((b) => (b ? res(b) : rej(new Error('image encoding failed'))), mime, quality));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return format === 'jpeg' ? jpegWithDPI(bytes, dpi) : pngWithDPI(bytes, dpi);
+}
+
+function rayTraceStatus(p, W, H, r) {
+  let msg = `Ray-traced ${shortPath(p)} (${W}×${H}, ${r.samples} samples) in ${r.seconds.toFixed(1)} s`;
+  if (r.omitted?.length) msg += ' · not drawn: ' + r.omitted.join(', ');
+  return msg;
+}
+
 function buildImagePane(app, d, ctx) {
   const vp = app.viewport;
   const s = app.settings.exportImage2 || { width: Math.round(vp.width * 2), height: Math.round(vp.height * 2), format: 'png', transparent: false, quality: 92 };
@@ -148,6 +171,12 @@ function buildImagePane(app, d, ctx) {
   const keep = h('input', { type: 'checkbox', checked: true });
   const transparent = h('input', { type: 'checkbox', checked: !!s.transparent });
   const quality = h('input', { type: 'number', min: 40, max: 100, value: s.quality || 92, style: { width: '60px' } });
+  // Ray-traced (macOS 6c6b59a): exact spheres and cylinders, soft shadows, ambient occlusion; runs in the background.
+  const raytrace = h('input', { type: 'checkbox', checked: !!s.raytrace });
+  let rtSamples = s.rtSamples || 16;
+  const rtQuality = segmented(RT_QUALITY, rtSamples, (v) => { rtSamples = v; });
+  const rowRT = h('div.row', { title: 'Exact spheres and cylinders with soft shadows and ambient occlusion. Takes seconds to minutes; progress shows in the status bar (with Cancel). Labels and measurements are drawn over the picture.' },
+    h('label.check', {}, raytrace, 'Ray-traced'), rtQuality);
   const aspect = vp.width / vp.height;
   w.addEventListener('input', () => { if (keep.checked) hh.value = Math.round(Number(w.value) / aspect); });
   hh.addEventListener('input', () => { if (keep.checked) w.value = Math.round(Number(hh.value) * aspect); });
@@ -162,10 +191,23 @@ function buildImagePane(app, d, ctx) {
   upd();
   ctx.run = async () => {
     const W = Math.max(64, Math.min(8192, Number(w.value) || 1600)), H = Math.max(64, Math.min(8192, Number(hh.value) || 1200));
-    app.settings.exportImage2 = { width: W, height: H, format, transparent: transparent.checked, quality: Number(quality.value) || 92 }; app.saveSettingsSoon();
+    app.settings.exportImage2 = { width: W, height: H, format, transparent: transparent.checked, quality: Number(quality.value) || 92, raytrace: raytrace.checked, rtSamples }; app.saveSettingsSoon();
     const ext = format === 'png' ? 'png' : 'jpg';
     const p = await api.saveFileDialog({ title: 'Export Image', defaultPath: `${baseName(d)}.${ext}`, filters: [format === 'png' ? { name: 'PNG image', extensions: ['png'] } : { name: 'JPEG image', extensions: ['jpg', 'jpeg'] }] });
     if (!p) return;
+    if (raytrace.checked) {
+      // In the background, like macOS: the dialog closes, the status bar shows progress and Cancel.
+      ctx.close();
+      const tr = transparent.checked && format === 'png';
+      try {
+        const r = await rayTraceView(app, { width: W, height: H, samples: rtSamples, transparent: tr, label: shortPath(p) });
+        const bytes = await encodeCanvas(r.canvas, format, { quality: (Number(quality.value) || 92) / 100, transparent: tr });
+        await api.writeFileBase64(p, bytesToB64(bytes));
+        savedToast(p, ` (ray-traced, ${W}×${H}, ${r.samples} samples, ${r.seconds.toFixed(1)} s)`);
+        app.status?.(rayTraceStatus(p, W, H, r));
+      } catch (e) { if (e.code === 'cancelled') app.status?.('Ray tracing cancelled'); else app.error('Ray-traced export failed', e); }
+      return;
+    }
     try {
       const b64 = await renderImage(vp, { width: W, height: H, format, transparent: transparent.checked, quality: (Number(quality.value) || 92) / 100 });
       await api.writeFileBase64(p, b64);
@@ -177,7 +219,7 @@ function buildImagePane(app, d, ctx) {
   return h('div.export-pane', {},
     h('div.row', {}, h('label', { style: { width: '90px' } }, 'Format'), fmt),
     h('div.row', {}, h('label', { style: { width: '90px' } }, 'Size'), w, h('span', {}, '×'), hh, h('span', {}, 'px')),
-    h('label.check', {}, keep, 'Keep the window\'s aspect ratio'), rowT, rowQ,
+    h('label.check', {}, keep, 'Keep the window\'s aspect ratio'), rowT, rowQ, rowRT,
     h('div', { style: { margin: '8px 0 4px', fontSize: '12px', color: 'var(--text-2)' } }, 'Presets'), presets);
 }
 
@@ -758,13 +800,17 @@ async function withLook(vp, look, body) {
 }
 
 /** Image bytes for a console image request ({format, width, height, scale, dpi, transparent, quality, supersample}). */
-export async function renderConsoleImage(vp, r) {
+function consoleImageSize(vp, r) {
   const aspect = vp.width / vp.height;
   let W = r.width, H = r.height;
   if (!W && !H) { W = Math.round(vp.width * (r.scale || 2)); H = Math.round(vp.height * (r.scale || 2)); }
   else if (!H) H = Math.round(W / aspect);
   else if (!W) W = Math.round(H * aspect);
-  W = Math.max(1, Math.min(16384, W)); H = Math.max(1, Math.min(16384, H));
+  return [Math.max(1, Math.min(16384, W)), Math.max(1, Math.min(16384, H))];
+}
+
+export async function renderConsoleImage(vp, r) {
+  const [W, H] = consoleImageSize(vp, r);
   const transparent = !!r.transparent && r.format !== 'jpeg';
   // Supersampling: render larger and filter down, within the GPU's texture limit.
   const ss = Math.max(1, Math.min(4, r.supersample | 0 || 1));
@@ -813,6 +859,23 @@ export async function runConsoleExport(app, r) {
   }
   // image
   if (r.fit) vp.fit();
+  if (r.raytrace) {
+    // `export image … raytrace [samples N]` (macOS 6c6b59a): traced by the engine; the console already answered
+    // "ray tracing … in the background", this resolves when the file is written.
+    let [W, H] = consoleImageSize(vp, r);
+    const k = Math.min(1, Math.sqrt(8192 * 8192 / (W * H)));
+    W = Math.max(1, Math.floor(W * k)); H = Math.max(1, Math.floor(H * k));
+    const transparent = !!r.transparent && r.format !== 'jpeg';
+    try {
+      const out = await withLook(vp, r.look, () => rayTraceView(app, { width: W, height: H, samples: r.samples || 16, transparent, label: shortPath(r.path) }));
+      const bytes = await encodeCanvas(out.canvas, r.format, { quality: Math.max(0.1, Math.min(1, r.quality || 0.95)), dpi: r.dpi || 300, transparent });
+      const w = await send({ base64: bytesToB64(bytes) });
+      return rayTraceStatus(w.path, W, H, out);
+    } catch (e) {
+      if (e.code === 'cancelled') return 'Ray tracing cancelled';
+      throw e;
+    }
+  }
   const img = await withLook(vp, r.look, () => renderConsoleImage(vp, r));
   const w = await send({ base64: bytesToB64(img.bytes) });
   return `Saved ${shortPath(w.path)} (${img.W}×${img.H})`;
@@ -889,6 +952,21 @@ export async function runSmokeExports(app, spec, log) {
         const p = await write(`export-${base}.${format === 'png' ? 'png' : 'jpg'}`, b64);
         log(`image ${format}: ${Math.round(b64.length * 0.75 / 1024)} KB -> ${shortPath(p)}`);
       }
+    }
+    // "raytrace" or "raytrace=<samples>[x<width>]" (not part of "all"): a ray-traced PNG of the view, plus the GPU
+    // export at the same size for comparison (export-<doc>-gpu.png).
+    const rtSpec = [...want].find((w) => w === 'raytrace' || w.startsWith('raytrace='));
+    if (rtSpec) {
+      const [spp, wid] = (rtSpec.split('=')[1] || '8x1200').split('x').map(Number);
+      const W = wid || 1200, H = Math.round((W * app.viewport.height) / app.viewport.width);
+      try {
+        const r = await rayTraceView(app, { width: W, height: H, samples: spp || 8, label: base });
+        const bytes = await encodeCanvas(r.canvas, 'png', { dpi: 144 });
+        const p = await write(`export-${base}-raytraced.png`, bytesToB64(bytes));
+        const gpu = await write(`export-${base}-gpu.png`, app.viewport.exportPNG(W, H).split(',')[1]);
+        log(`raytrace: ${W}x${H}, ${r.samples} samples, ${r.primitives} primitives, engine ${r.engineSeconds} s, total ${r.seconds.toFixed(2)} s, ${(bytes.length / 1024).toFixed(0)} KB -> ${p}; gpu -> ${shortPath(gpu)}${r.omitted.length ? '; not drawn: ' + r.omitted.join(', ') : ''}`);
+        results.push(true);
+      } catch (e) { log(`raytrace: FAILED ${e.stack || e.message}`); results.push(false); }
     }
     if (all || want.has('csv')) {
       for (const t of dataTables(app, d)) {

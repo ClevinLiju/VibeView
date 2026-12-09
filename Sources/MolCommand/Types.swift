@@ -3,10 +3,11 @@ import MolCore
 import MolIO
 
 /// Error raised by command handlers; the executor turns it into an error message.
-public struct CommandError: Error, Equatable, CustomStringConvertible, Sendable {
+public struct CommandError: Error, Equatable, CustomStringConvertible, LocalizedError, Sendable {
     public var message: String
     public init(_ message: String) { self.message = message }
     public var description: String { message }
+    public var errorDescription: String? { message }
 }
 
 public enum MessageLevel: String, Sendable, Equatable { case info, warning, error }

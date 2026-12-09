@@ -144,7 +144,7 @@ export function buildChargesSection(app) {
   const legendBox = h('div');
   const stats = h('div.kv');
   const perAtom = h('div');
-  root.append(h('h3', {}, 'Atomic charges'),
+  root.append(h('h3', {}, 'Atomic Charges'),
     h('div.row', {}, h('label', { style: { width: '74px' } }, 'Scheme'), h('div.grow', {}, scheme)),
     h('label.check', {}, colourBox, 'Colour atoms by charge'),
     h('label.check', {}, labelBox, 'Show charges as labels'),

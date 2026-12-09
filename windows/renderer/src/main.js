@@ -17,7 +17,7 @@ import { smokeLookup } from './dialogs.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
 import { smokeGauge } from './gauge-slider.js';
 import { buildModify, smokeModify } from './modify.js';
-import { smokeZMatrix } from './zmatrix.js';
+import { smokeZMatrix, installCoordinatesCommand } from './zmatrix.js';
 import { smokeColors } from './atom-colors.js';
 import { smokeDrawing } from './drawing2d.js';
 import { buildLayers, smokeLayer } from './layers.js';
@@ -39,6 +39,9 @@ import { smokeProgress } from './activity.js';
 import { smokeSettings } from './settings-dialog.js';
 import { installSurfaces, smokeSurface } from './surfaces.js';
 import { installMD, smokeMD } from './md.js';
+import { buildToolCards } from './tool-cards.js';
+import { buildViewportPills } from './viewport-pills.js';
+import { installDisplayPopover } from './look-panel.js';
 
 // Numbers always use a decimal point: a ',' typed or pasted into a number field becomes '.'.
 const isNumberInput = (t) => t instanceof HTMLInputElement && (t.type === 'number' || t.dataset.decimal === '1');
@@ -67,6 +70,9 @@ async function start() {
   buildModify(app); // right-click Modify Bond/Angle/Dihedral
   buildLayers(app); // overlay layers + alignment / RMSD (layers.js)
   buildClipboard(app); // copy / paste fragments, replace atom with fragment (clipboard.js)
+  buildToolCards(app); // the active tool's card at the top of the inspector, console tool/shift (tool-cards.js; after the measure panel and Files switch)
+  buildViewportPills(app); // tool pill (top right) and display pill (top left) over the 3D view (viewport-pills.js)
+  installDisplayPopover(app); // the display pill's ⋯ popover: look, effects, guides (look-panel.js)
   buildStatusBar(app);
   installSplitters(app);
   installDragDrop(app);
@@ -80,6 +86,7 @@ async function start() {
   installWavefunction(app); // Summary ▸ Wavefunction, console `wfn` and `name` (wavefunction.js)
   installSurfaces(app); // molecular surfaces, console `surface`, Fast sphere drawing setting (surfaces.js, impostors.js)
   installMD(app); // MD trajectories: opening/dropping them, the MD tab, console `traj` (md.js)
+  installCoordinatesCommand(app); // console `coords [xyz|zmatrix|table]`: the Coordinates tab (zmatrix.js)
 
   // empty-state hint + busy pill
   const hint = $('#empty-hint');
@@ -124,7 +131,12 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     }
     if (orbital) app.smokeOrbital = orbital;
     if (tab) app.emit('results-tab', tab);
-    if (view) app.viewport.setOptions(JSON.parse(view));
+    if (view) {
+      // "displayPopover": true also opens the ⋯ Display popover for the screenshot (look-panel.js).
+      const { displayPopover, ...v } = JSON.parse(view);
+      app.viewport.setOptions(v);
+      if (displayPopover) setTimeout(() => app.openDisplayPopover?.(document.querySelector('.display-pill .pill-btn[title="Every display setting"]')), 300);
+    }
     if (consoleLine) {
       app.settings.panels.console = true; app.emit('panels');
       for (const line of consoleLine.split(';;')) await app.consoleRun(line);

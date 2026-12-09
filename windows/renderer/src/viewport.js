@@ -14,6 +14,8 @@ import { InteractionLayer } from './interactions.js';
 import { ResidueFocus } from './residue-focus.js';
 import { cellCorners } from './unit-cell.js'; // periodic cell box in fit()
 import { applyImpostors, aoToggle } from './impostors.js'; // GPU sphere impostors for big structures
+import { LookEffects } from './look-effects.js'; // fog, shadows, depth blur, outline (Display ▸ Effects)
+import { LOOK_DEFAULTS, aoMapping, lookOf } from './look-settings.js';
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -84,7 +86,14 @@ export const DEFAULT_OPTIONS = {
   showScaleBar: false, scaleBarUnit: 'Å', // live-view overlay (bottom right), like the axes; unit: Å | nm | pm | bohr
   dihedralPlanes: false, // measure-overlay.js: show the two planes of dihedral monitors (per-monitor override m.planes)
   showHydrogenBonds: true, // interactions.js: dashed D–H···A contacts (macOS RenderOptions.showHydrogenBonds)
+  // The tunable look (look-settings.js; macOS LookSettings): AO strength/radius, shadows, fog strength/start, depth
+  // blur, outline. depthCueing is the fog switch (macOS RenderOptions.depthCueing).
+  depthCueing: false,
+  ...LOOK_DEFAULTS,
 };
+/** Options that only change effects: setOptions skips the geometry rebuild for them (sliders stay smooth). */
+const EFFECT_ONLY_KEYS = new Set(['depthCueing', 'ambientOcclusion', 'ambientOcclusionIntensity', 'ambientOcclusionRadius', 'shadows',
+  'fogStrength', 'fogPosition', 'depthOfField', 'depthBlurStrength', 'outline', 'outlineWidth', 'outlineColor']);
 
 // macOS MaterialLibrary.pbrParameters: roughness, metalness, clear coat, clear-coat roughness.
 const MATERIALS = {
@@ -442,6 +451,9 @@ export class Viewport {
     this.composer.addPass(this.sao);
     this.composer.addPass(this.saoFast);
     this.composer.addPass(toggle(true));
+    // Depth cueing, shadows, depth blur and outline (look-effects.js): depth pre-pass + outline + blur, off until used.
+    this.lookFx = new LookEffects(this);
+    for (const p of this.lookFx.passes) this.composer.addPass(p);
     // Tone mapping already happened per sample in the scene pass: OutputPass must only convert to sRGB.
     const output = new OutputPass();
     const outputRender = output.render.bind(output);
@@ -481,6 +493,8 @@ export class Viewport {
 
   on(name, fn) { (this.listeners[name] ||= []).push(fn); }
   emit(name, ...a) { for (const f of this.listeners[name] || []) f(...a); }
+  /** The tunable look (look-settings.js): atomScale, bondRadius, AO, shadows, fog, depth blur, outline (ray tracer, exports). */
+  get look() { return { ...lookOf(this.options), ambientOcclusion: !!this.options.ambientOcclusion, depthCueing: !!this.options.depthCueing }; }
 
   /** PMREM of the macOS procedural studio environment (cached per dark/light). */
   studioEnvMap(dark) {
@@ -575,6 +589,7 @@ export class Viewport {
     this.ortho.updateProjectionMatrix();
     this.lightRig.position.copy(pos);
     this.lightRig.quaternion.copy(this.orientation);
+    this.lookFx?.update(); // fog range and shadow box follow the camera
     this.dirty = true;
   }
 
@@ -799,7 +814,7 @@ export class Viewport {
     Object.assign(this.options, patch);
     if ('projection' in patch) this.setProjection(patch.projection);
     this.applyLook();
-    this.rebuild();
+    if (!Object.keys(patch).every((k) => EFFECT_ONLY_KEYS.has(k))) this.rebuild();
     if (patch.style && patch.style !== prevStyle && this.options.style === 'spaceFilling') this.dirty = true;
     this.emit('options', this.options);
   }
@@ -844,8 +859,14 @@ export class Viewport {
     this.aoOn = !!this.options.ambientOcclusion && name !== 'flat';
     this.setAOQuality(false);
     // Cartoons get a wider, softer occlusion (Mol*-like depth between helices and sheets); atoms keep the macOS 1.4 Å.
-    const aoRadius = this.options.style === 'cartoon' ? 4.0 : 1.4;
+    // Display ▸ Ambient occlusion ▸ Radius scales both; Strength sets the blend and depth (look-settings.js aoMapping).
+    const r = Number.isFinite(this.options.ambientOcclusionRadius) ? this.options.ambientOcclusionRadius : LOOK_DEFAULTS.ambientOcclusionRadius;
+    const aoRadius = (this.options.style === 'cartoon' ? 4.0 / 1.4 : 1) * Math.max(0.2, r);
     if (this.aoRadius !== aoRadius) { this.aoRadius = aoRadius; for (const ao of this.aoPasses) ao.updateGtaoMaterial({ radius: aoRadius }); }
+    const aoMix = aoMapping(this.options.ambientOcclusionIntensity);
+    if (this.aoScale !== aoMix.scale) { this.aoScale = aoMix.scale; for (const ao of this.aoPasses) ao.updateGtaoMaterial({ scale: aoMix.scale }); }
+    for (const ao of this.aoPasses) ao.blendIntensity = aoMix.blend;
+    this.lookFx.apply(); // fog, shadows, depth blur, outline
     this.dirty = true;
   }
 
@@ -964,6 +985,7 @@ export class Viewport {
     this.interactions.build(this.molGroup);
     this.residueFocus.build(this.molGroup);
     this.updateMatrices();
+    this.lookFx.structureChanged(); // fog/shadow bounds; new meshes cast and receive shadows
   }
 
   buildBondSegments() {
@@ -1239,10 +1261,13 @@ export class Viewport {
       if (mode === 'points') {
         obj = new THREE.Points(g, new THREE.PointsMaterial({ color: vc ? 0xffffff : color, vertexColors: vc, size: 2, sizeAttenuation: false }));
       } else {
-        const opacity = mode === 'solid' ? 1 : (look.opacity ?? 0.6);
+        // Solid lobes are drawn at 95 % (macOS AnalysisBridge: atoms inside show a little; look.solidOpacity overrides).
+        // macOS e01dc4b/6e7f9f9: nearly opaque solid lobes (>= 90 %) still write depth, so the front lobe always hides
+        // the one behind whatever order they are drawn in; clearly see-through ones (transparent mode) don't.
+        const opacity = mode === 'solid' ? Math.max(0.05, Math.min(1, look.solidOpacity ?? 0.95)) : (look.opacity ?? 0.6);
         const mat = new THREE.MeshStandardMaterial({
           color: vc ? 0xffffff : color, vertexColors: vc, roughness: 0.35, metalness: 0, side: THREE.DoubleSide,
-          transparent: opacity < 1, opacity, depthWrite: opacity >= 1, wireframe: mode === 'wireframe', envMapIntensity: 0.6,
+          transparent: opacity < 1, opacity, depthWrite: mode === 'solid' ? opacity >= 0.9 : opacity >= 1, wireframe: mode === 'wireframe', envMapIntensity: 0.6,
         });
         obj = new THREE.Mesh(g, mat);
         obj.renderOrder = opacity < 1 ? 3 : 0;
@@ -1526,6 +1551,7 @@ export class Viewport {
       this.composer.setSize(width, height);
     }
     this.width = width; this.height = height;
+    this.lookExportScale = Math.max(1, Math.min(width / prev.w, height / prev.h)); // outline width scales with the export
     this.updateCamera();
     if (transparent) { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); }
     // scale the camera so the framing matches the on-screen view at a different aspect ratio
@@ -1536,6 +1562,7 @@ export class Viewport {
     // The on-screen background is CSS behind a transparent canvas: paint it into the image.
     if (!transparent) { ctx.fillStyle = '#' + this.backgroundColor().getHexString(THREE.SRGBColorSpace); ctx.fillRect(0, 0, width, height); }
     ctx.drawImage(this.renderer.domElement, 0, 0);
+    this.lookExportScale = null;
     const lay = document.createElement('canvas'); lay.width = width; lay.height = height;
     // Axes and scale bar are live-view overlays only (as on macOS): not drawn into exported images.
     const { showAxes, showScaleBar } = this.options; this.options.showAxes = false; this.options.showScaleBar = false;

@@ -35,7 +35,7 @@ export function setSidebarTint(app, value) {
   app.saveSettingsSoon();
 }
 
-/** Inspector ▸ Scene row: colour well, None, Reset. */
+/** Colour well, None, Reset row (Settings ▸ Appearance builds its own; kept for other hosts). */
 export function buildSidebarTintRow(app) {
   const well = h('input', { type: 'color', title: 'Sidebar colour: tints the library and inspector sidebars, strongest at the top',
     oninput: () => setSidebarTint(app, well.value) });

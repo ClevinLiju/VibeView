@@ -176,7 +176,8 @@ const ICONS = {
 };
 
 /**
- * The element checklist for the inspector's Molecule section (below Point group). Owns the 3D layer and the
+ * The inspector's Symmetry section (macOS SymmetrySection): point group (found automatically up to MAX_ATOMS atoms),
+ * tolerance, Symmetrize, then the element checklist. Owns the 3D layer and the
  * per-document state d.cache.symmetry = { data, shown:Set, molecule } (molecule = the structure it was computed for).
  */
 export function buildSymmetrySection(app) {
@@ -186,13 +187,19 @@ export function buildSymmetrySection(app) {
   const note = h('div.sym-note');
   const tol = select(SYMMETRY_TOLERANCES, String(app.symmetryTolerance), (v) => {
     app.symmetryTolerance = Number(v);
-    const d = app.active; if (d?.cache.symmetry) refresh(d);
+    const d = app.active; if (d) refresh(d);
   });
+  tol.classList.add('ins-pop');
+  const pgValue = h('span.ins-v.sym-pg');
+  const symBtn = h('button.btn.small', { title: 'Snap the coordinates to the exact point group found at this tolerance', onclick: () => app.command('build.symmetrize') }, 'Symmetrize');
   tol.title = 'How far atoms may be from exact symmetry (Detect, Symmetrize and the elements)';
   const allBtn = h('button.btn.small', { title: 'Draw every symmetry element', onclick: () => setShown((s) => new Set(s.data.elements.map((e) => e.index))) }, 'All');
   const noneBtn = h('button.btn.small', { title: 'Hide all elements', onclick: () => setShown(() => new Set()) }, 'None');
-  const head = h('div.row.sym-head', {}, h('label', {}, 'Elements'), h('span.grow'), allBtn, noneBtn);
-  const root = h('div.sym-section', {}, h('div.row', { title: tol.title }, h('label', { style: { width: '74px' } }, 'Tolerance'), h('div.grow', {}, tol)), head, list, note);
+  const head = h('div.row.sym-head', {}, h('span.sym-head-title', {}, 'Elements'), h('span.grow'), allBtn, noneBtn);
+  const root = h('div.section.sym-section', {}, h('h3', {}, 'Symmetry'),
+    h('div.ins-row', {}, h('span.ins-k', {}, 'Point group'), pgValue),
+    h('div.ins-row', { title: tol.title }, h('span.ins-k', {}, 'Tolerance'), tol),
+    h('div.ins-row', {}, symBtn), head, list, note);
 
   let timer = 0, seq = 0;
   function setShown(fn) {
@@ -237,11 +244,16 @@ export function buildSymmetrySection(app) {
     const d = app.active, s = d?.cache.symmetry;
     clear(list); note.textContent = '';
     const data = s?.data;
+    // Molecules only (a crystal shows its Unit Cell instead), as on macOS.
+    root.hidden = !d || !d.molecule.atoms.length || !!d.molecule.cell;
+    symBtn.disabled = !d || !d.molecule.atoms.length;
+    clear(pgValue);
+    if (data?.tooLarge || (d && d.molecule.atoms.length > MAX_ATOMS)) pgValue.append(h('span.dim', {}, 'large structure'));
+    else if (data?.pointGroup && s.molecule === d.molecule) pgValue.append(h('b', {}, data.pointGroup), h('span.dim', {}, data.order ? `  order ${data.order}` : ''));
+    else pgValue.append(h('span.dim', {}, '…'));
     if (!data || data.tooLarge || !data.elements.length) {
       layer.clear();
       head.hidden = true;
-      if (data?.tooLarge) note.textContent = `No symmetry analysis above ${MAX_ATOMS} atoms.`;
-      else if (data) note.textContent = 'No symmetry elements (C1).';
       return;
     }
     head.hidden = false;
@@ -257,15 +269,21 @@ export function buildSymmetrySection(app) {
   }
 
   app.on('pointgroup', (r) => { if (!r?.fromSymmetryElements) refresh(app.active, 'keep'); });
+  // Detected automatically (macOS): when a document shows up or its structure changes, once the edits settle.
+  const auto = (d) => !!d && d.molecule.atoms.length > 0 && d.molecule.atoms.length <= MAX_ATOMS && !d.molecule.cell;
   app.on('doc', () => {
     const d = app.active;
-    if (d?.cache.symmetry && d.cache.symmetry.molecule !== d.molecule) { layer.clear(); clearTimeout(timer); timer = setTimeout(() => refresh(d), 250); } else render();
+    if (d?.cache.symmetry && d.cache.symmetry.molecule !== d.molecule) { layer.clear(); clearTimeout(timer); timer = setTimeout(() => refresh(d), 250); }
+    else if (!d?.cache.symmetry && auto(d)) { clearTimeout(timer); timer = setTimeout(() => refresh(d), 150); }
+    render();
   });
   app.on('molecule', () => {
     // Elements follow the structure: hide the stale ones at once, re-detect when the edits settle.
     const d = app.active;
-    if (!d?.cache.symmetry || d.cache.symmetry.molecule === d.molecule) return;
-    layer.clear();
+    if (d?.cache.symmetry && d.cache.symmetry.molecule === d.molecule) return;
+    if (d?.cache.symmetry) layer.clear();
+    render();
+    if (!d?.cache.symmetry && !auto(d)) return;
     clearTimeout(timer);
     timer = setTimeout(() => refresh(d), 250);
   });

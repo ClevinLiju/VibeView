@@ -1,0 +1,166 @@
+// ⋯ Display popover (macOS fd5a9b1 / 930de47, Window/DisplayPopover.swift), opened from the display pill's ⋯ button
+// (viewport-pills.js calls app.openDisplayPopover; menu command 'view.display'). Look: scene, background, material,
+// labels, atom colours, atom size, bond thickness, bond orders, aromatic bonds, two-colour bonds; Proteins (cartoon only); Effects: each effect as a switch with its sliders below while
+// it is on (ambient occlusion strength and radius, shadows, depth cueing strength and start, depth blur strength,
+// outline width and colour), orthographic, Reset Look; Guides: axes, scale bar, hydrogen bonds.
+//
+// Every control edits the viewport options live; the app saves them (settings.view) as the defaults for new windows
+// and sessions carry them (renderOptions). This module owns the popover's contents; the pill owns where it sits.
+import { h, select, segmented } from './dom.js';
+import { LOOK_DEFAULTS, LOOK_RANGES, isDefaultLook } from './look-settings.js';
+import { CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
+
+/** Reset Look: sizes, effect strengths, shadows, outline and depth blur back to their defaults (AO and fog switches keep theirs). */
+export function resetLook(app) { app.viewport.setOptions({ ...LOOK_DEFAULTS }); }
+
+/** The popover body; `refresh()` re-reads the options (the popover calls it on every 'options' event). */
+export function buildDisplayControls(app) {
+  const vp = app.viewport;
+  const o = () => vp.options;
+  const set = (patch) => vp.setOptions(patch);
+  const refreshers = [];
+
+  // A grouped row: label at the left, the control at the right (macOS Form .grouped).
+  const row = (label, controls, { sub = false, title = '', cls = '' } = {}) =>
+    h('div.dp-row' + (sub ? '.sub' : '') + cls, { title }, h('label.dp-label', {}, label), h('div.dp-ctl', {}, ...[].concat(controls)));
+  const slider = (label, key, { digits = 2, unit = '', title = '', sub = false } = {}) => {
+    const [min, max] = LOOK_RANGES[key];
+    const input = h('input', { type: 'range', min, max, step: (max - min) / 200, value: o()[key] ?? LOOK_DEFAULTS[key],
+      oninput: () => { tip(); set({ [key]: Number(input.value) }); } });
+    const tip = () => { input.title = `${Number(input.value).toFixed(digits)}${unit}`; };
+    input.dataset.lookKey = key;
+    refreshers.push(() => { if (document.activeElement !== input) input.value = o()[key] ?? LOOK_DEFAULTS[key]; tip(); });
+    return row(label, input, { sub, title, cls: '.slider' });
+  };
+  const toggle = (label, key, title, subRows = [], { invert = false } = {}) => {
+    const get = () => (invert ? !o()[key] : !!o()[key]);
+    const box = h('input.vv-switch', { type: 'checkbox', checked: get(), 'aria-label': label, onchange: () => set({ [key]: invert ? !box.checked : box.checked }) });
+    box.dataset.key = key;
+    const sync = () => { box.checked = get(); for (const r of subRows) r.hidden = !get(); };
+    refreshers.push(sync); sync();
+    return [row(label, box, { title }), ...subRows];
+  };
+  const picker = (label, options, key, fallback, { title = '', onPick } = {}) => {
+    const s = select(options, o()[key] ?? fallback, (v) => (onPick ? onPick(v) : set({ [key]: v })));
+    s.classList.add('dp-pop');
+    refreshers.push(() => { s.value = o()[key] ?? fallback; });
+    return row(label, s, { title });
+  };
+  const opts = (pairs) => pairs.map(([value, label]) => ({ value, label }));
+  const section = (title, ...rows) => h('div.dp-section', {}, h('h4', {}, title), h('div.dp-group', {}, ...rows));
+
+  // Look
+  const bg = h('input.dp-well', { type: 'color', title: 'Viewer background colour (kept for new windows)', oninput: () => set({ background: bg.value }) });
+  const bgTheme = h('button.btn.small', { title: 'Use the scene colour again', onclick: () => set({ background: null }) }, 'Reset');
+  refreshers.push(() => { if (document.activeElement !== bg) bg.value = o().background || vp.backgroundHex?.() || '#eef0f4'; bgTheme.hidden = !o().background; });
+  const aromaticRow = picker('Aromatic bonds', opts([['kekule', 'Kekulé'], ['dashed', 'Dashed']]), 'aromaticStyle', 'kekule');
+  refreshers.push(() => { aromaticRow.hidden = !o().showBondOrders; });
+  const uniform = h('input.dp-well', { type: 'color', title: 'Colour of every atom', oninput: () => set({ uniformColor: uniform.value }) });
+  const uniformRow = row('Colour', uniform, { sub: true });
+  refreshers.push(() => { if (document.activeElement !== uniform) uniform.value = o().uniformColor || '#909090'; uniformRow.hidden = o().colorScheme !== 'uniform'; });
+  const look = section('Look',
+    picker('Scene', opts([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black'], ['white', 'White']]), 'theme', 'light',
+      { title: 'Viewer colours (Auto follows the interface theme)', onPick: (v) => set({ theme: v, background: null }) }),
+    row('Background', [bgTheme, bg]),
+    picker('Material', opts([['glossy', 'Glossy'], ['satin', 'Satin'], ['matte', 'Matte'], ['metallic', 'Metallic'], ['flat', 'Flat']]), 'material', 'glossy'),
+    picker('Labels', opts([['none', 'None'], ['element', 'Element'], ['index', 'Index'], ['elementIndex', 'Element + index'], ['charge', 'Partial charge'], ['custom', 'Atom label']]), 'labelMode', 'none'),
+    picker('Atom colours', opts([['element', 'By element'], ['charge', 'By charge'], ['uniform', 'Single colour']]), 'colorScheme', 'element'),
+    uniformRow,
+    slider('Atom size', 'atomScale'),
+    slider('Bond thickness', 'bondRadius', { unit: ' Å' }),
+    ...toggle('Bond orders', 'showBondOrders', 'Draw double, triple and aromatic bonds'),
+    aromaticRow,
+    ...toggle('Two-colour bonds', 'splitBondColors', 'Each half of a bond in its atom\'s colour'));
+
+  // Proteins (cartoon only)
+  const proteins = section('Proteins',
+    picker('Cartoon colours', CARTOON_COLORS, 'cartoonColoring', 'auto'),
+    picker('Show', CARTOON_ASSEMBLY, 'cartoonAssembly', 'assembly', {
+      title: 'PDB files: the biological assembly (REMARK 350, as on rcsb.org) or every chain of the file (asymmetric unit)',
+      onPick: (v) => { set({ cartoonAssembly: v }); vp.fit(); },
+    }),
+    ...toggle('Show water', 'cartoonHidesWater', 'Cartoon: water oxygens as small blue spheres', [], { invert: true }));
+  refreshers.push(() => { proteins.hidden = o().style !== 'cartoon'; });
+
+  // Effects
+  const colour = h('input.dp-well', { type: 'color', value: o().outlineColor || '#111111', title: 'Outline colour', oninput: () => set({ outlineColor: colour.value }) });
+  const auto = h('button.btn.small', { title: 'Near black, matched to the background', onclick: () => set({ outlineColor: null }) }, 'Auto');
+  const colourRow = row('Colour', [auto, colour], { sub: true });
+  refreshers.push(() => { if (document.activeElement !== colour && o().outlineColor) colour.value = o().outlineColor; auto.hidden = !o().outlineColor; });
+  const ortho = h('input.vv-switch', { type: 'checkbox', 'aria-label': 'Orthographic', onchange: () => set({ projection: ortho.checked ? 'orthographic' : 'perspective' }) });
+  refreshers.push(() => { ortho.checked = o().projection === 'orthographic'; });
+  const reset = h('button.btn.small', { title: 'Atom size, bond thickness, effect strengths, shadows, outline and depth blur back to their defaults', onclick: () => resetLook(app) }, 'Reset Look');
+  refreshers.push(() => { reset.disabled = isDefaultLook(o()); });
+  const effects = section('Effects',
+    ...toggle('Ambient occlusion', 'ambientOcclusion', 'Darken crevices (screen-space)', [
+      slider('Strength', 'ambientOcclusionIntensity', { sub: true }),
+      slider('Radius', 'ambientOcclusionRadius', { sub: true, unit: ' Å', title: 'How far (Å) crevices reach' }),
+    ]),
+    ...toggle('Shadows', 'shadows', 'Atoms shadow each other (key light)'),
+    ...toggle('Depth cueing (fog)', 'depthCueing', 'Fade the back of the structure into the background', [
+      slider('Strength', 'fogStrength', { sub: true, title: 'How fully the back of the molecule fades' }),
+      slider('Start', 'fogPosition', { sub: true, title: 'Where the fog begins: front of the molecule … back' }),
+    ]),
+    ...toggle('Depth blur', 'depthOfField', 'Blur what is in front of and behind the rotation centre', [
+      slider('Strength', 'depthBlurStrength', { sub: true, title: 'Atoms in front of and behind the rotation centre blur' }),
+    ]),
+    ...toggle('Outline', 'outline', 'Dark silhouette lines around atoms and bonds', [
+      slider('Width', 'outlineWidth', { sub: true, digits: 1, unit: ' pt' }),
+      colourRow,
+    ]),
+    row('Orthographic', ortho, { title: 'Orthographic projection (Ctrl+Shift+O)' }),
+    h('div.dp-row.dp-end', {}, reset));
+
+  // Guides
+  const unit = segmented(['Å', 'nm', 'pm', 'bohr'].map((u) => ({ value: u, label: u })), o().scaleBarUnit || 'Å', (v) => set({ scaleBarUnit: v }), 'dp-seg');
+  const unitRow = row('Unit', unit, { sub: true });
+  refreshers.push(() => { unit.setValue(o().scaleBarUnit || 'Å'); });
+  const guides = section('Guides',
+    ...toggle('Axes', 'showAxes'),
+    ...toggle('Scale bar', 'showScaleBar', 'Length bar at the bottom right of the view', [unitRow]),
+    ...toggle('Hydrogen bonds', 'showHydrogenBonds', 'Dashed lines for X–H···Y contacts (H···Y up to 2.5 Å)'));
+
+  const root = h('div.dp-body', {}, look, proteins, effects, guides);
+  root.refresh = () => { for (const f of refreshers) f(); };
+  root.refresh();
+  return root;
+}
+
+/** Installs app.openDisplayPopover(anchor) for the display pill's ⋯ button (toggles the popover below the pill). */
+export function installDisplayPopover(app) {
+  let pop = null;
+  const close = () => {
+    if (!pop) return;
+    pop.remove(); pop = null;
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', onKey, true);
+    anchorBtn?.classList.remove('on');
+  };
+  let anchorBtn = null;
+  const outside = (e) => { if (pop && !pop.contains(e.target) && !anchorBtn?.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  app.on('options', () => pop?.body.refresh());
+  app.openDisplayPopover = (anchor) => {
+    if (pop) { close(); return; }
+    anchor ||= document.querySelector('.display-pill .pill-btn[title="Every display setting"]');
+    anchorBtn = anchor;
+    const body = buildDisplayControls(app);
+    pop = h('div.display-pop', { role: 'dialog', 'aria-label': 'Display' }, h('div.dp-title', {}, 'Display'), body);
+    pop.body = body;
+    const pill = anchor?.closest('.vp-pill') || document.querySelector('.display-pill');
+    const host = pill?.offsetParent || document.querySelector('#viewport-wrap') || document.body;
+    host.append(pop);
+    // Below the pill, at its left edge (the pill decides where it sits).
+    const hr = host.getBoundingClientRect(), pr = pill?.offsetParent ? pill.getBoundingClientRect() : null;
+    const top = pr ? pr.bottom - hr.top + 6 : 48;
+    const left = pr ? pr.left - hr.left : 10;
+    Object.assign(pop.style, { top: top + 'px', left: left + 'px', maxHeight: `${Math.max(160, hr.height - top - 10)}px` });
+    anchor?.classList.add('on');
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', onKey, true);
+  };
+  app.closeDisplayPopover = close;
+  // Menu command 'view.display' (View ▸ Display Settings…) opens or closes the popover; everything else goes on as before.
+  const command = app.command.bind(app);
+  app.command = (id, arg) => (id === 'view.display' ? app.openDisplayPopover() : command(id, arg));
+}

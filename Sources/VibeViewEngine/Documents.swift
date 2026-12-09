@@ -238,6 +238,7 @@ final class DocumentQueue: @unchecked Sendable {
         "edit.copyFragment", "edit.pasteFragment",   // Methods+Clipboard.swift
         "doc.exportAs",
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
+        "xyztext.get", "xyztext.apply",   // Methods+XYZText.swift
         "crystal.supercell", "crystal.wrap",   // Methods+Crystal.swift
     ]
 

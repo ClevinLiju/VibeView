@@ -6,9 +6,19 @@
 //     count: GRO, PDB, mmCIF) opens, then the frames are read onto it. A multi-frame GRO carries its own atoms.
 //   Dropping a trajectory on a window whose structure has the same atoms plays it there (drop-router.js).
 //   File ▸ Load MD Trajectory… plays one on the open structure.
-//   Results ▸ MD tab: transport (first, previous, play, next, last, slider, loop, speed slider 1–60 frames/s), Keep molecules whole,
-//     Remove drift, the RMSD / radius-of-gyration chart (click to jump), Use This Frame, Close Trajectory.
-//   Console: traj [load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off]
+//   Results ▸ MD tab: transport (first, previous, play, next, last, slider, loop, speed slider 1–240 frames/s, Max, V-Sync),
+//     Keep molecules whole, Remove drift, the RMSD / radius-of-gyration chart (click to jump), Use This Frame, Close Trajectory.
+//   Console: traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off |
+//     align on|off | use | off]
+//
+// Playback (macOS ee0434b MDPlayback): up to 240 frames/s or Maximum. With V-Sync (default) the frame due at each display
+// refresh is shown from the viewport's animation-frame callback (60, 120, 144 Hz…), so playback is evenly paced and frames
+// are skipped when the rate is above the refresh rate; Maximum then shows a new frame every refresh. Without V-Sync a
+// timer advances the frames at the requested rate independently of the display (Maximum: as fast as frames can be
+// set, yielding to input between them); the viewport still draws at the display rate. Batches ahead of the playhead
+// are prefetched in proportion to the rate (ring of cached batches), the cartoon follows at up to 20 Hz while playing
+// (cartoon.js minSyncMs) and hydrogen bonds are found again at up to 10 Hz (interactions.js minDetectMs), and the MD
+// tab updates at ~15 Hz instead of every frame. stats.rate is the measured rate of frames shown.
 //   Bonds across the periodic box (molecules the file itself splits, rectangular or triclinic boxes; macOS a2142de)
 //   come from the engine as info.addedBonds and are drawn while molecules are kept whole.
 //
@@ -19,7 +29,7 @@ import { h, clear, segmented, decodeF32 } from './dom.js';
 import { api, request, requestWithProgress } from './api.js';
 import { XYChart } from './chart.js';
 import { ICONS } from './icons.js';
-import { resultDefaults, setResultDefault } from './result-defaults.js';
+import { resultDefaults, setResultDefault, MD_MAX_RATE } from './result-defaults.js';
 
 export const TRAJ_EXT = new Set(['xtc', 'trr', 'dcd', 'mdcrd']);
 const ext = (p) => (/\.([^.\\/]+)$/.exec(p || '')?.[1] || '').toLowerCase();
@@ -32,7 +42,8 @@ const CACHE_BYTES = 256 * 1024 * 1024;
 function defaults(app) {
   let rd = {};
   try { rd = resultDefaults(app) || {}; } catch { rd = {}; }
-  return { whole: rd.mdWhole ?? true, align: rd.mdAlign ?? false, speed: rd.mdSpeed ?? 15, budgetMB: rd.mdBudgetMB ?? 1024 };
+  return { whole: rd.mdWhole ?? true, align: rd.mdAlign ?? false, speed: rd.mdSpeed ?? 15, budgetMB: rd.mdBudgetMB ?? 1024,
+    vsync: rd.mdVSync ?? true, maxSpeed: rd.mdMaxSpeed ?? false };
 }
 
 /** One document's trajectory: engine info, frame cache, what is shown, playback. */
@@ -40,7 +51,8 @@ class MDController {
   constructor(app, d, info) {
     this.app = app; this.d = d; this.info = info;
     const df = defaults(app);
-    this.whole = df.whole && info.hasBox; this.align = df.align; this.fps = df.speed; this.loop = true; this.smooth = false;
+    this.whole = df.whole && info.hasBox; this.align = df.align; this.fps = Math.min(MD_MAX_RATE, df.speed); this.loop = true; this.smooth = false;
+    this.vsync = df.vsync; this.maxSpeed = df.maxSpeed;
     this.frame = 0;          // playhead (fractional while scrubbing / smooth playback)
     this.shown = true;       // false after Use This Frame: the document geometry is on screen
     this.playing = false;
@@ -50,9 +62,12 @@ class MDController {
     this.pending = new Map(); // chunk index -> Promise
     this.flat = new Float32Array(this.atoms * 3);
     this.listeners = new Set();
-    this.raf = 0; this.lastT = 0;
+    this.raf = 0; this.lastT = 0; this.timer = 0; this.offFrame = null;
+    this.anchor = null;      // {t, frame}: the frame shown at time t (ms); later frames follow from elapsed × fps
+    this.lastShown = null; this.lastEmit = 0;
+    this.rateN = 0; this.rateT = 0;
     this.version = 0;        // bumps when whole/align change (cached batches are stale)
-    this.stats = { shown: 0, fetched: 0, waits: 0 };
+    this.stats = { shown: 0, fetched: 0, waits: 0, rate: 0 };
   }
   get count() { return this.info.frames; }
   get name() { return this.info.fileName || 'trajectory'; }
@@ -83,9 +98,18 @@ class MDController {
     const o = (k - c * this.chunk) * 3 * this.atoms;
     return o + 3 * this.atoms <= v.length ? v.subarray(o, o + 3 * this.atoms) : null;
   }
+  /** Fetches the batch of frame k and, while playing, enough batches ahead for ~1.5 s at the current rate (wrapping
+   *  at the end when looping), within the cache budget. */
   prefetch(k) {
     const c = Math.floor(k / this.chunk), last = Math.floor((this.count - 1) / this.chunk);
-    for (const n of [c, c + 1 > last ? 0 : c + 1]) if (!this.cache.has(n) && !this.pending.has(n)) this.batch(n).catch(() => {});
+    const rate = this.maxSpeed ? MD_MAX_RATE : this.fps;
+    const budget = Math.max(1, Math.floor(CACHE_BYTES / 2 / (this.chunk * 3 * this.atoms * 4)));
+    const ahead = this.playing ? Math.max(1, Math.min(8, budget, Math.ceil((rate * 1.5) / this.chunk))) : 1;
+    for (let j = 0; j <= ahead; j++) {
+      let n = c + j;
+      if (n > last) { if (!this.loop) break; n -= last + 1; }
+      if (!this.cache.has(n) && !this.pending.has(n)) this.batch(n).catch(() => {});
+    }
   }
   invalidate() { this.version++; this.cache.clear(); this.pending.clear(); }
 
@@ -154,40 +178,106 @@ class MDController {
     }
     this.render(true); this.emit();
   }
-  /** Playback speed (1–60 frames/s), also the default for new trajectories (Settings ▸ Results), as on macOS. */
+  /** Playback speed (1–240 frames/s; turns Maximum off), also the default for new trajectories (Settings ▸ Results). */
   setSpeed(v) {
-    this.fps = Math.max(1, Math.min(60, Math.round(Number(v) || 15)));
+    this.fps = Math.max(1, Math.min(MD_MAX_RATE, Math.round(Number(v) || 15)));
     setResultDefault(this.app, 'mdSpeed', this.fps);
-    this.emit();
+    if (this.maxSpeed) this.setMaxSpeed(false); else { this.anchor = null; this.emit(); }
   }
+  /** Maximum speed: a new frame every display refresh (V-Sync) or as fast as frames can be set. */
+  setMaxSpeed(on) { this.maxSpeed = !!on; setResultDefault(this.app, 'mdMaxSpeed', this.maxSpeed); this.restartClock(); this.emit(); }
+  /** V-Sync: frames timed to the display refresh (animation frames) or to a timer. */
+  setVSync(on) { this.vsync = !!on; setResultDefault(this.app, 'mdVSync', this.vsync); this.restartClock(); this.emit(); }
+  get speedLabel() { return this.maxSpeed ? 'Max' : `${this.fps} fps`; }
   setAlign(on) { this.align = !!on; this.invalidate(); this.render(true); this.emit(); }
 
-  // ----- playback (requestAnimationFrame; fractional frames, holding while a batch arrives) -----
+  // ----- playback (macOS MDPlayback: display-refresh callback or timer; holding while a batch arrives) -----
   play() {
     if (this.playing || this.count < 2) return;
     if (this.frame >= this.count - 1 - 1e-6) this.frame = 0;
-    this.playing = true; this.lastT = performance.now();
+    this.playing = true; this.anchor = null; this.lastShown = null;
+    this.rateN = 0; this.rateT = performance.now();
     if (!this.shown) { this.shown = true; this.attachView(); }
-    if (!this.raf) this.raf = requestAnimationFrame((t) => this.tick(t));
+    const vp = this.app.viewport;
+    if (vp.cartoon) vp.cartoon.minSyncMs = 50;          // atoms every frame, the cartoon at up to 20 Hz
+    if (vp.interactions) vp.interactions.minDetectMs = 100;   // hydrogen bonds found again at up to 10 Hz
+    this.startClock();
     this.emit();
   }
-  pause() { if (!this.playing) return; this.playing = false; if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; this.frame = this.current; this.render(true); this.emit(); }
+  pause() {
+    if (!this.playing) return;
+    this.playing = false; this.stopClock();
+    const vp = this.app.viewport;
+    if (vp.cartoon) vp.cartoon.minSyncMs = 0;
+    if (vp.interactions) vp.interactions.minDetectMs = 0;
+    this.frame = this.current; this.render(true); this.emit();
+  }
   toggle() { if (this.playing) this.pause(); else this.play(); }
-  tick(now) {
-    this.raf = 0;
-    if (!this.playing || this.disposed) return;
-    const dt = Math.min(0.1, Math.max(0, (now - this.lastT) / 1000)); this.lastT = now;
-    const k = Math.floor(this.frame);
-    const ready = this.cached(k) && (!this.smooth || k + 1 >= this.count || this.cached(k + 1));
-    if (ready) {
-      this.frame += dt * this.fps;
-      if (this.frame > this.count - 1) {
-        if (this.loop) this.frame = 0;
-        else { this.frame = this.count - 1; this.playing = false; }
-      }
-    } else this.prefetch(k);
-    this.render(); this.emit();
-    if (this.playing) this.raf = requestAnimationFrame((t) => this.tick(t));
+  startClock() {
+    this.stopClock();
+    if (this.vsync) {
+      // Every display refresh, before the viewport draws (Viewport.onFrame), or our own animation frame without one.
+      const vp = this.app.viewport;
+      if (vp.onFrame) this.offFrame = vp.onFrame((now) => this.step(now));
+      else { const f = (t) => { this.raf = requestAnimationFrame(f); this.step(t); }; this.raf = requestAnimationFrame(f); }
+    } else this.timer = setTimeout(() => this.timerStep(), 0);
+  }
+  stopClock() {
+    if (this.offFrame) { this.offFrame(); this.offFrame = null; }
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+    if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+  }
+  restartClock() { this.anchor = null; if (this.playing) this.startClock(); }
+  /** The frame due at `now` (ms), wrapping or stopping at the end. Returns false once playback has stopped. */
+  step(now) {
+    if (!this.playing || this.disposed) { this.stopClock(); return false; }
+    const n = this.count;
+    if (this.lastShown != null && this.lastShown !== this.current) this.anchor = null;   // the slider moved while playing
+    let next;
+    if (this.maxSpeed) next = this.current + 1;
+    else if (!this.anchor) { this.anchor = { t: now, frame: this.frame }; next = this.frame; }
+    else next = this.anchor.frame + ((now - this.anchor.t) / 1000) * this.fps;
+    if (next > n - 1 + (this.maxSpeed ? 0 : 1e-9)) {
+      if (!this.loop) { this.frame = n - 1; this.render(); this.pause(); return false; }
+      next = this.maxSpeed ? 0 : next % n;
+      if (next > n - 1) next = 0;
+      this.anchor = { t: now, frame: next };
+    }
+    const fr = this.smooth && !this.maxSpeed ? next : Math.floor(next + 1e-9);
+    const k = Math.floor(fr + 1e-9);
+    const ready = this.cached(k) && (!this.smooth || this.maxSpeed || k + 1 >= n || this.cached(k + 1));
+    if (!ready) {
+      // Hold on the frame on screen until its batch arrives, then go on from there.
+      this.stats.waits++; this.prefetch(k);
+      this.anchor = { t: now, frame: this.frame };
+      return true;
+    }
+    const before = this.lastKey;
+    this.frame = fr;
+    const t0 = performance.now();
+    this.render();
+    this.stats.pushMs = (this.stats.pushMs || 0) * 0.95 + (performance.now() - t0) * 0.05;   // cost of setting a frame (smoothed)
+    if (this.lastKey !== before) {
+      this.lastShown = this.current;
+      this.rateN++;
+      const dt = now - this.rateT;
+      if (dt >= 1000) { this.stats.rate = Math.round((this.rateN * 10000) / dt) / 10; this.rateN = 0; this.rateT = now; }
+    }
+    // The MD tab and status follow at ~15 Hz, not every frame.
+    if (now - this.lastEmit > 66) { this.lastEmit = now; this.emit(); }
+    return true;
+  }
+  timerStep() {
+    this.timer = 0;
+    const now = performance.now();
+    if (!this.step(now) || !this.playing) return;
+    let wait = 0;
+    if (!this.maxSpeed && this.anchor && this.fps > 0) {
+      // Until the next frame is due (counted from the anchor).
+      const shown = Math.floor(this.frame + 1e-9) - Math.floor(this.anchor.frame + 1e-9);
+      wait = Math.max(0, this.anchor.t + ((shown + 1) * 1000) / this.fps - performance.now());
+    }
+    this.timer = setTimeout(() => this.timerStep(), wait);
   }
 
   // ----- the rest -----
@@ -210,7 +300,9 @@ class MDController {
   }
   dispose({ restore = true } = {}) {
     this.disposed = true; this.playing = false;
-    if (this.raf) cancelAnimationFrame(this.raf);
+    this.stopClock();
+    if (this.app.viewport.cartoon) this.app.viewport.cartoon.minSyncMs = 0;
+    if (this.app.viewport.interactions) this.app.viewport.interactions.minDetectMs = 0;
     this.cache.clear();
     if (restore && this.app.active === this.d) this.app.viewport.setMolecule(this.d.molecule, { keepSelection: true });
     this.d.mdFrame = null;
@@ -330,11 +422,13 @@ export function buildMDTab(app, d, body) {
   const play = h('button.btn.small.primary', { style: { minWidth: '64px' }, onclick: () => c.toggle() });
   const loop = h('input', { type: 'checkbox', checked: c.loop, onchange: () => { c.loop = loop.checked; } });
   const smooth = h('input', { type: 'checkbox', checked: c.smooth, onchange: () => { c.smooth = smooth.checked; c.render(true); } });
-  // Speed slider, 1–60 frames/s on a log scale (macOS a2142de).
-  const speedOut = h('span', { style: { fontVariantNumeric: 'tabular-nums', fontSize: '12px', color: 'var(--text-2)', minWidth: '44px' } });
-  const toSlider = (v) => Math.log(Math.max(1, v)) / Math.log(60);
+  // Speed slider, 1–240 frames/s on a log scale (macOS a2142de, ee0434b); Max and V-Sync next to it.
+  const speedOut = h('span', { style: { fontVariantNumeric: 'tabular-nums', fontSize: '12px', color: 'var(--text-2)', minWidth: '50px' } });
+  const toSlider = (v) => Math.log(Math.max(1, v)) / Math.log(MD_MAX_RATE);
   const speed = h('input', { type: 'range', min: 0, max: 1, step: 'any', value: toSlider(c.fps), style: { width: '100px' },
-    oninput: () => c.setSpeed(Math.round(60 ** Number(speed.value))) });
+    oninput: () => c.setSpeed(Math.round(MD_MAX_RATE ** Number(speed.value))) });
+  const maxSpeed = h('input', { type: 'checkbox', checked: c.maxSpeed, onchange: () => c.setMaxSpeed(maxSpeed.checked) });
+  const vsync = h('input', { type: 'checkbox', checked: c.vsync, onchange: () => c.setVSync(vsync.checked) });
   const whole = h('input', { type: 'checkbox', checked: c.whole, disabled: !c.info.hasBox, onchange: () => c.setWhole(whole.checked) });
   const align = h('input', { type: 'checkbox', checked: c.align, onchange: () => c.setAlign(align.checked) });
   const measure = segmented([{ value: 'rmsd', label: 'RMSD', title: 'RMSD to the first frame after superposition' },
@@ -350,8 +444,11 @@ export function buildMDTab(app, d, body) {
       iconBtn('Last frame', ICONS.next, () => { c.pause(); c.go(n - 1); }),
       h('span.grow'), counter),
     h('div.row', {}, slider),
-    h('div.row.traj-wrap', {}, h('span.traj-speed', { title: 'Playback speed in frames per second (1–60); the default is in Settings ▸ Results' },
+    h('div.row.traj-wrap', {}, h('span.traj-speed', { title: `Playback speed in frames per second (1–${MD_MAX_RATE}); the default is in Settings ▸ Results` },
       h('label', {}, 'Speed'), speed, speedOut),
+      h('label.check', { title: 'Maximum speed: a new frame every screen refresh (with V-Sync) or as fast as frames can be set' }, maxSpeed, 'Max'),
+      h('label.check', { title: 'Time frames to the display refresh for even playback (Settings ▸ Results)' }, vsync, 'V-Sync')),
+    h('div.row.traj-wrap', {},
       h('label.check', { title: 'Start again from the first frame' }, loop, 'Loop'),
       h('label.check', { title: 'Interpolate atom positions between frames at the display rate' }, smooth, 'Smooth')),
     h('div.row.traj-wrap', {},
@@ -405,8 +502,15 @@ export function buildMDTab(app, d, body) {
     if (near != null && series.frames[near] === k) readout.append(h('div', {}, `${st.measure === 'rmsd' ? 'RMSD' : 'Rg'} ${series.y[near].toFixed(2)} Å`));
     if (c.whole !== lastWhole) { lastWhole = c.whole; loadSeries(); }
     whole.checked = c.whole; align.checked = c.align;
-    speedOut.textContent = `${c.fps} fps`;
+    speedOut.textContent = c.speedLabel;
+    speed.style.opacity = c.maxSpeed ? '0.4' : '';
+    maxSpeed.checked = c.maxSpeed; vsync.checked = c.vsync;
     if (document.activeElement !== speed) speed.value = toSlider(c.fps);
+    if (c.playing && c.stats.rate) readout.append(h('div', {}, `playing at ${c.stats.rate} frames/s${c.vsync ? ' (V-Sync)' : ''}`));
+    else if (!c.maxSpeed && c.info.times?.length === n && n > 1) {
+      const t = c.info.times, ps = ((t[n - 1] - t[0]) / (n - 1)) * c.fps;
+      speedOut.title = `${ps.toPrecision(3)} ps of simulation per second`;
+    }
   }
   const off = c.on(sync);
   const onKey = (e) => {
@@ -434,7 +538,7 @@ export function restoreMD(app, d, v) {
 
 // ---------- console ----------
 
-const USAGE = 'traj [load <file> | <frame> | first | last | play | stop | speed <fps> | whole on|off | align on|off | use | off]';
+const USAGE = 'traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off]';
 
 async function consoleTraj(app, args, print) {
   const d = app.active;
@@ -456,11 +560,22 @@ async function consoleTraj(app, args, print) {
   }
   if (a0 === 'speed' || a0 === 'fps') {
     // The playback speed (and the default for new trajectories), with or without a trajectory, as on macOS.
+    if (['max', 'maximum'].includes(args[1]?.toLowerCase())) {
+      if (d.md) d.md.setMaxSpeed(true); else setResultDefault(app, 'mdMaxSpeed', true);
+      print('playing at maximum speed', 'success');
+      return;
+    }
     const v = Number(args[1]);
-    if (args.length < 2 || !Number.isFinite(v) || v < 1 || v > 60) { print('speed: frames per second from 1 to 60', 'error'); return; }
+    if (args.length < 2 || !Number.isFinite(v) || v < 1 || v > MD_MAX_RATE) { print(`speed: frames per second from 1 to ${MD_MAX_RATE}, or max`, 'error'); return; }
     const fps = Math.round(v);
-    if (d.md) d.md.setSpeed(fps); else setResultDefault(app, 'mdSpeed', fps);
+    if (d.md) d.md.setSpeed(fps); else { setResultDefault(app, 'mdSpeed', fps); setResultDefault(app, 'mdMaxSpeed', false); }
     print(`playing at ${fps} frames/s`, 'success');
+    return;
+  }
+  if (a0 === 'vsync') {
+    const on = onOff(args[1]);
+    if (d.md) d.md.setVSync(on); else setResultDefault(app, 'mdVSync', on);
+    print(`V-Sync ${on ? 'on' : 'off'}`, 'success');
     return;
   }
   const c = d.md;
@@ -516,7 +631,15 @@ export function installMD(app) {
   });
   // Settings ▸ Results ▸ Playback speed (or another window's slider) changes the speed of every player.
   app.on('result-defaults', (rd) => {
-    for (const d of app._mdDocs || []) if (d.md && rd?.mdSpeed && d.md.fps !== rd.mdSpeed) { d.md.fps = rd.mdSpeed; d.md.emit(); }
+    for (const d of app._mdDocs || []) {
+      const c = d.md;
+      if (!c || !rd) continue;
+      let changed = false;
+      if (rd.mdSpeed && c.fps !== Math.min(MD_MAX_RATE, rd.mdSpeed)) { c.fps = Math.min(MD_MAX_RATE, rd.mdSpeed); c.anchor = null; changed = true; }
+      if (typeof rd.mdVSync === 'boolean' && c.vsync !== rd.mdVSync) { c.vsync = rd.mdVSync; c.restartClock(); changed = true; }
+      if (typeof rd.mdMaxSpeed === 'boolean' && c.maxSpeed !== rd.mdMaxSpeed) { c.maxSpeed = rd.mdMaxSpeed; c.restartClock(); changed = true; }
+      if (changed) c.emit();
+    }
   });
   app.on('docs', (docs) => {
     // Closed documents: stop their players.
@@ -547,7 +670,15 @@ export async function smokeMD(app, spec, log) {
   if (!c) { log('md smoke: no trajectory'); return { ok: false }; }
   for (const s of spec.split(',').map((x) => x.trim()).filter(Boolean)) {
     const [what, arg] = s.split(':');
-    if (what === 'play') { c.play(); await wait(Number(arg) || 1200); c.pause(); }
+    if (what === 'play') {
+      c.play(); await wait(Number(arg) || 1200);
+      const vp = app.viewport;
+      log(`md smoke: played at ${c.stats.rate} frames/s measured (speed ${c.speedLabel}, V-Sync ${c.vsync ? 'on' : 'off'}, waits ${c.stats.waits}, set frame ${(c.stats.pushMs || 0).toFixed(2)} ms, draw ${(vp.perf?.lastMs ?? 0).toFixed(1)} ms)`);
+      c.pause();
+    }
+    else if (what === 'speed') { if (arg === 'max') c.setMaxSpeed(true); else c.setSpeed(Number(arg)); }
+    else if (what === 'vsync') c.setVSync(arg !== 'off');
+    else if (what === 'loop') c.loop = arg !== 'off';
     else if (what === 'rg' || what === 'rmsd') { app.active.mdTab = { ...(app.active.mdTab || {}), measure: what }; app.emit('results-tab', 'md'); await wait(800); }
     else if (what === 'frame') { c.go(Number(arg) - 1); await wait(400); }
     else if (what === 'whole') { c.setWhole(arg !== 'off'); await wait(400); }

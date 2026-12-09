@@ -33,7 +33,7 @@ public enum WavefunctionSurfaces {
         let coefficients = Array(set.orbital(mo)), spec = grid ?? defaultGrid(wf)
         // Single orbital: the shell-clipped evaluator (same values as the BLAS path, 4-10x faster; see
         // analysis.quality.fastMatchesReference / appGridTiming). It only returns nil when cancelled.
-        let cancel: (@Sendable () -> Bool)? = progress.map { p in { p.isCancelled } }
+        let cancel: (@Sendable () -> Bool)? = progress.map { p in { @Sendable in p.isCancelled } }
         if let g = ev.evaluateOrbitalFast(coefficients, on: spec, isCancelled: cancel, progress: progress) { return g }
         if progress?.isCancelled == true { return nil }
         return ev.moGrid(coefficients: coefficients, grid: spec)

@@ -139,7 +139,7 @@ export function buildUnitCellSection(app) {
   const vp = app.viewport;
   const layer = app.unitCellLayer || (app.unitCellLayer = new UnitCellLayer(vp));
   const kv = h('div.kv.cell-kv');
-  const show = h('input', { type: 'checkbox', checked: vp.options.showUnitCell !== false, onchange: () => vp.setOptions({ showUnitCell: show.checked }) });
+  const show = h('input.vv-switch', { type: 'checkbox', 'aria-label': 'Show cell', checked: vp.options.showUnitCell !== false, onchange: () => vp.setOptions({ showUnitCell: show.checked }) });
   const num = (title) => h('input.cell-n', { type: 'number', min: 1, max: 20, step: 1, value: 2, title });
   const na = num('Repeats along a'), nb = num('Repeats along b'), nc = num('Repeats along c');
   const counts = () => [na, nb, nc].map((i) => Math.max(1, Math.min(20, Math.round(Number(i.value)) || 1)));
@@ -156,7 +156,7 @@ export function buildUnitCellSection(app) {
   const wrapBtn = h('button.btn.small', { title: 'Move atoms that stick out of the cell back inside it', onclick: () => wrapIntoCell(app) }, 'Wrap Atoms');
   const times = () => h('span.cell-x', {}, '×');
   const section = h('div.section.cell-section', {}, h('h3', {}, 'Unit Cell'), kv,
-    h('label.check', { title: 'Draw the cell edges and the a, b, c axes' }, show, 'Show cell'),
+    h('label.tc-switch-row', { title: 'Draw the cell edges and the a, b, c axes' }, h('span', {}, 'Show cell'), show),
     h('div.row.cell-super', {}, h('label', { style: { width: '74px' } }, 'Supercell'), na, times(), nb, times(), nc),
     h('div.row', {}, atomsNote, h('span.grow'), makeBtn),
     h('div.row', {}, h('span.grow'), wrapBtn));

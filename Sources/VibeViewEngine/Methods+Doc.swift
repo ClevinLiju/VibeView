@@ -305,7 +305,8 @@ extension Engine {
     func buildFragments() -> JSON {
         let frags: [JSON] = FragmentLibrary.all.map {
             obj(["id": $0.id, "name": $0.name, "category": $0.category.rawValue, "categoryTitle": $0.category.title,
-                 "anchor": $0.anchor, "leaving": $0.leaving, "molecule": JSONShapes.molecule($0.molecule)])
+                 "anchor": $0.anchor, "leaving": $0.leaving, "molecule": JSONShapes.molecule($0.molecule),
+                 "sketch": MyFragmentFiles.sketchJSON(FragmentSketch.make($0))])   // fragment icon (Methods+MyFragments.swift)
         }
         let cats: [JSON] = FragmentCategory.allCases.map { obj(["id": $0.rawValue, "title": $0.title]) }
         return ["fragments": .array(frags), "categories": .array(cats)]
@@ -358,7 +359,7 @@ enum EditOps {
             let item: BuildItem
             if type == "placeFragment" {
                 let fid = try op.string("fragmentId")
-                guard FragmentLibrary.fragment(id: fid) != nil else { throw RPCError.notFound("unknown fragment '\(fid)'") }
+                guard FragmentLibrary.fragment(id: fid) ?? MyFragmentFiles.load(id: fid) != nil else { throw RPCError.notFound("unknown fragment '\(fid)'") }
                 item = .fragment(fid)
             } else {
                 let z = try op.int("z")
@@ -382,6 +383,9 @@ enum EditOps {
             }
             return ("Grow Atom", r)
         case "modifyGeometry": return try ModifyOps.apply(op, to: m)   // Methods+Modify.swift
+        case "manipulate": return try ManipulateOps.apply(op, to: m)   // Methods+Manipulate.swift (Shift tool card)
+        case "alignPrincipalAxes": return ManipulateOps.alignPrincipalAxes(m)
+        case "centerAtOrigin": return ManipulateOps.centerAtOrigin(m)
         case "setDistance":
             let a = try op.ints("atoms"), v = try op.double("value")
             guard a.count == 2 else { throw RPCError.badRequest("setDistance needs 2 atoms") }
@@ -471,7 +475,7 @@ enum InfoRows {
         var r: [(String, String)] = []
         func add(_ k: String, _ v: String?) { if let v, !v.isEmpty { r.append((k, v)) } }
         if let p = result.extras?.program {
-            let name = ["orca": "ORCA", "gaussian": "Gaussian", "qchem": "Q-Chem", "xtb": "xtb"][p] ?? p
+            let name = ["orca": "ORCA", "gaussian": "Gaussian", "qchem": "Q-Chem", "xtb": "xtb", "demon": "deMon"][p] ?? p
             add("Program", [name, result.extras?.programVersion].compactMap { $0 }.joined(separator: " "))
         }
         add("Job", i.jobTypes.isEmpty ? nil : i.jobTypes.joined(separator: " → "))

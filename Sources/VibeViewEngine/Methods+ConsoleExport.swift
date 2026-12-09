@@ -47,6 +47,7 @@ extension EngineCommandContext {
             "kind": "image", "path": url.path, "token": ConsoleExportGrants.shared.grant(url, kind: "image"),
             "format": r.format.rawValue, "width": r.width, "height": r.height, "scale": r.scale, "dpi": r.dpi,
             "transparent": r.transparent, "quality": r.quality, "fit": r.fit, "look": r.look, "supersample": r.supersample,
+            "raytrace": r.raytrace, "samples": r.samples,   // ray-traced (macOS 6c6b59a): the front end runs render.rayTrace
         ])
     }
 

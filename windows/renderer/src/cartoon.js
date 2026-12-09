@@ -230,6 +230,16 @@ export class CartoonLayer {
    *  the vertex buffers in place (same topology, a few ms for a 500-residue protein). */
   sync() {
     if (!this.mesh || !this.geom || this.builtFrom === this.vp.positionsVersion) return;
+    // MD playback sets minSyncMs (macOS ee0434b cartoonUpdateInterval): the cartoon follows at most that often, and a
+    // trailing update draws the last positions once the stream pauses.
+    if (this.minSyncMs > 0) {
+      const wait = this.minSyncMs - (performance.now() - (this.lastSyncAt || 0));
+      if (wait > 0) {
+        if (!this.syncTimer) this.syncTimer = setTimeout(() => { this.syncTimer = 0; this.sync(); this.vp.dirty = true; }, wait);
+        return;
+      }
+    }
+    this.lastSyncAt = performance.now();
     const t0 = performance.now();
     this.geom.update(this.vp.positions);
     this.builtFrom = this.vp.positionsVersion;

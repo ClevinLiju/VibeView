@@ -34,7 +34,7 @@ let registeredChecks: [[Check]] = [
     Checks.command + Checks.commandExport,
     Checks.analysis,
     Checks.compute,
-    Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups + Checks.buildModify + Checks.buildModifyMoving,
+    Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups + Checks.buildModify + Checks.buildModifyMoving + Checks.buildManipulate,   // buildManipulate: BuildChecks+Manipulate.swift (tool cards)
     Checks.wavefunction,   // IOChecks+Wavefunction.swift (.wfn/.wfx, printed MO coefficients)
     Checks.buildAtomColors,   // BuildChecks+AtomColor.swift (per-atom colours)
     Checks.depiction,   // CoreChecks+Depiction.swift (2D structure drawing)
@@ -45,6 +45,7 @@ let registeredChecks: [[Check]] = [
     Checks.stereo,   // CoreChecks+Stereo.swift (@/@@, / \, SMILES -> 3D, wedges)
     Checks.collections,   // CoreChecks+Collections.swift (substructure, collection files, energy diagrams)
     Checks.nmr,            // NMRChecks.swift (shieldings, couplings, shifts, multiplets)
+    Checks.buildUserFragments,   // BuildChecks+UserFragments.swift (My Fragments, fragment icon sketch)
 ]  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 let allChecks: [Check] = registeredChecks.flatMap { $0 }
 

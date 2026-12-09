@@ -1,9 +1,6 @@
-// Toolbar, document tabs, status bar, splitters and drag-and-drop.
+// Title bar, document tabs, status bar, splitters and drag-and-drop.
 import { h, $, clear } from './dom.js';
-import { ICONS } from './icons.js';
-import { element, cssColor, textOn } from './elements.js';
-import { api } from './api.js';
-import { notificationButton } from './notifications.js';
+import { buildTitleBar } from './titlebar.js';
 import { routeDrop } from './drop-router.js';
 import { buildActivityView } from './activity.js';
 
@@ -15,72 +12,16 @@ export const TOOLS = [
   { id: 'delete', label: 'Delete', key: 'Ctrl+5', tip: 'Click an atom or bond to delete it.' },
 ];
 
-export function buildToolbar(app) {
-  const tb = $('#toolbar');
-  const btn = (icon, label, title, cmd, opts = {}) => h('button.tb-btn', { title, onclick: () => app.command(cmd), dataset: { cmd } }, h('span', { innerHTML: ICONS[icon] }), opts.showLabel ? h('span.lbl', {}, label) : null);
-  const tools = h('div.group', { role: 'toolbar', 'aria-label': 'Tools' },
-    TOOLS.map((t) => h('button.tb-btn', { dataset: { tool: t.id }, title: `${t.label} (${t.key})\n${t.tip}`, onclick: () => app.setTool(t.id) }, h('span', { innerHTML: ICONS[t.id] }), h('span.lbl', {}, t.label))));
-  const elementBtn = h('button.tb-btn.element-btn', { title: 'Element or fragment to place (Ctrl+T for the periodic table)', onclick: () => app.command('build.periodic') });
-  const bondOrder = h('div.bond-order', { title: 'Bond order for the Link tool' },
-    [1, 2, 3].map((o) => h('button', { dataset: { order: o }, onclick: () => { app.bondOrder = o; app.emit('tool', app.tool); } }, ['–', '=', '≡'][o - 1])));
-  tb.append(
-    h('div.group', {}, btn('open', 'Open', 'Open… (Ctrl+O)', 'file.open'), btn('save', 'Save', 'Save (Ctrl+S)', 'file.save'),
-      btn('undo', 'Undo', 'Undo (Ctrl+Z)', 'edit.undo'), btn('redo', 'Redo', 'Redo (Ctrl+Y)', 'edit.redo')),
-    h('div.sep'), tools, elementBtn, bondOrder, h('div.sep'),
-    h('div.group', {},
-      btn('hydrogens', 'Add H', 'Add hydrogens (Ctrl+Shift+H)', 'build.addHydrogens'),
-      btn('clean', 'Clean up', 'Clean up geometry with the built-in force field (Ctrl+Shift+K)', 'build.cleanUp'),
-      btn('bolt', 'Optimize', 'Optimize with xtb (Ctrl+Shift+X)', 'calc.xtbQuick', { showLabel: true }),
-      btn('calc', 'Calculation', 'Set up a calculation for ORCA, Gaussian, Q-Chem or xtb (Ctrl+Alt+C)', 'calc.setup', { showLabel: true })),
-    h('div.spacer'),
-    h('div.group', {},
-      btn('lookup', 'Look up', 'Look up a structure by name, CAS number, SMILES or CID (Ctrl+L)', 'lookup.open'),
-      btn('fit', 'Fit', 'Fit to window (Ctrl+0)', 'view.fit'),
-      btn('jobs', 'Jobs', 'Job log (Ctrl+Alt+J)', 'calc.jobs'),
-      btn('console', 'Console', 'Console (Ctrl+Shift+C)', 'panel.console'),
-      btn('palette', 'Commands', 'Command palette (Ctrl+K)', 'panel.palette'),
-      btn('results', 'Results', 'Results panel (Ctrl+Alt+R)', 'panel.results'),
-      btn('library', 'Library', 'Library (Ctrl+Alt+L)', 'panel.library'),
-      btn('inspector', 'Inspector', 'Inspector (Ctrl+Alt+I)', 'panel.inspector'),
-      notificationButton()),
-  );
-  const refreshTool = () => {
-    for (const b of tb.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === app.tool);
-    bondOrder.hidden = app.tool !== 'link';
-    for (const b of bondOrder.children) b.classList.toggle('on', Number(b.dataset.order) === app.bondOrder);
-  };
-  const refreshPayload = () => {
-    const p = app.payload;
-    if (p.kind === 'element') {
-      elementBtn.textContent = element(p.z).symbol;
-      elementBtn.style.background = cssColor(p.z); elementBtn.style.color = textOn(p.z);
-    } else if (p.kind === 'group') {   // element group (sidebar.js picker)
-      elementBtn.textContent = (p.label || p.name).slice(0, 12);
-      elementBtn.style.background = cssColor(p.z); elementBtn.style.color = textOn(p.z);
-    } else {
-      elementBtn.textContent = (p.name || p.id).slice(0, 10);
-      elementBtn.style.background = ''; elementBtn.style.color = '';
-    }
-  };
-  const refreshPanels = () => {
-    const pn = app.settings.panels;
-    for (const [cmd, key] of [['panel.console', 'console'], ['panel.results', 'results'], ['panel.library', 'library'], ['panel.inspector', 'inspector']]) {
-      tb.querySelector(`[data-cmd="${cmd}"]`)?.classList.toggle('on', !!pn[key]);
-    }
-  };
-  const refreshDoc = () => {
-    const d = app.active;
-    tb.querySelector('[data-cmd="edit.undo"]').disabled = !d?.summary.canUndo;
-    tb.querySelector('[data-cmd="edit.redo"]').disabled = !d?.summary.canRedo;
-  };
-  app.on('tool', refreshTool); app.on('payload', refreshPayload); app.on('panels', refreshPanels); app.on('doc', refreshDoc);
-  refreshTool(); refreshPayload(); refreshPanels();
-}
+/** The window's title bar (titlebar.js). The old toolbar row is gone: its commands are in the menus, the ƒ(x) Compute
+ *  pop-up, the search button (command palette) and the pills over the 3D view. */
+export function buildToolbar(app) { buildTitleBar(app); }
 
 export function buildDocTabs(app) {
   const bar = $('#doc-tabs');
   const render = () => {
     clear(bar);
+    // Like macOS window tabs: the strip shows only while two or more documents are open.
+    bar.hidden = app.docs.length < 2;
     for (const d of app.docs) {
       bar.append(h('div.doc-tab' + (d === app.active ? '.on' : ''), { title: d.path || d.name, onmousedown: (e) => { if (e.button === 1) { e.preventDefault(); app.closeDoc(d); } else if (e.button === 0) app.activate(d); } },
         d.dirty ? h('span.dot', { title: 'Unsaved changes' }) : null,
@@ -137,6 +78,7 @@ function hintFor(app) {
   return t ? t.tip : '';
 }
 
+const SIDE_MIN = 200, SIDE_MAX = 460;   // both side panels (styles.css .side min/max-width)
 /** Resizable side panels and bottom panel. */
 export function installSplitters(app) {
   for (const sp of document.querySelectorAll('.splitter')) {
@@ -147,11 +89,15 @@ export function installSplitters(app) {
       const start = { x: e.clientX, y: e.clientY, w: target.offsetWidth, h: target.offsetHeight };
       const move = (ev) => {
         if (sp.classList.contains('h')) target.style.height = Math.max(100, start.h - (ev.clientY - start.y)) + 'px';
-        else if (sp.dataset.side === 'left') target.style.width = Math.max(170, Math.min(460, start.w + ev.clientX - start.x)) + 'px';
-        else target.style.width = Math.max(200, Math.min(480, start.w - (ev.clientX - start.x))) + 'px';
+        else target.style.width = Math.max(SIDE_MIN, Math.min(SIDE_MAX, start.w + (sp.dataset.side === 'left' ? 1 : -1) * (ev.clientX - start.x))) + 'px';
       };
       const up = () => { sp.classList.remove('dragging'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); };
       sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+    });
+    // Double-click: back to the default size (both side panels share --side-width).
+    sp.addEventListener('dblclick', () => {
+      const target = sp.dataset.target === 'bottom' ? document.querySelector('#bottom > .panel:not([hidden])') : $('#' + sp.dataset.target);
+      if (target) target.style[sp.classList.contains('h') ? 'height' : 'width'] = '';
     });
   }
   const apply = () => {

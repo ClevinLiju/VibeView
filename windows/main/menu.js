@@ -3,7 +3,7 @@ const { Menu, shell } = require('electron');
 const path = require('path');
 
 /** Application menu. Items send command ids to the renderer, which owns all app state. */
-function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportProblem }) {
+function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportProblem, checkUpdates }) {
   const c = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, click: () => send(cmd), ...extra });
   const recentItems = recent.length
     ? [...recent.map((p, i) => ({ label: `${i < 9 ? '&' + (i + 1) + ' ' : ''}${path.basename(p).replace(/&/g, '&&')}`, sublabel: p, toolTip: p, click: () => openPath(p) })),
@@ -56,6 +56,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
         c('Set Charge and &Multiplicity…', 'build.charge'),
         { type: 'separator' },
         c('Se&ttings…', 'settings.open', 'Ctrl+,'),
+        { label: 'A&ppearance…', click: () => send('settings.open', 'appearance') },
         c('AI A&gents…', 'settings.agents'),
       ],
     },
@@ -66,6 +67,8 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
         c('&Tube', 'view.style.tube', 'Alt+2'),
         c('&Wireframe', 'view.style.wireframe', 'Alt+3'),
         c('&Space Filling', 'view.style.spaceFilling', 'Alt+4'),
+        { type: 'separator' },
+        c('&Display Settings…', 'view.display'),   // the ⋯ Display popover over the 3D view (look-panel.js)
         { type: 'separator' },
         c('&Fit to Window', 'view.fit', 'Ctrl+0'),
         { label: 'Standard &Views', submenu: [
@@ -102,11 +105,12 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
           c('&Hide Surface', 'surface.off'),
         ] },
         { type: 'separator' },
-        c('&Library', 'panel.library', 'Ctrl+Alt+L'),
-        c('&Inspector', 'panel.inspector', 'Ctrl+Alt+I'),
+        c('&Library (Left Sidebar)', 'panel.library', 'Ctrl+Alt+L'),
+        c('&Inspector (Right Sidebar)', 'panel.inspector', 'Ctrl+Alt+I'),
         c('&Results', 'panel.results', 'Ctrl+Alt+R'),
         c('&Console', 'panel.console', 'Ctrl+Shift+C'),
         c('&2D Structure', 'view.drawing2d', 'Ctrl+Alt+D'),
+        c('Show Coor&dinates', 'view.coordinates'),   // Coordinates tab on XYZ (renderer zmatrix.js)
         c('La&yers', 'panel.layers'),
         c('Command &Palette…', 'panel.palette', 'Ctrl+K'),
         { type: 'separator' },
@@ -154,6 +158,8 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
         { label: 'Open &Logs Folder', click: () => shell.openPath(logDir) },
         // Opens a prefilled GitHub issue in the browser (main/crash-report.js); nothing is sent automatically.
         { label: '&Report a Problem…', click: () => reportProblem?.() },
+        // GitHub's windows-v* releases (main/update-check.js); also once a day at launch.
+        { label: 'Check for &Updates…', click: () => checkUpdates?.() },
         { type: 'separator' },
         c('&About VibeView', 'help.about'),
       ],
@@ -162,4 +168,21 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
   return Menu.buildFromTemplate(template);
 }
 
-module.exports = { buildMenu };
+/** The title bar's "ƒ(x) Compute" pop-up (renderer titlebar.js, macOS ComputeMenu). The shortcuts are the
+ *  application menu's; here they are only shown. */
+function buildComputeMenu({ send }) {
+  const c = (label, cmd, accelerator) => ({ label, accelerator, registerAccelerator: false, click: () => send(cmd) });
+  return Menu.buildFromTemplate([
+    c('&Optimize with xtb', 'calc.xtbQuick', 'Ctrl+Shift+X'),
+    c('&xtb Settings…', 'calc.xtb'),
+    c('&Calculation Setup…', 'calc.setup', 'Ctrl+Alt+C'),
+    { type: 'separator' },
+    c('&Job Log', 'calc.jobs', 'Ctrl+Alt+J'),
+    c('&Energy Diagram…', 'calc.energyDiagram', 'Ctrl+Alt+E'),
+    { type: 'separator' },
+    c('&Install xtb…', 'calc.installXtb'),
+    c('Program &Locations…', 'calc.programs'),
+  ]);
+}
+
+module.exports = { buildMenu, buildComputeMenu };

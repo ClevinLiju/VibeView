@@ -1,5 +1,5 @@
 // Measurements panel: floats at the top right of the viewer while the document has measurements or the
-// Gauge tool is active. Large values, editable (moves the smaller side of the structure, or the side chosen in
+// Gauge tool is active (in the inspector's tool card instead while that shows: tool-cards.js). Large values, editable (moves the smaller side of the structure, or the side chosen in
 // the row), removable; each row has a slider that changes the value live (gauge-slider.js).
 import * as THREE from 'three';
 import { h, $, clear } from './dom.js';
@@ -81,6 +81,7 @@ export function buildMeasurePanel(app) {
   app.on('options', soon);
   app.on('molecule', soon);
   render();
+  app.measurePanel = { el: panel, render };   // tool-cards.js moves it into the Gauge card / Measurements section
 }
 
 /**

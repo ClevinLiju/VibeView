@@ -823,7 +823,7 @@ public enum MDTrajectoryLoader {
             let lines = splitLines(String(decoding: d, as: UTF8.self))   // CRLF files too
             return lines.count > 1 ? Int(lines[1].trimmingCharacters(in: .whitespaces)) : nil
         case "pdb", "ent":
-            guard let text = try? String(contentsOf: url, encoding: .utf8) ?? String(contentsOf: url, encoding: .isoLatin1) else { return nil }
+            guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { return nil }
             var n = 0
             for line in splitLines(text) {   // "\r\n" is one Character: split(separator: "\n") would miss CRLF lines
                 if line.hasPrefix("ENDMDL") { break }

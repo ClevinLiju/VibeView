@@ -32,6 +32,7 @@ function swatchRow(current, pick) {
 export function colorMenuItems(app, d, i) {
   const atoms = d.molecule.atoms;
   const a = atoms[i];
+  if (!a) return []; // the structure changed under the click (macOS 45c7706: guard atom indices in click handlers)
   const sel = d.selection.size > 1 && d.selection.has(i) ? [...d.selection] : [i];
   const sym = element(a.z).symbol;
   const items = [{ sep: true }];
@@ -51,7 +52,7 @@ export function colorMenuItems(app, d, i) {
 export function buildAtomColorRow(app) {
   const well = h('input', { type: 'color', value: '#808080', title: 'Colour of the selected atoms (stored on the atoms; saved in sessions)' });
   const reset = h('button.btn.small', { title: 'Back to the element colour' }, 'Reset');
-  const row = h('div.row', { style: { marginTop: '6px' } }, h('label', { style: { width: '74px' } }, 'Selection'), well, reset);
+  const row = h('div.row', { style: { marginTop: '6px' } }, h('label', { style: { width: '74px' } }, 'Colour'), well, reset);
   const sel = () => [...(app.active?.selection || [])];
   well.addEventListener('change', () => { if (sel().length) setAtomColor(app, { atoms: sel() }, well.value); });
   reset.addEventListener('click', () => { if (sel().length) setAtomColor(app, { atoms: sel() }, null); });

@@ -109,7 +109,8 @@ let section = null;   // { root, refresh, setFolded, isFolded }
 
 /** The inspector's "2D Structure" section. */
 export function buildDrawingSection(app) {
-  let foldedNow = localStorage.getItem(FOLD_KEY) === '1';
+  // Hidden until View ▸ 2D Structure (Ctrl+Alt+D) or the display pill's 2D button shows it (macOS: a panel toggled from the View menu).
+  let foldedNow = localStorage.getItem(FOLD_KEY) !== '0';
   let last = null;          // last drawing.depict result
   let lastKey = '';         // graphKey + selection (when it matters) of `last`
   let seq = 0;
@@ -121,26 +122,23 @@ export function buildDrawingSection(app) {
   const smilesText = h('span.d2-smiles.selectable.mono');
   const smilesRow = h('div.d2-smiles-row', {}, h('span.k', {}, 'SMILES'), smilesText, copyButton(app, () => last?.smiles, 'SMILES'));
   const copySvg = h('button.btn.small', { title: 'Copy the drawing as SVG text (paste into Inkscape, PowerPoint, web pages)', onclick: () => { if (last?.svg) { copyText(last.svg); app.status('SVG copied'); } } }, 'Copy SVG');
-  const saveBtns = Object.entries(FORMATS).map(([k, f]) => h('button.btn.small', { title: `Save as ${f.name}…`, onclick: () => app.active && exportAs(app, app.active, k) }, f.ext.toUpperCase()));
-  const actions = h('div.d2-actions', {}, copySvg, h('span.grow'), h('span.d2-save-label', {}, 'Save'), ...saveBtns);
+  const saveBtns = Object.entries(FORMATS).map(([k, f]) => h('button.btn.small', { title: `Save as ${f.name}…`, onclick: () => app.active && exportAs(app, app.active, k) }, f.ext.toUpperCase() + '…'));
+  const actions = h('div.d2-actions', {}, copySvg, h('span.grow'), ...saveBtns);
   // 2D editor (sketch-editor.js): change the drawing and render it back in 3D.
   const editBtn = h('button.icon-btn.d2-enlarge.d2-edit', { title: 'Edit in the 2D editor (Ctrl+Alt+K), then Render 3D', innerHTML: EDIT_SVG, onclick: (e) => { e.stopPropagation(); app.command('build.sketch', { fromStructure: true }); } });
   const body = h('div.section-body', {}, h('div.d2-card-wrap', {}, card, editBtn, enlarge), note, smilesRow, actions);
-  const arrow = h('button.fold-arrow', { type: 'button', 'aria-label': 'Show or hide the 2D structure' });
-  const head = h('h3.foldable', {}, h('span.fold-title', {}, '2D Structure'), h('span.grow'), arrow);
+  const closeBtn = h('button.icon-btn.d2-close', { type: 'button', title: 'Hide the 2D structure (Ctrl+Alt+D)', 'aria-label': 'Hide the 2D structure', innerHTML: '&#x2715;', onclick: () => setFolded(true) });
+  const head = h('h3', {}, h('span', {}, '2D Structure'), h('span.grow'), closeBtn);
   const root = h('div.section.drawing2d', { dataset: { fold: 'drawing2d' } }, head, body);
 
   const applyFold = () => {
-    root.classList.toggle('folded', foldedNow);
-    arrow.setAttribute('aria-expanded', String(!foldedNow));
-    head.title = foldedNow ? 'Show the 2D structure' : 'Hide the 2D structure';
+    root.hidden = foldedNow;
   };
   const setFolded = (on) => {
     foldedNow = !!on; applyFold();
     try { localStorage.setItem(FOLD_KEY, foldedNow ? '1' : '0'); } catch { /* session only */ }
     if (!foldedNow) schedule(0);
   };
-  head.addEventListener('click', () => setFolded(!foldedNow));
   card.addEventListener('click', () => { if (last?.svg) openEnlarged(app); });
   card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (last?.svg) openEnlarged(app); } });
   applyFold();
@@ -203,7 +201,7 @@ export function buildDrawingSection(app) {
   return root;
 }
 
-/** View ▸ 2D Structure (Ctrl+Alt+D): shows the inspector and the section, or folds it. */
+/** View ▸ 2D Structure (Ctrl+Alt+D): shows the inspector and the section, or hides the section. */
 export function toggleDrawingSection(app, { show = false } = {}) {
   if (!section) return;
   if (show) {   // console `draw`: show, never hide
@@ -213,7 +211,10 @@ export function toggleDrawingSection(app, { show = false } = {}) {
     app.settings.panels.inspector = true; app.saveSettingsSoon?.(); app.emit('panels');
     section.setFolded(false);
   } else section.setFolded(!section.isFolded());
-  if (!section.isFolded()) section.root.scrollIntoView({ block: 'nearest' });
+  if (!section.isFolded()) {
+    if (app.settings.files?.tab === 'files') app.files?.setTab?.('inspector');   // shown on the Inspector, not under Files
+    section.root.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 /** Large view: the drawing at a readable size, with options and the exports. */

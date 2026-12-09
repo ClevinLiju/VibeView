@@ -8,9 +8,13 @@ import {
 } from './result-defaults.js';
 import { openProgramPaths, openXTBSettings } from './dialogs.js';
 import { openAgentSettings } from './agent.js';
+import { isDefaultLook } from './look-settings.js';
+import { resetLook } from './look-panel.js';
+import { sidebarTint, setSidebarTint, SIDEBAR_TINT_DEFAULT } from './sidebar-tint.js';
 
 const SECTIONS = [
-  { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu'] },
+  { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'reopen', 'restore', 'start', 'documents', 'window'] },
+  { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu', 'shadow', 'outline', 'fog', 'depth', 'cueing', 'look', 'reset'] },
   { id: 'results', title: 'Results', keywords: ['orbital', 'isovalue', 'density', 'spin', 'esp', 'electrostatic', 'excited', 'nto', 'surface', 'probe', 'hydrophobicity', 'trajectory', 'md', 'playback', 'quality', 'grid', 'memory', 'frames', 'default'] },
   { id: 'general', title: 'General', keywords: ['crash', 'report', 'github', 'problem', 'bug', 'issue'] },
   { id: 'xtb', title: 'xtb', keywords: ['xtb', 'gfn', 'solvent', 'optimize'], open: (app) => openXTBSettings(app) },
@@ -41,7 +45,7 @@ export function openSettings(app, section = 'viewer') {
   };
   const renderPane = () => {
     clear(pane);
-    pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : viewerPage(app)));
+    pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : current === 'appearance' ? appearancePage(app) : viewerPage(app)));
     pane.scrollTop = 0;
   };
   const body = h('div.settings-dlg', {}, h('div.settings-side', {}, search, nav), pane);
@@ -71,9 +75,39 @@ function isoRow(title, value, lo, hi, onChange) {
   return row(title, slider, out);
 }
 
+// ---------- Appearance (was the inspector's Scene section): interface theme, sidebar colour, reopening documents ----------
+function appearancePage(app) {
+  const ui = select([['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => ({ value, label })), app.settings.uiTheme || 'system',
+    (v) => { app.settings.uiTheme = v; app.applyUITheme(); app.saveSettingsSoon(); });
+  const well = h('input', { type: 'color', title: 'Tints the library and inspector sidebars, strongest at the top', oninput: () => { setSidebarTint(app, well.value); sync(); } });
+  const none = h('button.btn', { title: 'Plain sidebars without a colour wash', onclick: () => { setSidebarTint(app, 'none'); sync(); } }, 'None');
+  const reset = h('button.btn', { title: `Back to the default slate blue (${SIDEBAR_TINT_DEFAULT})`, onclick: () => { setSidebarTint(app, SIDEBAR_TINT_DEFAULT); sync(); } }, 'Reset');
+  const sync = () => {
+    const t = sidebarTint(app);
+    if (document.activeElement !== well) well.value = t === 'none' ? SIDEBAR_TINT_DEFAULT.toLowerCase() : t.toLowerCase();
+    none.disabled = t === 'none'; reset.disabled = t === SIDEBAR_TINT_DEFAULT;
+  };
+  sync();
+  const tintRow = row('Sidebar colour', well, none, reset);
+  tintRow.classList.add('sidebar-tint-row');
+  return [
+    group('Interface',
+      row('Theme', ui),
+      tintRow,
+      caption('The scene colours of the 3D view (Auto, Light, Dark, Black, White) and its background are in ⋯ Display at the top left of the view.')),
+    group('Start',
+      check('Reopen documents at start', app.settings.reopenDocuments !== false, (v) => { app.settings.reopenDocuments = v; app.saveSettingsSoon(); }),
+      caption('Documents open when VibeView quits come back at the next start, with their view and unsaved changes. After a crash VibeView always offers to restore them.')),
+  ];
+}
+
 // ---------- General (macOS GeneralPrefs ▸ Crashes, 7432581) ----------
 function generalPage(app) {
   return [
+    // macOS 45c7706 (Settings ▸ General ▸ Updates); main/update-check.js reads settings.json `checkForUpdates`.
+    group('Updates',
+      check('Check for updates automatically', app.settings.checkForUpdates !== false, (v) => { app.settings.checkForUpdates = v; app.saveSettingsSoon?.(); }),
+      caption('Once a day at launch VibeView asks GitHub whether a newer Windows release is out and offers to open its release page (nothing about you or your PC is sent, nothing is installed by itself). Help ▸ Check for Updates… checks now.')),
     group('Crashes',
       check('Offer to report crashes on GitHub', app.settings.offerCrashReports !== false, (v) => { app.settings.offerCrashReports = v; app.saveSettingsSoon?.(); }),
       caption('After VibeView quits unexpectedly (or its engine or window process crashes), the next start offers to open a GitHub issue with the version, Windows and a short log excerpt filled in, your user name and folders hidden. Nothing is sent until you submit it. Help ▸ Report a Problem… works any time.'),
@@ -86,13 +120,28 @@ function viewerPage(app) {
   const vp = app.viewport;
   const o = vp.options;
   const set = (patch) => vp.setOptions(patch); // the viewport saves app.settings.view
+  const lookChecks = [['Depth cueing', 'depthCueing'], ['Shadows', 'shadows'], ['Outline', 'outline']].map(([label, key]) => {
+    const r = check(label, o[key], (v) => { set({ [key]: v }); resetBtn.disabled = isDefaultLook(vp.options); });
+    r.querySelector('input').dataset.key = key;
+    return r;
+  });
+  const resetBtn = h('button.btn', {
+    title: 'Sizes, effect strengths, shadows, outline and depth blur back to their defaults', disabled: isDefaultLook(o),
+    onclick: () => {
+      resetLook(app); resetBtn.disabled = true;
+      for (const r of lookChecks) { const i = r.querySelector('input'); i.checked = !!vp.options[i.dataset.key]; }
+    },
+  }, 'Reset Look');
   return [
     group('Defaults',
       row('Style', select([['ballAndStick', 'Ball and stick'], ['tube', 'Tube'], ['wireframe', 'Wireframe'], ['spaceFilling', 'Space filling']].map(([value, label]) => ({ value, label })), o.style, (v) => set({ style: v }))),
       row('Material', select([['glossy', 'Glossy'], ['satin', 'Satin'], ['matte', 'Matte'], ['ceramic', 'Ceramic'], ['metallic', 'Metallic']].map(([value, label]) => ({ value, label })), o.material, (v) => set({ material: v }))),
       check('Ambient occlusion', o.ambientOcclusion, (v) => set({ ambientOcclusion: v })),
       check('Show axes', o.showAxes, (v) => set({ showAxes: v })),
-      caption('Changing the style, material or effects in a window also updates these defaults.')),
+      // macOS 930de47: Shadows, Outline and Reset Look edit the stored look itself (here: the live view options).
+      ...lookChecks,
+      caption('Changing the style, material or effects in a window also updates these defaults. Sizes and effect strengths are set in ⋯ Display (top left of the view).'),
+      h('div.settings-row', {}, resetBtn)),
     group('Large structures',
       check('Fast sphere drawing', fastSpheres(app), (v) => {
         app.settings.fastSpheres = v; app.saveSettingsSoon();
@@ -142,8 +191,9 @@ function resultsPage(app, rerender) {
     group('MD trajectories',
       check('Keep molecules whole', rd.mdWhole, (v) => setResultDefault(app, 'mdWhole', v)),
       check('Remove drift (superpose on the first frame)', rd.mdAlign, (v) => setResultDefault(app, 'mdAlign', v)),
-      // The MD tab's slider and `traj speed` set any speed from 1 to 60: it joins the list then.
+      // The MD tab's slider and `traj speed` set any speed from 1 to 240: it joins the list then.
       row('Playback speed', select([...new Set([...MD_SPEEDS, rd.mdSpeed])].sort((a, b) => a - b).map((v) => ({ value: v, label: `${v} frames/s` })), rd.mdSpeed, (v) => setResultDefault(app, 'mdSpeed', Number(v)))),
+      check('Sync playback to the display (V-Sync)', rd.mdVSync, (v) => setResultDefault(app, 'mdVSync', v)),
       row('Memory for frames', select(MD_BUDGETS.map(([value, label]) => ({ value, label })), rd.mdBudgetMB, (v) => setResultDefault(app, 'mdBudgetMB', Number(v)))),
       caption('A trajectory bigger than this keeps every 2nd, 3rd… frame. The frames kept are exact, nothing is compressed; you lose time resolution, not accuracy. Each frame takes 12 bytes per atom: 1,000 frames of 50,000 atoms is 600 MB. With no limit, a huge file can use all your memory.')),
     h('div.settings-foot', {}, h('button.btn', {
@@ -153,7 +203,7 @@ function resultsPage(app, rerender) {
   ];
 }
 
-/** Smoke hook: "settings[:viewer|results[:bottom]]" opens the dialog on that section for the screenshot. */
+/** Smoke hook: "settings[:appearance|viewer|results[:bottom]]" opens the dialog on that section for the screenshot. */
 export async function smokeSettings(app, spec, log) {
   const id = String(spec).split(':')[1] || 'results';
   const dlg = openSettings(app, id);

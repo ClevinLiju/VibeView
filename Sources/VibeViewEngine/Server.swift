@@ -209,6 +209,9 @@ final class Engine: @unchecked Sendable {
         case "edit.parseFragment": return try await editParseFragment(p)
         case "geometry.modifyPreview": return try await geometryModifyPreview(p)   // Methods+Modify.swift
         case "geometry.chain": return try await geometryChain(p)
+        case "selection.grow": return try await selectionGrow(p)   // Methods+Manipulate.swift (tool cards)
+        case "selection.fragments": return try await selectionFragments(p)
+        case "selection.parse": return try await selectionParse(p)
         // overlay layers + alignment / RMSD (Methods+Layers.swift)
         case "layer.load": return try await layerLoad(p)
         case "layer.add": return try await layerAdd(p)
@@ -228,11 +231,20 @@ final class Engine: @unchecked Sendable {
         case "md.close": return try await mdClose(p)
         case "build.fragments": return buildFragments()
         case "build.groups": return buildGroups(p)            // Methods+Groups.swift
+        case "fragments.list": return fragmentsList()                 // Methods+MyFragments.swift (My Fragments)
+        case "fragments.save": return try await fragmentsSave(p)
+        case "fragments.fromSmiles": return try fragmentsFromSmiles(p)
+        case "fragments.rename": return try fragmentsRename(p)
+        case "fragments.setAnchor": return try fragmentsSetAnchor(p)
+        case "fragments.delete": return try fragmentsDelete(p)
         case "zmatrix.get": return try await zmatrixGet(p)              // Methods+ZMatrix.swift
         case "zmatrix.edit": return try await zmatrixEdit(p)
         case "zmatrix.parse": return try await zmatrixParse(p)
         case "zmatrix.apply": return try await zmatrixApply(p)
         case "zmatrix.addAtom": return try await zmatrixAddAtom(p)
+        case "xyztext.get": return try await xyztextGet(p)              // Methods+XYZText.swift (Coordinates tab ▸ XYZ)
+        case "xyztext.parse": return try await xyztextParse(p)
+        case "xyztext.apply": return try await xyztextApply(p)
         // analysis
         case "analysis.measure": return try await analysisMeasure(p)
         case "analysis.symmetry": return try await analysisSymmetry(p)
@@ -285,6 +297,7 @@ final class Engine: @unchecked Sendable {
         case "energy.diagram": return try await energyDiagramRender(p)
         case "crystal.supercell": return try await crystalSupercell(p)   // Methods+Crystal.swift
         case "crystal.wrap": return try await crystalWrap(p)
+        case "render.rayTrace": return try await renderRayTrace(p)       // Methods+RayTrace.swift (ray-traced export)
         // console
         case "command.execute": return try await commandExecute(p)
         case "command.complete": return try await commandComplete(p)

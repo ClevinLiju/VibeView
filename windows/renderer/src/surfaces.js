@@ -233,7 +233,7 @@ export class SurfaceLayer {
 export function buildSurfaceSection(app) {
   const layer = () => app.surfaceLayer;
   const root = h('div.section.surface-section', { hidden: true });
-  const onBox = h('input', { type: 'checkbox', title: 'Show a molecular surface', onchange: () => (onBox.checked ? layer()?.show({}) : layer()?.hide()) });
+  const onBox = h('input.vv-switch', { type: 'checkbox', title: 'Show a molecular surface', 'aria-label': 'Surface', onchange: () => (onBox.checked ? layer()?.show({}) : layer()?.hide()) });
   const kind = select(SURFACE_KINDS.map(([value, label]) => ({ value, label })), 'ses', (v) => layer()?.show({ kind: v }));
   kind.title = KIND_HELP;
   const colour = select(SURFACE_COLOURINGS.map(([value, label]) => ({ value, label })), 'element', (v) => layer()?.show({ colouring: v }));
@@ -252,8 +252,7 @@ export function buildSurfaceSection(app) {
     h('div.row', {}, h('label', { style: { width: '74px' } }, 'Colour'), h('div.grow', {}, colour)),
     h('div.row', {}, h('label', { style: { width: '74px' } }, 'Look'), h('div.grow', {}, look)),
     opacityRow, probeRow, legendBox, atomsRow, info);
-  root.append(h('h3', { style: { display: 'flex', alignItems: 'center' } }, h('span', { style: { flex: '1' } }, 'Surface'),
-    h('label.check', { style: { margin: '0', fontWeight: 'normal' }, title: 'Show a molecular surface' }, onBox)), body);
+  root.append(h('h3', {}, h('span', {}, 'Surface'), h('span.grow'), onBox), body);
 
   const legend = (left, right, stops) => {
     const bar = h('div.charge-legend-bar');

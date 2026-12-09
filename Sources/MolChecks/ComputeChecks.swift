@@ -106,7 +106,7 @@ private func formula(_ m: Molecule) -> [Int: Int] {
 }
 
 extension Checks {
-    static let compute: [Check] = computeCore + computeLive + computeXTBSettings + computeLookup + computeSources + computeOrcaMolden + computeProcessTree + computeIdentify + computeCrash
+    static let compute: [Check] = computeCore + computeLive + computeXTBSettings + computeLookup + computeSources + computeOrcaMolden + computeProcessTree + computeIdentify + computeCrash + computeUpdate
 
     static let computeCore: [Check] = [
         Check("compute.locator") {
