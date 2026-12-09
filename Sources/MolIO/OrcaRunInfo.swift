@@ -70,8 +70,9 @@ extension OrcaOutput {
         // Solvation: keyword CPCM(water)/SMD(water) or the %cpcm block, confirmed by ORCA's banners.
         for t in tokens {
             let u = t.uppercased()
-            for model in ["CPCM", "SMD", "CPCMC", "ALPB", "COSMO", "GBSA"] where u == model || u.hasPrefix(model + "(") {
-                info.solvationModel = model == "CPCMC" ? "CPCM" : model
+            // IEFPCM (ORCA 7+) runs through the MOIST solvation toolkit.
+            for model in ["CPCM", "SMD", "CPCMC", "ALPB", "COSMO", "GBSA", "IEFPCM"] where u == model || u.hasPrefix(model + "(") {
+                info.solvationModel = model == "CPCMC" ? "CPCM" : model == "IEFPCM" ? "IEF-PCM" : model
                 if let o = t.firstIndex(of: "("), let c = t.lastIndex(of: ")"), o < c {
                     info.solvent = String(t[t.index(after: o)..<c])
                 }
@@ -90,6 +91,10 @@ extension OrcaOutput {
             }
         }
         if text.contains("utilizes the SMD solvation module") { info.solvationModel = "SMD" }
+        // ORCA 7 MOIST (%moist block or keywords such as GOSTSHYP): its own banner, model named per component.
+        if info.solvationModel == nil, text.contains("MOIST SOLVATION MODEL") {
+            info.solvationModel = text.contains("(IEF-PCM)") ? "IEF-PCM" : "MOIST"
+        }
         if info.solvationModel != nil, info.dielectric == nil, let e = settingValue(text, label: "Epsilon") {
             info.dielectric = Double(e)
         }

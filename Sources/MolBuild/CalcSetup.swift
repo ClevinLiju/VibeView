@@ -43,10 +43,12 @@ public enum Solvation: Sendable, Codable, Equatable {
     case none
     case pcm(String)
     case smd(String)
+    /// IEF-PCM through ORCA 7's MOIST toolkit ("! IEFPCM(water)"). ORCA 7+ only; other programs write plain PCM.
+    case iefpcm(String)
     public var solvent: String? {
-        switch self { case .none: nil; case .pcm(let s), .smd(let s): s }
+        switch self { case .none: nil; case .pcm(let s), .smd(let s), .iefpcm(let s): s }
     }
-    public var model: String { switch self { case .none: "None"; case .pcm: "PCM"; case .smd: "SMD" } }
+    public var model: String { switch self { case .none: "None"; case .pcm: "PCM"; case .smd: "SMD"; case .iefpcm: "IEFPCM" } }
     public var isNone: Bool { if case .none = self { return true } else { return false } }
 }
 
@@ -168,6 +170,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         if let d = dispersion, !d.programs.contains(p) { dispersion = nil }
         if !supportedJobTypes.contains(jobType) { jobType = .optimize }
         if p == .xtb, case .smd(let s) = solvation { solvation = .pcm(s) }
+        if p != .orca, case .iefpcm(let s) = solvation { solvation = .pcm(s) }
     }
 
     public var supportedJobTypes: [JobType] { Self.supportedJobTypes(for: program) }
@@ -298,7 +301,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         }
         switch solvation {
         case .none: break
-        case .pcm(let s): parts.append("SCRF=(PCM,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
+        case .pcm(let s), .iefpcm(let s): parts.append("SCRF=(PCM,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
         case .smd(let s): parts.append("SCRF=(SMD,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
         }
         let extra = extraKeywords.trimmingCharacters(in: .whitespacesAndNewlines)

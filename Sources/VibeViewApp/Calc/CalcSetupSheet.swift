@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import MolCore
 import MolBuild
 import MolIO
+import enum MolCompute.OrcaVersion
 
 /// "Calculation Setup": one sheet for Gaussian, ORCA, Q-Chem and xtb. Live input preview, save, or run.
 struct CalcSetupSheet: View {
@@ -16,6 +17,8 @@ struct CalcSetupSheet: View {
     @State private var iterations = CalcIterations()
     /// The preview text: follows the form until the user edits it (then Save/Copy/Run use the edit as typed).
     @State private var draft: CalcInputDraft
+    /// Major version of the ORCA that jobs would run (nil until checked, or when none is found).
+    @State private var orcaMajorVersion: Int?
 
     /// Self-test hook: the next sheet opens with its preview edited by this function (used once).
     static var nextInitialEdit: ((String) -> String)?
@@ -112,6 +115,7 @@ struct CalcSetupSheet: View {
         }
         .frame(minWidth: 860, minHeight: 560)
         .onAppear { queue.refreshAvailability(); draft.updateGenerated(preview) }
+        .task(id: setup.program) { await checkOrcaVersion() }
         .onChange(of: preview) { _, new in draft.updateGenerated(new) }
     }
 
@@ -152,13 +156,35 @@ struct CalcSetupSheet: View {
     private var solvationKind: Binding<String> {
         Binding(get: { setup.solvation.model }, set: { k in
             let s = setup.solvation.solvent ?? "Water"
-            switch k { case "PCM": setup.solvation = .pcm(s); case "SMD": setup.solvation = .smd(s); default: setup.solvation = .none }
+            switch k {
+            case "PCM": setup.solvation = .pcm(s)
+            case "SMD": setup.solvation = .smd(s)
+            case "IEFPCM": setup.solvation = .iefpcm(s)
+            default: setup.solvation = .none
+            }
         })
     }
     private var solventBinding: Binding<String> {
         Binding(get: { setup.solvation.solvent ?? "Water" }, set: { s in
-            switch setup.solvation { case .pcm: setup.solvation = .pcm(s); case .smd: setup.solvation = .smd(s); case .none: break }
+            switch setup.solvation {
+            case .pcm: setup.solvation = .pcm(s)
+            case .smd: setup.solvation = .smd(s)
+            case .iefpcm: setup.solvation = .iefpcm(s)
+            case .none: break
+            }
         })
+    }
+
+    /// IEF-PCM (MOIST, "! IEFPCM(water)") is offered for ORCA 7 and later only.
+    private var offersIEFPCM: Bool { setup.program == .orca && (orcaMajorVersion ?? 0) >= 7 }
+
+    /// Reads the version of the ORCA jobs would run; an IEF-PCM choice falls back to CPCM on an older ORCA.
+    private func checkOrcaVersion() async {
+        guard setup.program == .orca else { return }
+        let version: String?
+        if let orca = ProgramLocator.locate(.orca) { version = await OrcaVersion.detect(orca: orca) } else { version = nil }
+        orcaMajorVersion = version.flatMap(OrcaVersion.major)
+        if !offersIEFPCM, case .iefpcm(let s) = setup.solvation { setup.solvation = .pcm(s) }
     }
 
     private var implicitModelName: String {
@@ -244,7 +270,9 @@ struct CalcSetupSheet: View {
                 Text("Gas phase").tag("None")
                 Text(implicitModelName).tag("PCM")
                 if setup.program != .xtb { Text("SMD").tag("SMD") }
+                if offersIEFPCM { Text("IEF-PCM (MOIST)").tag("IEFPCM") }
             }
+            .help(offersIEFPCM ? "IEF-PCM runs through ORCA 7's MOIST solvation toolkit (! IEFPCM(solvent))." : "")
             if !setup.solvation.isNone {
                 ChoiceField(title: "Solvent", options: CalcSetup.solvents, value: solventBinding)
             }

@@ -250,6 +250,25 @@ extension Checks {
             t = s.inputText(molecule: water())
             try has(t, "! B3LYP def2-SVP Opt CPCM", "%cpcm\n  smd true\n  SMDsolvent \"water\"\nend")
         },
+        Check("build.calc.orca.iefpcm") {
+            // ORCA 7 MOIST: "! IEFPCM(solvent)" with ORCA's solvent keyword; other programs write their (IEF-)PCM.
+            var s = setup(.orca, .optimize)
+            s.solvation = .iefpcm("Dichloromethane")
+            var t = s.inputText(molecule: water())
+            try has(t, "! B3LYP def2-SVP Opt IEFPCM(CH2Cl2)"); try hasNot(t, "CPCM", "%cpcm")
+            try expect(s.solvation.model == "IEFPCM" && s.solvation.solvent == "Dichloromethane")
+            s.solvation = .iefpcm("Water"); s.setProgram(.gaussian)
+            try expect(s.solvation == .pcm("Water"), "gaussian keeps PCM: \(s.solvation)")
+            t = s.inputText(molecule: water())
+            try has(t, "SCRF=(PCM,Solvent=Water)")
+            s.solvation = .iefpcm("Water"); s.setProgram(.qchem)
+            try expect(s.solvation == .pcm("Water"), "qchem keeps PCM")
+            s.solvation = .iefpcm("Water"); s.setProgram(.xtb)
+            try expect(s.solvation == .pcm("Water"), "xtb ALPB")
+            s.setProgram(.orca); s.solvation = .iefpcm("Toluene")
+            let data = try JSONEncoder().encode(s.solvation)
+            try expect(try JSONDecoder().decode(Solvation.self, from: data) == .iefpcm("Toluene"), "codable")
+        },
         Check("build.calc.qchem.allJobs") {
             for job in CalcSetup.supportedJobTypes(for: .qchem) {
                 var s = setup(.qchem, job)

@@ -38,6 +38,28 @@ extension Checks {
             let e3 = computeRunAsyncError { _ = try await OrcaMoldenConversion.convert(baseName: "job", in: dir, orca: dir.appendingPathComponent("orca")) }
             guard case .notFound? = e3 as? ComputeError else { throw CheckFailure(description: "expected notFound for missing orca_2mkl, got \(String(describing: e3))") }
         },
+        Check("compute.orcaVersion.parse") {
+            try expect(OrcaVersion.parse("                         Program Version 7.0.0  -  RELEASE   -\n") == "7.0.0")
+            try expect(OrcaVersion.parse(try readText(testDataURL("io/orca/water_optfreq.out"))) == "6.1.1")
+            try expect(OrcaVersion.parse(try readText(testDataURL("io/orca/water_iefpcm_orca7.out"))) == "7.0.0")
+            try expect(OrcaVersion.parse("no banner") == nil && OrcaVersion.parse("Program Version -") == nil)
+            try expect(OrcaVersion.major("7.0.0") == 7 && OrcaVersion.major("6.1.1") == 6 && OrcaVersion.major("x") == nil)
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/Users/a/Library/orca_7_0_0/orca")) == "7.0.0")
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/Users/a/Library/orca_6_1_1/orca")) == "6.1.1")
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/homebrew/bin/orca")) == nil)
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/orca_latest/orca")) == nil)
+        },
+        // `orca --version` on the installed ORCA: a version comes back, from the banner.
+        Check("compute.orcaVersion.live") {
+            guard let orca = checkLocateORCA() else { print("    SKIP (ORCA not installed)"); return }
+            let t0 = Date()
+            let v = try computeRunAsync(timeout: 30) { await OrcaVersion.detect(orca: orca) }
+            print(String(format: "    %@ → %@ in %.2f s", orca.path, v ?? "nil", Date().timeIntervalSince(t0)))
+            guard let v, let major = OrcaVersion.major(v) else { throw CheckFailure(description: "no version for \(orca.path)") }
+            try expect(major >= 5, "version \(v)")
+            let again = try computeRunAsync(timeout: 5) { await OrcaVersion.detect(orca: orca) }
+            try expect(again == v, "cached")
+        },
         // Real ORCA run: water HF/STO-3G single point on 1 core, then orca_2mkl, then load with companions.
         Check("compute.orcaMolden.live") {
             guard let orca = checkLocateORCA() else { print("    SKIP (ORCA not installed)"); return }

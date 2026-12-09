@@ -124,7 +124,7 @@ struct ComputeMenu: View {
             Button("Job Queue") { NotificationCenter.default.post(name: .vibeviewShowJobQueue, object: nil) }
             Button("Energy Diagram…") { NotificationCenter.default.post(name: .vibeviewShowEnergyDiagram, object: nil) }
         } label: {
-            Label("Compute", systemImage: "function").labelStyle(.titleAndIcon)
+            Text("Compute")
         }
         .help("Add hydrogens, optimise with xtb, set up Gaussian/ORCA/Q-Chem/xtb calculations, job queue")
     }

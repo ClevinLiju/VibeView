@@ -157,7 +157,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Calculate
 
-- Job setup for **xtb, ORCA, Gaussian and Q-Chem**; the generated input is editable, and "Revert to Generated" undoes your edits.
+- Job setup for **xtb, ORCA, Gaussian and Q-Chem**; the generated input is editable, and "Revert to Generated" undoes your edits. Solvent models: PCM (CPCM in ORCA, ALPB in xtb) and SMD; with ORCA 7 or later, also IEF-PCM through ORCA's MOIST toolkit.
 - An **xtb settings** sheet (GFN level, optimisation level, cycles, solvent, charge/UHF, temperature, threads) with a command preview. Choose where runs are saved and whether `.log` files are deleted after a successful run.
 - A **job queue** with a live log viewer (search, follow mode, Reveal in Finder). Outputs open straight back in VibeView.
 - After ORCA jobs, orbitals are converted to Molden automatically (`orca_2mkl`); Gaussian input is checked as you type, with a Repair button.
