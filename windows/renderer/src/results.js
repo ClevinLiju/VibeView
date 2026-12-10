@@ -412,54 +412,86 @@ function buildOrbitals(app, d, body) {
     clear(listBox);
     const loc = locOf(channel);
     if (loc) { renderLocalizedList(loc); return; }
-    const t = h('table.list.orb-table', {}, h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, 'Label'), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ'))));
-    const tb = h('tbody');
+    const rows = [];
     for (let i = entries.length - 1; i >= 0; i--) { // highest energy first, like the diagram
       const en = entries[i], lv = en.level;
       const occ = lv.isOccupied ?? lv.occupation > 0.01; // natural orbitals: at least half full
-      tb.append(h('tr' + (occ ? '.occ' : '.virt') + (lv.isHOMO || lv.isLUMO ? '.frontier' : ''), {
-        dataset: { k: i }, onclick: () => choose({ orbital: en.orbital, spin: en.spin, level: lv }, { now: true }),
-      },
-      h('td.num', {}, en.orbital + 1), h('td', {}, h('span.orb-dot'), lv.label || ''), h('td.num', {}, lv.energyEV.toFixed(3).replace('-', '−')),
-      h('td.num', {}, +lv.occupation.toFixed(2))));
+      rows.push({ k: i, cls: (occ ? '.occ' : '.virt') + (lv.isHOMO || lv.isLUMO ? '.frontier' : ''),
+        pick: () => choose({ orbital: en.orbital, spin: en.spin, level: lv }, { now: true }),
+        num: en.orbital + 1, label: lv.label || '', energy: lv.energyEV, occ: +lv.occupation.toFixed(2) });
     }
-    t.append(tb); listBox.append(t);
+    mountRows('Label', rows);
     if (!entries.length) listBox.append(h('div.empty', {}, 'No orbitals'));
-    markList();
   }
   /** Localised occupied orbitals (named by where they sit) below the canonical empty ones (macOS localizedList). */
   function renderLocalizedList(loc) {
-    const t = h('table.list.orb-table', {}, h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, 'Localised orbital'), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ'))));
-    const tb = h('tbody');
-    const virt = entries.filter((e) => !(e.level.isOccupied ?? e.level.occupation > 0.01));
+    const rows = [];
     const occN = channels().length > 1 ? 1 : 2;
-    // the virtuals keep their entries index (data-k) so keyboard stepping and selection marks work across both
+    // the virtuals keep their entries index (k) so keyboard stepping and selection marks work across both
     for (let i = entries.length - 1; i >= 0; i--) {
       const en = entries[i];
-      if (!virt.includes(en)) continue;
-      tb.append(h('tr.virt', { dataset: { k: i }, onclick: () => choose({ orbital: en.orbital, spin: en.spin, level: en.level }, { now: true }) },
-        h('td.num', {}, en.orbital + 1), h('td', {}, h('span.orb-dot'), en.level.label || ''), h('td.num', {}, en.level.energyEV.toFixed(3).replace('-', '−')), h('td.num', {}, 0)));
+      if (en.level.isOccupied ?? en.level.occupation > 0.01) continue;
+      rows.push({ k: i, cls: '.virt', pick: () => choose({ orbital: en.orbital, spin: en.spin, level: en.level }, { now: true }),
+        num: en.orbital + 1, label: en.level.label || '', energy: en.level.energyEV, occ: 0 });
     }
+    const kOf = new Map(entries.map((e, i) => [e.orbital, i]));
     for (let k = loc.orbitals.length - 1; k >= 0; k--) {
       const o = loc.orbitals[k];
-      const en = entries.find((e) => e.orbital === o.index);
+      const i = kOf.get(o.index), en = i != null ? entries[i] : null;
       const why = (o.atoms || []).map((a) => `atom ${a.atom + 1}: ${a.population.toFixed(2)} e`).join(', ');
-      tb.append(h('tr.occ', { dataset: { k: en ? entries.indexOf(en) : '' }, title: why, onclick: () => choose({ orbital: o.index, spin: channel, level: en?.level || null }, { now: true }) },
-        h('td.num', {}, o.index + 1), h('td', {}, h('span.orb-dot'), o.label), h('td.num', {}, o.energyEV.toFixed(3).replace('-', '−')), h('td.num', {}, occN)));
+      rows.push({ k: i ?? -1, cls: '.occ', title: why, pick: () => choose({ orbital: o.index, spin: channel, level: en?.level || null }, { now: true }),
+        num: o.index + 1, label: o.label, energy: o.energyEV, occ: occN });
     }
-    t.append(tb); listBox.append(t);
+    mountRows('Localised orbital', rows);
+  }
+
+  // Virtualised rows: only the rows in view (and a margin) are in the DOM, between two spacer rows, so a list of
+  // 1000+ orbitals opens at once and scrolls smoothly (macOS b7559fa: lazy stacks instead of Lists).
+  let vrows = [], vpos = new Map(), vtb = null, vhead = null, rowH = 0, vFirst = -1, vLast = -1, vFrame = 0;
+  function mountRows(heading, rows) {
+    vrows = rows; vpos = new Map(rows.map((r, p) => [r.k, p])); vFirst = vLast = -1;
+    vhead = h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, heading), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ')));
+    vtb = h('tbody');
+    listBox.append(h('table.list.orb-table', {}, vhead, vtb));
     markList();
   }
+  function rowEl(r) {
+    return h('tr' + r.cls, { dataset: { k: r.k }, title: r.title || undefined, onclick: r.pick },
+      h('td.num', {}, r.num), h('td', {}, h('span.orb-dot'), r.label), h('td.num', {}, r.energy.toFixed(3).replace('-', '−')), h('td.num', {}, r.occ));
+  }
+  const spacer = (px) => h('tr.vpad', { style: { height: `${px}px` } }, h('td', { colSpan: 4, style: { padding: '0', border: 'none' } }));
+  function paintRows(force = false) {
+    if (!vtb) return;
+    if (!rowH && vrows.length) { // measure one real row
+      const tr = rowEl(vrows[0]); vtb.append(tr); rowH = tr.offsetHeight; tr.remove();
+    }
+    const rh = rowH || 20;
+    const head = vhead?.offsetHeight || 0;
+    const view = listBox.clientHeight || 600; // not laid out yet: a screenful
+    const first = Math.max(0, Math.floor((listBox.scrollTop - head) / rh) - 15);
+    const last = Math.min(vrows.length, Math.ceil((listBox.scrollTop + view) / rh) + 15);
+    if (!force && first === vFirst && last === vLast) return;
+    vFirst = first; vLast = last;
+    const k = indexOfSel();
+    const frag = [spacer(first * rh)];
+    for (let p = first; p < last; p++) { const tr = rowEl(vrows[p]); if (vrows[p].k === k && k >= 0) tr.classList.add('on'); frag.push(tr); }
+    frag.push(spacer((vrows.length - last) * rh));
+    vtb.replaceChildren(...frag);
+  }
+  listBox.addEventListener('scroll', () => { if (!vFrame) vFrame = requestAnimationFrame(() => { vFrame = 0; paintRows(); }); });
+  const listResize = new ResizeObserver(() => paintRows());
+  listResize.observe(listBox);
   function indexOfSel() { return selected ? entries.findIndex((e) => e.orbital === selected.orbital && e.spin === selected.spin) : -1; }
   function markList(scroll = true) {
     const k = indexOfSel();
-    for (const tr of listBox.querySelectorAll('tr.on')) tr.classList.remove('on');
-    const tr = k >= 0 ? listBox.querySelector(`tr[data-k="${k}"]`) : null;
-    if (tr) { tr.classList.add('on'); if (scroll) scrollRowIntoView(tr); }
+    const p = k >= 0 ? vpos.get(k) : undefined;
+    if (scroll && p != null) scrollRowIntoView(p);
+    paintRows(true);
   }
-  function scrollRowIntoView(tr) {
-    const head = listBox.querySelector('thead')?.offsetHeight || 0;
-    const top = tr.offsetTop - head, bot = tr.offsetTop + tr.offsetHeight;
+  function scrollRowIntoView(p) {
+    const rh = rowH || 20;
+    const head = vhead?.offsetHeight || 0;
+    const top = p * rh, bot = head + (p + 1) * rh;
     if (top < listBox.scrollTop) listBox.scrollTop = top - 2;
     else if (bot > listBox.scrollTop + listBox.clientHeight) listBox.scrollTop = bot - listBox.clientHeight + 2;
   }
@@ -657,7 +689,7 @@ function buildOrbitals(app, d, body) {
     dispose() {
       if (running) cancelPending(); else clearTimeout(showTimer);
       disposed = true;
-      diagram.dispose(); off(); offLoc(); offLook(); offDensity(); densityRow.dispose?.();
+      diagram.dispose(); off(); offLoc(); offLook(); offDensity(); densityRow.dispose?.(); listResize.disconnect(); cancelAnimationFrame(vFrame);
       // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
       // leave the 3D view and are kept on the document until the tab is shown again.
       if (d.surfaces.length) {
@@ -1396,7 +1428,7 @@ function buildPlayer(app, d, body, prof, header) {
         if (!info) throw new Error('no profile');
         const xs = info.points.map((p) => p.coordinate), ys = info.points.map((p) => p.relativeKcal);
         dataIndexOf = xs.map((_, k) => k);
-        const lo = Math.min(...xs), hi = Math.max(...xs);
+        const lo = xs.reduce((a, x) => Math.min(a, x), Infinity), hi = xs.reduce((a, x) => Math.max(a, x), -Infinity);
         chart.peakMark = info.peakIndex != null ? { dataIndex: info.peakIndex, label: info.kind === 'irc' ? 'TS' : 'max' } : null;
         chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.coordinateLabel,
           yLabel: 'Relative energy (kcal/mol)', line: true, markers: true, xRange: [lo, hi > lo ? hi : lo + 1e-6] });
@@ -1420,9 +1452,11 @@ function buildPlayer(app, d, body, prof, header) {
       info = await request('doc.frames', { docId: d.docId });
       if (info.home != null) home = info.home;
       energies = info.frameEnergies || (info.energies || []).slice(-n);
-      while (energies.length < n) energies.unshift(null);
-      const known = energies.filter((e) => e != null);
-      eMin = known.length ? Math.min(...known) : 0;
+      // Pad at the front in one go (unshift per missing frame was O(n²) for long MD / optimisations without energies).
+      if (energies.length < n) energies = new Array(n - energies.length).fill(null).concat(energies);
+      eMin = Infinity;
+      for (const e of energies) if (e != null && e < eMin) eMin = e;
+      if (eMin === Infinity) eMin = 0;
       const xs = [], ys = [];
       dataIndexOf = new Array(n);
       energies.forEach((e, k) => { if (e != null) { dataIndexOf[k] = xs.length; xs.push(k + 1); ys.push((e - eMin) * KCAL); } });

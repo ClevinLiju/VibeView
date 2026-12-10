@@ -58,6 +58,16 @@ public enum MolecularFileLoader {
         guard let f = format ?? MoleculeFileFormat.detect(contents: text, fileName: fileName) else {
             throw MolIOError.unsupported("unrecognized file format\(fileName.map { ": " + $0 } ?? "")")
         }
+        var out = try parse(text: text, format: f)
+        // Readers that join atoms by distance leave every bond single: perceive the orders (GuessedBondOrders.swift).
+        if f.guessesConnectivity {
+            GuessedBondOrders.perceive(frames: &out.molecules)
+            if var r = out.result, !r.steps.isEmpty { GuessedBondOrders.perceive(frames: &r.steps); out.result = r }
+        }
+        return out
+    }
+
+    private static func parse(text: String, format f: MoleculeFileFormat) throws -> LoadedMolecularFile {
         func done(_ ms: [Molecule], result: CalculationResult? = nil, wf: Wavefunction? = nil, program: QCProgram? = nil) throws -> LoadedMolecularFile {
             let frames = ms.filter { !$0.atoms.isEmpty }
             guard !frames.isEmpty || f == .xtbOutput else { throw MolIOError.parse(format: f.rawValue, line: nil, message: "file contains no atoms") }
@@ -90,8 +100,12 @@ public enum MolecularFileLoader {
             let jobs = try GaussianInputReader.parse(text)
             return try done(jobs.map(\.molecule), program: .gaussian)
         case .gaussianOutput:
+            // pop=full coefficients are read in a second pass over the text (like ORCA's printed orbitals).
+            let printsOrbitals = text.fastContains("Molecular Orbital Coefficients:")
+            if printsOrbitals { ReadProgress.stage(0.1, 0.5) }
             let log = try GaussianLog.parse(text)
             let r = log.result
+            if printsOrbitals { ReadProgress.stage(0.5, 0.95) }
             // pop=full coefficients (+ gfinput basis or a library basis): orbitals without the checkpoint (GaussianLogOrbitals.swift)
             return try done(r.steps.isEmpty ? log.standardOrientations + log.inputOrientations : r.steps, result: r,
                             wf: GaussianLogOrbitals.read(text)?.wavefunction, program: .gaussian)

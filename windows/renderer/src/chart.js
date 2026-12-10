@@ -120,10 +120,15 @@ export class XYChart {
       ctx.stroke();
       if (d.markers) {
         ctx.fillStyle = accent;
+        // Past 400 points the dots merge into a band and cost a path each on every playback frame: only the
+        // selected point keeps its dot (macOS b7559fa).
+        const many = d.x.length > 400;
+        const errCol = css('--err');
         for (let i = 0; i < d.x.length; i++) {
+          if (many && i !== this.selected) continue;
           const px = this.xToPx(d.x[i], b, lay), py = yScale(d.y[i], ymaxCurve);
           const on = this.selected === i;
-          ctx.beginPath(); ctx.arc(px, py, on ? 5 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? css('--err') : accent; ctx.fill();
+          ctx.beginPath(); ctx.arc(px, py, on ? 5 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? errCol : accent; ctx.fill();
         }
       }
       if (!d.line) {

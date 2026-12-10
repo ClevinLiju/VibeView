@@ -151,7 +151,16 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
       message += `${d.summary.formula} ${d.molecule.atoms.length} atoms; `;
     }
     if (orbital) app.smokeOrbital = orbital;
-    if (tab) app.emit('results-tab', tab);
+    if (tab) {
+      const t0 = performance.now();
+      app.emit('results-tab', tab);
+      if (tab.startsWith('orbitals')) { // how long the Orbitals tab takes to show its list (virtualised rows, results.js)
+        const rowSel = '.orb-list tbody tr:not(.vpad)';
+        for (let i = 0; i < 1000 && !document.querySelector(rowSel); i++) await wait(5);
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        log(`orbitals tab: list shown in ${Math.round(performance.now() - t0)} ms (${document.querySelectorAll(rowSel).length} rows in the DOM, ${app.active?.summary.orbitalCount} orbitals)`);
+      }
+    }
     if (view) {
       // "displayPopover": true also opens the ⋯ Display popover for the screenshot (look-panel.js).
       const { displayPopover, ...v } = JSON.parse(view);

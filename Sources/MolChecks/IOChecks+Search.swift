@@ -70,6 +70,33 @@ extension Checks {
             done.wait()
             try expect(outcome.value == "cancelled", "cancelled read ended with \(outcome.value)")
         },
+        Check("io.readProgress.gaussianQChemNWChem") {
+            // The Gaussian, Q-Chem and NWChem readers move the bar too, and stop in a cancelled task.
+            for path in ["io/gaussian/water_optfreq_td.log", "io/qchem/water_optfreq.out", "io/nwchem/water_optfreq.out"] {
+                let url = testDataURL(path)
+                let p = ReadProgress()
+                _ = try ReadProgress.$current.withValue(p) { try MolecularFileLoader.load(url: url) }
+                try expect(p.fraction >= 0.9,"\(path): fraction \(p.fraction)")
+                let outcome = CancelOutcome()
+                let done = DispatchSemaphore(value: 0)
+                let text = try String(contentsOf: url, encoding: .utf8)
+                let task = Task.detached {
+                    while !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_000_000) }
+                    do {
+                        try ReadProgress.$current.withValue(ReadProgress()) {
+                            if path.hasSuffix(".log") { _ = try GaussianLog.parse(text) }
+                            else if path.contains("qchem") { _ = try QChemOutput.parse(text) }
+                            else { _ = try NWChemOutput.parse(text) }
+                        }
+                        outcome.set("finished")
+                    } catch is CancellationError { outcome.set("cancelled") } catch { outcome.set("\(error)") }
+                    done.signal()
+                }
+                task.cancel()
+                done.wait()
+                try expect(outcome.value == "cancelled", "\(path): cancelled read ended with \(outcome.value)")
+            }
+        },
     ]
 }
 
