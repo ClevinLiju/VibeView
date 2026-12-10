@@ -31,7 +31,7 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { PerfProbe.log("didFinishLaunching") }
+        MainActor.assumeIsolated { PerfProbe.log("didFinishLaunching"); BackgroundOpening.install() }
         if IconRenderer.runIfRequested() { return }
         NSApp.activate(ignoringOtherApps: true)
         AgentServer.shared.sync()

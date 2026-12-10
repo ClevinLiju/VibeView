@@ -159,9 +159,10 @@ private struct DropHighlight: View {
 enum DocumentOpener {
     static func open(_ url: URL) {
         debugLog("open \(url.path)")
+        BackgroundOpening.install()   // normally done at launch; opens can arrive first
         NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { doc, _, error in
             debugLog("opened doc=\(doc.map { String(describing: type(of: $0)) } ?? "nil") error=\(error.map { "\($0)" } ?? "none")")
-            if let error {
+            if let error, (error as? CocoaError)?.code != .userCancelled {
                 let alert = NSAlert(error: error)
                 alert.messageText = "“\(url.lastPathComponent)” could not be opened."
                 alert.runModal()

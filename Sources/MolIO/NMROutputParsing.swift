@@ -17,22 +17,22 @@ public enum NMROutputParser {
     // MARK: Gaussian
 
     public static func gaussian(_ text: String) -> NMRData? {
-        guard text.contains("Magnetic shielding") || text.contains("spin-spin coupling J") else { return nil }
+        guard text.fastContains("Magnetic shielding") || text.fastContains("spin-spin coupling J") else { return nil }
         let lines = splitLines(text)
         var data = NMRData()
         var i = 0
         while i < lines.count {
             let l = lines[i]
-            if l.contains("Magnetic shielding tensor (ppm)") {
+            if l.fastContains("Magnetic shielding tensor (ppm)") {
                 let tk = tokens(l)
                 if let m = tk.firstIndex(of: "Magnetic"), m > 0 { data.method = String(tk[m - 1]) }   // "GIAO", "CSGT", "IGAIM"
                 var sh: [NMRNucleusShielding] = []
                 var k = i + 1
                 while k < lines.count {
                     let r = lines[k]
-                    if r.contains("Isotropic =") {
+                    if r.fastContains("Isotropic =") {
                         if let s = gaussianShieldingLine(r) { sh.append(s) }
-                    } else if r.contains("Eigenvalues:") || r.contains("XX=") || r.contains("XY=") || r.contains("XZ=") {
+                    } else if r.fastContains("Eigenvalues:") || r.fastContains("XX=") || r.fastContains("XY=") || r.fastContains("XZ=") {
                         // tensor rows of the current nucleus
                     } else { break }
                     k += 1
@@ -41,7 +41,7 @@ public enum NMROutputParser {
                 i = k
                 continue
             }
-            if l.contains("Total nuclear spin-spin coupling J (Hz):") {
+            if l.fastContains("Total nuclear spin-spin coupling J (Hz):") {
                 let (c, next) = lowerTriangular(lines, from: i + 1)
                 if !c.isEmpty { data.couplings = c }
                 i = next
@@ -100,8 +100,8 @@ public enum NMROutputParser {
     // MARK: ORCA
 
     public static func orca(_ text: String) -> NMRData? {
-        let hasShield = text.contains("CHEMICAL SHIELDING SUMMARY")
-        let hasSSCC = text.contains("SPIN-SPIN COUPLING") || text.contains("ISOTROPIC COUPLING CONSTANTS")
+        let hasShield = text.fastContains("CHEMICAL SHIELDING SUMMARY")
+        let hasSSCC = text.fastContains("SPIN-SPIN COUPLING") || text.fastContains("ISOTROPIC COUPLING CONSTANTS")
         guard hasShield || hasSSCC else { return nil }
         let lines = splitLines(text)
         var data = NMRData()
@@ -113,12 +113,12 @@ public enum NMROutputParser {
         var pendingPair: (Int, Int)?
         while i < lines.count {
             let l = lines[i]
-            if l.contains("CHEMICAL SHIELDING SUMMARY") {
+            if l.fastContains("CHEMICAL SHIELDING SUMMARY") {
                 var k = i + 1
-                while k < lines.count, !(lines[k].contains("Nucleus") && lines[k].contains("Isotropic")) { k += 1; if k > i + 8 { break } }
-                guard k < lines.count, lines[k].contains("Isotropic") else { i += 1; continue }
+                while k < lines.count, !(lines[k].fastContains("Nucleus") && lines[k].fastContains("Isotropic")) { k += 1; if k > i + 8 { break } }
+                guard k < lines.count, lines[k].fastContains("Isotropic") else { i += 1; continue }
                 k += 1
-                if k < lines.count, lines[k].contains("---") { k += 1 }
+                if k < lines.count, lines[k].fastContains("---") { k += 1 }
                 var sh: [NMRNucleusShielding] = []
                 while k < lines.count {
                     let tk = tokens(lines[k])
@@ -133,7 +133,7 @@ public enum NMROutputParser {
                 continue
             }
             // Per-pair SSCC block: " NUCLEUS A = C    0 NUCLEUS B = H    3"
-            if l.contains("NUCLEUS A =") && l.contains("NUCLEUS B =") {
+            if l.fastContains("NUCLEUS A =") && l.fastContains("NUCLEUS B =") {
                 pendingPair = orcaPair(l, symbols: &symbols)
                 i += 1
                 continue
@@ -141,13 +141,13 @@ public enum NMROutputParser {
             if let p = pendingPair {
                 // ORCA 5/6: " J[0,3](Total)  ...  iso=  125.123" or "Total  ...  iso= ..." / "J (total) ... Hz"
                 let t = l.trimmingCharacters(in: .whitespaces)
-                let isTotal = t.lowercased().hasPrefix("total") || (t.hasPrefix("J[") && t.lowercased().contains("total"))
+                let isTotal = t.lowercased().hasPrefix("total") || (t.hasPrefix("J[") && t.lowercased().fastContains("total"))
                 if isTotal, let v = isoValue(l) {
                     pairCouplings.append(NMRCoupling(a: p.0, b: p.1, j: v))
                     pendingPair = nil
                 }
             }
-            if l.contains("SUMMARY OF ISOTROPIC COUPLING CONSTANTS") {
+            if l.fastContains("SUMMARY OF ISOTROPIC COUPLING CONSTANTS") {
                 let (c, next) = orcaCouplingSummary(lines, from: i + 1)
                 if !c.isEmpty { summaryCouplings = c }
                 i = next
@@ -206,7 +206,7 @@ public enum NMROutputParser {
             }
             blank = 0
             // header: integers interleaved with element symbols, no decimals
-            if !tk.contains(where: { $0.contains(".") }) {
+            if !tk.contains(where: { $0.fastContains(".") }) {
                 let ints = tk.compactMap { Int($0) }
                 if !ints.isEmpty { cols = ints; k += 1; continue }
                 if !out.isEmpty { break }

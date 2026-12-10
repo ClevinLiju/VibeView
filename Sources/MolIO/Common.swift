@@ -63,6 +63,32 @@ public enum IOElements {
     }
 }
 
+// Byte-level text search. Foundation's `contains` / `range(of:)` on Swift strings walk the text Character by
+// Character; on a 30 MB output, each whole-text search, or each test repeated on all 400 000 lines, cost about half a
+// second. These compare UTF-8 bytes (`memmem`) and give the same answer for the ASCII markers the readers look for.
+extension StringProtocol {
+    /// True when `needle` occurs in the text (exact, case-sensitive byte match).
+    @inline(__always)
+    func fastContains(_ needle: String) -> Bool { fastRange(of: needle) != nil }
+
+    /// Range of the first occurrence of `needle` (exact, case-sensitive byte match).
+    func fastRange(of needle: String) -> Range<Index>? {
+        var n = needle
+        let found: Int?? = utf8.withContiguousStorageIfAvailable { hay -> Int? in
+            n.withUTF8 { nd -> Int? in
+                guard nd.count > 0, hay.count >= nd.count, let hb = hay.baseAddress, let nb = nd.baseAddress,
+                      let p = memmem(hb, hay.count, nb, nd.count) else { return nil }
+                return UnsafeRawPointer(p) - UnsafeRawPointer(hb)
+            }
+        }
+        guard let found else { return range(of: needle) }   // non-contiguous (bridged) text: Foundation's search
+        guard let off = found else { return nil }
+        let lo = utf8.index(utf8.startIndex, offsetBy: off)
+        let hi = utf8.index(lo, offsetBy: needle.utf8.count)
+        return lo..<hi
+    }
+}
+
 /// Split text into lines, accepting \n, \r\n and \r.
 func splitLines(_ text: String) -> [Substring] {
     text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }

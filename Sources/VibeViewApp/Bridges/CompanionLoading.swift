@@ -10,6 +10,14 @@ extension EditorModel {
         let formchkOn = allowFormchk && JobQueue.gaussianFormchkEnabled
         let gaussian = JobQueue.shared.resolveExecutable(.gaussian)
         Task.detached(priority: .utility) {
+            // Nothing that could be a companion next to the file: don't read a big output a second time.
+            let dir = url.deletingLastPathComponent()
+            let irc = dir.appendingPathComponent(url.deletingPathExtension().lastPathComponent + "_IRC_Full_trj.xyz")
+            if CompanionFiles.candidates(for: url).isEmpty, !CompanionFiles.isXTBRunDirectory(dir),
+               !FileManager.default.fileExists(atPath: irc.path) {
+                await MainActor.run { self.companions = [] }
+                return
+            }
             guard let (file, companions) = try? MolecularFileLoader.loadWithCompanions(url: url) else { return }
             let used = companions.filter(\.used)
             await MainActor.run {

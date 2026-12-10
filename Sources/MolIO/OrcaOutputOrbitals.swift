@@ -27,7 +27,7 @@ public struct OrcaOutputOrbitals: Sendable {
     struct Fail: Error, CustomStringConvertible { var description: String }
 
     public static func read(_ text: String) -> OrcaOutputOrbitals? {
-        guard text.contains("MOLECULAR ORBITALS"), text.contains("BASIS SET IN INPUT FORMAT") else { return nil }
+        guard text.fastContains("MOLECULAR ORBITALS"), text.fastContains("BASIS SET IN INPUT FORMAT") else { return nil }
         return try? parse(text)
     }
 
@@ -42,9 +42,9 @@ public struct OrcaOutputOrbitals: Sendable {
                 let body = t[t.index(after: gt)...].lowercased().replacingOccurrences(of: " ", with: "")
                 let code = body.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
                 if code.hasPrefix("!") {
-                    if code.contains("largeprint") { d.inputHasLargePrint = true }
-                    if code.contains("printbasis") { d.inputHasPrintBasis = true }
-                    if code.contains("printmos") { d.inputPrintsMOs = true }
+                    if code.fastContains("largeprint") { d.inputHasLargePrint = true }
+                    if code.fastContains("printbasis") { d.inputHasPrintBasis = true }
+                    if code.fastContains("printmos") { d.inputPrintsMOs = true }
                 }
                 // "Print[ P_MOs ] 1" / "print[p_mos] true"; "Print[ P_Basis ] 2" (or higher)
                 if let r = code.range(of: "print[p_mos]") {
@@ -163,7 +163,7 @@ public struct OrcaOutputOrbitals: Sendable {
             if t == "CARTESIAN COORDINATES (A.U.)" { coordLine = k }
             else if t == "BASIS SET IN INPUT FORMAT" { basisLine = k }
             else if t == "BASIS SET INFORMATION" { groupLine = k }
-            else if t.hasPrefix("Basis Dimension"), t.contains("...."), let n = tokens(lines[k]).last.flatMap({ Int($0) }) { basisDimension = n }
+            else if t.hasPrefix("Basis Dimension"), t.fastContains("...."), let n = tokens(lines[k]).last.flatMap({ Int($0) }) { basisDimension = n }
         }
         guard let cl = coordLine else { throw Fail(description: "no CARTESIAN COORDINATES (A.U.) before the MO coefficients") }
         guard let bl = basisLine else {
@@ -204,7 +204,7 @@ public struct OrcaOutputOrbitals: Sendable {
                 continue
             }
             if t.isEmpty || t.first == "#" { i += 1; continue }
-            if lines[i].contains("-----") && !printed.isEmpty && el == nil { break }
+            if lines[i].fastContains("-----") && !printed.isEmpty && el == nil { break }
             i += 1
         }
         let perAtom = try shellsPerAtom(printed, symbols: symbols, lines: lines, groupLine: groupLine, end: bl)
@@ -245,7 +245,7 @@ public struct OrcaOutputOrbitals: Sendable {
                 throw Fail(description: "unreadable energy/occupation lines of orbitals \(idx.first!)–\(idx.last!) (line \(i + 2))")
             }
             i += 3
-            if lines[i].contains("--------") { i += 1 }
+            if lines[i].fastContains("--------") { i += 1 }
             var cols = [[Double]](repeating: [], count: n)
             cols = cols.map { var c = $0; c.reserveCapacity(nbf); return c }
             var labels: [String] = []
@@ -362,7 +362,7 @@ public struct OrcaOutputOrbitals: Sendable {
             let t = tokens(lines[k])
             if t.first == "Group", t.count >= 2, let g = Int(t[1]), let c = t.firstIndex(of: "to"), c + 1 < t.count {
                 groupPattern[g] = String(t[c + 1]).lowercased()
-            } else if t.first == "Atom", t.count >= 2, let g = t.last.flatMap({ Int($0) }), lines[k].contains("group =>") {
+            } else if t.first == "Atom", t.count >= 2, let g = t.last.flatMap({ Int($0) }), lines[k].fastContains("group =>") {
                 let a = Int(t[1].prefix { $0.isNumber }) ?? -1
                 atomGroup[a] = g
             }

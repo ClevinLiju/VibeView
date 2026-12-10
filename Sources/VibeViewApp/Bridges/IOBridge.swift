@@ -50,6 +50,12 @@ public enum IOBridge {
             loaded.molecule = prepared(loaded.molecule)
             if var r = loaded.result {
                 r.steps = preparedSteps(r.steps)
+                // The structure shown is normally the last step. Output readers that draw bonds themselves (ORCA)
+                // give `prepared` nothing to do, so their rings stayed single: take the step's perceived orders.
+                if let last = r.steps.last, sameAtomsAndBonds(last, loaded.molecule),
+                   loaded.molecule.bonds.allSatisfy({ $0.order == .single }) {
+                    loaded.molecule.bonds = last.bonds
+                }
                 loaded.result = r
             }
             return loaded
@@ -200,6 +206,16 @@ public enum IOBridge {
             }
         }
         return out
+    }
+
+    /// Same elements at the same places, joined by the same bonds (orders aside).
+    static func sameAtomsAndBonds(_ a: Molecule, _ b: Molecule) -> Bool {
+        guard a.atoms.count == b.atoms.count, a.bonds.count == b.bonds.count else { return false }
+        for (x, y) in zip(a.atoms, b.atoms) where x.atomicNumber != y.atomicNumber || VecMath.distance(x.position, y.position) > 1e-4 {
+            return false
+        }
+        func key(_ bd: Bond) -> Int64 { Int64(min(bd.a, bd.b)) << 32 | Int64(max(bd.a, bd.b)) }
+        return Set(a.bonds.map(key)) == Set(b.bonds.map(key))
     }
 
     /// True when some non-hydrogen atom has no bond although the molecule has bonds elsewhere.

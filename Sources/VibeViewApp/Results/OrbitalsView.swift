@@ -26,9 +26,9 @@ struct OrbitalsView: View {
     private var homo: OrbitalInfo? { shown.filter(\.occupied).max { $0.index < $1.index } }
     private var lumo: OrbitalInfo? { shown.filter { !$0.occupied }.min { $0.index < $1.index } }
 
-    private func label(_ o: OrbitalInfo) -> String {
+    private func label(_ o: OrbitalInfo, homo: Int?) -> String {
         guard let h = homo else { return "#\(o.index)" }
-        let d = o.index - h.index
+        let d = o.index - h
         if d == 0 { return "HOMO" }
         if d < 0 { return "HOMO\(d)" }
         return d == 1 ? "LUMO" : "LUMO+\(d - 1)"
@@ -112,12 +112,13 @@ struct OrbitalsView: View {
     /// Localised occupied orbitals (named by where they sit) above the canonical empty ones.
     private func localizedList(_ l: OrbitalLocalization.Result) -> some View {
         let virtuals = shown.filter { !$0.occupied }
+        let homoIndex = homo?.index
         let occ = Array(l.orbitals.enumerated()).reversed()
         return List(selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) {
             ForEach(virtuals, id: \.index) { o in
                 HStack(spacing: 8) {
                     Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(.secondary)
-                    Text(label(o)).frame(width: 150, alignment: .leading)
+                    Text(label(o, homo: homoIndex)).frame(width: 150, alignment: .leading)
                     Spacer()
                     Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
                 }
@@ -137,12 +138,16 @@ struct OrbitalsView: View {
     }
 
     private var canonicalList: some View {
-        ScrollViewReader { sp in
+        // Worked out once: per row they cost a filter and sort of every orbital (seconds with 1000+ orbitals).
+        let shown = shown
+        let homoIndex = shown.filter(\.occupied).map(\.index).max()
+        let lumoIndex = shown.filter { !$0.occupied }.map(\.index).min()
+        return ScrollViewReader { sp in
             List(shown, id: \.index, selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) { o in
                 HStack(spacing: 8) {
                     Image(systemName: o.occupied ? "circle.fill" : "circle")
                         .font(.system(size: 8)).foregroundStyle(o.occupied ? Color.accentColor : .secondary)
-                    Text(label(o)).fontWeight(o.index == homo?.index || o.index == lumo?.index ? .semibold : .regular)
+                    Text(label(o, homo: homoIndex)).fontWeight(o.index == homoIndex || o.index == lumoIndex ? .semibold : .regular)
                         .frame(width: 64, alignment: .leading)
                     Text("#\(o.index)").foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
                     Spacer()
@@ -152,7 +157,7 @@ struct OrbitalsView: View {
                 .monospacedDigit().font(.callout)
                 .id(o.index)
             }
-            .onAppear { if let l = lumo { sp.scrollTo(l.index, anchor: .center) } }
+            .onAppear { if let l = lumoIndex { sp.scrollTo(l, anchor: .center) } }
         }
     }
 }

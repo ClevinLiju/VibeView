@@ -32,7 +32,7 @@ extension OrcaOutput {
             ?? tokens.first(where: { OrcaKeywords.isBasis($0.uppercased()) })
         if let aux = tokens.first(where: { let u = $0.uppercased(); return u.hasPrefix("DEF2/") || u.hasSuffix("/C") || u.hasSuffix("/J") || u.hasSuffix("/JK") || u == "AUTOAUX" }) {
             info.auxiliaryBasis = aux
-        } else if text.contains("Assigning Def2/J") {
+        } else if text.fastContains("Assigning Def2/J") {
             info.auxiliaryBasis = "def2/J"
         }
         info.dispersion = tokens.first(where: { ["D3BJ", "D3ZERO", "D3", "D4", "D2", "D3TZ"].contains($0.uppercased()) })
@@ -91,10 +91,10 @@ extension OrcaOutput {
                 }
             }
         }
-        if text.contains("utilizes the SMD solvation module") { info.solvationModel = "SMD" }
+        if text.fastContains("utilizes the SMD solvation module") { info.solvationModel = "SMD" }
         // ORCA 7 MOIST (%moist block or keywords such as GOSTSHYP): its own banner, model named per component.
-        if info.solvationModel == nil, text.contains("MOIST SOLVATION MODEL") {
-            info.solvationModel = text.contains("(IEF-PCM)") ? "IEF-PCM" : "MOIST"
+        if info.solvationModel == nil, text.fastContains("MOIST SOLVATION MODEL") {
+            info.solvationModel = text.fastContains("(IEF-PCM)") ? "IEF-PCM" : "MOIST"
         }
         if info.solvationModel != nil, info.dielectric == nil, let e = settingValue(text, label: "Epsilon") {
             info.dielectric = Double(e)
@@ -103,8 +103,8 @@ extension OrcaOutput {
         // SCF SETTINGS block.
         if let x = settingValue(text, label: "Exchange Functional") { info.exchangeFunctional = x }
         if let c = settingValue(text, label: "Correlation Functional") { info.correlationFunctional = c }
-        if text.contains("Hybrid DFT is turned on"), let f = settingValue(text, label: "Fraction HF Exchange") { info.exactExchange = Double(f) }
-        let isDFT = text.contains("Density Functional     Method")
+        if text.fastContains("Hybrid DFT is turned on"), let f = settingValue(text, label: "Fraction HF Exchange") { info.exactExchange = Double(f) }
+        let isDFT = text.fastContains("Density Functional     Method")
         if let h = settingValue(text, label: "Hartree-Fock type") {
             info.reference = isDFT ? (h == "RHF" ? "RKS" : h == "UHF" ? "UKS" : h == "ROHF" ? "ROKS" : h) : h
         }
@@ -114,7 +114,7 @@ extension OrcaOutput {
                 let p = l.split(whereSeparator: { $0 == " " || $0 == "\t" })
                 guard p.count >= 2, p[0].lowercased() == "ptmethod" else { return nil }
                 let u = p[1].uppercased()
-                return u.contains("NEVPT2") ? "NEVPT2" : u.contains("CASPT2") ? "CASPT2" : nil
+                return u.fastContains("NEVPT2") ? "NEVPT2" : u.fastContains("CASPT2") ? "CASPT2" : nil
             }.first
             func int(_ key: String) -> String? {
                 cas.compactMap { l -> String? in
@@ -132,7 +132,7 @@ extension OrcaOutput {
             if isDFT, let x = info.exchangeFunctional {
                 info.method = [x, info.correlationFunctional].compactMap { $0 }.joined(separator: "/")
                 info.methodFamily = "DFT"
-            } else if text.contains("Hartree-Fock(GTOs)") {
+            } else if text.fastContains("Hartree-Fock(GTOs)") {
                 info.method = "HF"; info.methodFamily = "HF"
             }
         }
@@ -162,7 +162,7 @@ extension OrcaOutput {
 
     /// Text after `prefix` on its line, trimmed.
     private static func firstMatch(_ text: String, prefix: String) -> String? {
-        guard let r = text.range(of: prefix) else { return nil }
+        guard let r = text.fastRange(of: prefix) else { return nil }
         let rest = text[r.upperBound...].prefix(while: { !$0.isNewline })
         let v = rest.trimmingCharacters(in: .whitespaces)
         return v.isEmpty ? nil : v
@@ -172,10 +172,10 @@ extension OrcaOutput {
     /// The first token after the "...." separator.
     static func settingValue(_ text: String, label: String) -> String? {
         var search = text[...]
-        while let r = search.range(of: label) {
+        while let r = search.fastRange(of: label) {
             let line = search[r.upperBound...].prefix(while: { !$0.isNewline })
             search = search[r.upperBound...]
-            if let sep = line.range(of: "....") ?? line.range(of: "...") {
+            if let sep = line.fastRange(of: "....") ?? line.fastRange(of: "...") {
                 let v = line[sep.upperBound...].drop(while: { $0 == "." || $0 == " " })
                 if let tok = v.split(separator: " ").first { return String(tok) }
             }
@@ -260,14 +260,14 @@ enum OrcaKeywords {
         if dft.contains(u) { return "DFT" }
         if semi.contains(u) { return "Semiempirical" }
         if u == "HF" || u == "RHF" || u == "UHF" || u == "ROHF" { return "HF" }
-        if u.contains("CCSD") || u.contains("QCISD") { return "Coupled cluster" }
-        if u.contains("MP2") || u.contains("SCS-MP2") { return "MP2" }
+        if u.fastContains("CCSD") || u.fastContains("QCISD") { return "Coupled cluster" }
+        if u.fastContains("MP2") || u.fastContains("SCS-MP2") { return "MP2" }
         if u.hasPrefix("CASSCF") || u.hasPrefix("NEVPT2") { return "Multireference" }
         return nil
     }
 
     static func isBasis(_ u: String) -> Bool {
-        if u.contains("/") { return false }                              // aux bases like def2/J
+        if u.fastContains("/") { return false }                              // aux bases like def2/J
         return u.hasPrefix("DEF2-") || u.hasPrefix("MA-DEF2-") || u.hasPrefix("CC-P") || u.hasPrefix("AUG-CC-P")
             || u.hasPrefix("6-31") || u.hasPrefix("6-311") || u.hasPrefix("3-21") || u.hasPrefix("STO-")
             || u.hasPrefix("DEF-") || u.hasPrefix("PCSEG") || u.hasPrefix("AUG-PCSEG") || u.hasPrefix("SVP")
