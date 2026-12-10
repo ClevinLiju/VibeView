@@ -79,7 +79,7 @@ struct MDView: View {
             }.help(editor.mdPlaying ? "Pause" : "Play")
             Button { go(current + 1) } label: { Image(systemName: "forward.frame.fill") }.help("Next frame")
             Button { go(count - 1) } label: { Image(systemName: "forward.end.fill") }.help("Last frame")
-            Slider(value: Binding(get: { Double(current) }, set: { go(Int($0.rounded())) }), in: 0...Double(max(count - 1, 1)), step: 1)
+            FrameSlider(current: current, count: count) { go($0) }
             Text("\(current + 1) / \(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .trailing)
             Toggle(isOn: $loop) { Image(systemName: "repeat") }.toggleStyle(.button).help("Loop")
             HStack(spacing: 4) {

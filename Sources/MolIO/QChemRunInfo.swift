@@ -124,15 +124,15 @@ extension QChemOutput {
         // Counts and time.
         var wall = 0.0, haveWall = false
         for l in lines {
-            if info.electrons == nil, l.contains("alpha and"), l.contains("beta electrons") {
+            if info.electrons == nil, l.fastContains("alpha and"), l.fastContains("beta electrons") {
                 let nums = l.split(separator: " ").compactMap { Int($0) }
                 if nums.count >= 2 { info.electrons = nums[0] + nums[1] }
             }
-            if info.basisFunctions == nil, l.contains("basis functions") {
+            if info.basisFunctions == nil, l.fastContains("basis functions") {
                 let tk = l.split(separator: " ")
                 if let k = tk.firstIndex(where: { $0 == "basis" }), k > 0, let v = Int(tk[k - 1]) { info.basisFunctions = v }
             }
-            if let r = l.range(of: "Total job time:") {
+            if let r = l.fastRange(of: "Total job time:") {
                 let tk = l[r.upperBound...].split(whereSeparator: { $0 == " " || $0 == "," })
                 if let w = tk.first(where: { $0.hasSuffix("s(wall)") }), let v = Double(w.dropLast(7)) { wall += v; haveWall = true }
             }
@@ -144,17 +144,17 @@ extension QChemOutput {
     private static func family(_ u: String, fromExchange: Bool) -> String? {
         if fromExchange { return "DFT" }
         if u == "HF" { return "HF" }
-        if u.contains("MP2") { return "MP2" }
-        if u.contains("CCSD") || u.contains("CCD") { return "Coupled cluster" }
-        if u.contains("LYP") || u.contains("PBE") || u.contains("B97") || u.contains("M06") || u.contains("M05") || u.contains("TPSS")
-            || u.contains("SCAN") || u.hasPrefix("B3") || u.hasPrefix("BP") || u.hasPrefix("CAM") || u.hasPrefix("LRC") || u == "SVWN"
+        if u.fastContains("MP2") { return "MP2" }
+        if u.fastContains("CCSD") || u.fastContains("CCD") { return "Coupled cluster" }
+        if u.fastContains("LYP") || u.fastContains("PBE") || u.fastContains("B97") || u.fastContains("M06") || u.fastContains("M05") || u.fastContains("TPSS")
+            || u.fastContains("SCAN") || u.hasPrefix("B3") || u.hasPrefix("BP") || u.hasPrefix("CAM") || u.hasPrefix("LRC") || u == "SVWN"
             || u.hasPrefix("OMEGA") || u.hasPrefix("B2") || u.hasPrefix("HSE") || u.hasPrefix("REV") { return "DFT" }
         return nil
     }
 
     private static func dispersion(_ v: String) -> String? {
         let u = v.uppercased()
-        if u.contains("D3_BJ") || u.contains("D3BJ") { return "D3BJ" }
+        if u.fastContains("D3_BJ") || u.fastContains("D3BJ") { return "D3BJ" }
         if u.hasPrefix("D3") { return "D3" }
         if u.hasPrefix("D4") { return "D4" }
         if u.hasPrefix("D2") || u == "EMPIRICAL_GRIMME" { return "D2" }

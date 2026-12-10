@@ -56,6 +56,16 @@ public enum MolecularFileLoader {
         guard let f = format ?? MoleculeFileFormat.detect(contents: text, fileName: fileName) else {
             throw MolIOError.unsupported("unrecognized file format\(fileName.map { ": " + $0 } ?? "")")
         }
+        var out = try parse(text: text, format: f)
+        // Readers that join atoms by distance leave every bond single: perceive the orders (GuessedBondOrders.swift).
+        if f.guessesConnectivity {
+            GuessedBondOrders.perceive(frames: &out.molecules)
+            if var r = out.result, !r.steps.isEmpty { GuessedBondOrders.perceive(frames: &r.steps); out.result = r }
+        }
+        return out
+    }
+
+    private static func parse(text: String, format f: MoleculeFileFormat) throws -> LoadedMolecularFile {
         func done(_ ms: [Molecule], result: CalculationResult? = nil, wf: Wavefunction? = nil, program: QCProgram? = nil) throws -> LoadedMolecularFile {
             let frames = ms.filter { !$0.atoms.isEmpty }
             guard !frames.isEmpty || f == .xtbOutput else { throw MolIOError.parse(format: f.rawValue, line: nil, message: "file contains no atoms") }

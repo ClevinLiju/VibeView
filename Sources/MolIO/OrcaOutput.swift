@@ -287,17 +287,18 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
 
         while i < L.count {
             let line = L[i]
+            try ParseProgress.step(i, of: L.count)
             // Input echo
             if line.fastContains("INPUT FILE") && !inputDone { inInput = true }
             if inInput {
                 if line.fastContains("****END OF INPUT****") { inInput = false; inputDone = true }
-                else if let r = line.range(of: "> "), line.hasPrefix("|") {
+                else if let r = line.fastRange(of: "> "), line.hasPrefix("|") {
                     let content = String(line[r.upperBound...]).trimmingCharacters(in: .whitespaces)
                     out.inputLines.append(content)
                     if content.hasPrefix("!") { out.keywordLines.append(content) }
                 }
             }
-            if out.programVersion == nil, let r = line.range(of: "Program Version ") {
+            if out.programVersion == nil, let r = line.fastRange(of: "Program Version ") {
                 out.programVersion = tokens(line[r.upperBound...]).first.map(String.init)
             }
             if line.hasPrefix(" Total Charge"), let v = tokens(line).last, let c = Int(v) { out.charge = c }

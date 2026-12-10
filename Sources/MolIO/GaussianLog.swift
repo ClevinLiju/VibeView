@@ -323,6 +323,7 @@ struct GaussianLogParser {
         var i = 0
         while i < n {
             let t = glTrim(lines[i])
+            try ParseProgress.step(i, of: n)
             guard let c = t.first else { i += 1; continue }
             switch c {
             case "#":
@@ -339,7 +340,7 @@ struct GaussianLogParser {
                 // "Link1:  Proceeding to internal job step number  2." starts a new job without a new
                 // "Entering Gaussian System" banner (opt freq, --Link1-- inputs).
                 if t.hasPrefix("Low frequencies ---") { try handleLowFrequencies(i, t) }
-                else if t.hasPrefix("Link1:") && t.contains("Proceeding to internal job step") { recognized = true; enteringCount += 1; startJob() }
+                else if t.hasPrefix("Link1:") && t.fastContains("Proceeding to internal job step") { recognized = true; enteringCount += 1; startJob() }
                 i += 1
             case "G":
                 if log.programVersion == nil, t.hasPrefix("Gaussian "), isVersionLine(t) { log.programVersion = String(t); recognized = true }
@@ -354,7 +355,7 @@ struct GaussianLogParser {
                     handleIRCNet(t); i += 1
                 } else { i += 1 }
             case "C":
-                if t.hasPrefix("Charge =") && t.contains("Multiplicity") { try handleCharge(i, t) } else { i += 1; continue }
+                if t.hasPrefix("Charge =") && t.fastContains("Multiplicity") { try handleCharge(i, t) } else { i += 1; continue }
                 i += 1
             case "S":
                 if t.hasPrefix("SCF Done:") { try handleSCF(i, t); i += 1 }
@@ -367,7 +368,7 @@ struct GaussianLogParser {
                 else { i += 1 }
             case "I":
                 if t.hasPrefix("Input orientation:") { i = try handleOrientation(i, standard: false) }
-                else if t.hasPrefix("Item") && t.contains("Converged?") { i = try handleConvergence(i) }
+                else if t.hasPrefix("Item") && t.fastContains("Converged?") { i = try handleConvergence(i) }
                 else { i += 1 }
             case "Z":
                 if t.hasPrefix("Z-Matrix orientation:") { i = try handleOrientation(i, standard: false) }
@@ -375,7 +376,7 @@ struct GaussianLogParser {
                 else { i += 1 }
             case "T":
                 if t.hasPrefix("Thermal correction to") { handleThermoLine(t); i += 1 }
-                else if t.hasPrefix("Temperature ") && t.contains("Kelvin") { handleTemperature(t); i += 1 }
+                else if t.hasPrefix("Temperature ") && t.fastContains("Kelvin") { handleTemperature(t); i += 1 }
                 else if t.hasPrefix("Total Energy, E(") { handleTotalEnergy(t); i += 1 }
                 else if t.hasPrefix("The following ModRedundant input section has been read:") {
                     // " B       1       2 S  10 0.1000": the scanned coordinate (1-based atoms, "S" = scan).
@@ -396,14 +397,14 @@ struct GaussianLogParser {
                 if t.hasPrefix("Mulliken charges") || t.hasPrefix("Mulliken atomic charges") { i = try handleMulliken(i, t) }
                 else { i += 1 }
             case "A":
-                if t.hasPrefix("Alpha") && t.contains("eigenvalues --") { try handleEigenvalues(i, t, alpha: true); i += 1 }
+                if t.hasPrefix("Alpha") && t.fastContains("eigenvalues --") { try handleEigenvalues(i, t, alpha: true); i += 1 }
                 else if t.hasPrefix("APT charges:") || t.hasPrefix("APT atomic charges:") { i = try handleAPT(i) }
                 else { i += 1 }
             case "B":
-                if t.hasPrefix("Beta") && t.contains("eigenvalues --") { try handleEigenvalues(i, t, alpha: false) }
+                if t.hasPrefix("Beta") && t.fastContains("eigenvalues --") { try handleEigenvalues(i, t, alpha: false) }
                 i += 1
             case "D":
-                if t.hasPrefix("Dipole moment") && t.contains("Debye") { i = try handleDipole(i) } else { i += 1 }
+                if t.hasPrefix("Dipole moment") && t.fastContains("Debye") { i = try handleDipole(i) } else { i += 1 }
             case "F":
                 if t.hasPrefix("Frequencies --") { i = try handleVibrationBlock(i, t) } else { i += 1 }
             case "H":
@@ -647,7 +648,7 @@ func glNumberTokens(_ s: Substring) -> [Substring] {
 
 /// Text after the "--" (or "---") separator of "Label --   v1  v2" lines.
 func glAfterDashes(_ t: Substring) -> Substring {
-    guard let r = t.range(of: "--") else { return t[t.endIndex...] }
+    guard let r = t.fastRange(of: "--") else { return t[t.endIndex...] }
     var e = r.upperBound
     while e < t.endIndex, t[e] == "-" { e = t.index(after: e) }
     return t[e...]
@@ -672,8 +673,8 @@ extension GaussianLog {
     /// Which fit produced "ESP charges:": CHelpG and Merz–Kollman are named after their route keyword.
     static func espSchemeName(route: String) -> String {
         let r = route.lowercased()
-        if r.contains("chelpg") { return "ChelpG" }
-        if r.contains("mk") || r.contains("merz") { return "MK" }
+        if r.fastContains("chelpg") { return "ChelpG" }
+        if r.fastContains("mk") || r.fastContains("merz") { return "MK" }
         return "ESP"
     }
 }
@@ -681,7 +682,7 @@ extension GaussianLog {
 extension GaussianLog {
     /// deMon's version ("2002", or "" when unstated) when the text is deMon output in Gaussian format, else nil.
     static func demonVersion(_ head: String) -> String? {
-        guard head.contains("deMon") else { return nil }
+        guard head.fastContains("deMon") else { return nil }
         for line in head.split(separator: "\n") {
             let tk = line.split(separator: " ")
             if let i = tk.firstIndex(of: "deMon"), i + 1 < tk.count, tk[i + 1].first?.isNumber == true { return String(tk[i + 1]) }

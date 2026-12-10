@@ -37,25 +37,22 @@ public enum IOBridge {
         let format = MoleculeFileFormat.detect(contents: String(text.prefix(4096)), fileName: fileName)
             ?? MoleculeFileFormat.format(forExtension: ext)
         do {
-            return try finish(try read(text: text, format: format, ext: ext))
+            return try finish(try read(text: text, format: format, ext: ext), format: format)
         } catch let e as MolIOError {
             throw IOBridgeError.parse(e.description)
         }
     }
 
-    private static func finish(_ l: LoadedFile) throws -> LoadedFile {
+    private static func finish(_ l: LoadedFile, format: MoleculeFileFormat?) throws -> LoadedFile {
         do {
             var loaded = l
             if loaded.molecule.atoms.isEmpty && (loaded.result?.steps.isEmpty ?? true) { throw IOBridgeError.empty }
             loaded.molecule = prepared(loaded.molecule)
+            // ORCA outputs, inputs and Hessians come with the reader's own single bonds, so `prepared` has nothing
+            // to do: perceive their orders here, or every ring draws single (GuessedBondOrders.swift).
+            if format?.guessesConnectivity == true { GuessedBondOrders.perceive(&loaded.molecule) }
             if var r = loaded.result {
                 r.steps = preparedSteps(r.steps)
-                // The structure shown is normally the last step. Output readers that draw bonds themselves (ORCA)
-                // give `prepared` nothing to do, so their rings stayed single: take the step's perceived orders.
-                if let last = r.steps.last, sameAtomsAndBonds(last, loaded.molecule),
-                   loaded.molecule.bonds.allSatisfy({ $0.order == .single }) {
-                    loaded.molecule.bonds = last.bonds
-                }
                 loaded.result = r
             }
             return loaded
@@ -82,12 +79,13 @@ public enum IOBridge {
             if m.title.isEmpty { m.title = job.title }
             return LoadedFile(molecule: m, result: nil)
         case .gaussianOutput:
-            let log = try GaussianLog.parse(text)
+            let log = try ParseProgress.phase(0...0.85) { try GaussianLog.parse(text) }
             var r = log.result
             if r.routeSection.isEmpty { r.routeSection = log.firstRoute }
             let m = r.steps.last ?? log.inputOrientations.last ?? Molecule()
             // pop=full coefficients: orbitals without the checkpoint (a companion .fchk/Molden replaces them)
-            return LoadedFile(molecule: m, result: r, wavefunction: GaussianLogOrbitals.read(text)?.wavefunction)
+            let wf = ParseProgress.phase(0.85...1) { GaussianLogOrbitals.read(text)?.wavefunction }
+            return LoadedFile(molecule: m, result: r, wavefunction: wf)
         case .formattedCheckpoint:
             let f = try FormattedCheckpoint.parse(text)
             var m = f.molecule
@@ -114,8 +112,11 @@ public enum IOBridge {
         case .cml:
             return multiFrame(try CMLFormat.parse(text))
         case .orcaOutput:
-            let r = try OrcaOutput.parse(text).result
-            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: OrcaOutputOrbitals.read(text)?.wavefunction)
+            // Two passes over the text: the output, then any printed orbitals (each gets part of the Opening bar).
+            let r = try ParseProgress.phase(0...0.6) { try OrcaOutput.parse(text).result }
+            let wf = ParseProgress.phase(0.6...1) { OrcaOutputOrbitals.read(text)?.wavefunction }
+            try ParseProgress.step(0, of: 1)   // a Cancel during the orbitals stops here
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: wf)
         case .qchemOutput:
             let r = try QChemOutput.parse(text).result
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
@@ -206,16 +207,6 @@ public enum IOBridge {
             }
         }
         return out
-    }
-
-    /// Same elements at the same places, joined by the same bonds (orders aside).
-    static func sameAtomsAndBonds(_ a: Molecule, _ b: Molecule) -> Bool {
-        guard a.atoms.count == b.atoms.count, a.bonds.count == b.bonds.count else { return false }
-        for (x, y) in zip(a.atoms, b.atoms) where x.atomicNumber != y.atomicNumber || VecMath.distance(x.position, y.position) > 1e-4 {
-            return false
-        }
-        func key(_ bd: Bond) -> Int64 { Int64(min(bd.a, bd.b)) << 32 | Int64(max(bd.a, bd.b)) }
-        return Set(a.bonds.map(key)) == Set(b.bonds.map(key))
     }
 
     /// True when some non-hydrogen atom has no bond although the molecule has bonds elsewhere.

@@ -38,7 +38,7 @@ public struct GaussianLogOrbitals: Sendable {
 
     /// nil when the log prints no MO coefficients or the basis cannot be rebuilt (see `diagnose`).
     public static func read(_ text: String) -> GaussianLogOrbitals? {
-        guard text.contains("Molecular Orbital Coefficients:") else { return nil }
+        guard text.fastContains("Molecular Orbital Coefficients:") else { return nil }
         return try? parse(text)
     }
 
@@ -51,8 +51,8 @@ public struct GaussianLogOrbitals: Sendable {
             else if t.hasPrefix("AO basis set in the form of general basis input") || t.hasPrefix("AO basis set:") { d.hasBasisPrintout = true }
             else if t.hasPrefix("Standard basis:") { d.basisName = standardBasisName(t) }
             else if t.hasPrefix("General basis read from cards") { d.basisIsGeneral = true }
-            else if t.contains("basis functions,"), let n = tokens(t).first.flatMap({ Int($0) }) { d.basisFunctions = n }
-            else if t.hasPrefix("Pseudopotential Parameters") || t.hasPrefix("ECP") && t.contains("pseudopotential") { d.usesECP = true }
+            else if t.fastContains("basis functions,"), let n = tokens(t).first.flatMap({ Int($0) }) { d.basisFunctions = n }
+            else if t.hasPrefix("Pseudopotential Parameters") || t.hasPrefix("ECP") && t.fastContains("pseudopotential") { d.usesECP = true }
         }
         if let n = d.basisName { d.libraryHasBasis = StandardBasisLibrary.knows(n) }
         do { _ = try parse(text) } catch { d.failure = (error as? MolIOError).map { "\($0)" } ?? "\(error)" }
@@ -100,7 +100,7 @@ public struct GaussianLogOrbitals: Sendable {
         var j = gl + 5
         while j < lines.count {
             let t = tokens(lines[j])
-            if lines[j].contains("-----") { break }
+            if lines[j].fastContains("-----") { break }
             guard t.count >= 5, let z = Int(t[1]),
                   let x = Double(t[t.count - 3]), let y = Double(t[t.count - 2]), let w = Double(t[t.count - 1]) else { break }
             zs.append(z); pos.append(Vec3(x, y, w) * (1 / bohrToAngstrom))
@@ -113,15 +113,15 @@ public struct GaussianLogOrbitals: Sendable {
         var gfStart: Int?
         for i in 0..<aStart {
             let t = lines[i].trimmingCharacters(in: .whitespaces)
-            if t.contains("alpha electrons") && t.contains("beta electrons") {
+            if t.fastContains("alpha electrons") && t.fastContains("beta electrons") {
                 let tk = tokens(t)
                 if tk.count >= 4 { nA = Int(tk[0]); nB = Int(tk[3]) }
-            } else if t.contains("basis functions,"), let n = tokens(t).first.flatMap({ Int($0) }) {
+            } else if t.fastContains("basis functions,"), let n = tokens(t).first.flatMap({ Int($0) }) {
                 nbfStated = n
             } else if t.hasPrefix("Standard basis:") || t.hasPrefix("General basis read from cards") {
                 if t.hasPrefix("Standard basis:") { basisName = standardBasisName(t) } else { basisName = nil }
-                if t.contains("(6D") { pureD = false } else if t.contains("(5D") { pureD = true }
-                if t.contains("10F)") { pureF = false } else if t.contains("7F)") { pureF = true }
+                if t.fastContains("(6D") { pureD = false } else if t.fastContains("(5D") { pureD = true }
+                if t.fastContains("10F)") { pureF = false } else if t.fastContains("7F)") { pureF = true }
             } else if t.hasPrefix("AO basis set in the form of general basis input") {
                 gfStart = i
             }
@@ -198,7 +198,7 @@ public struct GaussianLogOrbitals: Sendable {
         var inRun = false
         for i in 0..<end {
             let l = lines[i]
-            guard let r = l.range(of: "eigenvalues --"), l.contains("occ.") || l.contains("virt.") else { inRun = false; continue }
+            guard let r = l.fastRange(of: "eigenvalues --"), l.fastContains("occ.") || l.fastContains("virt.") else { inRun = false; continue }
             let isBeta = l.trimmingCharacters(in: .whitespaces).hasPrefix("Beta")
             if !inRun { a = []; b = [] ; inRun = true }
             var tail = Array(l[r.upperBound...])
@@ -313,14 +313,14 @@ public struct GaussianLogOrbitals: Sendable {
             i += 1
             // Optional symmetry / occupation line(s) until "Eigenvalues --".
             var occLine: Substring?
-            while i < lines.count, !lines[i].contains("Eigenvalues --") {
+            while i < lines.count, !lines[i].fastContains("Eigenvalues --") {
                 if occLine == nil { occLine = lines[i] }
                 i += 1
                 if i - start > 1_000_000 { break }
             }
             guard i < lines.count else { throw Fail(description: "MO coefficient block is cut off") }
             let eline = lines[i]
-            let eTail = eline[eline.range(of: "Eigenvalues --")!.upperBound...]
+            let eTail = eline[eline.fastRange(of: "Eigenvalues --")!.upperBound...]
             let ev = tokens(eTail).compactMap { Double($0) }
             let evals = ev.count == n ? ev : (rowValues(eTail, count: n) ?? [])
             if let o = occLine {

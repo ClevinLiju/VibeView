@@ -59,7 +59,7 @@ extension GaussianLogParser {
             else if u.hasPrefix("Raman Activ") { raman = try numbers(j, u) }
             else if u.hasPrefix("Depolar (P)") { depP = try numbers(j, u) }
             else if u.hasPrefix("Depolar (U)") { depU = try numbers(j, u) }
-            else if u.contains(" --") { /* ignore */ }   // other per-mode properties (Rot. str., ...)
+            else if u.fastContains(" --") { /* ignore */ }   // other per-mode properties (Rot. str., ...)
             else if u.allSatisfy({ $0 == "-" }) { /* rule above the table header */ }
             else if u.isEmpty { /* skip */ }
             else { throw err(j, "unexpected line inside frequency block") }

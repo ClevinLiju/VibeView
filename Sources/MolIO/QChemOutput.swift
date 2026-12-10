@@ -51,17 +51,17 @@ public struct QChemOutput: Sendable {
 
     public static func parse(_ text: String) throws -> QChemOutput {
         let lines = splitLines(text)
-        guard lines.contains(where: { $0.contains("Q-Chem") || $0.contains("Nuclear Orientation") || $0.contains("Total energy in the final basis set") }) else {
+        guard lines.contains(where: { $0.fastContains("Q-Chem") || $0.fastContains("Nuclear Orientation") || $0.fastContains("Total energy in the final basis set") }) else {
             throw fail("not a Q-Chem output (no recognizable content)")
         }
         var out = QChemOutput()
         for l in lines.prefix(400) {
-            if let r = l.range(of: "Q-Chem "), let v = l[r.upperBound...].split(whereSeparator: { $0 == " " || $0 == "," }).first,
+            if let r = l.fastRange(of: "Q-Chem "), let v = l[r.upperBound...].split(whereSeparator: { $0 == " " || $0 == "," }).first,
                let c = v.first, c.isNumber { out.version = String(v); break }
         }
         // Split into jobs at "Running Job N of M".
         var starts: [Int] = []
-        for (i, l) in lines.enumerated() where l.contains("Running Job") && l.contains(" of ") { starts.append(i) }
+        for (i, l) in lines.enumerated() where l.fastContains("Running Job") && l.fastContains(" of ") { starts.append(i) }
         var segments: [ArraySlice<Substring>] = []
         if starts.isEmpty { segments = [lines[...]] } else {
             for (k, s) in starts.enumerated() {
@@ -69,10 +69,10 @@ public struct QChemOutput: Sendable {
                 segments.append(lines[lo..<(k + 1 < starts.count ? starts[k + 1] : lines.count)])
             }
         }
-        out.jobs = segments.map { parseJob(Array($0)) }
+        out.jobs = try segments.map { try parseJob(Array($0)) }
         let tail = lines.suffix(80)
-        out.normalTermination = tail.contains { $0.contains("Thank you very much for using Q-Chem") }
-        for l in lines where l.contains("Q-Chem fatal error") || l.contains("Q-Chem error") {
+        out.normalTermination = tail.contains { $0.fastContains("Thank you very much for using Q-Chem") }
+        for l in lines where l.fastContains("Q-Chem fatal error") || l.fastContains("Q-Chem error") {
             out.messages.append(l.trimmingCharacters(in: .whitespaces))
             if out.messages.count >= 5 { break }
         }
@@ -97,7 +97,7 @@ public struct QChemOutput: Sendable {
         return (parseFortranDouble(v), yn == "YES")
     }
 
-    private static func parseJob(_ lines: [Substring]) -> Job {
+    private static func parseJob(_ lines: [Substring]) throws -> Job {
         var job = Job()
         var i = 0
         var inBeta = false
@@ -113,6 +113,7 @@ public struct QChemOutput: Sendable {
         while i < lines.count {
             let l = lines[i]
             let t = l.trimmingCharacters(in: .whitespaces)
+            try ParseProgress.step(i, of: lines.count)
             defer { i += 1 }
             if t.isEmpty { continue }
             if t.lowercased() == "$molecule" && !echoedMolecule { echoedMolecule = true; parseCharge(i); continue }
@@ -127,7 +128,7 @@ public struct QChemOutput: Sendable {
                 }
                 i = j; continue
             }
-            if t.contains("Nuclear Orientation (Angstroms)") {
+            if t.fastContains("Nuclear Orientation (Angstroms)") {
                 var j = i + 1
                 while j < lines.count, !isDash(lines[j]) { j += 1 }
                 j += 1
@@ -142,7 +143,7 @@ public struct QChemOutput: Sendable {
                 if !m.atoms.isEmpty { job.geometries.append(m) }
                 i = j - 1; continue
             }
-            if t.contains("Total energy in the final basis set"), let v = number(after: "=", in: l) {
+            if t.fastContains("Total energy in the final basis set"), let v = number(after: "=", in: l) {
                 job.scfEnergies.append(v); job.finalEnergy = v; continue
             }
             if t.hasPrefix("Optimization Cycle:") { job.optimizationCycles += 1; continue }
@@ -154,12 +155,12 @@ public struct QChemOutput: Sendable {
                 job.stepInfo[job.geometries.count - 1] = s
                 continue
             }
-            if t.contains("OPTIMIZATION CONVERGED") { job.optimizationConverged = true; continue }
+            if t.fastContains("OPTIMIZATION CONVERGED") { job.optimizationConverged = true; continue }
             if t.hasPrefix("Final energy is"), let v = number(after: "is", in: l) { job.finalEnergy = v; continue }
-            if t.contains("Zero point vibrational energy:"), let v = number(after: ":", in: l) { job.zeroPointKcal = v; continue }
+            if t.fastContains("Zero point vibrational energy:"), let v = number(after: ":", in: l) { job.zeroPointKcal = v; continue }
             if t.hasPrefix("Total Enthalpy:"), let v = number(after: ":", in: l) { job.enthalpyKcal = v; continue }
             if t.hasPrefix("Total Entropy:"), let v = number(after: ":", in: l) { job.entropyCalPerMolK = v; continue }
-            if t.contains("STANDARD THERMODYNAMIC QUANTITIES AT") {
+            if t.fastContains("STANDARD THERMODYNAMIC QUANTITIES AT") {
                 let tk = tokens(t)
                 if let k = tk.firstIndex(of: "AT"), k + 1 < tk.count { job.temperature = Double(tk[k + 1]) }
                 if let k = tk.firstIndex(of: "AND"), k + 1 < tk.count { job.pressure = Double(tk[k + 1]) }
@@ -189,7 +190,7 @@ public struct QChemOutput: Sendable {
                 }
                 i = j - 2; continue
             }
-            if t.contains("Ground-State Mulliken Net Atomic Charges") {
+            if t.fastContains("Ground-State Mulliken Net Atomic Charges") {
                 job.mullikenCharges = []; job.mullikenSpins = []
                 var j = i + 1, seen = false
                 while j < lines.count {
@@ -217,7 +218,7 @@ public struct QChemOutput: Sendable {
                 while j < lines.count {
                     let s = lines[j].trimmingCharacters(in: .whitespaces)
                     if s.hasPrefix("Excited state") || s.hasPrefix("---") { break }
-                    if s.hasPrefix("Multiplicity:") { mult = s.lowercased().contains("trip") ? 3 : (s.lowercased().contains("sing") ? 1 : nil) }
+                    if s.hasPrefix("Multiplicity:") { mult = s.lowercased().fastContains("trip") ? 3 : (s.lowercased().fastContains("sing") ? 1 : nil) }
                     if s.hasPrefix("Strength"), let v = number(after: ":", in: lines[j]) { f = v }
                     j += 1
                 }

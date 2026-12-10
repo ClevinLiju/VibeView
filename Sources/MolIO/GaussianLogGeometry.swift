@@ -61,7 +61,7 @@ extension GaussianLogParser {
     mutating func handleStepNumber(_ t: Substring) {
         let tk = tokens(t)
         if tk.count > 2, let s = Int(tk[2]) { pendingStepNumber = s }
-        if t.contains("on scan point") { handleScanPointText(t) }
+        if t.fastContains("on scan point") { handleScanPointText(t) }
     }
 
     mutating func handleScanPointText(_ t: Substring) {

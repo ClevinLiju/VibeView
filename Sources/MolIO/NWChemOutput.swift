@@ -21,14 +21,14 @@ public struct NWChemOutput: Sendable {
 
     /// Content test used by format detection.
     public static func looksLike(_ head: String) -> Bool {
-        head.contains("Northwest Computational Chemistry Package") || head.contains("nwchem branch")
+        head.fastContains("Northwest Computational Chemistry Package") || head.fastContains("nwchem branch")
     }
 
     private struct Vector { var index: Int; var occ: Double; var energy: Double }
 
     public static func parse(_ text: String) throws -> NWChemOutput {
         let lines = splitLines(text)
-        guard lines.contains(where: { $0.contains("NWChem") }) else { throw fail("not an NWChem output (no NWChem banner)") }
+        guard lines.contains(where: { $0.fastContains("NWChem") }) else { throw fail("not an NWChem output (no NWChem banner)") }
         var out = NWChemOutput()
         var d = ProgramOutputData()
         var charge = 0, mult = 1
@@ -74,7 +74,7 @@ public struct NWChemOutput: Sendable {
                        let e = tk.firstIndex(of: "E"), e + 1 < tk.count, let en = parseFortranDouble(tk[e + 1]) {
                         v.append(Vector(index: n, occ: o, energy: en))
                     }
-                } else if s.hasPrefix("center of mass") || s.hasPrefix("Mulliken") || s.hasPrefix("Multipole") || s.contains("Molecular Orbital Analysis") || s.hasPrefix("Task") || s.hasPrefix("Parallel integral") {
+                } else if s.hasPrefix("center of mass") || s.hasPrefix("Mulliken") || s.hasPrefix("Multipole") || s.fastContains("Molecular Orbital Analysis") || s.hasPrefix("Task") || s.hasPrefix("Parallel integral") {
                     break
                 }
                 j += 1
@@ -98,12 +98,13 @@ public struct NWChemOutput: Sendable {
         while i < lines.count {
             let l = lines[i]
             let t = ProgramOutputText.trimmed(l)
+            try ParseProgress.step(i, of: lines.count)
             defer { i += 1 }
             if t.isEmpty { continue }
-            if out.version == nil, t.hasPrefix("Northwest Computational Chemistry Package"), let r = t.range(of: "(NWChem)") {
+            if out.version == nil, t.hasPrefix("Northwest Computational Chemistry Package"), let r = t.fastRange(of: "(NWChem)") {
                 out.version = tokens(t[r.upperBound...]).first.map(String.init); continue
             }
-            if out.version == nil, t.hasPrefix("nwchem branch"), let r = t.range(of: "=") {
+            if out.version == nil, t.hasPrefix("nwchem branch"), let r = t.fastRange(of: "=") {
                 out.version = tokens(t[r.upperBound...]).first.map(String.init); continue
             }
             if t.hasPrefix("Charge           :") || t.hasPrefix("Charge :"), let v = ProgramOutputText.int(after: ":", in: l) { charge = v; continue }
@@ -116,23 +117,23 @@ public struct NWChemOutput: Sendable {
             if t.hasPrefix("charge          ="), let v = Double(tokens(t).last ?? "") { charge = Int(v.rounded()); continue }
             if t.hasPrefix("AO basis - number of functions:"), let v = ProgramOutputText.int(after: ":", in: l) { d.info.basisFunctions = v; continue }
             if t.hasPrefix("SCF calculation type:") { scfKind = tokens(t).last.map(String.init); continue }
-            if t.hasPrefix("Wavefunction type:") { spinPolarized = t.contains("spin polarized") || t.contains("open shell"); continue }
+            if t.hasPrefix("Wavefunction type:") { spinPolarized = t.fastContains("spin polarized") || t.fastContains("open shell"); continue }
             if t == "XC Information", i + 2 < lines.count {
                 let s = ProgramOutputText.trimmed(lines[i + 2])
                 if s.hasSuffix("Method XC Potential") || s.hasSuffix("Method XC Functional") { xc = tokens(s).first.map(String.init) }
                 continue
             }
-            if basis == nil, t.hasPrefix("Tag"), t.contains("Description"), t.contains("Shells"), i + 2 < lines.count {
+            if basis == nil, t.hasPrefix("Tag"), t.fastContains("Description"), t.fastContains("Shells"), i + 2 < lines.count {
                 let tk = tokens(lines[i + 2])
                 if tk.count >= 2 { basis = String(tk[1]) }
                 continue
             }
-            if t.contains("NWChem Geometry Optimization") { if !jobs.contains("Optimization") { jobs.append("Optimization") }; continue }
-            if t.contains("Vibrational analysis") || t.contains("NWChem Nuclear Hessian and Frequency Analysis") {
+            if t.fastContains("NWChem Geometry Optimization") { if !jobs.contains("Optimization") { jobs.append("Optimization") }; continue }
+            if t.fastContains("Vibrational analysis") || t.fastContains("NWChem Nuclear Hessian and Frequency Analysis") {
                 if !jobs.contains("Frequencies") { jobs.append("Frequencies") }; continue
             }
             if t.hasPrefix("Output coordinates in") {
-                let (m, j) = geometry(from: i + 1, bohr: !t.contains("angstrom"))
+                let (m, j) = geometry(from: i + 1, bohr: !t.fastContains("angstrom"))
                 if !m.atoms.isEmpty { lastGeom = m }
                 i = j - 1; continue
             }
@@ -168,8 +169,8 @@ public struct NWChemOutput: Sendable {
             }
             if t.hasSuffix("Molecular Orbital Analysis") {
                 let (v, j) = vectors(from: i + 1)
-                if t.contains("Beta") { betaVec = v } else { alphaVec = v; betaVec = [] }
-                if t.contains("Alpha") || t.contains("Beta") { spinPolarized = true }
+                if t.fastContains("Beta") { betaVec = v } else { alphaVec = v; betaVec = [] }
+                if t.fastContains("Alpha") || t.fastContains("Beta") { spinPolarized = true }
                 i = j - 1; continue
             }
             if t.hasPrefix("Mulliken analysis of the total density") {
@@ -234,12 +235,12 @@ public struct NWChemOutput: Sendable {
                 if !all.isEmpty { modes = all }
                 i = j - 1; continue
             }
-            if t.contains("Projected Infra Red Intensities") {
+            if t.fastContains("Projected Infra Red Intensities") {
                 var j = i + 1
                 var km: [Double] = []
                 while j < lines.count {
                     let s = ProgramOutputText.trimmed(lines[j])
-                    if let r = s.range(of: "||") {
+                    if let r = s.fastRange(of: "||") {
                         let tk = tokens(s[r.upperBound...])
                         if Int(tokens(s).first ?? "") != nil, tk.count >= 3, let v = Double(tk[2]) { km.append(v) }
                     } else if s.hasPrefix("---") && !km.isEmpty { break }
@@ -249,7 +250,7 @@ public struct NWChemOutput: Sendable {
                 if !km.isEmpty { irKm = km }
                 i = j - 1; continue
             }
-            if t.hasPrefix("Temperature"), t.contains("="), let v = ProgramOutputText.number(after: "=", in: Substring(t.replacingOccurrences(of: "K", with: " "))) {
+            if t.hasPrefix("Temperature"), t.fastContains("="), let v = ProgramOutputText.number(after: "=", in: Substring(t.replacingOccurrences(of: "K", with: " "))) {
                 th.temperature = v; continue
             }
             if t.hasPrefix("Zero-Point correction to Energy") { th.zeroPointEnergy = auInParens(t); haveThermo = true; continue }
@@ -262,14 +263,14 @@ public struct NWChemOutput: Sendable {
                 }
                 continue
             }
-            if t.hasPrefix("Total times"), t.contains("wall:") {
+            if t.hasPrefix("Total times"), t.fastContains("wall:") {
                 d.normalTermination = true
-                if let r = t.range(of: "wall:") {
+                if let r = t.fastRange(of: "wall:") {
                     d.info.wallTimeSeconds = tokens(t[r.upperBound...]).first.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "s"))) }
                 }
                 continue
             }
-            if t.contains("There is an error") || t.hasPrefix("For more information see the NWChem manual") || t.contains("NWChem ERROR") {
+            if t.fastContains("There is an error") || t.hasPrefix("For more information see the NWChem manual") || t.fastContains("NWChem ERROR") {
                 if d.messages.count < 5 { d.messages.append(t) }
             }
         }
@@ -334,7 +335,7 @@ public struct NWChemOutput: Sendable {
 
     /// "... =  111.089 kcal/mol  (  0.177031 au)" → 0.177031
     static func auInParens(_ t: String) -> Double? {
-        guard let r = t.range(of: "(") else { return nil }
+        guard let r = t.fastRange(of: "(") else { return nil }
         return tokens(t[r.upperBound...]).first.flatMap { Double($0) }
     }
 

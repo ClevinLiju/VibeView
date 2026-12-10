@@ -90,8 +90,29 @@ extension StringProtocol {
 }
 
 /// Split text into lines, accepting \n, \r\n and \r.
+/// Scans UTF-8 bytes rather than Characters (grapheme breaking made this about a second on a 30 MB output, and the
+/// big readers split their text more than once). Same result as splitting on the "\n", "\r\n" and "\r" Characters
+/// without omitting empty lines.
 func splitLines(_ text: String) -> [Substring] {
-    text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+    let u = text.utf8
+    var out: [Substring] = []
+    out.reserveCapacity(u.count / 48 + 1)
+    var start = u.startIndex
+    var i = start
+    while i != u.endIndex {
+        let b = u[i]
+        if b == 10 || b == 13 {
+            out.append(text[start..<i])
+            var next = u.index(after: i)
+            if b == 13, next != u.endIndex, u[next] == 10 { next = u.index(after: next) }
+            start = next
+            i = next
+        } else {
+            i = u.index(after: i)
+        }
+    }
+    out.append(text[start..<u.endIndex])
+    return out
 }
 
 /// Whitespace tokenization.

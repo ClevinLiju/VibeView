@@ -17,7 +17,7 @@ enum RunInfoUtil {
             let head = l[l.startIndex...i]
             return head + l[l.index(after: i)...].uppercased()
         }
-        if let r = l.range(of: "cc-pv") {
+        if let r = l.fastRange(of: "cc-pv") {
             let pre = l[l.startIndex..<r.lowerBound] + "cc-pV"
             return pre + l[r.upperBound...].uppercased()
         }
@@ -75,6 +75,7 @@ extension GaussianLog {
         // Link 0 commands ("%nprocshared=4", "%mem=8GB").
         var cores: Int?, memBytes: Double?
         for l in lines {
+            guard l.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("%") else { continue }   // cheap test before trimming every line
             let t = l.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("%"), let eq = t.firstIndex(of: "=") else { continue }
             let key = t[t.index(after: t.startIndex)..<eq].lowercased()
@@ -111,7 +112,7 @@ extension GaussianLog {
 
         // A ModRedundant section containing an "S" (scan) line.
         var hasScanLine = false
-        for (k, l) in lines.enumerated() where l.contains("ModRedundant input section has been read") {
+        for (k, l) in lines.enumerated() where l.fastContains("ModRedundant input section has been read") {
             for m in lines[(k + 1)..<min(lines.count, k + 25)] {
                 let tk = m.split(separator: " ")
                 if tk.count >= 3, tk.contains("S"), let f = tk.first, f.count == 1, "XBADLT".contains(f) { hasScanLine = true }
@@ -133,7 +134,7 @@ extension GaussianLog {
 
         // Charge/multiplicity, counts.
         for l in lines {
-            if info.charge == nil, let r = l.range(of: "Charge =") {
+            if info.charge == nil, let r = l.fastRange(of: "Charge =") {
                 let tk = l[r.upperBound...].split(separator: " ")
                 if tk.count >= 3, tk[1] == "Multiplicity", tk[2] == "=" || tk[2].hasPrefix("="), let c = Int(tk[0]) {
                     info.charge = c
@@ -143,13 +144,13 @@ extension GaussianLog {
                 }
             }
             if info.basisFunctions == nil {
-                if let r = l.range(of: "NBasis="), let v = Int(l[r.upperBound...].split(separator: " ").first ?? "") { info.basisFunctions = v }
-                else if l.contains(" basis functions,") {
+                if let r = l.fastRange(of: "NBasis="), let v = Int(l[r.upperBound...].split(separator: " ").first ?? "") { info.basisFunctions = v }
+                else if l.fastContains(" basis functions,") {
                     let tk = l.split(separator: " ")
                     if let k = tk.firstIndex(where: { $0 == "basis" }), k > 0, let v = Int(tk[k - 1]) { info.basisFunctions = v }
                 }
             }
-            if info.electrons == nil, l.contains("alpha electrons"), l.contains("beta electrons") {
+            if info.electrons == nil, l.fastContains("alpha electrons"), l.fastContains("beta electrons") {
                 let nums = l.split(separator: " ").compactMap { Int($0) }
                 if nums.count >= 2 { info.electrons = nums[0] + nums[1] }
             }
@@ -162,7 +163,7 @@ extension GaussianLog {
             if base.family == "DFT" || base.family == "HF" || base.family == "MP2" || base.family == "Coupled cluster" {
                 var ref = prefix                                 // "", "R", "U", "RO"
                 if ref.isEmpty { ref = (info.multiplicity ?? 1) > 1 ? "U" : "R" }
-                if let scf = lines.first(where: { $0.contains("SCF Done:") }), let o = scf.range(of: "E("),
+                if let scf = lines.first(where: { $0.fastContains("SCF Done:") }), let o = scf.fastRange(of: "E("),
                    let c = scf[o.upperBound...].firstIndex(of: ")") {
                     let tag = String(scf[o.upperBound..<c]).uppercased()
                     for pre in ["RO", "U", "R"] where tag.hasPrefix(pre) && tag.count > pre.count { ref = pre; break }
@@ -177,7 +178,7 @@ extension GaussianLog {
         // Wall time: sum "Elapsed time:" over all steps.
         var wall = 0.0, haveWall = false
         for l in lines {
-            if let r = l.range(of: "Elapsed time:"), let s = RunInfoUtil.duration(String(l[r.upperBound...])) { wall += s; haveWall = true }
+            if let r = l.fastRange(of: "Elapsed time:"), let s = RunInfoUtil.duration(String(l[r.upperBound...])) { wall += s; haveWall = true }
         }
         if haveWall { info.wallTimeSeconds = wall }
         return info
@@ -286,7 +287,7 @@ extension GaussianLog {
             let stop = t.firstIndex(where: { $0 == "=" || $0 == "(" }) ?? t.endIndex
             let name = t[t.startIndex..<stop].lowercased()
             let slash = t.firstIndex(of: "/")
-            if let s = slash, !t[..<s].contains("=") {
+            if let s = slash, !t[..<s].fastContains("=") {
                 var m = String(t[..<s]); var b = String(t[t.index(after: s)...])
                 if m.isEmpty { continue }
                 if let o = m.firstIndex(of: "("), m.uppercased().hasPrefix("ONIOM") { _ = o; continue }
@@ -309,7 +310,7 @@ extension GaussianLog {
             case "td", "td-dft":
                 let low = String(t[stop...]).lowercased()
                 var n = 3
-                if let r = low.range(of: "nstates=") {
+                if let r = low.fastRange(of: "nstates=") {
                     let d = low[r.upperBound...].prefix(while: { $0.isNumber })
                     if let v = Int(d) { n = v }
                 }
@@ -356,7 +357,7 @@ extension GaussianLog {
                 let up = t.uppercased()
                 if p.method == nil, stop == t.endIndex, GaussianRoute.isKnownMethod(up) {
                     let sp = splitMethod(t); p.method = sp.name; p.prefix = sp.prefix
-                } else if p.basis == nil, basisPrefixes.contains(where: { up.hasPrefix($0) }), !t.contains("=") {
+                } else if p.basis == nil, basisPrefixes.contains(where: { up.hasPrefix($0) }), !t.fastContains("=") {
                     p.basis = RunInfoUtil.basisDisplay(t)
                 }
             }

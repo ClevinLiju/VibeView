@@ -24,5 +24,37 @@ extension Checks {
             try expect(r != nil && r == line.range(of: "...."), "\(String(describing: r))")
             try expect(OrcaOutput.settingValue(text, label: "Epsilon") == "78.4")
         },
+        Check("io.search.splitLinesMatchesCharacterSplit") {
+            for text in ["a\nb\r\nc\rd", "", "\n", "x\n", "\r\n\r\n", "Å\nβ γ\r\n\n end", "no newline", "a\r"] {
+                let ref = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+                try expect(splitLines(text) == ref, "\(text.debugDescription): \(splitLines(text)) vs \(ref)")
+            }
+        },
+        Check("io.progress.reportsAndCancels") {
+            let text = try String(contentsOf: testDataURL("io/orca/h2co_optfreq.out"), encoding: .utf8)
+            // Unbound: readers behave as before.
+            _ = try OrcaOutput.parse(text)
+            // Bound: the bar ends full, and a phase maps into its share.
+            let p = ParseProgress()
+            try ParseProgress.$current.withValue(p) {
+                try ParseProgress.phase(0...0.5) { _ = try OrcaOutput.parse(text) }
+                try expect(abs(p.fraction - 0.5) < 1e-9, "after the first half: \(p.fraction)")
+                try ParseProgress.phase(0.5...1) {
+                    try ParseProgress.phase(0...0.5) { try ParseProgress.step(50, of: 100) }
+                    try expect(abs(p.fraction - 0.75) < 1e-9, "nested phase end: \(p.fraction)")
+                }
+                try expect(p.fraction == 1, "full at the end: \(p.fraction)")
+            }
+            // Cancelled: the reader stops with CancellationError.
+            let c = ParseProgress()
+            c.cancel()
+            var stopped = false
+            do { try ParseProgress.$current.withValue(c) { _ = try OrcaOutput.parse(text) } } catch is CancellationError { stopped = true }
+            try expect(stopped, "cancelled parse should throw")
+            var gStopped = false
+            let g = try String(contentsOf: testDataURL("io/gaussian/water_optfreq_td.log"), encoding: .utf8)
+            do { try ParseProgress.$current.withValue(c) { _ = try GaussianLog.parse(g) } } catch is CancellationError { gStopped = true }
+            try expect(gStopped, "cancelled Gaussian parse should throw")
+        },
     ]
 }

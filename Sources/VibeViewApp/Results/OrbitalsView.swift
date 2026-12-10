@@ -7,6 +7,7 @@ struct OrbitalsView: View {
     let result: CalculationResult
 
     @State private var spin: OrbitalInfo.Spin = .alpha
+    @FocusState private var listFocused: Bool
 
     private var isBeta: Bool { unrestricted && spin == .beta }
     private var localized: OrbitalLocalization.Result? { editor.showLocalizedOrbitals ? editor.localizedOrbitals[isBeta] : nil }
@@ -113,28 +114,54 @@ struct OrbitalsView: View {
     private func localizedList(_ l: OrbitalLocalization.Result) -> some View {
         let virtuals = shown.filter { !$0.occupied }
         let homoIndex = homo?.index
-        let occ = Array(l.orbitals.enumerated()).reversed()
-        return List(selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) {
-            ForEach(virtuals, id: \.index) { o in
-                HStack(spacing: 8) {
-                    Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(.secondary)
-                    Text(label(o, homo: homoIndex)).frame(width: 150, alignment: .leading)
-                    Spacer()
-                    Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+        let occ = Array(Array(l.orbitals.enumerated()).reversed())
+        // Selection ids as before: canonical index for the virtuals, 1-based localised number for the occupied ones.
+        let order = virtuals.map(\.index) + occ.map { $0.offset + 1 }
+        // A lazy stack rather than a List, for the same reason as the canonical list (1000+ virtual orbitals).
+        return ScrollViewReader { sp in
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 0) {
+                    ForEach(virtuals, id: \.index) { o in
+                        selectableRow(o.index) { sel in
+                            Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(sel ? Color.white : .secondary)
+                            Text(label(o, homo: homoIndex)).frame(width: 150, alignment: .leading)
+                            Spacer()
+                            Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+                        }
+                    }
+                    ForEach(occ, id: \.offset) { k, o in
+                        selectableRow(k + 1) { sel in
+                            Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(sel ? Color.white : Color.accentColor)
+                            Text(o.label).frame(minWidth: 150, alignment: .leading)
+                                .help(o.atoms.prefix(3).map { String(format: "atom %d: %.2f e", $0.atom + 1, $0.population) }.joined(separator: ", "))
+                            Spacer()
+                            Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+                        }
+                    }
                 }
-                .monospacedDigit().font(.callout).tag(Optional(o.index))
+                .padding(.vertical, 4)
             }
-            ForEach(occ, id: \.offset) { k, o in
-                HStack(spacing: 8) {
-                    Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Color.accentColor)
-                    Text(o.label).frame(minWidth: 150, alignment: .leading)
-                        .help(o.atoms.prefix(3).map { String(format: "atom %d: %.2f e", $0.atom + 1, $0.population) }.joined(separator: ", "))
-                    Spacer()
-                    Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
-                }
-                .monospacedDigit().font(.callout).tag(Optional(k + 1))
-            }
+            .background(Color(nsColor: .controlBackgroundColor))
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.upArrow) { moveSelection(-1, in: order, proxy: sp) }
+            .onKeyPress(.downArrow) { moveSelection(1, in: order, proxy: sp) }
         }
+    }
+
+    /// One list row with the selection highlight; a click selects it (`id` is the orbital selection id).
+    private func selectableRow<C: View>(_ id: Int, @ViewBuilder content: (Bool) -> C) -> some View {
+        let selected = editor.activeOrbitalIndex == id
+        return HStack(spacing: 8) { content(selected) }
+            .monospacedDigit().font(.callout)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .padding(.horizontal, 10).frame(height: 24)
+            .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .padding(.horizontal, 6)
+            .id(id)
+            .contentShape(Rectangle())
+            .onTapGesture { editor.activeOrbitalIndex = id; listFocused = true }
     }
 
     private var canonicalList: some View {
@@ -142,22 +169,45 @@ struct OrbitalsView: View {
         let shown = shown
         let homoIndex = shown.filter(\.occupied).map(\.index).max()
         let lumoIndex = shown.filter { !$0.occupied }.map(\.index).min()
+        // A lazy stack, not a List: with 1000+ orbitals AppKit's table re-entered its own row-height cache while the
+        // window loaded ("reentrant operation in its NSTableView delegate", to become an assert), and it built every
+        // row's height up front. Click selects; ↑/↓ move the selection.
         return ScrollViewReader { sp in
-            List(shown, id: \.index, selection: Binding<Int?>(get: { editor.activeOrbitalIndex }, set: { editor.activeOrbitalIndex = $0 })) { o in
-                HStack(spacing: 8) {
-                    Image(systemName: o.occupied ? "circle.fill" : "circle")
-                        .font(.system(size: 8)).foregroundStyle(o.occupied ? Color.accentColor : .secondary)
-                    Text(label(o, homo: homoIndex)).fontWeight(o.index == homoIndex || o.index == lumoIndex ? .semibold : .regular)
-                        .frame(width: 64, alignment: .leading)
-                    Text("#\(o.index)").foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                    Spacer()
-                    Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
-                    Text(String(format: "%.4f Ha", o.energy)).foregroundStyle(.secondary)
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 0) {
+                    ForEach(shown, id: \.index) { o in
+                        selectableRow(o.index) { sel in canonicalRowContent(o, homo: homoIndex, lumo: lumoIndex, selected: sel) }
+                    }
                 }
-                .monospacedDigit().font(.callout)
-                .id(o.index)
+                .padding(.vertical, 4)
             }
-            .onAppear { if let l = lumoIndex { sp.scrollTo(l, anchor: .center) } }
+            .background(Color(nsColor: .controlBackgroundColor))
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.upArrow) { moveSelection(-1, in: shown.map(\.index), proxy: sp) }
+            .onKeyPress(.downArrow) { moveSelection(1, in: shown.map(\.index), proxy: sp) }
+            .onAppear { if let l = editor.activeOrbitalIndex ?? lumoIndex { sp.scrollTo(l, anchor: .center) } }
         }
+    }
+
+    @ViewBuilder
+    private func canonicalRowContent(_ o: OrbitalInfo, homo: Int?, lumo: Int?, selected: Bool) -> some View {
+        Image(systemName: o.occupied ? "circle.fill" : "circle")
+            .font(.system(size: 8)).foregroundStyle(selected ? Color.white : (o.occupied ? Color.accentColor : .secondary))
+        Text(label(o, homo: homo)).fontWeight(o.index == homo || o.index == lumo ? .semibold : .regular)
+            .frame(width: 64, alignment: .leading)
+        Text("#\(o.index)").foregroundStyle(selected ? Color.white.opacity(0.8) : .secondary).frame(width: 40, alignment: .leading)
+        Spacer()
+        Text(String(format: "%.3f eV", o.energy * SpectrumMath.hartreeToEV))
+        Text(String(format: "%.4f Ha", o.energy)).foregroundStyle(selected ? Color.white.opacity(0.8) : .secondary)
+    }
+
+    private func moveSelection(_ delta: Int, in ids: [Int], proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !ids.isEmpty else { return .ignored }
+        let k = ids.firstIndex { $0 == editor.activeOrbitalIndex }.map { min(max($0 + delta, 0), ids.count - 1) } ?? 0
+        editor.activeOrbitalIndex = ids[k]
+        proxy.scrollTo(ids[k])
+        return .handled
     }
 }

@@ -44,9 +44,12 @@ enum BackgroundOpening {
         let size = ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? 0
         guard url.isFileURL, size >= backgroundThreshold, controller.document(for: url) == nil else { return false }
         // Already being read: the first request opens it.
-        guard OpeningProgress.shared.begin(url, size: size) else { completion(nil, false, CocoaError(.userCancelled)); return true }
+        let progress = ParseProgress()
+        guard OpeningProgress.shared.begin(url, size: size, progress: progress) else {
+            completion(nil, false, CocoaError(.userCancelled)); return true
+        }
         DispatchQueue.global(qos: .userInitiated).async {
-            PreparsedFiles.parse(url)
+            PreparsedFiles.parse(url, progress: progress)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if OpeningProgress.shared.end(url) {
@@ -91,12 +94,17 @@ enum PreparsedFiles {
 
     /// Reads and parses `url` exactly as the document would, and keeps the outcome for it.
     @discardableResult
-    static func parse(_ url: URL) -> Bool {
+    static func parse(_ url: URL, progress: ParseProgress) -> Bool {
         guard let data = try? Data(contentsOf: url) else { return false }   // the document reports the error
         let name = url.lastPathComponent
         let t0 = CFAbsoluteTimeGetCurrent()
-        let r = Result { try IOBridge.read(data: data, ext: documentExtension(forFileName: name), fileName: name) }
-        debugLog(String(format: "background read %@ in %.0f ms", name, (CFAbsoluteTimeGetCurrent() - t0) * 1000))
+        // The readers report to `progress` (the card's bar) and stop with CancellationError when it is cancelled.
+        let r = ParseProgress.$current.withValue(progress) {
+            Result { try IOBridge.read(data: data, ext: documentExtension(forFileName: name), fileName: name) }
+        }
+        debugLog(String(format: "background read %@ in %.0f ms%@", name, (CFAbsoluteTimeGetCurrent() - t0) * 1000,
+                        progress.isCancelled ? " (cancelled)" : ""))
+        if progress.isCancelled { return false }
         lock.lock(); store[Key(name: name, bytes: data.count)] = r; lock.unlock()
         return true
     }
@@ -114,21 +122,21 @@ enum PreparsedFiles {
     }
 }
 
-/// The floating "Opening …" panel. It appears only if a read takes longer than a moment, lists every file still
-/// being read, and Cancel drops them (the read finishes in the background and is thrown away).
+/// The floating "Opening …" card. It appears only if a read takes longer than a moment, shows how far the read has got
+/// (the readers report through `ParseProgress`), and Cancel stops the reads.
 @MainActor
 final class OpeningProgress: ObservableObject {
     static let shared = OpeningProgress()
 
-    struct Item: Identifiable { let url: URL; let size: Int; var id: URL { url } }
+    struct Item: Identifiable { let url: URL; let size: Int; let progress: ParseProgress; var id: URL { url } }
     @Published private(set) var items: [Item] = []
     private var cancelled = Set<URL>()
     private var panel: NSPanel?
 
     /// False when the file is already being read (a second request for it is ignored).
-    func begin(_ url: URL, size: Int) -> Bool {
+    func begin(_ url: URL, size: Int, progress: ParseProgress) -> Bool {
         guard !items.contains(where: { $0.url == url }) else { return false }
-        items.append(Item(url: url, size: size))
+        items.append(Item(url: url, size: size, progress: progress))
         cancelled.remove(url)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             MainActor.assumeIsolated {
@@ -142,14 +150,20 @@ final class OpeningProgress: ObservableObject {
     /// Removes the file from the panel. Returns true when the user cancelled it.
     func end(_ url: URL) -> Bool {
         items.removeAll { $0.url == url }
-        if items.isEmpty { panel?.orderOut(nil) }
+        if items.isEmpty { hidePanel() }
         return cancelled.remove(url) != nil
     }
 
     func cancelAll() {
-        for i in items { cancelled.insert(i.url) }
+        for i in items { cancelled.insert(i.url); i.progress.cancel() }
         items.removeAll()
-        panel?.orderOut(nil)
+        hidePanel()
+    }
+
+    private func hidePanel() {
+        guard let p = panel else { return }
+        p.parent?.removeChildWindow(p)
+        p.orderOut(nil)
     }
 
     /// Room around the card for its shadow (the panel itself is transparent).
@@ -211,7 +225,12 @@ private struct OpeningProgressView: View {
                     .controlSize(.small)
                     .keyboardShortcut(.cancelAction)
             }
-            ProgressView().progressViewStyle(.linear).controlSize(.small)
+            // Polled: the readers update the fraction from a background thread.
+            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                let f = model.items.first?.progress.fraction ?? 0
+                if f > 0 { ProgressView(value: f).progressViewStyle(.linear).controlSize(.small) }
+                else { ProgressView().progressViewStyle(.linear).controlSize(.small) }
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(width: 380)

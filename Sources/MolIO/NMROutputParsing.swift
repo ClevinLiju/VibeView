@@ -54,13 +54,13 @@ public enum NMROutputParser {
 
     /// "  1  C    Isotropic =   182.9692   Anisotropy =    23.5352"
     static func gaussianShieldingLine(_ l: Substring) -> NMRNucleusShielding? {
-        guard let r = l.range(of: "Isotropic =") else { return nil }
+        guard let r = l.fastRange(of: "Isotropic =") else { return nil }
         let head = tokens(l[..<r.lowerBound])
         guard head.count >= 2, let idx = Int(head[0]), let z = Elements.atomicNumber(symbol: String(head[1])) else { return nil }
         let rest = l[r.upperBound...]
         var iso: Double?
         var aniso: Double?
-        if let a = rest.range(of: "Anisotropy =") {
+        if let a = rest.fastRange(of: "Anisotropy =") {
             iso = tokens(rest[..<a.lowerBound]).first.flatMap { parseFortranDouble($0) }
             aniso = tokens(rest[a.upperBound...]).first.flatMap { parseFortranDouble($0) }
         } else {
@@ -165,7 +165,7 @@ public enum NMROutputParser {
 
     /// " NUCLEUS A = C    0 NUCLEUS B = H    3" -> (0, 3).
     static func orcaPair(_ l: Substring, symbols: inout [Int: Int]) -> (Int, Int)? {
-        guard let ra = l.range(of: "NUCLEUS A ="), let rb = l.range(of: "NUCLEUS B =") else { return nil }
+        guard let ra = l.fastRange(of: "NUCLEUS A ="), let rb = l.fastRange(of: "NUCLEUS B =") else { return nil }
         let ta = tokens(l[ra.upperBound..<rb.lowerBound]), tb = tokens(l[rb.upperBound...])
         func parse(_ t: [Substring]) -> Int? {
             // "C 0" or "C0"
@@ -182,7 +182,7 @@ public enum NMROutputParser {
 
     /// Value after "iso=" or the last number of a "Total" line.
     static func isoValue(_ l: Substring) -> Double? {
-        if let r = l.range(of: "iso=") ?? l.range(of: "iso =") {
+        if let r = l.fastRange(of: "iso=") ?? l.fastRange(of: "iso =") {
             return tokens(l[r.upperBound...]).first.flatMap { parseFortranDouble($0) }
         }
         let nums = tokens(l).compactMap { parseFortranDouble($0) }

@@ -47,8 +47,8 @@ extension GaussianLogParser {
 
     mutating func handleEigenvalues(_ i: Int, _ t: Substring, alpha: Bool) throws {
         recognized = true
-        let occ = t.contains(" occ.")
-        guard occ || t.contains(" virt.") else { return }
+        let occ = t.fastContains(" occ.")
+        guard occ || t.fastContains(" virt.") else { return }
         var vals: [Double] = []
         for s in glNumberTokens(glAfterDashes(t)) {
             guard let v = parseFortranDouble(s) else { throw err(i, "non-numeric orbital energy") }
@@ -95,7 +95,7 @@ extension GaussianLogParser {
     }
 
     mutating func handleMulliken(_ i: Int, _ t: Substring) throws -> Int {
-        if t.contains("summed") { return i + 1 }
+        if t.fastContains("summed") { return i + 1 }
         let withSpin = t.hasPrefix("Mulliken charges and spin densities")
         guard t == "Mulliken charges:" || t == "Mulliken atomic charges:" || withSpin else { return i + 1 }
         recognized = true
@@ -238,9 +238,9 @@ extension GaussianLogParser {
         var j = i + 1
         while j < n {
             let u = glTrim(lines[j])
-            var arrow: Range<Substring.Index>? = u.range(of: "->")
+            var arrow: Range<Substring.Index>? = u.fastRange(of: "->")
             var de = false
-            if arrow == nil { arrow = u.range(of: "<-"); de = arrow != nil }
+            if arrow == nil { arrow = u.fastRange(of: "<-"); de = arrow != nil }
             guard let a = arrow else { break }
             let left = glTrim(u[..<a.lowerBound])
             let right = tokens(u[a.upperBound...])

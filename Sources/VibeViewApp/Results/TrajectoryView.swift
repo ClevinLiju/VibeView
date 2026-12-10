@@ -3,6 +3,21 @@ import AppKit
 import Charts
 import MolCore
 
+/// Slider over frames 0..<count that lands on whole frames. Up to `maxTicks` frames it snaps with tick marks; beyond
+/// that it slides freely and rounds, because AppKit lays out one tick mark per step (seconds for thousands of frames).
+struct FrameSlider: View {
+    let current: Int
+    let count: Int
+    let go: (Int) -> Void
+    static let maxTicks = 60
+
+    var body: some View {
+        let value = Binding(get: { Double(current) }, set: { go(Int($0.rounded())) })
+        let range = 0...Double(max(count - 1, 1))
+        if count <= Self.maxTicks { Slider(value: value, in: range, step: 1) } else { Slider(value: value, in: range) }
+    }
+}
+
 struct TrajectoryView: View {
     @ObservedObject var editor: EditorModel
     let result: CalculationResult
@@ -34,8 +49,11 @@ struct TrajectoryView: View {
 
     private struct Pt: Identifiable { var i: Int; var rel: Double; var id: Int { i } }
     private var points: [Pt] {
-        result.energies.enumerated().map { Pt(i: $0.offset, rel: ($0.element - minE) * SpectrumMath.hartreeToKcal) }
+        let e0 = minE   // once: per point it made the chart O(n²) (seconds for a few thousand steps)
+        return result.energies.enumerated().map { Pt(i: $0.offset, rel: ($0.element - e0) * SpectrumMath.hartreeToKcal) }
     }
+    /// Above this many steps the chart draws the line only: a dot per step is unreadable and slow to lay out.
+    private static let maxStepDots = 400
 
     var body: some View {
         VStack(spacing: 8) {
@@ -73,8 +91,7 @@ struct TrajectoryView: View {
             }.help(playing ? "Pause" : "Play")
             Button { go(current + 1) } label: { Image(systemName: "forward.frame.fill") }.help("Next frame")
             Button { go(count - 1) } label: { Image(systemName: "forward.end.fill") }.help("Last frame")
-            Slider(value: Binding(get: { Double(current) }, set: { go(Int($0.rounded())) }),
-                   in: 0...Double(max(count - 1, 1)), step: 1)
+            FrameSlider(current: current, count: count) { go($0) }
             Text("\(current + 1) / \(count)").monospacedDigit().font(.caption).foregroundStyle(.secondary)
                 .frame(minWidth: 56, alignment: .trailing)
             Menu {
@@ -97,12 +114,16 @@ struct TrajectoryView: View {
 
     @ViewBuilder private var chart: some View {
         if result.energies.count > 1 {
+            let points = points
+            let dots = points.count <= Self.maxStepDots
             Chart {
                 ForEach(points) { p in
                     LineMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
                         .foregroundStyle(Color.accentColor.opacity(0.7))
-                    PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
-                        .symbolSize(p.i == current ? 0 : 22).foregroundStyle(Color.accentColor)
+                    if dots {
+                        PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
+                            .symbolSize(p.i == current ? 0 : 22).foregroundStyle(Color.accentColor)
+                    }
                 }
                 if let c = convergedStep, let p = points.first(where: { $0.i == c }) {
                     PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
@@ -257,7 +278,7 @@ struct ReactionProfileView: View {
                         .help(playing ? "Pause" : "Play along the path")
                     Button { show(current + 1) } label: { Image(systemName: "forward.frame.fill") }.help("Next point")
                     Button { show(n - 1) } label: { Image(systemName: "forward.end.fill") }.help("Last point")
-                    Slider(value: Binding(get: { Double(current) }, set: { show(Int($0.rounded())) }), in: 0...Double(max(n - 1, 1)), step: 1)
+                    FrameSlider(current: current, count: n) { show($0) }
                     Text("\(current + 1) / \(n)").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
                 }
                 .buttonStyle(.borderless)

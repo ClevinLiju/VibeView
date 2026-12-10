@@ -47,11 +47,11 @@ public struct OrcaOutputOrbitals: Sendable {
                     if code.fastContains("printmos") { d.inputPrintsMOs = true }
                 }
                 // "Print[ P_MOs ] 1" / "print[p_mos] true"; "Print[ P_Basis ] 2" (or higher)
-                if let r = code.range(of: "print[p_mos]") {
+                if let r = code.fastRange(of: "print[p_mos]") {
                     let v = code[r.upperBound...]
                     if !(v.hasPrefix("0") || v.hasPrefix("false")) { d.inputPrintsMOs = true }
                 }
-                if let r = code.range(of: "print[p_basis]"), let v = Int(code[r.upperBound...].prefix { $0.isNumber }), v >= 2 {
+                if let r = code.fastRange(of: "print[p_basis]"), let v = Int(code[r.upperBound...].prefix { $0.isNumber }), v >= 2 {
                     d.inputHasPrintBasis = true
                 }
             }
@@ -228,6 +228,7 @@ public struct OrcaOutputOrbitals: Sendable {
         while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("---") || lines[i].trimmingCharacters(in: .whitespaces).isEmpty { i += 1 }
         while i < lines.count {
             var t = tokens(lines[i])
+            try ParseProgress.step(i, of: lines.count)
             if t.isEmpty {
                 // blank lines between the alpha and beta sets / at the end
                 var k = i + 1
