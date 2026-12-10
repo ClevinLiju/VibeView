@@ -87,6 +87,8 @@ enum PortableLA {
         // i-p-j ordering (inner loop streams contiguous rows of B and C, vectorisable), blocked over p and j so a
         // panel of B stays in L2 while every row of A is applied to it. Zero entries of A are skipped: basis-value
         // matrices are mostly zero outside the shell cutoffs, which makes this far cheaper than a dense product.
+        // Four rows of B are applied per pass over a row of C (one load and store of C for four products); the sum
+        // is still formed left to right in p order, so the result is the same as one row of B at a time.
         let kBlock = 64
         let nBlock = 512
         var j0 = 0
@@ -98,11 +100,21 @@ enum PortableLA {
                 for i in 0..<m {
                     let a = A + i * lda
                     let c = C + i * ldc + j0
-                    for p in p0..<p1 {
+                    var p = p0
+                    while p + 4 <= p1 {
+                        let a0 = a[p], a1 = a[p + 1], a2 = a[p + 2], a3 = a[p + 3]
+                        if a0 == 0 && a1 == 0 && a2 == 0 && a3 == 0 { p += 4; continue }
+                        let b0 = B + p * ldb + j0, b1 = b0 + ldb, b2 = b1 + ldb, b3 = b2 + ldb
+                        for j in 0..<jn { c[j] = c[j] + a0 * b0[j] + a1 * b1[j] + a2 * b2[j] + a3 * b3[j] }
+                        p += 4
+                    }
+                    while p < p1 {
                         let av = a[p]
-                        if av == 0 { continue }
-                        let b = B + p * ldb + j0
-                        for j in 0..<jn { c[j] += av * b[j] }
+                        if av != 0 {
+                            let b = B + p * ldb + j0
+                            for j in 0..<jn { c[j] += av * b[j] }
+                        }
+                        p += 1
                     }
                 }
                 p0 = p1
@@ -110,6 +122,38 @@ enum PortableLA {
             j0 += jn
         }
         #endif
+    }
+
+    /// `gemm` split over row bands on all cores for big products (the dense n×n matrices of the wavefunction
+    /// analysis); small ones, and Apple platforms (multithreaded BLAS), call `gemm` directly. Each row of C is
+    /// computed exactly as `gemm` does, so the result does not depend on the split.
+    static func gemmParallel(m: Int, n: Int, k: Int,
+                             _ A: UnsafePointer<Double>, lda: Int,
+                             _ B: UnsafePointer<Double>, ldb: Int,
+                             _ C: UnsafeMutablePointer<Double>, ldc: Int) {
+        #if canImport(Accelerate)
+        gemm(m: m, n: n, k: k, A, lda: lda, B, ldb: ldb, C, ldc: ldc)
+        #else
+        let work = Double(m) * Double(n) * Double(k)
+        let bands = min(m, max(1, ProcessInfo.processInfo.activeProcessorCount * 2))
+        guard work > 4e6, bands > 1 else { gemm(m: m, n: n, k: k, A, lda: lda, B, ldb: ldb, C, ldc: ldc); return }
+        let rows = (m + bands - 1) / bands
+        DispatchQueue.concurrentPerform(iterations: (m + rows - 1) / rows) { band in
+            let i0 = band * rows, mi = min(rows, m - i0)
+            gemm(m: mi, n: n, k: k, A + i0 * lda, lda: lda, B, ldb: ldb, C + i0 * ldc, ldc: ldc)
+        }
+        #endif
+    }
+
+    static func gemmParallel(m: Int, n: Int, k: Int, _ A: [Double], _ B: [Double], _ C: inout [Double]) {
+        precondition(A.count >= m * k && B.count >= k * n && C.count >= m * n)
+        A.withUnsafeBufferPointer { pa in B.withUnsafeBufferPointer { pb in C.withUnsafeMutableBufferPointer { pc in
+            guard let c = pc.baseAddress else { return }
+            guard k > 0, let a = pa.baseAddress, let b = pb.baseAddress else {
+                c.update(repeating: 0, count: m * n); return
+            }
+            gemmParallel(m: m, n: n, k: k, a, lda: k, b, ldb: n, c, ldc: n)
+        } } }
     }
 
     /// Array convenience for `gemm` with packed leading dimensions.

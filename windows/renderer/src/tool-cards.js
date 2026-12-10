@@ -169,9 +169,13 @@ export function buildToolCards(app) {
   const payloadBtn = h('button.btn.small.element-btn.tc-payload', { type: 'button', title: 'Element or fragment to place (Ctrl+T)', onclick: () => openPeriodicTable(app) });
   const addH = btn('Add Hydrogens', 'Add hydrogens (Ctrl+Shift+H)', () => app.command('build.addHydrogens'));
   const clean = btn('Clean Up', 'Tidy the geometry with the UFF force field (Ctrl+Shift+K)', () => app.command('build.cleanUp'));
+  // Auto-optimise while editing (auto-optimise.js): SURFF with ORCA 7, otherwise UFF.
+  const autoOpt = h('input', { type: 'checkbox', onchange: () => app.autoOptimise?.set(autoOpt.checked) });
+  app.on('auto-optimise', (on) => { autoOpt.checked = on; });
   const placeCard = h('div.tc-card', { dataset: { tool: 'place' } },
     h('div.tc-row', {}, h('span.tc-label', {}, 'Placing'), payloadBtn),
     h('div.tc-row.tc-wrap', {}, addH, clean),
+    h('div.tc-row', {}, h('label.check', { title: 'Relax the structure after every edit: SURFF with ORCA 7 (Settings ▸ Auto-Optimise), otherwise UFF. Undo takes back the whole relaxation.' }, autoOpt, 'Auto-optimise while editing')),
     h('div.tc-caption', {}, SKETCH_HINT));
   const payloadTitle = () => {
     const p = app.payload || {};

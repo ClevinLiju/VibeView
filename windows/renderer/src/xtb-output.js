@@ -1,7 +1,7 @@
 // xtb output options (port of macOS 0.5.2 XTBOutputOptions.swift + the Output section of XTBSettingsSheet): where xtb
 // runs are written and whether their .log files are removed after a successful run. Remembered in
 // app.settings.xtbOutput = {folder, deleteLogs}; used by every runXTB call (xtb Settings, toolbar button).
-// Default folder: the engine's (~/VibeView Jobs/xtb-<stamp>). A chosen folder gets one <name>-xtb-<stamp> folder
+// Default folder: the engine's (<calculations folder>\<name>-xtb-<stamp>, Settings ▸ Calculations). A chosen folder gets one <name>-xtb-<stamp> folder
 // per run. Deleting logs is done by the engine (xtb.run deleteLogs; Methods+XTBOutput.swift).
 import { h } from './dom.js';
 import { api } from './api.js';
@@ -37,8 +37,8 @@ export function xtbOutputSection(app) {
   const note = h('div.xo-note');
   const reset = h('button.btn.small', { onclick: () => { o.folder = ''; save(); upd(); } }, 'Default');
   const upd = () => {
-    path.textContent = o.folder || '~\\VibeView Jobs (default)';
-    path.title = o.folder || 'Default: VibeView Jobs in your user folder';
+    path.textContent = o.folder || `${app.settings.calcFolder || '%USERPROFILE%\\calcs\\vibeview'} (default)`;
+    path.title = o.folder || 'Default: the calculations folder (Settings ▸ Calculations)';
     reset.hidden = !o.folder;
     note.textContent = 'Each run gets its own folder' + (o.folder ? ' inside this one.' : '.');
   };
@@ -52,5 +52,5 @@ export function xtbOutputSection(app) {
     h('div', { style: { fontWeight: 600, fontSize: '12px', marginTop: '8px' } }, 'Output'),
     h('div.row.xo-row', {}, h('label', {}, 'Folder'), path, h('span.grow'), choose, reset),
     note,
-    h('label.check', { title: 'xtbopt.log, xtbsiman.log…; xtb.out and the optimized geometry stay' }, del, 'Delete .log files after a successful run'));
+    h('label.check', { title: 'xtbopt.log, xtbsiman.log…; xtb.out and the optimised geometry stay' }, del, 'Delete .log files after a successful run'));
 }

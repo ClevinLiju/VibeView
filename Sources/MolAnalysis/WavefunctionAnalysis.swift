@@ -23,7 +23,7 @@ public struct WavefunctionAnalysis: Sendable {
     public enum Stage: String, Sendable {
         case integrals = "AO integrals"
         case density = "Density matrices"
-        case lowdin = "Löwdin orthogonalization"
+        case lowdin = "Löwdin orthogonalisation"
         case bondOrders = "Bond orders"
         case quadrature = "Numerical integration"
     }
@@ -144,7 +144,8 @@ public struct WavefunctionAnalysis: Sendable {
 
         progress?(.density)
         let Pa = WavefunctionSurfaces.densityMatrix(wf, spin: .alpha)
-        let Pb = WavefunctionSurfaces.densityMatrix(wf, spin: .beta)
+        // Closed shell from one orbital set: the beta density is the alpha one.
+        let Pb = wf.beta == nil && nA == nB ? Pa : WavefunctionSurfaces.densityMatrix(wf, spin: .beta)
         let P = zip(Pa, Pb).map { $0 + $1 }
         let open = nA != nB
         let ecp = ecpCores(wf.atomicNumbers, electrons: nA + nB, molecularCharge: options.molecularCharge)
@@ -155,7 +156,7 @@ public struct WavefunctionAnalysis: Sendable {
             var pop = [Double](repeating: 0, count: nAtoms)
             for mu in 0..<n {
                 var s = 0.0
-                for nu in 0..<n { s += M[mu * n + nu] * S[nu * n + mu] }
+                for nu in 0..<n { s += M[mu * n + nu] * S[mu * n + nu] }   // S is symmetric
                 let a = fAtoms[mu]
                 if a < nAtoms { pop[a] += s }
             }

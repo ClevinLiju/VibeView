@@ -13,7 +13,7 @@ struct CalcInputSetup: Equatable {
     var unrestricted: Bool?
     /// "d3bj", "d3zero" or "d4".
     var dispersion: String?
-    /// "pcm", "cpcm" or "smd" and the solvent as written.
+    /// "pcm", "cpcm", "smd" or "iefpcm" (ORCA 7) and the solvent as written.
     var solvationModel: String?
     var solvent: String?
     var roots: Int?
@@ -149,7 +149,7 @@ struct CalcInputSetup: Equatable {
             case "cpcm": sawCPCM = true; r.solvationModel = r.solvationModel ?? "cpcm"
             default:
                 if l.hasSuffix("/c") { break }   // correlation fitting basis: the setup adds the matching one
-                if let p = l.firstIndex(of: "("), l.hasSuffix(")"), ["cpcm", "smd"].contains(String(l[..<p])) {
+                if let p = l.firstIndex(of: "("), l.hasSuffix(")"), ["cpcm", "smd", "iefpcm"].contains(String(l[..<p])) {
                     r.solvationModel = String(l[..<p])
                     r.solvent = String(w[w.index(after: w.firstIndex(of: "(")!)..<w.index(before: w.endIndex)])
                     sawCPCM = true

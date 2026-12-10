@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The newest published release of an app on GitHub (`/repos/<owner>/<repo>/releases/latest`).
+/// A published release of an app on GitHub (one entry of `/repos/<owner>/<repo>/releases`).
 public struct ReleaseInfo: Sendable, Equatable {
     /// "0.6.8" (the tag without a leading "v").
     public var version: String
@@ -17,7 +17,7 @@ public struct ReleaseInfo: Sendable, Equatable {
 }
 
 /// Checks GitHub for a newer release (macOS; the Windows app checks `windows-v*` tags in its main process,
-/// windows/main/update-check.js, because those releases are not marked latest). Sends nothing about the user or the Mac: one anonymous GET of the public
+/// windows/main/update-check.js, with the same rule mirrored). Sends nothing about the user or the Mac: one anonymous GET of the public
 /// release list with a generic User-Agent (GitHub requires one).
 public enum UpdateCheck {
     /// Numeric components of a version ("v0.6.10-beta" → [0, 6, 10]).
@@ -41,8 +41,12 @@ public enum UpdateCheck {
 
     /// Reads GitHub's JSON for one release. Drafts and pre-releases are ignored (nil).
     public static func parse(_ data: Data) -> ReleaseInfo? {
-        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = o["tag_name"] as? String, !tag.isEmpty,
+        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return parse(object: o)
+    }
+
+    static func parse(object o: [String: Any]) -> ReleaseInfo? {
+        guard let tag = o["tag_name"] as? String, !tag.isEmpty,
               let page = (o["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
         if (o["draft"] as? Bool) == true || (o["prerelease"] as? Bool) == true { return nil }
         let assets = (o["assets"] as? [[String: Any]]) ?? []
@@ -55,9 +59,30 @@ public enum UpdateCheck {
                            notes: (o["body"] as? String) ?? "", published: published)
     }
 
-    /// The latest release of `repository` ("owner/name"), nil when there is none.
+    /// The release to offer from GitHub's release list: the highest version tagged `v<number>…`, skipping drafts and
+    /// pre-releases. The repository also holds the Windows releases (tagged `windows-v…`), and GitHub's "latest" is
+    /// simply the newest release, so it can be a Windows one.
+    public static func parseList(_ data: Data) -> ReleaseInfo? {
+        guard let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        var best: ReleaseInfo?
+        for o in items {
+            guard let r = parse(object: o), isMacTag(r.tag) else { continue }
+            if let b = best, !isNewer(r.version, than: b.version) { continue }
+            best = r
+        }
+        return best
+    }
+
+    /// `v0.7.1` or `0.7.1`, not `windows-v0.7.1`.
+    static func isMacTag(_ tag: String) -> Bool {
+        var s = Substring(tag)
+        if s.first == "v" || s.first == "V" { s = s.dropFirst() }
+        return s.first?.isNumber == true
+    }
+
+    /// The newest Mac release of `repository` ("owner/name"), nil when there is none.
     public static func latest(repository: String, timeout: TimeInterval = 10, session: URLSession = .shared) async throws -> ReleaseInfo? {
-        guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else { return nil }
+        guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=30") else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = timeout
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -68,7 +93,7 @@ public enum UpdateCheck {
                 if h.statusCode == 404 { return nil }
                 if h.statusCode != 200 { throw ComputeError.httpStatus(h.statusCode) }
             }
-            return parse(data)
+            return parseList(data)
         } catch let e as ComputeError { throw e
         } catch let e as URLError {
             switch e.code {

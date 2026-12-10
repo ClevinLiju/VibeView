@@ -39,6 +39,19 @@ extension Checks {
             try expect(i.jobTypes == ["TD-DFT (3 roots)"], "jobs \(i.jobTypes)")
             try expect(i.memoryPerCoreMB == 1000, "maxcore \(String(describing: i.memoryPerCoreMB))")
         },
+        Check("io.orca.info.iefpcm_orca7") {
+            // Real ORCA 7.0.0 output: "! HF STO-3G IEFPCM(water)" runs through the MOIST solvation toolkit.
+            let out = try OrcaOutput.parse(try readText(testDataURL("io/orca/water_iefpcm_orca7.out")))
+            guard let i = out.result.extras?.info else { throw CheckFailure(description: "no info") }
+            try expect(out.programVersion?.hasPrefix("7.0.0") == true, "version \(String(describing: out.programVersion))")
+            try expect(i.solvationModel == "IEF-PCM" && i.solvent == "water", "solv \(i.solvationLabel)")
+            try expectClose(i.dielectric ?? -1, 78.355, tol: 1e-3)
+            try expect(i.method == "HF" && i.basisSet == "STO-3G")
+            try expectClose(out.result.energies.last ?? 0, -74.969487478783, tol: 1e-9)
+            // A %moist block (no keyword) is still recognised from MOIST's banner.
+            let b = OrcaOutput.runInfo(text: "MOIST SOLVATION MODEL\nComponent 1 (IEF-PCM):\n", inputLines: [], keywordLines: ["! HF STO-3G"])
+            try expect(b.solvationModel == "IEF-PCM", "banner \(String(describing: b.solvationModel))")
+        },
         Check("io.orca.info.uhf_and_hf") {
             let u = try orcaInfo("oh_uhf.out")
             try expect(u.method == "HF" && u.methodFamily == "HF", "method \(String(describing: u.method))")

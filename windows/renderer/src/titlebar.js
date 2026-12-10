@@ -1,5 +1,6 @@
 // The window's title bar (macOS unified toolbar): sidebar toggle, the menu titles, the document title with its
-// "Edited" subtitle, and at the right ƒ(x) Compute ▾, search, notifications and the inspector toggle. The window has
+// "Edited" subtitle, and at the right search, notifications and the inspector toggle (calculations are in the
+// Calculate menu, as on macOS since 0.7.1). The window has
 // no native frame (main.js titleBarStyle 'hidden'): Windows draws its caption buttons over the right end
 // (titleBarOverlay), and the menu titles pop up the application menu's submenus (main.js menu:popup), so the menu,
 // its shortcuts and the recent files stay defined once in main/menu.js.
@@ -12,7 +13,6 @@ const TB_ICONS = {
   sidebarLeft: s('<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9.5 4.5v15"/><path d="M5.5 8h2M5.5 10.5h2M5.5 13h2"/>'),
   sidebarRight: s('<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.5v15"/><path d="M16.5 8h2M16.5 10.5h2M16.5 13h2"/>'),
   search: s('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
-  chevron: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>',
 };
 const FALLBACK_MENUS = ['File', 'Edit', 'View', 'Build', 'Calculate', 'Help'];
 
@@ -50,11 +50,7 @@ export function buildTitleBar(app) {
   const sub = h('div.tb-sub');
   const title = h('div.tb-title', {}, name, sub);
 
-  // ---- right: Compute ▾, search, notifications, inspector ----
-  const compute = h('button.tb-compute', { type: 'button', title: 'Optimize with xtb, set up a calculation, job log, energy diagram', 'aria-haspopup': 'menu', dataset: { menu: 'compute' },
-    onmousedown: (e) => { if (e.button === 0) { e.preventDefault(); popup(compute); } },
-    onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); popup(compute); } } },
-  h('span.fx', {}, 'ƒ(x)'), h('span', {}, 'Compute'), h('span.chev', { innerHTML: TB_ICONS.chevron }));
+  // ---- right: search, notifications, inspector ----
   const search = btn(TB_ICONS.search, 'Search commands, or look up a structure by name (Ctrl+K)', () => app.command('panel.palette'), '.round');
   const bell = notificationButton();
   bell.classList.remove('tb-btn'); bell.classList.add('tb-icon');
@@ -64,7 +60,7 @@ export function buildTitleBar(app) {
     h('div.tb-left', {}, libBtn, menus),
     title,
     h('div.tb-drag'),
-    h('div.tb-right', {}, compute, search, bell, insBtn),
+    h('div.tb-right', {}, search, bell, insBtn),
     h('div.tb-caption-space', { 'aria-hidden': 'true' }),
   );
 

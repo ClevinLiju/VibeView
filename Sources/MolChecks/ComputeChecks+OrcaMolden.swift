@@ -87,6 +87,111 @@ extension Checks {
             let gbw = report.first { $0.fileName == "job.gbw" }
             try expect(gbw?.used == false && gbw?.note.hasPrefix("not needed") == true, "\(String(describing: gbw))")
         },
+        Check("compute.orcaVersion.parse") {
+            try expect(OrcaVersion.parse("                         Program Version 7.0.0  -  RELEASE   -\n") == "7.0.0")
+            try expect(OrcaVersion.parse(try readText(testDataURL("io/orca/water_optfreq.out"))) == "6.1.1")
+            try expect(OrcaVersion.parse(try readText(testDataURL("io/orca/water_iefpcm_orca7.out"))) == "7.0.0")
+            try expect(OrcaVersion.parse("no banner") == nil && OrcaVersion.parse("Program Version -") == nil)
+            try expect(OrcaVersion.major("7.0.0") == 7 && OrcaVersion.major("6.1.1") == 6 && OrcaVersion.major("x") == nil)
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/Users/a/Library/orca_7_0_0/orca")) == "7.0.0")
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/Users/a/Library/orca_6_1_1/orca")) == "6.1.1")
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/homebrew/bin/orca")) == nil)
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "/opt/orca_latest/orca")) == nil)
+            // Windows archives and installers: orca_6_1_0_win64_msmpi\orca.exe, ORCA_7.0.0\orca.exe.
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "C:\\orca_6_1_0_win64_msmpi\\orca.exe")) == "6.1.0")
+            try expect(OrcaVersion.fromFolderName(URL(fileURLWithPath: "C:\\Program Files\\ORCA_7.0.0\\orca.exe")) == "7.0.0")
+        },
+        // `orca --version` on the installed ORCA: a version comes back, from the banner.
+        Check("compute.orcaVersion.live") {
+            guard let orca = checkLocateORCA() else { print("    SKIP (ORCA not installed)"); return }
+            let t0 = Date()
+            let v = try computeRunAsync(timeout: 30) { await OrcaVersion.detect(orca: orca) }
+            print(String(format: "    %@ → %@ in %.2f s", orca.path, v ?? "nil", Date().timeIntervalSince(t0)))
+            guard let v, let major = OrcaVersion.major(v) else { throw CheckFailure(description: "no version for \(orca.path)") }
+            try expect(major >= 5, "version \(v)")
+            let again = try computeRunAsync(timeout: 5) { await OrcaVersion.detect(orca: orca) }
+            try expect(again == v, "cached")
+        },
+        Check("compute.surff.relax") {
+            // Input: SURFF with L-Opt, connectivity from VibeView's bonds (MolFile).
+            let inp = SURFFRelax.input(charge: -1, multiplicity: 1)
+            try expect(inp.hasPrefix("! SURFF L-Opt\n") && inp.contains("* MolFile -1 1 job.mol"), inp)
+            try expect(inp.contains("MaxIter 1000") && !inp.contains("Convergence"), "default caps at 1000 cycles: \(inp)")
+            let custom = SURFFRelax.input(charge: 0, multiplicity: 1, options: .init(optimizer: .opt, convergence: .tight, maxIterations: 5))
+            try expect(custom.hasPrefix("! SURFF Opt\n") && custom.contains("MaxIter 5") && custom.contains("Convergence tight"), custom)
+            let orcaDefault = SURFFRelax.input(charge: 0, multiplicity: 1, options: .init(maxIterations: nil))
+            try expect(!orcaDefault.contains("%geom"), "nil cap leaves ORCA's default: \(orcaDefault)")
+            try expect(SURFFRelax.converged("***        THE OPTIMIZATION HAS CONVERGED     ***") && !SURFFRelax.converged("The optimization has not yet converged"))
+            guard let orca = checkLocateORCA(),
+                  let v = try computeRunAsync(timeout: 30, { await OrcaVersion.detect(orca: orca) }), (OrcaVersion.major(v) ?? 0) >= 7 else {
+                print("    SKIP live run (ORCA 7 not installed)"); return
+            }
+            // Ethanol with C–C squeezed to 1.30 Å relaxes to a normal C–C single bond; atoms and bonds keep their order.
+            var m = Molecule(atoms: [
+                Atom(id: 0, atomicNumber: 6, position: Vec3(-1.0, 0, 0)), Atom(id: 1, atomicNumber: 6, position: Vec3(0.3, 0, 0)),
+                Atom(id: 2, atomicNumber: 8, position: Vec3(1.0, 1.2, 0)), Atom(id: 3, atomicNumber: 1, position: Vec3(-1.4, 1.0, 0)),
+                Atom(id: 4, atomicNumber: 1, position: Vec3(-1.4, -0.5, 0.87)), Atom(id: 5, atomicNumber: 1, position: Vec3(-1.4, -0.5, -0.87)),
+                Atom(id: 6, atomicNumber: 1, position: Vec3(0.6, -0.5, 0.9)), Atom(id: 7, atomicNumber: 1, position: Vec3(0.6, -0.5, -0.9)),
+                Atom(id: 8, atomicNumber: 1, position: Vec3(1.9, 1.0, 0))])
+            m.perceiveBonds()
+            let mol = m
+            let r = try computeRunAsync(timeout: 120) { try await SURFFRelax.relax(mol, orca: orca) }
+            let d = r.molecule.atoms[0].position - r.molecule.atoms[1].position
+            let cc = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+            print(String(format: "    SURFF L-Opt %.2f s, C–C %.3f Å", r.seconds, cc))
+            try expect(cc > 1.48 && cc < 1.58, "C–C \(cc)")
+            try expect(r.molecule.bonds == m.bonds && r.molecule.atoms.map(\.atomicNumber) == m.atoms.map(\.atomicNumber), "topology kept")
+            try expect(r.converged && r.directory == nil, "converged, temporary folder removed")
+        },
+        Check("compute.interruptibleWork") {
+            // Auto-optimise runs SURFF through this, so an edit stops the run: the program is killed and nothing comes
+            // back. Work that isn't stopped returns its result, and its errors come through.
+            #if os(Windows)
+            let n = 30 + Int.random(in: 0..<40)
+            let marker = "-n \(n) -w 1003"   // an unusual ping, to find it in the process list
+            let start = Date(), flip = start.addingTimeInterval(0.4)
+            let ping = URL(fileURLWithPath: (ProgramLocator.environmentValue("SystemRoot") ?? "C:\\Windows") + "\\System32\\PING.EXE")
+            let stopped: ProcessOutput? = try computeRunAsync(timeout: 15) {
+                try await InterruptibleWork.run(stopWhen: { Date() >= flip }) {
+                    try await ProgramRunner.run(executable: ping, arguments: ["-n", "\(n)", "-w", "1003", "127.0.0.1"])
+                }
+            }
+            let took = Date().timeIntervalSince(start)
+            try expect(stopped == nil, "a stopped run returned a result")
+            try expect(took < 5, "took \(took) s")
+            Thread.sleep(forTimeInterval: 0.5)
+            try expect(processCount(commandLineContaining: marker) == 0, "the program is still running")
+            #endif
+            let done: Int? = try computeRunAsync(timeout: 15) { try await InterruptibleWork.run(stopWhen: { false }) { 42 } }
+            try expect(done == 42, "\(String(describing: done))")
+            let err = computeAsyncError { _ = try await InterruptibleWork.run(stopWhen: { false }) { () -> Int in throw ComputeError.timeout } }
+            try expect((err as? ComputeError) == .timeout, "\(String(describing: err))")
+        },
+        Check("compute.surff.retryPolicy") {
+            // After SURFF fails on a structure, auto-optimise relaxes that structure with UFF (its positions keep
+            // changing) and tries SURFF again after the next structural edit; after three failures in a row it stays
+            // with UFF.
+            let m = Molecule(atoms: [Atom(id: 0, atomicNumber: 6, position: Vec3(0, 0, 0)), Atom(id: 1, atomicNumber: 8, position: Vec3(1.2, 0, 0))],
+                             bonds: [Bond(0, 1, order: .double)])
+            var p = SURFFRetry()
+            try expect(p.shouldTry(m), "fresh")
+            p.failed(m)
+            try expect(!p.shouldTry(m), "same structure after a failure")
+            var moved = m; moved.atoms[1].position = Vec3(1.3, 0.1, 0)
+            try expect(!p.shouldTry(moved), "only the positions changed (UFF relaxing it)")
+            var sulfur = m; sulfur.atoms[1].atomicNumber = 16
+            try expect(p.shouldTry(sulfur), "element changed")
+            var single = m; single.bonds[0].order = .single
+            try expect(p.shouldTry(single), "bond order changed")
+            var anion = m; anion.charge = -1
+            try expect(p.shouldTry(anion), "charge changed")
+            p.failed(sulfur); p.failed(anion)
+            var silicon = m; silicon.atoms[0].atomicNumber = 14
+            try expect(!p.shouldTry(silicon), "three failures in a row: UFF from then on")
+            var q = SURFFRetry()
+            q.failed(m); q.failed(sulfur); q.succeeded()
+            try expect(q.shouldTry(m) && q.shouldTry(sulfur), "a success clears the failures")
+        },
         // Real ORCA run: water HF/STO-3G single point on 1 core, then orca_2mkl, then load with companions.
         Check("compute.orcaMolden.live") {
             guard let orca = checkLocateORCA() else { print("    SKIP (ORCA not installed)"); return }

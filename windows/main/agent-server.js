@@ -15,8 +15,10 @@
 // ping and the file check of `open` runs in the renderer (renderer/src/agent.js), which owns the documents.
 //
 // Permission levels (enforced here, before the renderer sees a request):
-//   "safe" (View & build, default): no command that writes files, starts programs or closes documents
-//   (save/write, export, convert, xtb, close, draw <file>).  "full" (Full control): everything.
+//   "safe" (View & build, default): no command that writes files, starts programs, lists folders or closes documents
+//   (save/write, export, convert, xtb, close, ls/dir, autoopt except `autoopt off`, draw [numbers|mono] <file>).
+//   The engine's own check (MolCommand AgentPolicy.swift, `command.agentRefusal`, which knows every alias and
+//   prefix) runs too when main.js passes `engineRefusal`.  "full" (Full control): everything.
 
 const net = require('net');
 const fs = require('fs');
@@ -24,7 +26,9 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close']);
+const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close', 'ls', 'dir']);
+const AUTOOPT_NAMES = new Set(['autoopt', 'autooptimise', 'autooptimize']);
+const AUTOOPT_OFF = new Set(['off', '0', 'false']);
 const DRAW_FILE_EXT = /\.(svg|png|pdf|cdxml|mol)$/i;
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -51,7 +55,11 @@ function safeModeRefusal(line) {
     const words = raw.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/["'\\]/g, ''));
     const name = (words[0] || '').toLowerCase();
     if (!name) continue;
-    const blocked = BLOCKED_IN_SAFE_MODE.has(name) || (name === 'draw' && words.slice(1).some((w) => DRAW_FILE_EXT.test(w)));
+    const args = words.slice(1).map((w) => w.toLowerCase());
+    const blocked = BLOCKED_IN_SAFE_MODE.has(name)
+      || (name === 'draw' && args.some((w) => DRAW_FILE_EXT.test(w)))
+      // Auto-optimise starts ORCA (SURFF) or keeps changing the structure: only `autoopt off` is allowed.
+      || (AUTOOPT_NAMES.has(name) && !(args.length === 1 && AUTOOPT_OFF.has(args[0])));
     if (blocked) {
       return `'${raw.trim()}' writes files or runs programs, which agents can't do in View & build mode. `
         + 'The user can allow it in VibeView: Edit > AI Agents… > Agents can: Full control.';
@@ -202,7 +210,8 @@ class AgentBridge {
         const line = typeof p.command === 'string' ? p.command : '';
         if (!line.trim()) throw fail('bad_request', 'give a command, e.g. "layer list"');
         if (permission !== 'full') {
-          const refusal = safeModeRefusal(line);
+          let refusal = safeModeRefusal(line);
+          if (!refusal && this.o.engineRefusal) refusal = await this.o.engineRefusal(line).catch(() => null);
           if (refusal) {
             // Shown in the console and the status bar, like every agent action.
             this.toRenderer('refused', { command: line, message: refusal, window: p.window }, permission).catch(() => {});

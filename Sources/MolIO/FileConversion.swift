@@ -56,13 +56,13 @@ public enum FileConversion {
         return Output(url: free, format: format, frameCount: r.frames, atomCount: r.atoms)
     }
 
-    /// `url` if nothing is there, else "name 2.ext", "name 3.ext"…
+    /// `url` if nothing is there, else "name_2.ext", "name_3.ext"… (no spaces in generated names)
     public static func availableURL(_ url: URL, fileManager fm: FileManager = .default) -> URL {
         guard fm.fileExists(atPath: url.path) else { return url }
         let dir = url.deletingLastPathComponent(), base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
         var n = 2
         while true {
-            let u = dir.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
+            let u = dir.appendingPathComponent("\(base)_\(n)").appendingPathExtension(ext)
             if !fm.fileExists(atPath: u.path) { return u }
             n += 1
         }

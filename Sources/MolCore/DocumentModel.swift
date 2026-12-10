@@ -24,6 +24,8 @@ public struct MoleculeDocumentModel: Sendable {
     private var savedRevision = 0
     private var groupDepth = 0
     private var groupStart: Snapshot? = nil
+    /// The revision made by the last `performCoalescing` (the next one may merge into it while it is current).
+    private var coalescedRevision: Int? = nil
 
     public init(molecule: Molecule = Molecule()) {
         self.molecule = molecule
@@ -89,6 +91,25 @@ public struct MoleculeDocumentModel: Sendable {
         redoStack.removeAll()
         revision = nextRevision; nextRevision += 1
         trim()
+    }
+
+    /// Like `perform`, but merges into the previous undo step when that step was the last coalescing `name` edit and
+    /// nothing has happened to the molecule since (auto-optimise: one relaxation is one undo step, however many bursts).
+    public mutating func performCoalescing(_ name: String, _ edit: (inout Molecule) -> Void) {
+        if groupDepth == 0, let r = coalescedRevision, r == revision, undoStack.last?.name == name, redoStack.isEmpty {
+            var m = molecule
+            edit(&m)
+            guard m != molecule else { return }
+            molecule = m
+            selection.clamp(count: molecule.atoms.count)
+            changeCount += 1
+            revision = nextRevision; nextRevision += 1
+            coalescedRevision = revision
+            return
+        }
+        let before = revision
+        perform(name, edit)
+        if revision != before { coalescedRevision = revision }
     }
 
     public mutating func beginGroup(_ name: String) {

@@ -63,15 +63,124 @@ public enum IOElements {
     }
 }
 
-/// Split text into lines, accepting \n, \r\n and \r.
-func splitLines(_ text: String) -> [Substring] {
-    text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+// Byte-level text search. Foundation's `contains` / `range(of:)` on Swift strings walk the text Character by
+// Character; on a 30 MB output, each whole-text search, or each test repeated on all 400 000 lines, cost about half a
+// second. These compare UTF-8 bytes and give the same answer for the ASCII markers the readers look for.
+extension StringProtocol {
+    /// True when `needle` occurs in the text (exact, case-sensitive byte match).
+    @inline(__always)
+    func fastContains(_ needle: String) -> Bool { fastRange(of: needle) != nil }
+
+    /// `hasPrefix` by bytes (exact match; the readers test every line of a big output against ASCII markers).
+    @inline(__always)
+    func fastHasPrefix(_ prefix: String) -> Bool {
+        var p = prefix
+        let r: Bool? = utf8.withContiguousStorageIfAvailable { hay -> Bool in
+            p.withUTF8 { pre -> Bool in
+                guard pre.count <= hay.count else { return false }
+                guard pre.count > 0, let hb = hay.baseAddress, let pb = pre.baseAddress else { return true }
+                return memcmp(hb, pb, pre.count) == 0
+            }
+        }
+        return r ?? hasPrefix(prefix)
+    }
+
+    /// Range of the first occurrence of `needle` (exact, case-sensitive byte match).
+    func fastRange(of needle: String) -> Range<Index>? {
+        var n = needle
+        let found: Int?? = utf8.withContiguousStorageIfAvailable { hay -> Int? in
+            n.withUTF8 { nd -> Int? in byteSearch(hay, nd) }
+        }
+        guard let found else { return range(of: needle) }   // non-contiguous (bridged) text: Foundation's search
+        guard let off = found else { return nil }
+        let lo = utf8.index(utf8.startIndex, offsetBy: off)
+        let hi = utf8.index(lo, offsetBy: needle.utf8.count)
+        return lo..<hi
+    }
 }
 
-/// Whitespace tokenization.
+/// Offset of the first occurrence of `needle` in `hay` (memchr on the first byte, then a byte compare; the C
+/// runtime on Windows has no memmem).
+func byteSearch(_ hay: UnsafeBufferPointer<UInt8>, _ needle: UnsafeBufferPointer<UInt8>) -> Int? {
+    let m = needle.count, n = hay.count
+    guard m > 0, n >= m, let hb = hay.baseAddress, let nb = needle.baseAddress else { return nil }
+    let first = Int32(nb[0])
+    var i = 0
+    let last = n - m
+    while i <= last {
+        guard let p = memchr(hb + i, first, last - i + 1) else { return nil }
+        let k = UnsafeRawPointer(p) - UnsafeRawPointer(hb)
+        if m == 1 || memcmp(hb + k + 1, nb + 1, m - 1) == 0 { return k }
+        i = k + 1
+    }
+    return nil
+}
+
+/// The text without leading and trailing spaces and tabs, as a slice (byte-level; Foundation's
+/// `trimmingCharacters(in: .whitespaces)` makes a new string and is slow when run on every line of a big output).
+@inline(__always)
+func trimBlanks<S: StringProtocol>(_ s: S) -> Substring where S.SubSequence == Substring {
+    let r: Range<Int>? = s.utf8.withContiguousStorageIfAvailable { b -> Range<Int> in
+        var lo = 0, hi = b.count
+        while lo < hi, b[lo] == 32 || b[lo] == 9 { lo += 1 }
+        while hi > lo, b[hi - 1] == 32 || b[hi - 1] == 9 { hi -= 1 }
+        return lo..<hi
+    }
+    guard let r else { return Substring(s.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))) }   // bridged text
+    let u = s.utf8
+    let lo = u.index(u.startIndex, offsetBy: r.lowerBound)
+    return s[lo..<u.index(lo, offsetBy: r.count)]
+}
+
+/// Split text into lines, accepting \n, \r\n and \r. Works on the UTF-8 bytes (line breaks are ASCII), which is
+/// many times faster than splitting by Character on big outputs.
+func splitLines(_ text: String) -> [Substring] {
+    let fast: [Substring]? = text.utf8.withContiguousStorageIfAvailable { b -> [Substring] in
+        var out: [Substring] = []
+        out.reserveCapacity(b.count / 60 + 1)
+        let u = text.utf8
+        let n = b.count
+        var i = 0, start = 0
+        var startIndex = u.startIndex   // String.Index of byte offset `start`
+        while i < n {
+            let c = b[i]
+            guard c == 10 || c == 13 else { i += 1; continue }
+            let endIndex = u.index(startIndex, offsetBy: i - start)
+            out.append(text[startIndex..<endIndex])
+            let br = (c == 13 && i + 1 < n && b[i + 1] == 10) ? 2 : 1
+            i += br
+            startIndex = u.index(endIndex, offsetBy: br)
+            start = i
+        }
+        out.append(text[startIndex...])
+        return out
+    }
+    return fast ?? text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+}
+
+/// Whitespace tokenization (space and tab; byte-level on native strings).
 @inline(__always)
 func tokens<S: StringProtocol>(_ s: S) -> [Substring] where S.SubSequence == Substring {
-    s.split(whereSeparator: { $0 == " " || $0 == "\t" })
+    let fast: [Substring]? = s.utf8.withContiguousStorageIfAvailable { b -> [Substring] in
+        var out: [Substring] = []
+        let u = s.utf8
+        var i = 0
+        let n = b.count
+        var idx = u.startIndex
+        var pos = 0
+        while i < n {
+            while i < n, b[i] == 32 || b[i] == 9 { i += 1 }
+            if i >= n { break }
+            let st = i
+            while i < n, b[i] != 32, b[i] != 9 { i += 1 }
+            let lo = u.index(idx, offsetBy: st - pos)
+            let hi = u.index(lo, offsetBy: i - st)
+            out.append(s[lo..<hi])
+            idx = hi; pos = i
+        }
+        return out
+    }
+    return fast ?? s.split(whereSeparator: { $0 == " " || $0 == "\t" })
 }
 
 /// Parse a number that may use a Fortran exponent ("1.0D-03", "-0.5d+2").
@@ -104,4 +213,39 @@ public func decodeText(_ data: Data, path: String = "data") throws -> String {
 
 @inline(__always) private func stripBOM(_ s: String) -> String {
     s.hasPrefix("\u{FEFF}") ? String(s.dropFirst()) : s
+}
+
+/// Progress of a file read, for the "Opening …" card of big files. The caller sets one as a task-local around
+/// `MolecularFileLoader.load`; the readers of big outputs report how far they got through `report`, which also stops
+/// the read (throws `CancellationError`) once the task that asked for it is cancelled.
+public final class ReadProgress: @unchecked Sendable {
+    @TaskLocal public static var current: ReadProgress?
+
+    private let lock = NSLock()
+    private var value = 0.0, lo = 0.0, hi = 1.0
+    private let onChange: (@Sendable (Double) -> Void)?
+    public init(onChange: (@Sendable (Double) -> Void)? = nil) { self.onChange = onChange }
+
+    /// 0…1 over the whole read.
+    public var fraction: Double { lock.lock(); defer { lock.unlock() }; return value }
+
+    private func set(_ f: Double) {
+        lock.lock(); value = max(value, min(1, f)); let v = value; lock.unlock()
+        onChange?(v)
+    }
+
+    /// The next part of the read covers `from`…`to` of the bar.
+    static func stage(_ from: Double, _ to: Double) {
+        guard let p = current else { return }
+        p.lock.lock(); p.lo = from; p.hi = to; p.lock.unlock()
+        p.set(from)
+    }
+
+    /// `done` of `total` units of the current part (call every few thousand lines). Throws when the read is cancelled.
+    static func report(_ done: Int, of total: Int) throws {
+        guard let p = current else { return }
+        p.lock.lock(); let lo = p.lo, hi = p.hi; p.lock.unlock()
+        p.set(lo + (hi - lo) * Double(done) / Double(max(1, total)))
+        if Task.isCancelled { throw CancellationError() }
+    }
 }

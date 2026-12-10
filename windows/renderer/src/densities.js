@@ -8,10 +8,14 @@
 // analysis.excitedDensity; Methods+Density.swift) and caches the grids, so an isovalue change only re-runs marching
 // cubes. Long grids show progress and Cancel in the status bar (activity.js via requestWithProgress).
 //
-// Per document: d.density = {view, isovalue, info, busy} with view {kind: total|spin|esp} or
+// ELF and NCI (macOS 6dae04d, ρ/∇ρ/τ from analytic gradients; on Windows on the CPU in the engine,
+// Methods+RealSpace.swift) are ground-state kinds too: the ELF isosurface (isovalue 0.5–0.98), and the NCI reduced-gradient
+// surface s = isovalue (0.2–1.0) coloured per vertex by sign(λ₂)ρ (blue attractive, green van der Waals, red clash).
+//
+// Per document: d.density = {view, isovalue, info, busy} with view {kind: total|spin|esp|elf|nci} or
 // {state (0-based), kind: difference|holeElectron|holeNTO|electronNTO}; the surfaces are entries of d.surfaces marked
 // `density: true` with their own `colors`, drawn in the orbital look's display mode and opacity.
-// Console: `density total|spin|esp|off [iso]`, `excited <n> [difference|hole|electron|nto|nto-electron|off] [iso]`
+// Console: `density total|spin|esp|elf|nci|off [iso]`, `excited <n> [difference|hole|electron|nto|nto-electron|off] [iso]`
 // arrive as the view change `density` (app.applyViewChange → 'density-command').
 import { h, clear } from './dom.js';
 import { request, requestWithProgress, api } from './api.js';
@@ -24,6 +28,8 @@ const COLORS = {
   difference: { positive: '#33b866', negative: '#386be8' },
   hole: { positive: '#386be8', negative: '#386be8' },
   electron: { positive: '#33b866', negative: '#33b866' },
+  elf: { positive: '#40b89e', negative: '#40b89e' },
+  nci: { positive: '#ffffff', negative: '#ffffff' }, // the mesh carries its own sign(λ₂)ρ colours
 };
 
 export const EXCITED_PICTURES = [
@@ -33,7 +39,10 @@ export const EXCITED_PICTURES = [
   { value: 'electronNTO', label: 'Electron NTO', help: 'The main natural transition orbital the electron moves into.' },
 ];
 
-const GROUND = { total: 'Electron density', esp: 'ESP-mapped density', spin: 'Spin density' };
+const GROUND = { total: 'Electron density', esp: 'ESP-mapped density', spin: 'Spin density', elf: 'ELF', nci: 'NCI' };
+
+/** ELF and NCI isovalues are not densities: linear sliders over their own ranges (macOS DensityView.isovalueRange). */
+const LINEAR_RANGE = { elf: [0.5, 0.98], nci: [0.2, 1.0] };
 
 export function densityTitle(view) {
   if (!view) return '';
@@ -44,6 +53,8 @@ export function densityTitle(view) {
 function defaultIsovalue(app, view) {
   const rd = resultDefaults(app);
   if (view.state != null) return view.kind === 'holeNTO' || view.kind === 'electronNTO' ? rd.ntoIso : rd.excitedIso;
+  if (view.kind === 'elf') return 0.8;
+  if (view.kind === 'nci') return 0.5;
   return view.kind === 'spin' ? rd.spinIso : view.kind === 'esp' ? rd.espIso : rd.totalIso;
 }
 
@@ -125,14 +136,14 @@ export async function showDensity(app, d, view, { isovalue } = {}) {
       occupied: s.role !== 'electronNTO', colors: COLORS[s.role] || null,
     }));
   } else {
-    entries = [{ meshes: res.meshes, tag: `density:${view.kind}`, density: true, occupied: true, colors: COLORS[view.kind === 'spin' ? 'spin' : 'total'] }];
+    entries = [{ meshes: res.meshes, tag: `density:${view.kind}`, density: true, occupied: true, colors: COLORS[view.kind === 'esp' ? 'total' : view.kind] || COLORS.total }];
   }
   for (const s of entries) s.look = lookFor(app, s);
   d.surfaces = entries; // replaces an orbital or an older density
   delete d.cache.hiddenSurfaces;
   redraw(app, d);
   // As on macOS: a large surface (electron density, ESP) newly picked refits the view once it is drawn.
-  if (app.active === d && !isExcited(view) && view.kind !== 'spin' && !sameView(prev?.view, view)) app.viewport.fit();
+  if (app.active === d && !isExcited(view) && (view.kind === 'total' || view.kind === 'esp') && !sameView(prev?.view, view)) app.viewport.fit();
   d.density = { view, isovalue: iso, info: res.info || `${title} at ${iso}`, result: res };
   app.emit('density-changed', d);
   return res;
@@ -146,17 +157,26 @@ export function restoreDensity(app, d) {
   }
 }
 
-/** Log-scaled isovalue slider (0.0002 … 0.1 a.u.) for the density on show; redraws on release. */
+/**
+ * Isovalue slider for the density on show; redraws on release. Densities: log-scaled 0.0002 … 0.1 a.u.; ELF and NCI:
+ * linear over their own ranges (NCI's isovalue is the reduced gradient s).
+ */
 function isovalueRow(app, d) {
-  const lo = 0.0002, hi = 0.1;
-  const toPos = (v) => Math.log(Math.max(v, lo) / lo) / Math.log(hi / lo);
-  const fromPos = (t) => lo * Math.pow(hi / lo, t);
+  const kind = isExcited(d.density?.view) ? null : d.density?.view?.kind;
+  const lin = LINEAR_RANGE[kind];
+  const lo = lin ? lin[0] : 0.0002, hi = lin ? lin[1] : 0.1;
+  const toPos = lin ? (v) => (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) : (v) => Math.log(Math.max(v, lo) / lo) / Math.log(hi / lo);
+  const fromPos = lin ? (t) => lo + t * (hi - lo) : (t) => lo * Math.pow(hi / lo, t);
+  const digits = lin ? 2 : 4;
   const cur = d.density?.isovalue || 0.02;
-  const val = h('span.dens-iso-val', {}, cur.toFixed(4));
-  const range = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: toPos(cur), title: 'Isovalue (a.u.): smaller values draw a bigger, softer surface' });
-  range.addEventListener('input', () => { val.textContent = fromPos(Number(range.value)).toFixed(4); });
+  const val = h('span.dens-iso-val', {}, cur.toFixed(digits));
+  const title = kind === 'nci' ? 'Reduced density gradient s: larger values draw bigger interaction surfaces'
+    : kind === 'elf' ? 'ELF value (0–1): higher values keep only the most localised pairs (bonds, lone pairs, cores)'
+      : 'Isovalue (a.u.): smaller values draw a bigger, softer surface';
+  const range = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: toPos(cur), title });
+  range.addEventListener('input', () => { val.textContent = fromPos(Number(range.value)).toFixed(digits); });
   range.addEventListener('change', () => { if (d.density) showDensity(app, d, d.density.view, { isovalue: Number(fromPos(Number(range.value)).toPrecision(3)) }); });
-  return h('div.row.dens-iso', {}, h('label', { style: { width: '64px', flex: 'none' } }, 'Isovalue'), h('div.grow', {}, range), val);
+  return h('div.row.dens-iso', {}, h('label', { style: { width: '64px', flex: 'none' } }, kind === 'nci' ? 's' : 'Isovalue'), h('div.grow', {}, range), val);
 }
 
 /** Density info for a document (spin, states): analysis.excitedStates, cached on the document. */
@@ -175,13 +195,14 @@ export function buildDensityRow(app, d) {
     clear(root);
     const view = d.density?.view;
     const ground = view && !isExcited(view) ? view.kind : '';
-    const opts = [['', 'None'], ['total', 'Electron density'], ['esp', 'ESP on the density'], ...(hasSpin ? [['spin', 'Spin density']] : [])];
+    const opts = [['', 'None'], ['total', 'Electron density'], ['esp', 'ESP on the density'], ...(hasSpin ? [['spin', 'Spin density']] : []),
+      ['-', '──────────'], ['elf', 'ELF (bonds and lone pairs)'], ['nci', 'NCI (non-covalent interactions)']];
     const sel = h('select', {
       disabled: !hasWF,
-      title: hasWF ? 'Draw the total electron density, the density coloured by the electrostatic potential (red negative, blue positive), or the spin density (α − β: blue α excess, orange β excess) of an open-shell structure'
+      title: hasWF ? 'Draw the total electron density, the density coloured by the electrostatic potential (red negative, blue positive), the spin density (α − β: blue α excess, orange β excess) of an open-shell structure, the electron localisation function (ELF), or non-covalent interactions (NCI: blue hydrogen bonds, green van der Waals, red steric clashes)'
         : 'Needs the .fchk or Molden file of the calculation',
       onchange: () => showDensity(app, d, sel.value ? { kind: sel.value } : null),
-    }, opts.map(([v, l]) => h('option', { value: v, selected: v === ground }, l)));
+    }, opts.map(([v, l]) => h('option', { value: v, selected: v === ground, disabled: v === '-' }, l)));
     root.append(h('div.row', {}, h('label', { style: { width: '64px', flex: 'none' } }, 'Density'), sel));
     if (ground) {
       root.append(isovalueRow(app, d));

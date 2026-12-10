@@ -5,7 +5,7 @@ import MolAnalysis
 // Lead 5 (Analysis). Check names all start with "analysis." so `molscope-check analysis` selects them.
 // Sub-suites live in AnalysisChecks+Surface.swift, AnalysisChecks+Orbitals.swift, AnalysisChecks+Spectra.swift.
 extension Checks {
-    static let analysis: [Check] = analysisTypes + analysisSurface + analysisOrbitals + analysisSpectra + analysisRealData + analysisLevels + analysisQuality + analysisExcited + analysisMolSurface + analysisProgress + analysisDensity + analysisPopulation
+    static let analysis: [Check] = analysisTypes + analysisSurface + analysisOrbitals + analysisSpectra + analysisRealData + analysisLevels + analysisQuality + analysisExcited + analysisMolSurface + analysisProgress + analysisDensity + analysisPopulation + analysisLocalization + analysisRealSpace + analysisSpeed
 
     static let analysisTypes: [Check] = [
         Check("analysis.types.shellCounts") {

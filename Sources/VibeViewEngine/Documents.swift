@@ -88,6 +88,9 @@ struct EngineDocument {
             "modeCount": result?.normalModes.count ?? 0, "orbitalCount": orbitalCount,
             "excitedStateCount": result?.excitedStates.count ?? 0,
             "nmrNucleusCount": result?.nmr?.shieldings.count ?? 0,
+            // Relaxed scan / IRC energy profile (Methods+Profile.swift): its points and "scan" or "irc".
+            "profilePointCount": (result?.extras?.profile?.points.count ?? 0) > 1 ? result!.extras!.profile!.points.count : 0,
+            "profileKind": result?.extras?.profile?.kind.rawValue,
             "hasResult": result != nil, "formchkPending": formchkPending,
             "levelOfTheory": result?.extras?.info?.levelOfTheory,
             "selection": model.selection.sorted,
@@ -240,6 +243,7 @@ final class DocumentQueue: @unchecked Sendable {
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
         "xyztext.get", "xyztext.apply",   // Methods+XYZText.swift
         "crystal.supercell", "crystal.wrap",   // Methods+Crystal.swift
+        "autoopt.uff", "autoopt.apply",   // Methods+AutoOptimize.swift (autoopt.surff is not ordered: edits go on while ORCA runs)
     ]
 
     func ticket(_ id: String) -> Int {

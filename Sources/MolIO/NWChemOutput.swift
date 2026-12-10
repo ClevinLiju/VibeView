@@ -2,8 +2,8 @@ import Foundation
 import MolCore
 import MolSIMD
 
-// NWChem output parser. Layout taken from NWChem 6.x/7.0 outputs (the cclib regression set); the fixtures in
-// MolChecks/TestData/io/nwchem/ are small synthetic files written to that layout, not program output.
+// NWChem output parser. Layout taken from NWChem 6.x/7.0 outputs (the cclib regression set) and checked on real
+// NWChem 7.3.0 runs (the fixtures in MolChecks/TestData/io/nwchem/, with the .nw inputs next to them).
 //
 // Read: "Output coordinates in angstroms" geometry tables, "Total SCF/DFT energy", the driver's "@ Step" table rows
 // (energy, Gmax, Grms, Xrms, Xmax per optimization step), "Optimization converged", "Final eigenvalues" and the
@@ -32,6 +32,7 @@ public struct NWChemOutput: Sendable {
         var out = NWChemOutput()
         var d = ProgramOutputData()
         var charge = 0, mult = 1
+        var scfAlpha: Int?, scfBeta: Int?
         var lastGeom: Molecule?
         var lastEnergy: Double?
         var steps: [(n: Int, frame: ProgramOutputFrame)] = []
@@ -108,6 +109,11 @@ public struct NWChemOutput: Sendable {
             if t.hasPrefix("Charge           :") || t.hasPrefix("Charge :"), let v = ProgramOutputText.int(after: ":", in: l) { charge = v; continue }
             if t.hasPrefix("Spin multiplicity:"), let v = ProgramOutputText.int(after: ":", in: l) { mult = v; continue }
             if t.hasPrefix("No. of electrons :"), let v = ProgramOutputText.int(after: ":", in: l) { d.info.electrons = v; continue }
+            // SCF module (HF): "alpha electrons =     5" / "beta  electrons =     4" / "charge          =   0.00"
+            // (the DFT module prints "Spin multiplicity:" instead). Checked against NWChem 7.3.0.
+            if t.hasPrefix("alpha electrons ="), let v = Int(tokens(t).last ?? "") { scfAlpha = v; continue }
+            if t.hasPrefix("beta  electrons =") || t.hasPrefix("beta electrons ="), let v = Int(tokens(t).last ?? "") { scfBeta = v; continue }
+            if t.hasPrefix("charge          ="), let v = Double(tokens(t).last ?? "") { charge = Int(v.rounded()); continue }
             if t.hasPrefix("AO basis - number of functions:"), let v = ProgramOutputText.int(after: ":", in: l) { d.info.basisFunctions = v; continue }
             if t.hasPrefix("SCF calculation type:") { scfKind = tokens(t).last.map(String.init); continue }
             if t.hasPrefix("Wavefunction type:") { spinPolarized = t.contains("spin polarized") || t.contains("open shell"); continue }
@@ -273,6 +279,10 @@ public struct NWChemOutput: Sendable {
             d.frames = steps.sorted { $0.n < $1.n }.map(\.frame)
         } else if let g = lastGeom {
             d.frames = [ProgramOutputFrame(molecule: g, energy: lastEnergy)]
+        }
+        if let a = scfAlpha, let b = scfBeta {
+            if mult == 1 { mult = abs(a - b) + 1 }
+            if d.info.electrons == nil { d.info.electrons = a + b }
         }
         for k in d.frames.indices { d.frames[k].molecule.charge = charge; d.frames[k].molecule.multiplicity = mult }
         if let c = correlated { d.finalEnergy = c.1 }

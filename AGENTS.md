@@ -104,7 +104,8 @@ excited <n> [difference|hole|nto|nto-electron|off] [iso]   draw an excited state
 select <atoms>          color <atoms> <colour>   style ball|stick|spacefill|wire|cartoon
 shift dx dy dz [all]    move the selection (or everything) by Å;  shift rotate x y z [origin|centre|atom N] [all]
 shift origin|principal  centre the structure / align its principal axes;  select grow|fragment;  tool select|place|link|gauge|delete
-label on|off [atoms|charges]   measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
+label(s) on|off [atoms|charges]   measure 1 2 [3] [4] | measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
+autoopt [on|off] [uff|surff]   relax while editing: SURFF with ORCA 7 (Settings ▸ Auto-Optimise), else UFF; up to 500 atoms
 orbital homo|lumo|<n>   vibration <n>            symmetry [show|hide]
 nmr [H|C|N|F|P|Si] [labels|off]   chemical shifts from the computed shieldings; labels writes δ on the atoms
 coords [xyz|zmatrix|table]   show the Coordinates tab: the structure as XYZ text (copy, edit, Apply) or as a Z-matrix
@@ -123,9 +124,11 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
   administrators); requests without that token are refused, so only programs running as your Windows user can drive
   the app.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
-  files or start work: `save` (`write`), `export`, `convert`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a
-  note in the console. **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`.
-  The check runs in the main process before the request reaches the window.
+  files, start work or look around the disk: `save` (`write`), `export`, `convert`, `xtb`, `close`, `ls`, `autoopt`
+  (except `autoopt off`) and `draw [numbers|mono] <file>`; they fail with `not_allowed` and a note in the console.
+  **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`. The check runs in the
+  main process before the request reaches the window, and again in the engine (`command.agentRefusal`, MolCommand
+  AgentPolicy.swift), which knows every alias and unique prefix.
 
 ### Wire protocol (if you build your own client)
 
@@ -162,6 +165,7 @@ The code is in `windows/main/agent-server.js` (pipe, token, permission check), `
 | `VIBEVIEW_SMOKE_PROFILE=shared` | Smoke runs normally read the user's settings without writing them and keep browser storage in a temporary folder; `shared` uses the real profile. |
 | `VIBEVIEW_SMOKE_GLASS=1` / `VIBEVIEW_MATERIAL=none\|mica\|acrylic` | Show a smoke window on screen with the window material / override the material. |
 | `VIBEVIEW_SMOKE_SAVE=<name>\|<folder>` | Smoke mode: drives the in-app Save dialog (save, overwrite sheet, cancel, new folder, typed path) into `<folder>`. |
+| `VIBEVIEW_SMOKE_STARTUP=1` | Smoke mode: captures the page when the window chrome is first painted (the moment a normal start shows the window) as `<screenshot>-startup.png`. Every smoke run logs `startup: page script … chrome on screen … engine ready …` (ms after the window was created). |
 | `VIBEVIEW_SMOKE_TIMEOUT=<s>` | Smoke mode: give up after `<s>` seconds instead of 90 (large outputs). |
 
 End to end (from `windows/`):

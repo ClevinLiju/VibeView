@@ -59,11 +59,35 @@ function foldSection(cls, key, title, ...body) {
 /** CSS size of the fragment pictures in the sidebar rows (sidebar.css .frag canvas). */
 export const FRAG_ICON = [34, 28];
 
+// ---------- start-up: the library is drawn in the first frame from the last run's list (the engine answers seconds
+// later; the same list then replaces it without a visible change), and the pictures are painted just after. ----------
+const LIB_CACHE = 'vibeview.library.fragments.v1';
+function cachedFragments() {
+  try { const list = JSON.parse(localStorage.getItem(LIB_CACHE) || '[]'); return Array.isArray(list) ? list.filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string') : []; } catch { return []; }
+}
+function cacheFragments(list) {
+  try { const s = JSON.stringify(list); if (localStorage.getItem(LIB_CACHE) !== s) localStorage.setItem(LIB_CACHE, s); return s; } catch { return null; }
+}
+/** Pictures waiting to be drawn, a few milliseconds at a time after the next frame (rows show their names first). */
+const pictureQueue = [];
+let drawing = false;
+function drawLater(fn) {
+  pictureQueue.push(fn);
+  if (drawing) return;
+  drawing = true;
+  const drain = () => {
+    const t = performance.now();
+    while (pictureQueue.length && performance.now() - t < 12) { try { pictureQueue.shift()(); } catch (e) { console.error(e); } }
+    if (pictureQueue.length) setTimeout(drain, 0); else drawing = false;
+  };
+  requestAnimationFrame(() => setTimeout(drain, 0));
+}
+
 /** A library fragment as a row: a small 3D picture (drawn for the screen's pixel ratio, so it stays sharp) and its name. */
 function fragmentRow(app, f) {
   const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
   const c = h('canvas', { width: Math.round(FRAG_ICON[0] * dpr), height: Math.round(FRAG_ICON[1] * dpr) });
-  if (f.molecule?.atoms?.length) drawThumbnail(c, f.molecule, { px: dpr }); else if (f.sketch) drawFragmentSketch(c, f.sketch);
+  drawLater(() => { if (f.molecule?.atoms?.length) drawThumbnail(c, f.molecule, { px: dpr }); else if (f.sketch) drawFragmentSketch(c, f.sketch); });
   return h('button.frag.lib-row', {
     type: 'button', dataset: { id: f.id, name: f.name.toLowerCase() },
     title: `${f.name}: click to pick, then click in the view (or on an atom to attach). Right-click for more`,
@@ -75,6 +99,10 @@ function fragmentRow(app, f) {
 export function buildSidebar(app) {
   const root = $('#library');
   root.classList.add('lib-mac');
+  // Before the engine is up: the fragments of the last run (also for My Fragments pins and the command palette).
+  if (!app.fragments.length) app.fragments = cachedFragments();
+  let shownJSON = app.fragments.length ? JSON.stringify(app.fragments) : null;   // the list the rows show
+  let engineAnswered = false;
 
   // ---------- search: filters My Fragments, the element tiles and the fragment library ----------
   const clearBtn = h('button.lib-search-clear', { type: 'button', title: 'Clear', 'aria-label': 'Clear the search', innerHTML: ICON.clear, hidden: true,
@@ -122,7 +150,13 @@ export function buildSidebar(app) {
   };
   const renderFragments = () => {
     clear(frags);
-    if (!app.fragments.length) { frags.append(h('div.lib-empty', {}, 'Fragments appear when the engine is ready')); return; }
+    if (!app.fragments.length) {
+      // First start (nothing cached): grey rows where the library will be, until the engine answers.
+      if (!engineAnswered) frags.append(h('div.lib-skeleton', { 'aria-hidden': 'true' }, [0, 1].map((k) => h('div.lib-skel-sec', {}, h('div.lib-skel-head'),
+        Array.from({ length: k ? 4 : 6 }, (_, i) => h('div.lib-skel-row', {}, h('span.lib-skel-pic'), h('span.lib-skel-text', { style: { width: `${[62, 48, 70, 55, 40, 66][i]}%` } })))))));
+      else frags.append(h('div.lib-empty', {}, 'The fragment library is not available (the engine is not running)'));
+      return;
+    }
     const byCat = new Map();
     for (const f of app.fragments) { const c = f.categoryTitle || f.category; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(f); }
     for (const [cat, items] of byCat) {
@@ -162,7 +196,13 @@ export function buildSidebar(app) {
     noMatch.hidden = !q || any;
   }
 
-  app.on('fragments', () => renderFragments());
+  app.on('fragments', () => {
+    engineAnswered = true;
+    const json = app.fragments.length ? cacheFragments(app.fragments) : null;
+    if (json && json === shownJSON) return;   // the rows drawn from the cache are already right: keep them
+    shownJSON = json;
+    renderFragments();
+  });
   app.on('payload', () => { if (!tiles.querySelector(`.tile[data-z="${app.payload.z}"]`) && (app.payload.kind === 'element' || app.payload.kind === 'group')) renderTiles(); else mark(); });
   renderTiles(); renderFragments();
   app.library = { focusSearch: () => { search.focus(); search.select(); } };

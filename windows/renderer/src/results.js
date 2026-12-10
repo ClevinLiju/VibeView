@@ -30,7 +30,7 @@ export function buildResults(app) {
     { id: 'vibrations', label: 'Vibrations', show: (d) => d.summary.modeCount > 0, build: buildVibrations },
     { id: 'uvvis', label: 'UV-Vis', show: (d) => d.summary.excitedStateCount > 0, build: buildUVVis },
     { id: 'nmr', label: 'NMR', show: (d) => d.summary.nmrNucleusCount > 0, build: buildNMRTab }, // nmr.js
-    { id: 'trajectory', label: 'Trajectory', show: (d) => d.summary.frameCount > 1, build: buildTrajectory },
+    { id: 'trajectory', label: 'Trajectory', show: (d) => d.summary.frameCount > 1 || d.summary.profilePointCount > 1, build: buildTrajectory },
     { id: 'zmatrix', label: 'Coordinates', show: (d) => true, build: buildZMatrixTab }, // zmatrix.js
   ];
   let current = null; let builtFor = null;
@@ -61,7 +61,7 @@ export function buildResults(app) {
       const what = isCalcOutput ? 'optimization' : d.summary.format === 'pdb' ? 'models' : 'frames';
       side.append(h('button.btn.small' + (state.tab === 'trajectory' ? '' : '.primary'), {
         style: { marginRight: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px' },
-        title: `Animate the ${frames} ${isCalcOutput ? 'optimization steps' : what} in the 3D view (Trajectory tab)`,
+        title: `Animate the ${frames} ${isCalcOutput ? 'optimisation steps' : what} in the 3D view (Trajectory tab)`,
         onclick: () => {
           const st = d.cache.traj || (d.cache.traj = {});
           st.autoplay = true;
@@ -72,7 +72,7 @@ export function buildResults(app) {
     }
     side.append(h('button.icon-btn', { title: 'Hide results (Ctrl+Alt+R)', innerHTML: '&#x2715;', onclick: () => app.command('panel.results') }));
     const s = d.summary;
-    const key = `${d.docId}:${state.tab}:${s.modeCount}:${s.orbitalCount}:${s.frameCount}:${s.excitedStateCount}:${s.atomCount}:${!!s.hasWavefunction}:${!!s.formchkPending}:${d.md ? d.md.info.path : ''}`;
+    const key = `${d.docId}:${state.tab}:${s.modeCount}:${s.orbitalCount}:${s.frameCount}:${s.excitedStateCount}:${s.profilePointCount || 0}:${s.atomCount}:${!!s.hasWavefunction}:${!!s.formchkPending}:${d.md ? d.md.info.path : ''}`;
     if (builtFor === key) return;
     current?.dispose?.();
     clear(body);
@@ -295,8 +295,16 @@ function buildOrbitals(app, d, body) {
   const diagPane = h('div.pane.fixed.orb-diagram', {}, dtools, h('div.orb-canvas-wrap', {}, canvas));
   // --- list pane ---
   const spinSeg = h('div.orb-spin');
+  // Canonical | Localised (Pipek–Mezey, macOS OrbitalsView): the occupied orbitals rotated into bonds, lone pairs and
+  // cores (analysis.localizedOrbitals; the surfaces come from analysis.orbitalSurface {localized}). Virtuals stay canonical.
+  const hasWF = !!d.summary.hasWavefunction;
+  const locSeg = hasWF ? segmented([
+    { value: 'canonical', label: 'Canonical', title: 'The orbitals as the calculation gives them' },
+    { value: 'localised', label: 'Localised', title: 'Localised: the occupied orbitals rotated into bonds, lone pairs and cores (Pipek–Mezey). They span the same space, so the density is unchanged; empty orbitals stay canonical.' },
+  ], d.cache.localized ? 'localised' : 'canonical', (v) => setLocalized(v === 'localised')) : null;
+  const locNote = h('div.orb-loc-note');
   const listBox = h('div.orb-list', { tabIndex: 0 });
-  const listPane = h('div.pane.fixed.orb-listpane', {}, spinSeg, listBox,
+  const listPane = h('div.pane.fixed.orb-listpane', {}, spinSeg, locSeg ? h('div.orb-loc', {}, locSeg, locNote) : null, listBox,
     h('div.orb-hint', {}, '↑ ↓ PgUp PgDn step · H/L HOMO/LUMO · wheel scrolls, Ctrl+wheel zooms, drag pans'));
   const right = h('div.pane.orb-controls');
   body.append(diagPane, listPane, right);
@@ -368,14 +376,42 @@ function buildOrbitals(app, d, body) {
     }
     entries.sort((a, b) => a.level.energyEV - b.level.energyEV || a.orbital - b.orbital);
   }
+  // Localised orbitals per spin channel: {orbitals: [{index, label, energyEV, atoms}], sweeps, …}, a pending promise, or an error.
+  const locCache = d.cache.localizedSets || (d.cache.localizedSets = {});
+  const localized = () => hasWF && !!d.cache.localized;
+  const locOf = (spin) => (localized() && locCache[spin] && !locCache[spin].then && !locCache[spin].error ? locCache[spin] : null);
+  function ensureLocalized(spin) {
+    if (!localized() || locCache[spin]) return;
+    renderLocNote();
+    const p = locCache[spin] = requestWithProgress('analysis.localizedOrbitals', { docId: d.docId, spin }, { label: 'Localising orbitals (Pipek–Mezey)…', app })
+      .then((r) => { locCache[spin] = r; }, (e) => { locCache[spin] = e.code === 'cancelled' ? null : { error: e.message }; if (e.code === 'cancelled') { d.cache.localized = false; locSeg?.setValue('canonical'); } });
+    p.then(() => { if (disposed) return; renderList(); if (selected) { info.textContent = describe(selected); if (d.surfaces.length && !d.surfaces.some((x) => x.density)) show(); } });
+  }
+  function renderLocNote() {
+    clear(locNote);
+    if (!localized()) return;
+    const c = locCache[channel];
+    locNote.textContent = !c ? '' : c.then ? 'Localising…' : c.error ? `Could not localise: ${c.error}`
+      : `${c.orbitals.length} localised occupied orbitals (${c.sweeps} sweeps). Energies are ⟨F⟩ from the canonical ones.`;
+  }
+  function setLocalized(on) {
+    d.cache.localized = on;
+    locSeg?.setValue(on ? 'localised' : 'canonical');
+    if (on) ensureLocalized(channel);
+    renderList();
+    if (selected) { info.textContent = describe(selected); if (d.surfaces.length && !d.surfaces.some((x) => x.density)) show(); }
+  }
   function renderList() {
     clear(spinSeg);
     const ch = channels();
     if (ch.length > 1) {
-      spinSeg.append(segmented([{ value: 'alpha', label: 'α spin' }, { value: 'beta', label: 'β spin' }], channel, (v) => { channel = v; buildEntries(); renderList(); }));
+      spinSeg.append(segmented([{ value: 'alpha', label: 'α spin' }, { value: 'beta', label: 'β spin' }], channel, (v) => { channel = v; ensureLocalized(channel); buildEntries(); renderList(); }));
     }
     buildEntries();
+    renderLocNote();
     clear(listBox);
+    const loc = locOf(channel);
+    if (loc) { renderLocalizedList(loc); return; }
     const t = h('table.list.orb-table', {}, h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, 'Label'), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ'))));
     const tb = h('tbody');
     for (let i = entries.length - 1; i >= 0; i--) { // highest energy first, like the diagram
@@ -389,6 +425,29 @@ function buildOrbitals(app, d, body) {
     }
     t.append(tb); listBox.append(t);
     if (!entries.length) listBox.append(h('div.empty', {}, 'No orbitals'));
+    markList();
+  }
+  /** Localised occupied orbitals (named by where they sit) below the canonical empty ones (macOS localizedList). */
+  function renderLocalizedList(loc) {
+    const t = h('table.list.orb-table', {}, h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, 'Localised orbital'), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ'))));
+    const tb = h('tbody');
+    const virt = entries.filter((e) => !(e.level.isOccupied ?? e.level.occupation > 0.01));
+    const occN = channels().length > 1 ? 1 : 2;
+    // the virtuals keep their entries index (data-k) so keyboard stepping and selection marks work across both
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const en = entries[i];
+      if (!virt.includes(en)) continue;
+      tb.append(h('tr.virt', { dataset: { k: i }, onclick: () => choose({ orbital: en.orbital, spin: en.spin, level: en.level }, { now: true }) },
+        h('td.num', {}, en.orbital + 1), h('td', {}, h('span.orb-dot'), en.level.label || ''), h('td.num', {}, en.level.energyEV.toFixed(3).replace('-', '−')), h('td.num', {}, 0)));
+    }
+    for (let k = loc.orbitals.length - 1; k >= 0; k--) {
+      const o = loc.orbitals[k];
+      const en = entries.find((e) => e.orbital === o.index);
+      const why = (o.atoms || []).map((a) => `atom ${a.atom + 1}: ${a.population.toFixed(2)} e`).join(', ');
+      tb.append(h('tr.occ', { dataset: { k: en ? entries.indexOf(en) : '' }, title: why, onclick: () => choose({ orbital: o.index, spin: channel, level: en?.level || null }, { now: true }) },
+        h('td.num', {}, o.index + 1), h('td', {}, h('span.orb-dot'), o.label), h('td.num', {}, o.energyEV.toFixed(3).replace('-', '−')), h('td.num', {}, occN)));
+    }
+    t.append(tb); listBox.append(t);
     markList();
   }
   function indexOfSel() { return selected ? entries.findIndex((e) => e.orbital === selected.orbital && e.spin === selected.spin) : -1; }
@@ -407,6 +466,8 @@ function buildOrbitals(app, d, body) {
   function describe(sel) {
     const lv = sel.level;
     const spin = channels().length > 1 ? (sel.spin === 'beta' ? ' β' : ' α') : '';
+    const lo = locOf(sel.spin)?.orbitals[sel.orbital];
+    if (lo) return `${lo.label} · localised orbital ${sel.orbital + 1}${spin} · ⟨F⟩ ${lo.energyEV.toFixed(3).replace('-', '−')} eV · occupied`;
     if (!lv) return `Orbital ${sel.orbital + 1}${spin}`;
     return `${lv.label ? lv.label + ' · ' : ''}orbital ${sel.orbital + 1}${spin} · ${lv.energyEV.toFixed(3).replace('-', '−')} eV · ${(lv.isOccupied ?? lv.occupation > 0.01) ? 'occupied' : 'virtual'}${lv.isFractional ? ` (natural orbital, ${+lv.occupation.toFixed(3)} e⁻)` : ''}`;
   }
@@ -511,7 +572,8 @@ function buildOrbitals(app, d, body) {
     const occ = sel.level ? (sel.level.isOccupied ?? sel.level.occupation > 0.01) : true;
     let res;
     try {
-      res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0 }, `orbital ${sel.orbital + 1}`, occ);
+      const lo = !!locOf(sel.spin)?.orbitals[sel.orbital];
+      res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0, ...(lo ? { localized: true } : {}) }, `${lo ? 'localised ' : ''}orbital ${sel.orbital + 1}`, occ);
     } catch (e) {
       info.textContent = `${describe(sel)}. Could not draw the surface: ${e.message}`;
       noSurfacesPopup(app, d, noSurfacesText(d, orbs, e));
@@ -519,7 +581,8 @@ function buildOrbitals(app, d, body) {
     }
     if (res) {
       const tri = res.meshes.reduce((s, m) => s + (m.triangleCount || 0), 0);
-      info.textContent = `${describe(sel)}${res.isHOMO && !sel.level?.isHOMO ? ' · HOMO' : res.isLUMO && !sel.level?.isLUMO ? ' · LUMO' : ''} · ${res.energy.toFixed(5).replace('-', '−')} Eh · ${tri.toLocaleString()} triangles`;
+      const lo = !!locOf(sel.spin)?.orbitals[sel.orbital];
+      info.textContent = `${describe(sel)}${lo ? '' : res.isHOMO && !sel.level?.isHOMO ? ' · HOMO' : res.isLUMO && !sel.level?.isLUMO ? ' · LUMO' : ''} · ${res.energy.toFixed(5).replace('-', '−')} Eh · ${tri.toLocaleString()} triangles`;
     }
   }
   function pickSpecial(kind) {
@@ -561,6 +624,7 @@ function buildOrbitals(app, d, body) {
         info.textContent = describe(selected);
       } else if (r.canDrawSurfaces === false) info.textContent = noSurfacesText(d, r).short;
       renderList();
+      ensureLocalized(channel);
       if (app.smokeOrbital && !d.surfaces.length) {
         // VIBEVIEW_SMOKE_ORBITAL=HOMO, LUMO, or e.g. HOMO-2 / LUMO+1 (reached with the arrow keys, as a user would)
         const m = /^(HOMO|LUMO)([+-]\d+)?$/i.exec(String(app.smokeOrbital).replace('−', '-'));
@@ -578,6 +642,8 @@ function buildOrbitals(app, d, body) {
     }
   })();
   const off = app.on('show-orbital', (o) => { if (d.cache.orbitals) { app.pendingOrbital = null; showIndex(o); } });
+  // Console `orbital localised [on|off]` / `orbital canonical` (app.js applyViewChange).
+  const offLoc = app.on('orbitals-localized', (on) => { if (app.active === d && hasWF) setLocalized(on); });
   // A density drawn (densities.js) replaces the orbital: a pending orbital request stops.
   const offDensity = app.on('density-shown', (doc) => { if (doc === d && running) cancelPending(); });
   // Settings ▸ Results changed the orbital look (settings-dialog.js): controls and surfaces follow.
@@ -591,7 +657,7 @@ function buildOrbitals(app, d, body) {
     dispose() {
       if (running) cancelPending(); else clearTimeout(showTimer);
       disposed = true;
-      diagram.dispose(); off(); offLook(); offDensity(); densityRow.dispose?.();
+      diagram.dispose(); off(); offLoc(); offLook(); offDensity(); densityRow.dispose?.();
       // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
       // leave the 3D view and are kept on the document until the tab is shown again.
       if (d.surfaces.length) {
@@ -934,11 +1000,25 @@ class TrajectoryChart extends XYChart {
     ctx.save();
     ctx.beginPath(); ctx.rect(lay.L, lay.T, lay.pw, lay.ph); ctx.clip();
     if (this.playhead != null) {
-      const px = this.xToPx(this.playhead + 1, b, lay);
+      const px = this.xToPx(this.playheadX != null ? this.playheadX : this.playhead + 1, b, lay);
       ctx.strokeStyle = css('--accent', '#3478f6'); ctx.globalAlpha = 0.55; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(px, lay.T); ctx.lineTo(px, lay.T + lay.ph); ctx.stroke(); ctx.globalAlpha = 1;
     }
     ctx.restore(); // the final-step ring may overlap the plot border
+    // Scan / IRC profile: the highest point (the transition state of an IRC) as a red diamond with its label.
+    const pk = this.peakMark;
+    if (pk && pk.dataIndex != null && pk.dataIndex < d.x.length) {
+      const px = this.xToPx(d.x[pk.dataIndex], b, lay), py = yPx(d.y[pk.dataIndex]);
+      const col = css('--danger', '#d93a3a');
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(px, py - 7); ctx.lineTo(px + 6, py); ctx.lineTo(px, py + 7); ctx.lineTo(px - 6, py); ctx.closePath(); ctx.fill();
+      if (pk.label) {
+        ctx.font = '11px "Segoe UI", sans-serif'; ctx.textBaseline = 'middle';
+        const right = px + 10 + ctx.measureText(pk.label).width < lay.L + lay.pw;
+        ctx.textAlign = right ? 'left' : 'right';
+        ctx.fillText(pk.label, right ? px + 10 : px - 10, Math.max(lay.T + 8, py));
+      }
+    }
     // Final step: a ring (green when the optimizer reported convergence) and a label.
     const m = this.finalMark;
     if (m && m.dataIndex != null && m.dataIndex < d.x.length) {
@@ -997,15 +1077,65 @@ async function loadFrameData(d, n, onProgress) {
   return out;
 }
 
+/**
+ * Profile data for the player (doc.profileCoordinates: every point's geometry in one Float32 array, same shape as
+ * doc.frameCoordinates). Cached on the document.
+ */
+async function loadProfileData(d) {
+  if (d.cache.profileData) return d.cache.profileData;
+  const r = await request('doc.profileCoordinates', { docId: d.docId });
+  const out = { count: r.count, atomCounts: r.atomCounts, xyz: decodeF32(r.positionsB64), sameTopology: r.sameTopology, mols: new Map() };
+  out.offsets = new Int32Array(out.count + 1);
+  out.group = new Int32Array(out.count);
+  for (let k = 0; k < out.count; k++) {
+    out.offsets[k + 1] = out.offsets[k] + out.atomCounts[k] * 3;
+    out.group[k] = k === 0 ? 0 : out.sameTopology[k] ? out.group[k - 1] : out.group[k - 1] + 1;
+  }
+  d.cache.profileData = out;
+  return out;
+}
+
+/**
+ * Trajectory tab. A relaxed scan or IRC (macOS 6dae04d TrajectoryView + ReactionProfileView) shows its energy profile
+ * against the scanned / path coordinate first (doc.profile; clicking a point or playing shows that geometry), with
+ * "Optimisation Steps" beside it for the steps the output also holds.
+ */
 function buildTrajectory(app, d, body) {
+  const hasProfile = d.summary.profilePointCount > 1, hasSteps = d.summary.frameCount > 1;
+  const st = d.cache.traj || (d.cache.traj = {});
+  if (!hasProfile) st.source = 'steps';
+  else if (!hasSteps || st.source !== 'steps') st.source = 'profile';
+  let cur = null;
+  function build() {
+    cur?.dispose();
+    clear(body);
+    let header = null;
+    if (hasProfile) {
+      const name = d.summary.profileKind === 'irc' ? 'IRC Path' : 'Scan Profile';
+      header = hasSteps
+        ? h('div.row', {}, segmented([{ value: 'profile', label: name, title: 'Energy along the scanned or path coordinate; click a point to see its geometry' },
+          { value: 'steps', label: 'Optimisation Steps', title: 'Every geometry step of the output' }], st.source, (v) => { st.source = v; build(); }))
+        : h('div.row', {}, h('b', {}, name));
+    }
+    cur = buildPlayer(app, d, body, st.source === 'profile', header);
+  }
+  build();
+  return { onMolecule() { cur?.onMolecule(); }, dispose() { cur?.dispose(); cur = null; } };
+}
+
+function buildPlayer(app, d, body, prof, header) {
   const left = h('div.pane.fixed.traj-controls', { style: { width: '360px' } });
   const right = h('div.pane.chart');
   body.append(left, right);
-  const n = d.summary.frameCount;
+  if (header) left.append(header);
+  const n = prof ? d.summary.profilePointCount : d.summary.frameCount;
   // The document geometry is the last frame, except for PDB models (the document opens on model 1, like RCSB).
-  let home = d.summary.format === 'pdb' ? 0 : n - 1;
-  const st = d.cache.traj || (d.cache.traj = {});
-  if (st.frame == null) st.frame = home;
+  // A profile's points are not the document geometry (-1: the first one shown is fetched with its bonds).
+  let home = prof ? -1 : d.summary.format === 'pdb' ? 0 : n - 1;
+  const steps = d.cache.traj || (d.cache.traj = {});
+  const st = prof ? (d.cache.trajProfile || (d.cache.trajProfile = {})) : steps;
+  if (prof && steps.autoplay) { st.autoplay = true; steps.autoplay = false; } // Play button / smoke trajectory:play
+  if (st.frame == null) st.frame = prof ? 0 : home;
   if (st.fps == null) st.fps = 4;
   if (st.mode == null) st.mode = st.loop === false ? 'once' : 'loop';
   if (st.smooth == null) st.smooth = true;
@@ -1017,7 +1147,7 @@ function buildTrajectory(app, d, body) {
     oninput: () => { pause(); seek(Number(slider.value)); }, onchange: () => go(Math.round(Number(slider.value))) });
   const label = h('span', { style: { fontVariantNumeric: 'tabular-nums', minWidth: '78px', textAlign: 'right', fontSize: '12px' } });
   const fps = h('input', { type: 'number', min: 0.25, max: 60, step: 0.25, value: st.fps, style: { width: '58px' },
-    title: 'Playback speed in optimization steps (frames) per second',
+    title: prof ? 'Playback speed in profile points per second' : 'Playback speed in optimisation steps (frames) per second',
     onchange: () => { st.fps = Math.min(60, Math.max(0.25, Number(fps.value) || 4)); fps.value = st.fps; } });
   const iconBtn = (title, icon, onclick) => h('button.icon-btn', { title, innerHTML: icon, onclick });
   const play = h('button.btn.small.primary', { style: { minWidth: '64px' }, onclick: () => toggle() });
@@ -1040,10 +1170,11 @@ function buildTrajectory(app, d, body) {
       h('span.grow'), label),
     h('div.row', {}, slider),
     // Speed / Smooth / Once-Loop-Bounce wrap onto two lines in a narrow pane instead of running out of it.
-    h('div.row.traj-wrap', {}, h('span.traj-speed', {}, h('label', { title: fps.title }, 'Steps/s'), fps, smoothLabel), h('div.traj-mode', {}, mode)),
+    h('div.row.traj-wrap', {}, h('span.traj-speed', {}, h('label', { title: fps.title }, prof ? 'Points/s' : 'Steps/s'), fps, smoothLabel), h('div.traj-mode', {}, mode)),
     h('div.row.traj-wrap', {}, h('span.grow'),
-      h('button.btn.small', { title: 'Make this step the document geometry (undoable)', onclick: () => adopt() }, 'Use this geometry'),
-      h('button.btn.small', { title: 'Export the trajectory as an animated GIF or video', onclick: () => { pause(); app.command('file.exportAnimation', { source: 'trajectory' }); } }, 'GIF…')),
+      prof ? h('button.btn.small', { title: 'Copy coordinate, energy (Hartree) and relative energy (kcal/mol) as CSV', onclick: () => copyProfile() }, 'Copy data') : null,
+      h('button.btn.small', { title: `Make this ${prof ? 'point' : 'step'} the document geometry (undoable)`, onclick: () => adopt() }, 'Use this geometry'),
+      prof ? null : h('button.btn.small', { title: 'Export the trajectory as an animated GIF or video', onclick: () => { pause(); app.command('file.exportAnimation', { source: 'trajectory' }); } }, 'GIF…')),
     energyInfo, status);
   const canvas = h('canvas.chart-canvas');
   right.append(canvas);
@@ -1053,7 +1184,7 @@ function buildTrajectory(app, d, body) {
     const b = chart.bounds(), lay = chart.layout();
     const x = chart.pxToX(e.offsetX, b, lay);
     let best = 0; for (let i = 0; i < chart.data.x.length; i++) if (Math.abs(chart.data.x[i] - x) < Math.abs(chart.data.x[best] - x)) best = i;
-    pause(); go(chart.data.x[best] - 1);
+    pause(); go(prof ? best : chart.data.x[best] - 1);
   });
 
   // ----- data -----
@@ -1091,7 +1222,7 @@ function buildTrajectory(app, d, body) {
   }
   async function frameMolecule(k) {
     let m = data.mols.get(k);
-    if (!m) { m = await request('doc.molecule', { docId: d.docId, frame: k }); data.mols.set(k, m); }
+    if (!m) { m = await request(prof ? 'doc.profileMolecule' : 'doc.molecule', prof ? { docId: d.docId, index: k } : { docId: d.docId, frame: k }); data.mols.set(k, m); }
     return m;
   }
   /** Shows playhead `t` (fractional frame index). */
@@ -1138,7 +1269,7 @@ function buildTrajectory(app, d, body) {
     lastShown = key;
     stats.shown++; if (lerp) stats.interpolated++; stats.frame = t;
     viewChanged = viewChanged || k !== home || lerp;
-    d.frame = k;
+    if (!prof) d.frame = k;
   }
 
   // ----- readout -----
@@ -1148,13 +1279,26 @@ function buildTrajectory(app, d, body) {
     const k = Math.min(n - 1, Math.round(t));
     slider.value = t;
     chart.playhead = t;
+    if (prof && info?.points?.length) {
+      const i = Math.min(n - 1, Math.floor(t)), f = t - i, a = info.points[i].coordinate;
+      chart.playheadX = i + 1 < n ? a + (info.points[i + 1].coordinate - a) * f : a;
+    }
     if (dataIndexOf[k] != null) chart.selected = dataIndexOf[k];
     chart.draw();
     if (k === lastReadout && !force) return;
     lastReadout = k;
-    const kindWord = info?.kind === 'optimization' ? 'Step' : info?.kind === 'models' ? 'Model' : 'Frame';
+    const kindWord = prof ? 'Point' : info?.kind === 'optimization' ? 'Step' : info?.kind === 'models' ? 'Model' : 'Frame';
     label.textContent = `${kindWord} ${k + 1} / ${n}`;
     const lines = [];
+    if (prof && info?.points?.[k]) {
+      const p = info.points[k];
+      lines.push(`${info.kind === 'irc' ? 's' : 'x'} = ${p.coordinate.toFixed(4)} ${info.kind === 'irc' ? '' : '· ' + info.coordinateLabel}`.trim());
+      lines.push(`E = ${p.energy.toFixed(8)} Eh · ΔE = ${p.relativeKcal.toFixed(2)} kcal/mol${k === info.peakIndex ? (info.kind === 'irc' ? ' · transition state' : ' · highest point') : ''}`);
+      if (info.barriers) lines.push(`Barrier ${info.barriers.forward.toFixed(2)} (from first) · ${info.barriers.reverse.toFixed(2)} (from last) kcal/mol`);
+      clear(energyInfo);
+      for (const l of lines) energyInfo.append(h('div', {}, l));
+      return;
+    }
     const e = energies[k];
     if (e != null) {
       let s = `E = ${e.toFixed(8)} Eh · ΔE = ${((e - eMin) * KCAL).toFixed(2)} kcal/mol`;
@@ -1174,7 +1318,7 @@ function buildTrajectory(app, d, body) {
       if (parts.length) lines.push(parts.join(' · '));
     }
     if (k === n - 1 && info?.kind === 'optimization' && info.converged != null) {
-      lines.push(info.converged ? 'Final step: optimization converged' : 'Final step: the optimization did not converge');
+      lines.push(info.converged ? 'Final step: optimisation converged' : 'Final step: the optimisation did not converge');
     }
     clear(energyInfo);
     for (const l of lines) energyInfo.append(h('div', {}, l));
@@ -1207,7 +1351,7 @@ function buildTrajectory(app, d, body) {
         st.frame += dir * dt * st.fps;
         if (dir > 0 && st.frame >= n - 1) {
           st.frame = n - 1;
-          // a short hold on the final (converged) step makes the end of the optimization readable
+          // a short hold on the final (converged) step makes the end of the optimisation readable
           if (st.mode === 'once') st.playing = false;
           else if (st.mode === 'loop') { holdUntil = now + 700; wrapPending = true; }
           else { dir = -1; holdUntil = now + 400; }
@@ -1225,9 +1369,15 @@ function buildTrajectory(app, d, body) {
     const k = Math.min(n - 1, Math.round(st.frame));
     go(k);
     try {
-      const m = data?.mols.get(k) || await request('doc.molecule', { docId: d.docId, frame: k });
-      await app.edit({ type: 'replaceMolecule', molecule: m }, { message: `Step ${k + 1} is now the document geometry` });
+      const m = data?.mols.get(k) || await frameMolecule(k);
+      await app.edit({ type: 'replaceMolecule', molecule: m }, { message: `${prof ? 'Point' : 'Step'} ${k + 1} is now the document geometry` });
     } catch (e) { app.status(e.message); }
+  }
+  /** Profile points as CSV on the clipboard (macOS ReactionProfileView Copy Data). */
+  function copyProfile() {
+    if (!info?.points) return;
+    const rows = [`${info.coordinateLabel},energy (Eh),relative (kcal/mol)`, ...info.points.map((p) => `${p.coordinate.toFixed(6)},${p.energy.toFixed(10)},${p.relativeKcal.toFixed(4)}`)];
+    navigator.clipboard.writeText(rows.join('\n') + '\n').then(() => app.status(`Copied ${info.points.length} profile points`), (e) => app.status(e.message));
   }
   const onKey = (e) => {
     if (app.active !== d || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
@@ -1238,8 +1388,34 @@ function buildTrajectory(app, d, body) {
   setPlayLabel();
 
   // ----- load -----
-  status.textContent = 'Loading frames…';
+  status.textContent = prof ? 'Loading the profile…' : 'Loading frames…';
   (async () => {
+    if (prof) {
+      try {
+        info = await request('doc.profile', { docId: d.docId });
+        if (!info) throw new Error('no profile');
+        const xs = info.points.map((p) => p.coordinate), ys = info.points.map((p) => p.relativeKcal);
+        dataIndexOf = xs.map((_, k) => k);
+        const lo = Math.min(...xs), hi = Math.max(...xs);
+        chart.peakMark = info.peakIndex != null ? { dataIndex: info.peakIndex, label: info.kind === 'irc' ? 'TS' : 'max' } : null;
+        chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.coordinateLabel,
+          yLabel: 'Relative energy (kcal/mol)', line: true, markers: true, xRange: [lo, hi > lo ? hi : lo + 1e-6] });
+        if (!st.picked) { st.picked = true; st.frame = info.peakIndex ?? 0; }
+      } catch (e) { chart.set(null); status.textContent = `Could not load the profile: ${e.message}`; return; }
+      if (disposed) return;
+      if (!info.hasGeometry) {
+        status.textContent = info.kind === 'irc' ? 'No path geometries: keep the ORCA <job>_IRC_Full_trj.xyz next to the output to step through the path.' : 'The output gives no geometry for these points.';
+        readout(true);
+        return;
+      }
+      try { data = await loadProfileData(d); } catch (e) { status.textContent = `Could not load the geometries: ${e.message}`; return; }
+      if (disposed) return;
+      status.textContent = '';
+      shownGroup = -1;
+      go(st.frame);
+      if (st.autoplay) { st.autoplay = false; st.frame = 0; go(0); toggle(); }
+      return;
+    }
     try {
       info = await request('doc.frames', { docId: d.docId });
       if (info.home != null) home = info.home;
@@ -1254,7 +1430,7 @@ function buildTrajectory(app, d, body) {
         chart.finalMark = info.kind === 'optimization' && dataIndexOf[n - 1] != null
           ? { dataIndex: dataIndexOf[n - 1], converged: info.converged, label: info.converged === true ? 'converged' : info.converged === false ? 'not converged' : '' }
           : null;
-        chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.kind === 'optimization' ? 'Optimization step' : info.kind === 'models' ? 'Model' : 'Frame',
+        chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.kind === 'optimization' ? 'Optimisation step' : info.kind === 'models' ? 'Model' : 'Frame',
           yLabel: 'ΔE (kcal/mol)', line: true, markers: true, xRange: [1, Math.max(2, n)] });
       } else chart.set(null);
     } catch { chart.set(null); }
@@ -1284,8 +1460,8 @@ function buildTrajectory(app, d, body) {
       if (raf) cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKey);
       chart.ro.disconnect();
-      if (app.active === d && (viewChanged || (d.frame != null && d.frame !== home))) vp.setMolecule(d.molecule, { keepSelection: true });
-      d.frame = null;
+      if (app.active === d && (viewChanged || (!prof && d.frame != null && d.frame !== home))) vp.setMolecule(d.molecule, { keepSelection: true });
+      if (!prof) d.frame = null;
     },
   };
 }

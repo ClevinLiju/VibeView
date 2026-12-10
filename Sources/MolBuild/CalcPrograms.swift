@@ -93,10 +93,15 @@ extension CalcSetup {
             b.append("end")
             blocks.append(b.joined(separator: "\n"))
         case .nmr: simple.append("NMR")
+        case .conformerSearch:
+            // GOAT writes <job>.finalensemble.xyz (every conformer, energies in the comment lines) and
+            // <job>.globalminimum.xyz next to the output.
+            simple.append("GOAT")
         }
         switch solvation {
         case .none: break
         case .pcm(let s): simple.append("CPCM(\(Self.solventKeyword(s, program: .orca)))")
+        case .iefpcm(let s): simple.append("IEFPCM(\(Self.solventKeyword(s, program: .orca)))")
         case .smd(let s):
             simple.append("CPCM")
             blocks.append("%cpcm\n  smd true\n  SMDsolvent \"\(Self.solventKeyword(s, program: .orca).lowercased())\"\nend")
@@ -123,7 +128,7 @@ extension CalcSetup {
         if readGuess { r.append("SCF_GUESS READ") }
         switch solvation {
         case .none: break
-        case .pcm: r.append("SOLVENT_METHOD pcm")
+        case .pcm, .iefpcm: r.append("SOLVENT_METHOD pcm")   // Q-Chem's PCM default is IEF-PCM
         case .smd: r.append("SOLVENT_METHOD smd")
         }
         return r
@@ -137,7 +142,7 @@ extension CalcSetup {
         func solventBlock() -> [String] {
             switch solvation {
             case .none: return []
-            case .pcm(let s): return ["", "$solvent", "SolventName \(Self.solventKeyword(s, program: .qchem))", "$end"]
+            case .pcm(let s), .iefpcm(let s): return ["", "$solvent", "SolventName \(Self.solventKeyword(s, program: .qchem))", "$end"]
             case .smd(let s): return ["", "$smx", "solvent \(Self.solventKeyword(s, program: .qchem))", "$end"]
             }
         }
@@ -158,6 +163,7 @@ extension CalcSetup {
         case .optFreq: lines = job("opt", read: false) + ["", "@@@", ""] + job("freq", read: true)
         case .transitionState: lines = job("ts", read: false)
         case .nmr: lines = job("nmr", read: false)
+        case .conformerSearch: lines = job("opt", read: false)   // ORCA only (supportedJobTypes)
         case .irc:
             var ex = ["RPATH_MAX_CYCLES \(ircMaxPoints)"]
             if ircDirection == .forward { ex.append("RPATH_DIRECTION 1") } else if ircDirection == .reverse { ex.append("RPATH_DIRECTION -1") }

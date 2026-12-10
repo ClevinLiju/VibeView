@@ -63,18 +63,25 @@ public struct MolecularQuadrature: Sendable {
             for _ in 0..<3 { f = 1.5 * f - 0.5 * f * f * f }
             return 0.5 * (1 - f)
         }
-        var cell = [Double](repeating: 0, count: nAtoms)
-        points.reserveCapacity(nAtoms * nr * ang.count)
-        for a in 0..<nAtoms {
+        // The partition costs nAtoms² per point: each atom's points are worked out on its own core, then joined in
+        // atom order (the same points and weights as one pass).
+        let nuc = nuclei
+        var perAtom = [(points: [Vec3], weights: [Double])](repeating: ([], []), count: nAtoms)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: nAtoms) { a in
+            var pts: [Vec3] = [], ws: [Double] = []
+            pts.reserveCapacity(nr * ang.count); ws.reserveCapacity(nr * ang.count)
+            var dist = [Double](repeating: 0, count: nAtoms)
+            var cell = [Double](repeating: 0, count: nAtoms)
             let R = scale[a]
             for rn in rNodes {
                 let r = rn.r * R, wr = rn.w * R * r * r
                 for (dir, wa) in ang {
-                    let p = nuclei[a] + r * dir
+                    let p = nuc[a] + r * dir
                     var w = wr * wa
                     if nAtoms > 1 {
-                        var dist = [Double](repeating: 0, count: nAtoms)
-                        for b in 0..<nAtoms { dist[b] = simd_length(p - nuclei[b]) }
+                        for b in 0..<nAtoms { dist[b] = simd_length(p - nuc[b]) }
+                        // Cell functions stop as soon as a factor is exactly 0 (most atoms are far from the point).
                         var total = 0.0
                         for i in 0..<nAtoms {
                             var prod = 1.0
@@ -90,9 +97,15 @@ public struct MolecularQuadrature: Sendable {
                         w *= total > 0 ? cell[a] / total : 0
                     }
                     if w == 0 { continue }
-                    points.append(p); weights.append(w); owner.append(a)
+                    pts.append(p); ws.append(w)
                 }
             }
+            lock.lock(); perAtom[a] = (pts, ws); lock.unlock()
+        }
+        points.reserveCapacity(perAtom.reduce(0) { $0 + $1.points.count })
+        for (a, part) in perAtom.enumerated() {
+            points += part.points; weights += part.weights
+            owner += Array(repeating: a, count: part.points.count)
         }
     }
 

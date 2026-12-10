@@ -45,10 +45,14 @@ public enum OrcaInput {
             if spec.computeFrequenciesAfterTS { kw.append("Freq") }
         case .scan: kw.append(tight ? "TightOpt" : "Opt")
         case .irc: kw.append("IRC")
+        // GOAT writes <base>.finalensemble.xyz (every conformer, energies in the comment lines) and
+        // <base>.globalminimum.xyz next to the output.
+        case .conformerSearch: kw.append("GOAT")
         }
         if let s = spec.solvation {
             switch s.model {
             case .smd: kw.append("CPCM")
+            case .iefpcm: kw.append("IEFPCM(\(s.solvent))")   // ORCA 7 MOIST
             default: kw.append("CPCM(\(s.solvent))")
             }
         }

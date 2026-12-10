@@ -109,6 +109,6 @@ public struct EnergyProfile: Sendable, Equatable {
                          label: "step \(s.stepNumber)")
         }
         guard !pts.isEmpty else { return nil }
-        return EnergyProfile(kind: .optimization, points: pts, xLabel: "Optimization step")
+        return EnergyProfile(kind: .optimization, points: pts, xLabel: "Optimisation step")
     }
 }

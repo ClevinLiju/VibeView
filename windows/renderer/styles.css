@@ -123,7 +123,7 @@ body { background: transparent; }
 }
 .tb-menu:hover, .tb-menu.open { background: var(--row-hover); }
 .tb-menu.open { background: color-mix(in srgb, var(--text) 12%, transparent); }
-.tb-menu:focus-visible, .tb-icon:focus-visible, .tb-compute:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tb-menu:focus-visible, .tb-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tb-icon {
   position: relative; width: 32px; height: 30px; padding: 0; border: none; border-radius: var(--radius-ctl); background: transparent;
   color: var(--text-2); display: inline-flex; align-items: center; justify-content: center;
@@ -141,14 +141,6 @@ body { background: transparent; }
 #titlebar .tb-sub:empty { display: none; }
 #titlebar .tb-drag { flex: 1; min-width: 12px; align-self: stretch; }
 #titlebar .tb-right { display: flex; align-items: center; gap: 6px; flex: none; }
-.tb-compute {
-  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px 0 12px; border-radius: 999px;
-  border: 1px solid var(--glass-edge); background: var(--glass-bg); color: var(--text); font-size: 13px; font-weight: 500;
-  box-shadow: 0 1px 2px var(--edge-shadow); white-space: nowrap;
-}
-.tb-compute:hover, .tb-compute.open { background: var(--glass-bg-strong); }
-.tb-compute .fx { font-style: italic; font-family: "Cambria Math", Cambria, "Times New Roman", serif; font-size: 14px; }
-.tb-compute .chev svg { width: 11px; height: 11px; display: block; color: var(--text-2); }
 /* Room for the caption buttons Windows draws over the right end (titleBarOverlay). */
 #titlebar .tb-caption-space { flex: none; align-self: stretch; width: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 4px); }
 
@@ -549,6 +541,9 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border-strong); border-bot
 .orb-listpane { width: 250px; display: flex; flex-direction: column; overflow: hidden; }
 .orb-spin { flex: none; }
 .orb-spin .segmented { margin-bottom: 4px; }
+.orb-loc { flex: none; margin-bottom: 4px; }
+.orb-loc-note { font-size: 11px; color: var(--text-3); margin-top: 3px; line-height: 1.3; }
+.orb-loc-note:empty { display: none; }
 .orb-list { flex: 1; min-height: 0; overflow: auto; outline: none; border: 1px solid var(--border); border-radius: 5px; background: var(--raised); }
 .orb-list:focus-visible { border-color: var(--accent); }
 .orb-table th { background: var(--raised); z-index: 1; }
@@ -1302,3 +1297,16 @@ table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid v
 ::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
 /* Status bar: slim, on the window background; pills keep a quiet look. */
 #statusbar .engine-dot { width: 7px; height: 7px; }
+/* "Opening …" card for big files (opening.js): glass card over the 3D view, a third of the way down */
+.opening-card { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); width: 380px; max-width: calc(100% - 32px); box-sizing: border-box;
+  padding: 12px 14px; border-radius: var(--radius-panel); background: var(--glass-bg-strong); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); z-index: 40; animation: toast-in 0.16s ease-out; }
+.opening-row { display: flex; align-items: center; gap: 10px; }
+.opening-icon { flex: none; width: 22px; height: 22px; color: var(--accent); }
+.opening-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.opening-text { flex: 1; min-width: 0; }
+.opening-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opening-detail { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.opening-bar { position: relative; height: 5px; margin-top: 10px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.opening-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); border-radius: 3px; transition: width 0.2s linear; }
+.opening-bar.indeterminate .opening-fill { width: 35%; transition: none; animation: act-slide 1.1s ease-in-out infinite; }

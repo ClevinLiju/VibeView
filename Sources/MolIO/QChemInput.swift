@@ -88,6 +88,7 @@ public enum QChemInput {
             }
             jobs.append(job("pes_scan", read: false, excited: hasES, opt: true, extra: extra))
         case .irc: jobs.append(job("rpath", read: false, excited: false, opt: false))
+        case .conformerSearch: jobs.append(job("opt", read: false, excited: false, opt: true))   // ORCA only (validationErrors)
         }
         return jobs.joined(separator: "\n@@@\n\n")
     }

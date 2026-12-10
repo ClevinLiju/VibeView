@@ -135,8 +135,8 @@ const tools = [
     description: 'Run VibeView command-line commands in a document (several can be separated by \';\'). Atom numbers are 1-based. '
       + 'Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; '
       + 'rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; label on|off [atoms|charges]; '
-      + 'measure distance|angle|dihedral <atoms>; addh; xtb opt; orbital homo|lumo|<n>; vibration <n>; export image <file.png>; convert <file> <xyz|pdb|mol|sdf|cml|cif|vasp|gjf|inp|qcin>; charges [<scheme>|list|off]; cell [show|hide|wrap]; supercell 2 2 1; undo; help. '
-      + 'Call vibeview_help for the full list. By default the user allows View & build only: save, export, convert, xtb, close and '
+      + 'measure 1 2 [3] [4] (or measure distance|angle|dihedral <atoms>); addh; xtb opt; autoopt on|off [uff|surff]; orbital homo|lumo|<n>; vibration <n>; export image <file.png>; convert <file> <xyz|pdb|mol|sdf|cml|cif|vasp|gjf|inp|qcin>; charges [<scheme>|list|off]; cell [show|hide|wrap]; supercell 2 2 1; undo; help. '
+      + 'Call vibeview_help for the full list. By default the user allows View & build only: save, export, convert, xtb, close, ls, autoopt (except autoopt off) and '
       + 'draw <file> are refused unless they switch Edit > AI Agents… to Full control (vibeview_status shows the mode).',
     inputSchema: obj({ command: { type: 'string', description: 'e.g. "layer align heavy"' }, window: windowProp }, ['command']),
     run: async (a) => {

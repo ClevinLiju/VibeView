@@ -32,6 +32,7 @@ public enum MolecularFileLoader {
 
     public static func load(url: URL) throws -> LoadedMolecularFile {
         let text = try readText(url)
+        ReadProgress.stage(0.1, 0.95)   // the readers of big outputs move the "Opening …" bar through this part
         guard let f = MoleculeFileFormat.detect(contents: text, fileName: url.lastPathComponent) ?? MoleculeFileFormat.detect(url: url) else {
             throw MolIOError.unsupported("unrecognized file format: \(url.lastPathComponent)")
         }
@@ -48,6 +49,7 @@ public enum MolecularFileLoader {
                 out.result = r
             }
         }
+        ReadProgress.stage(0.95, 1)
         return out
     }
 
@@ -100,8 +102,12 @@ public enum MolecularFileLoader {
             let i = try OrcaInputFile.parse(text)
             return try done([i.molecule], program: .orca)
         case .orcaOutput:
+            // Printed orbitals (when present) take most of the reading time.
+            let printsOrbitals = text.fastContains("MOLECULAR ORBITALS")
+            if printsOrbitals { ReadProgress.stage(0.1, 0.4) }
             let o = try OrcaOutput.parse(text)
             let r = o.result
+            if printsOrbitals { ReadProgress.stage(0.4, 0.95) }
             // Print[P_MOs] + PrintBasis: orbitals without the .gbw (OrcaOutputOrbitals.swift)
             return try done(r.steps.isEmpty ? o.geometries : r.steps, result: r, wf: OrcaOutputOrbitals.read(text)?.wavefunction, program: .orca)
         case .orcaHessian:

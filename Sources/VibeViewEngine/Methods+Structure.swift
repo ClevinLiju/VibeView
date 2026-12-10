@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
 import MolIO
+import MolAnalysis
 import MolSIMD
 
 // analysis.secondaryStructure: protein residues, backbone atoms and secondary structure for the cartoon view.
@@ -177,7 +178,32 @@ enum SecondaryStructure {
             "waterAtoms": isWater.indices.filter { isWater[$0] },
             "helixCount": helices, "strandCount": strands,
             "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, residues: residues),
+            "glycans": fileRecords.map { glycans(m, records: $0) } ?? JSON.null,
         ])
+    }
+
+    /// 3D-SNFG symbols of the sugars (macOS 6dae04d GlycanSymbols / MolRender GlycanLayer; drawn by the renderer's
+    /// glycan-layer.js on the cartoon): `{residues: [{name, resName, chain, seq, shape, color: [r,g,b], center, normal,
+    /// axis, atoms}], links: [[i, j]]}` with positions from the molecule (records matched by position), null without sugars.
+    static func glycans(_ m: Molecule, records: [AtomRecord]) -> JSON {
+        var byPos: [Int64: Int] = [:]
+        for (k, a) in records.enumerated() where GlycanSymbols.table[a.resName] != nil { byPos[posKey(a.position)] = k }
+        guard !byPos.isEmpty else { return .null }
+        var atoms: [Int] = [], names: [String] = [], resNames: [String] = [], chains: [String] = [], seqs: [Int] = [], pos: [Vec3] = []
+        for (i, a) in m.atoms.enumerated() {
+            guard let k = byPos[posKey(a.position)] else { continue }
+            let r = records[k]
+            atoms.append(i); names.append(r.name); resNames.append(r.resName); chains.append(r.chainID); seqs.append(r.resSeq); pos.append(a.position)
+        }
+        let g = GlycanSymbols.analyze(names: names, resNames: resNames, chains: chains, seqs: seqs, positions: pos)
+        guard !g.residues.isEmpty else { return .null }
+        let res: [JSON] = g.residues.map { r in
+            obj(["name": r.symbol.name, "resName": r.resName, "chain": r.chain, "seq": r.seq, "shape": r.symbol.shape.rawValue,
+                 "color": [r.symbol.color.x, r.symbol.color.y, r.symbol.color.z],
+                 "center": JSONShapes.vec3(r.center), "normal": JSONShapes.vec3(r.normal), "axis": JSONShapes.vec3(r.axis),
+                 "atoms": r.atoms.map { atoms[$0] }])
+        }
+        return obj(["residues": JSON.array(res), "links": JSON.array(g.links.map { .array([.number(Double($0.0)), .number(Double($0.1))]) })])
     }
 
     // MARK: Residues from PDB records

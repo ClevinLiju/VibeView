@@ -35,26 +35,38 @@ public struct OrbitalEvaluator: Sendable {
         let r2 = scratch, tmp = scratch + n, rad = scratch + 2 * n, srad = scratch + 3 * n
         let dx = scratch + 4 * n, dy = scratch + 5 * n, dz = scratch + 6 * n
         let pw = UnsafeMutablePointer<Double>.allocate(capacity: 24)
-        defer { pw.deallocate() }
+        // Points inside a shell's cutoff, packed: when only some are, the exponentials are taken for those alone
+        // (scattered spread-out points, such as a Becke grid's outer shells, are near few shells at a time).
+        let near = UnsafeMutablePointer<Int>.allocate(capacity: max(1, n))
+        let packed = UnsafeMutablePointer<Double>.allocate(capacity: max(1, 3 * n))
+        defer { pw.deallocate(); near.deallocate(); packed.deallocate() }
         for (si, sh) in shells.enumerated() {
-            var anyNear = false
+            var m = 0
             for p in 0..<n {
                 let x = px[p] - sh.center.x, y = py[p] - sh.center.y, z = pz[p] - sh.center.z
                 dx[p] = x; dy[p] = y; dz[p] = z
                 let d = x * x + y * y + z * z
                 r2[p] = d
-                if d < sh.cutoff2 { anyNear = true }
+                if d < sh.cutoff2 { near[m] = p; m += 1 }
             }
-            guard anyNear else { continue }
-            rad.update(repeating: 0, count: n)
-            if sh.sRadial != nil { srad.update(repeating: 0, count: n) }
+            guard m > 0 else { continue }
+            let all = m == n
+            // Same arithmetic per point either way; packed points are scattered back into rad / srad.
+            let r2p = all ? r2 : packed, radp = all ? rad : packed + n, sradp = all ? srad : packed + 2 * n
+            if !all { for k in 0..<m { r2p[k] = r2[near[k]] } }
+            radp.update(repeating: 0, count: m)
+            if sh.sRadial != nil { sradp.update(repeating: 0, count: m) }
             for (pi, a) in sh.exponents.enumerated() {
                 if let s = sh.sRadial {
-                    PortableLA.accumulateGaussian(r2: r2, alpha: a, count: n, tmp: tmp, c: sh.radial[pi], rad: rad,
-                                                  cs: s[pi], srad: srad)
+                    PortableLA.accumulateGaussian(r2: r2p, alpha: a, count: m, tmp: tmp, c: sh.radial[pi], rad: radp,
+                                                  cs: s[pi], srad: sradp)
                 } else {
-                    PortableLA.accumulateGaussian(r2: r2, alpha: a, count: n, tmp: tmp, c: sh.radial[pi], rad: rad)
+                    PortableLA.accumulateGaussian(r2: r2p, alpha: a, count: m, tmp: tmp, c: sh.radial[pi], rad: radp)
                 }
+            }
+            if !all {
+                for k in 0..<m { rad[near[k]] = radp[k] }
+                if sh.sRadial != nil { for k in 0..<m { srad[near[k]] = sradp[k] } }
             }
             let base = offsets[si]
             let lOff = sh.sRadial == nil ? 0 : 1

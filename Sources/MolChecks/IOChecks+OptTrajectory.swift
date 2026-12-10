@@ -138,6 +138,13 @@ extension Checks {
             try expect(XYZFormat.commentEnergy("12") == nil, "a lone integer is a counter")
             try expect(XYZFormat.commentEnergy("Frame 3 water extended-xyz style forces") == nil, "no energy")
             try expect(XYZFormat.commentEnergy("") == nil, "empty")
+            // ORCA GOAT ensembles: energy first, then key=value flags; prose after a number is not an energy.
+            try expect(XYZFormat.commentEnergy("-17.7229971459 converged=true") == -17.7229971459, "GOAT first frame")
+            try expect(XYZFormat.commentEnergy("-17.7228157042") == -17.7228157042, "GOAT frame")
+            try expect(XYZFormat.commentEnergy("1.5 A scan point") == nil, "number then words")
+            let ens = try XYZFormat.parse("2\n-1.5 converged=true\nH 0 0 0\nH 0 0 0.74\n2\n-1.4\nH 0 0 0\nH 0 0 0.75\n")
+            try expect(XYZFormat.frameEnergies(ens) == [-1.5, -1.4], "ensemble energies")
+            try expect(XYZFormat.frameEnergies([ens[0]]) == nil, "one frame has no trajectory")
             try expect(XYZFormat.commentGradientNorm(" energy: -5.07 gnorm:      0.045678901234 xtb") == 0.045678901234, "gnorm")
             try expect(XYZFormat.commentGradientNorm("E=-1") == nil, "no gnorm")
             let frames = try XYZFormat.parse(try optText("io/xyz_traj.xyz"))

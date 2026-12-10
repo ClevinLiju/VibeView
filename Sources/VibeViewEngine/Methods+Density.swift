@@ -249,8 +249,11 @@ extension EngineCommandContext: DensityCommandHost {
         guard let kind else { densityDisplay = obj(["off": true]); return "density hidden" }
         guard let wf = doc.wavefunction else { throw CommandError("needs the wavefunction: open the .fchk or Molden file") }
         if kind == "spin", !WavefunctionSurfaces.hasSpin(wf) { throw CommandError("closed shell: the spin density is zero") }
-        let iso = isovalue ?? (kind == "spin" ? 0.004 : kind == "esp" ? 0.002 : 0.02)
         densityDisplay = obj(["kind": kind, "isovalue": isovalue])
+        // ELF (0…1) and NCI (reduced gradient s) isovalues are not densities (Methods+RealSpace.swift).
+        if kind == "elf" { return String(format: "ELF at %.2f", isovalue ?? 0.8) }
+        if kind == "nci" { return String(format: "NCI at s = %.2f", isovalue ?? 0.5) }
+        let iso = isovalue ?? (kind == "spin" ? 0.004 : kind == "esp" ? 0.002 : 0.02)
         return String(format: "%@ at %.4g a.u.", kind == "spin" ? "Spin density" : kind == "esp" ? "ESP-mapped electron density" : "Electron density", iso)
     }
 

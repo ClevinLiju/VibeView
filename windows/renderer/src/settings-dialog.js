@@ -11,12 +11,15 @@ import { openAgentSettings } from './agent.js';
 import { isDefaultLook } from './look-settings.js';
 import { resetLook } from './look-panel.js';
 import { sidebarTint, setSidebarTint, SIDEBAR_TINT_DEFAULT } from './sidebar-tint.js';
+import { autoOptSettingsPage } from './auto-optimise.js';
 
 const SECTIONS = [
-  { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'reopen', 'restore', 'start', 'documents', 'window'] },
+  { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'window'] },
   { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu', 'shadow', 'outline', 'fog', 'depth', 'cueing', 'look', 'reset'] },
   { id: 'results', title: 'Results', keywords: ['orbital', 'isovalue', 'density', 'spin', 'esp', 'electrostatic', 'excited', 'nto', 'surface', 'probe', 'hydrophobicity', 'trajectory', 'md', 'playback', 'quality', 'grid', 'memory', 'frames', 'default'] },
-  { id: 'general', title: 'General', keywords: ['save', 'dialog', 'file', 'windows', 'export', 'crash', 'report', 'github', 'problem', 'bug', 'issue'] },
+  { id: 'general', title: 'General', keywords: ['start', 'startup', 'launch', 'reopen', 'restore', 'documents', 'empty', 'session', 'save', 'dialog', 'file', 'windows', 'export', 'crash', 'report', 'github', 'problem', 'bug', 'issue'] },
+  { id: 'calculations', title: 'Calculations', keywords: ['folder', 'calcs', 'jobs', 'run', 'directory', 'orca', 'gaussian'] },
+  { id: 'autoopt', title: 'Auto-Optimise', keywords: ['auto', 'optimise', 'optimize', 'relax', 'surff', 'uff', 'orca', 'force field', 'cycles', 'convergence'] },
   { id: 'xtb', title: 'xtb', keywords: ['xtb', 'gfn', 'solvent', 'optimize'], open: (app) => openXTBSettings(app) },
   { id: 'programs', title: 'Programs', keywords: ['path', 'executable', 'gaussian', 'orca', 'qchem', 'formchk', 'xtb'], open: (app) => openProgramPaths(app) },
   { id: 'agents', title: 'AI Agents', keywords: ['ai', 'agent', 'mcp', 'claude', 'gemini', 'codex', 'cursor'], open: (app) => openAgentSettings(app) },
@@ -45,7 +48,8 @@ export function openSettings(app, section = 'viewer') {
   };
   const renderPane = () => {
     clear(pane);
-    pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : current === 'appearance' ? appearancePage(app) : viewerPage(app)));
+    pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : current === 'appearance' ? appearancePage(app)
+      : current === 'calculations' || current === 'autoopt' ? autoOptSettingsPage(app, current, { group, row, caption, check, select, h }) : viewerPage(app)));
     pane.scrollTop = 0;
   };
   const body = h('div.settings-dlg', {}, h('div.settings-side', {}, search, nav), pane);
@@ -75,7 +79,7 @@ function isoRow(title, value, lo, hi, onChange) {
   return row(title, slider, out);
 }
 
-// ---------- Appearance (was the inspector's Scene section): interface theme, sidebar colour, reopening documents ----------
+// ---------- Appearance (was the inspector's Scene section): interface theme, sidebar colour ----------
 function appearancePage(app) {
   const ui = select([['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => ({ value, label })), app.settings.uiTheme || 'system',
     (v) => { app.settings.uiTheme = v; app.applyUITheme(); app.saveSettingsSoon(); });
@@ -95,15 +99,18 @@ function appearancePage(app) {
       row('Theme', ui),
       tintRow,
       caption('The scene colours of the 3D view (Auto, Light, Dark, Black, White) and its background are in ⋯ Display at the top left of the view.')),
-    group('Start',
-      check('Reopen documents at start', app.settings.reopenDocuments !== false, (v) => { app.settings.reopenDocuments = v; app.saveSettingsSoon(); }),
-      caption('Documents open when VibeView quits come back at the next start, with their view and unsaved changes. After a crash VibeView always offers to restore them.')),
   ];
 }
 
 // ---------- General (macOS GeneralPrefs ▸ Crashes, 7432581) ----------
 function generalPage(app) {
+  // window-restore.js: app.settings.startWith 'empty' (default) or 'reopen'.
+  const start = select([['empty', 'Empty document'], ['reopen', 'Reopen last documents']].map(([value, label]) => ({ value, label })),
+    app.settings.startWith === 'reopen' ? 'reopen' : 'empty', (v) => { app.settings.startWith = v; app.saveSettingsSoon?.(); });
   return [
+    group('Start',
+      row('At start', start),
+      caption('VibeView normally starts with an empty document. “Reopen last documents” brings back the documents that were open when it quit, with their view and unsaved changes. After a crash VibeView always offers to restore them.')),
     group('Files',
       check('Use Windows file dialogs for saving', app.settings.nativeSaveDialogs === true, (v) => { app.settings.nativeSaveDialogs = v; app.saveSettingsSoon?.(); }),
       caption('Save As, Save Session and every export normally use VibeView’s own Save dialog. Turn this on to use the standard Windows Save dialog instead. Opening files always uses the Windows dialog.')),

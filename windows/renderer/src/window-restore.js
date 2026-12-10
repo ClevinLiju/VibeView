@@ -2,17 +2,19 @@
 //
 // The open documents (tabs) are kept in a session file in the app's settings folder (%APPDATA%\VibeView\
 // restore.vibeview, written by the engine's session.save, so unsaved changes, camera, measurements and the active tab
-// come back). It is rewritten a few seconds after documents change and once more when VibeView quits normally.
-// The main process (main/main.js) leaves a marker file while the app runs; if it is still there at the next start the
-// last run did not exit cleanly, and VibeView asks "Restore previous documents?" whatever the setting says.
-// Setting: app.settings.reopenDocuments (default true), Inspector ▸ Scene ▸ "Reopen documents at start".
+// come back). While VibeView runs it is rewritten a few seconds after documents change: that copy is only for crash
+// recovery. The main process (main/main.js) leaves a marker file while the app runs; if it is still there at the next
+// start the last run did not exit cleanly, and VibeView asks "Restore previous documents?" whatever the setting says.
+// On a normal quit (after the save prompts) the file is written once more if the setting reopens the documents, and
+// deleted otherwise, so the next start is an empty document.
+// Setting: app.settings.startWith 'empty' (default, also when missing) or 'reopen', Settings ▸ General ▸ Start.
 import { api, engine, request } from './api.js';
 import { h, modal, toast } from './dom.js';
 import { mdView, restoreMD } from './md.js';
 
 const SAVE_DELAY_MS = 3000;
 
-const enabled = (app) => app.settings.reopenDocuments !== false;
+const enabled = (app) => app.settings.startWith === 'reopen';
 const worthKeeping = (d) => !!(d.path || d.molecule?.atoms?.length);
 
 /** Writes the restore file now (or removes it when there is nothing to reopen). */
@@ -106,21 +108,17 @@ export async function restoreAtStart(app, { ask = askRestore } = {}) {
       try { restored = await loadRestore(app, info.path); } catch (e) { toast(`Could not reopen the previous documents: ${e.message}`, { kind: 'warn' }); }
       if (restored) app.status(info.crashed ? 'Restored the documents from the last session' : 'Reopened the documents from the last session');
     }
+    // Not reopened (setting off, or Don't Restore): forget them, so a later crash can't offer this old session.
+    if (!restored) await api.restoreClear?.();
   }
   for (const ev of ['docs', 'molecule', 'doc']) app.on(ev, () => scheduleSave(app));
-  // Clean quit (app.quitRequest, after the save prompts): keep the documents for the next start, or forget them.
+  // Clean quit (app.quitRequest, after the save prompts): keep the documents for the next start (Reopen last
+  // documents), or delete the crash-recovery copy (Empty document).
   app.beforeQuit = async () => {
     clearTimeout(app._restoreT);
     if (enabled(app)) await saveNow(app); else await api.restoreClear?.();
   };
   return restored;
-}
-
-/** "Reopen documents at start" checkbox (Settings ▸ Appearance ▸ Start has the same setting). */
-export function buildRestoreRow(app) {
-  const box = h('input', { type: 'checkbox', checked: enabled(app), onchange: () => { app.settings.reopenDocuments = box.checked; app.saveSettingsSoon(); } });
-  return h('label.check.wr-row', { title: 'Documents open when VibeView quits come back at the next start, with their view and unsaved changes. After a crash VibeView always offers to restore them.', style: { marginTop: '6px' } },
-    box, 'Reopen documents at start');
 }
 
 /** Smoke test (VIBEVIEW_SMOKE_RESTORE): "<session.vibeview>[:crash]" loads that file as the restore file;

@@ -21,9 +21,9 @@ extension Checks {
             try expect(back.format == .sdf && back.molecules.count == nIn && !(back.molecules.first?.bonds.isEmpty ?? true), "sdf frames/bonds")
             let mol = try FileConversion.convert(traj, to: .mol)
             try expect(mol.frameCount == 1, "mol one frame")
-            // Never overwrites: a second conversion gets " 2".
+            // Never overwrites: a second conversion gets "_2".
             let again = try FileConversion.convert(traj, to: .sdf)
-            try expect(again.url.lastPathComponent == "traj 2.sdf", again.url.lastPathComponent)
+            try expect(again.url.lastPathComponent == "traj_2.sdf", again.url.lastPathComponent)
             // A Gaussian output gives its final geometry, with the job's charge/multiplicity, as an ORCA input.
             let log = dir.appendingPathComponent("water.log")
             try fm.copyItem(at: testDataURL("io/gaussian/water_optfreq_td.log"), to: log)

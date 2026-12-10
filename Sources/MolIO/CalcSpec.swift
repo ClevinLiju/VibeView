@@ -36,10 +36,15 @@ public enum CalcTask: String, CaseIterable, Sendable, Codable {
     case scan              // relaxed scan of `scan`
     case irc
     case gradient
+    /// ORCA's GOAT global optimiser (ORCA 6+): a conformer ensemble (<base>.finalensemble.xyz) and the global minimum.
+    case conformerSearch
 }
 
 public enum SolvationModel: String, CaseIterable, Sendable, Codable {
     case pcm, cpcm, smd, alpb, gbsa   // alpb/gbsa: xtb only
+    /// IEF-PCM through ORCA 7's MOIST toolkit ("! IEFPCM(water)"). Gaussian and Q-Chem write their PCM (IEF-PCM is
+    /// their default); offered for ORCA 7 and later only (Calculation Setup asks calc.orcaVersion).
+    case iefpcm
 }
 
 public struct Solvation: Sendable, Codable, Equatable {
@@ -138,6 +143,7 @@ public struct CalcSpec: Sendable, Codable, Equatable {
         if program != .xtb, basis.isEmpty, !CalcSpec.isBasisFree(method) { e.append("basis set is empty") }
         if program == .xtb, excitedStates != nil { e.append("xtb has no excited states") }
         if program == .xtb, [.irc, .transitionState].contains(task) { e.append("xtb does not support \(task.rawValue) here") }
+        if program != .orca, task == .conformerSearch { e.append("the conformer search (GOAT) runs with ORCA only") }
         if let s = solvation, program != .xtb, [.alpb, .gbsa].contains(s.model) { e.append("\(s.model.rawValue) solvation is xtb only") }
         if let s = solvation, program == .xtb, ![.alpb, .gbsa].contains(s.model) { e.append("xtb supports alpb/gbsa solvation only") }
         return e
@@ -146,7 +152,7 @@ public struct CalcSpec: Sendable, Codable, Equatable {
     /// Methods that carry their own basis (semiempirical, xtb, composite).
     public static func isBasisFree(_ method: String) -> Bool {
         let m = method.uppercased()
-        return m.contains("XTB") || m.hasPrefix("GFN") || semiEmpirical.contains(m) || isComposite(m) || m == "UFF"
+        return m.contains("XTB") || m.hasPrefix("GFN") || semiEmpirical.contains(m) || isComposite(m) || m == "UFF" || m == "SURFF"
     }
 
     /// Semiempirical methods (no basis set; Gaussian and ORCA keywords).
@@ -205,6 +211,7 @@ extension GaussianJob {
             if spec.computeFrequenciesAfterTS { jobs.append("Freq") }
         case .scan: jobs.append("Opt(ModRedundant\(tight))")
         case .irc: jobs.append("IRC(CalcFC,MaxPoints=20)")
+        case .conformerSearch: jobs.append("Opt")   // ORCA only (validationErrors); never offered for Gaussian
         }
         if let td = spec.excitedStates {
             var o = ["NStates=\(td.roots)"]
@@ -221,7 +228,7 @@ extension GaussianJob {
         kw.append(contentsOf: spec.extraKeywords)
         route.keywords = kw
         if let s = spec.solvation {
-            route.solvation = GaussianSolvation(model: s.model == .smd ? "SMD" : (s.model == .cpcm ? "CPCM" : nil), solvent: s.solvent)
+            route.solvation = GaussianSolvation(model: s.model == .smd ? "SMD" : s.model == .cpcm ? "CPCM" : s.model == .iefpcm ? "PCM" : nil, solvent: s.solvent)
         }
         var link0 = Link0()
         link0.nprocShared = spec.nprocs > 0 ? spec.nprocs : nil   // 0 = not set: no %nprocshared / %mem

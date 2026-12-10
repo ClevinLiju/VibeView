@@ -67,7 +67,9 @@ contextBridge.exposeInMainWorld('vibeview', {
   crashCheck: () => ipcRenderer.invoke('crash:check'),   // main/crash-report.js: offer to report the last run's crash
   reportProblem: () => ipcRenderer.invoke('crash:reportProblem'),   // Help ▸ Report a Problem…
   pathKinds: (list) => ipcRenderer.invoke('fs:kinds', list),   // drop-router.js: 'folder' | 'file' | 'missing'
+  fileSize: (p) => ipcRenderer.invoke('fs:size', p),   // opening.js: big files open with the "Opening …" card
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
+  shellReady: () => ipcRenderer.send('renderer:shell-ready'),   // the window chrome is painted: show the window
   ready: () => ipcRenderer.send('renderer:ready'),
   clipboardWrite: (d) => ipcRenderer.invoke('clipboard:write', d),   // clipboard.js (fragments)
   clipboardRead: () => ipcRenderer.invoke('clipboard:read'),

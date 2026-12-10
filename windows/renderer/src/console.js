@@ -35,7 +35,8 @@ export function buildConsole(app) {
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {
-      const r = await request('command.execute', { docId: d.docId, line, chargeScheme: activeScheme(d) || undefined }); // charges.js
+      const r = await request('command.execute', { docId: d.docId, line, chargeScheme: activeScheme(d) || undefined, // charges.js
+        autoOptimise: !!app.autoOptimise?.on, autoOptimiseForceField: app.settings.autoOptimise?.forceField || 'surff' }); // auto-optimise.js
       for (const res of r.results || []) {
         for (const m of res.messages || []) print(m.text, m.level === 'error' ? 'error' : m.level === 'warning' ? 'warning' : m.level === 'success' ? 'success' : '');
         if (!res.success && !(res.messages || []).length) print(`${res.command}: failed`, 'error');

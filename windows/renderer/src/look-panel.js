@@ -83,7 +83,8 @@ export function buildDisplayControls(app) {
       title: 'PDB files: the biological assembly (REMARK 350, as on rcsb.org) or every chain of the file (asymmetric unit)',
       onPick: (v) => { set({ cartoonAssembly: v }); vp.fit(); },
     }),
-    ...toggle('Show water', 'cartoonHidesWater', 'Cartoon: water oxygens as small blue spheres', [], { invert: true }));
+    ...toggle('Show water', 'cartoonHidesWater', 'Cartoon: water oxygens as small blue spheres', [], { invert: true }),
+    ...toggle('Sugar symbols', 'glycanSymbols', 'Cartoon: sugars as 3D-SNFG symbols (blue cube GlcNAc, green sphere Man, yellow sphere Gal, red cone Fuc, purple diamond Neu5Ac…) at their ring centres'));
   refreshers.push(() => { proteins.hidden = o().style !== 'cartoon'; });
 
   // Effects

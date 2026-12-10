@@ -53,11 +53,11 @@ export function buildWavefunctionPane(app, d) {
     clear(el);
     const st = d.cache.wfn || {};
     const head = h('div.wfn-head', {}, h('h3.wfn-title', {}, 'Wavefunction'));
-    if (st.running) head.append(h('span.dim', {}, 'computing…'));
+    if (st.running || st.queued) head.append(h('span.dim', {}, 'computing…'));
     el.append(head);
     const a = st.result;
     if (!a) {
-      if (st.running) el.append(h('div.dim', {}, 'Computing populations, bond orders and the dipole…'));
+      if (st.running || st.queued) el.append(h('div.dim', {}, 'Computing populations, bond orders and the dipole…'));
       else {
         if (st.error) el.append(h('div.errors', {}, st.error));
         el.append(h('button.btn.small', { title: 'Atomic charges, spin populations, bond orders and the dipole from the orbitals', onclick: () => analyseWavefunction(app, d) }, 'Analyse Wavefunction'));
@@ -158,10 +158,24 @@ export function buildWavefunctionPane(app, d) {
     copyText(lines.join('\n') + '\n'); app.status('Copied');
   }
 
+  // As on macOS the section starts the analysis when it appears, but once the window is idle: a big wavefunction
+  // never holds up the first frames of a file just opened (or a quick pass through the tabs).
+  const st0 = (d.cache.wfn ||= {});
+  let idle = 0;
+  const start = () => { idle = 0; st0.queued = false; analyseWavefunction(app, d); };
+  if (d.summary?.hasWavefunction && !st0.result && !st0.running && !st0.error) {
+    st0.queued = true;
+    idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(start, { timeout: 1500 }) : setTimeout(start, 300);
+  }
   render();
-  analyseWavefunction(app, d); // as on macOS: the section starts the analysis when it appears
   const off = app.on('wfn-analysis', (x) => { if (x === d) render(); });
-  return { el, dispose: off };
+  return {
+    el,
+    dispose: () => {
+      if (idle) { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(idle); else clearTimeout(idle); st0.queued = false; }
+      off();
+    },
+  };
 }
 
 /** Console `wfn …` (view change `wfn`) and `name` (view change `identify`). Call once. */

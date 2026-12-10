@@ -46,9 +46,10 @@ public enum CommandCompleter {
         case "element": return n == 2 ? filter(elementSymbols(nil)) : []
         case "bond": return n == 3 ? filter(["single", "double", "triple", "aromatic"]) : []
         case "xtb": return n == 1 ? filter(["opt"]) : []
+        case "autoopt", "autooptimise", "autooptimize": return n <= 2 ? filter(["on", "off", "uff", "surff"]) : []
         case "vibration": return n == 1 ? filter(["off"]) : []
         case "orbital":
-            return n == 1 ? filter(["homo", "lumo", "homo-1", "homo-2", "lumo+1", "lumo+2"]) : []
+            return n == 1 ? filter(["homo", "lumo", "homo-1", "homo-2", "lumo+1", "lumo+2", "localised", "canonical"]) : (n == 2 ? filter(["on", "off"]) : [])
         case "help": return n == 1 ? filter(registry.allNames) : []
         case "select": return filter(specWords + elements)
         case "hide", "show": return filter(specWords + elements + (n == 1 ? ["hydrogens"] : []))

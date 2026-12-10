@@ -26,8 +26,14 @@ extension Engine {
     func openDocument(url: URL, companions: Bool) async throws -> EngineDocument {
         guard FileManager.default.fileExists(atPath: url.path) else { throw RPCError.io("no such file: \(url.path)") }
         let file: LoadedMolecularFile
+        // Big outputs report how far the read got (`request.progress`, the "Opening …" card) and stop when cancelled.
+        let progress = ReadProgress()
+        let poller = progressPoller { progress.fraction }
+        defer { poller?.cancel() }
         do {
-            file = companions ? try MolecularFileLoader.loadWithCompanions(url: url).file : try MolecularFileLoader.load(url: url)
+            file = try ReadProgress.$current.withValue(progress) {
+                companions ? try MolecularFileLoader.loadWithCompanions(url: url).file : try MolecularFileLoader.load(url: url)
+            }
         } catch let e as MolIOError {
             // Content sniffing can pick the wrong reader (an ORCA input whose first line is a "# comment" looks
             // like a Gaussian route). When it fails, retry with the format the extension names.

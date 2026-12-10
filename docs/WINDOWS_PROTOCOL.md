@@ -67,7 +67,10 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `analysis.symmetryElements` | `{ docId, "tolerance": num=0.1 }` | elements with geometry for drawing, see "Symmetry elements" in the change log |
 | `analysis.orbitals` | `{ docId }` | `{ "columns": [ { "spin": "alpha"\|"beta"\|"restricted", "levels": [ { "energy": num, "energyEV": num, "orbitalIndices": [int], "occupation": num, "isHOMO": bool, "isLUMO": bool } ] } ], "homoLumoGapEV": num\|null }` (0-based orbital indices) |
 | `analysis.orbitalSurface` | `{ docId, "orbital": int, "spin": "alpha"\|"beta", "isovalue": num=0.02, "quality": "draft"\|"normal"\|"high"\|"ultra", "smoothing": int=0 }` | `{ "meshes": [Mesh, Mesh], "energy": num, "isOccupied": bool, "isHOMO": bool, "isLUMO": bool }` (cancellable) |
-| `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh], "isovalue", "info", "source", "espMin", "espMax" }` (cancellable, progress) |
+| `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin"\|"elf"\|"nci", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh], "isovalue", "info", "source", "espMin", "espMax" }` (cancellable, progress; ELF isovalue 0–1, default 0.8; NCI: reduced gradient s 0–2, default 0.5, mesh with per-vertex sign(λ₂)ρ `colorsB64`) |
+| `analysis.localizedOrbitals` | `{ docId, "spin": "alpha"\|"beta" }` | `{ spin, orbitals: [{index, label, energy, energyEV, atoms: [{atom, population}]}], sweeps, converged, objectiveBefore, objectiveAfter, occupiedCount }` (Pipek–Mezey, cached; `analysis.orbitalSurface {localized: true}` draws one) |
+| `doc.profile` | `{ docId }` | relaxed scan / IRC: `{ kind: "scan"\|"irc", coordinateLabel, points: [{coordinate, energy, relativeKcal, hasGeometry}], peakIndex, barriers: {forward, reverse}?, hasGeometry }` or null |
+| `doc.profileCoordinates` / `doc.profileMolecule` | `{ docId }` / `{ docId, index }` | the profile geometries, shaped like `doc.frameCoordinates` / `doc.molecule` |
 | `analysis.wavefunction` | `{ docId, "numerical": bool=true, "addCharges": bool=false }` | population analysis, bond orders and dipole, see "Wavefunction analysis" in the change log (cancellable, progress) |
 | `analysis.excitedStates` | `{ docId }` | `{ "hasWavefunction", "hasSpin", "homo", "states": [{index, energyEV, wavelengthNM, oscillatorStrength, multiplicity, amplitudes: [{from, to, coefficient, spin, label, share}], canDraw, reason}] }` |
 | `analysis.excitedDensity` | `{ docId, "state": int, "kind": str, "isovalue"?: num, "quality"?: str, "pair"?: int }` | `{ "surfaces": [{role, meshes}], "meshes", "ntoWeights", "pairWeight", "printedFraction", "holeElectronDistance", "info" }` (cancellable, progress) |
@@ -87,6 +90,12 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `xyztext.get` / `.parse` / `.apply` | see "XYZ text" in the change log | Coordinates tab ▸ XYZ |
 | `doc.exportFormats` / `doc.exportAs` | see "Export" in the change log | |
 | `calc.programs` | – | same as `engine.info.programs` |
+| `calc.orcaVersion` | – | `{ "path": str|null, "version": "7.0.0"|null, "major": int|null }`: `orca --version`, else the folder name (`orca_6_1_0` → 6.1.0) |
+| `calc.setFolder` | `{ "path": str|null }` | `{ "path", "default" }`: the calculations folder (Settings ▸ Calculations; default `%USERPROFILE%calcsibeview`) |
+| `autoopt.uff` | `{ docId, "steps"?: 8, "tolerance"?, "frozen"?: [int] }` | `{ "moved", "converged", "energy", "rmsGradient", "summary", "molecule"? }`: a UFF burst, merged into the "Auto-Optimise" undo step |
+| `autoopt.surff` | `{ docId, "optimizer"?: "L-Opt"|"Opt", "convergence"?: "loose"|"normal"|"tight", "maxIterations"?, "folder"?, "name"?, "deleteConverged"? }` | `{ "stopped": true }` when the document changed meanwhile, else `{ "positions", "energy", "seconds", "converged", "directory" }`. ORCA 7 only (`not_installed` otherwise). Not ordered with the edits. |
+| `autoopt.apply` | `{ docId, "positions": [[x,y,z]] }` | `{ "applied", "summary"?, "molecule"? }`: commits a SURFF result if the document is still what the run started from |
+| `command.agentRefusal` | `{ "line": str }` | `{ "refusal": str|null }`: why an AI agent in View & build mode may not run the line (MolCommand AgentPolicy) |
 | `calc.preview` | `{ docId, "spec": CalcSpecJSON }` | `{ "input": str, "errors": [str], "files": [str], "commandLine": str }` |
 | `calc.run` | `{ docId, "spec": CalcSpecJSON, "directory": str\|null, "inputText": str\|null }` | `{ "jobId": str, "directory": str }`. Streams `job.log` events. When it finishes, sends `job.finished`. |
 | `calc.cancel` | `{ jobId }` | `{}` |
@@ -98,7 +107,7 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `command.execute` | `{ docId, "line": str }` | `{ "results": [ { "command": str, "success": bool, "messages": [ {level, text} ] } ], "molecule": Molecule\|null, "view": ViewChange\|null }` |
 | `command.complete` | `{ docId, "line": str, "cursor": int }` | `{ "completions": [str], "replaceFrom": int }` |
 | `files.list` | `{ "folder": str }` | `{ "folder", "exists", "readable", "entries": [ { "name", "path", "isFolder", "format": str|null (by content for .out/.log/.inp), "formatName" } ], "writable": [ { "format", "name", "ext" } ] }` (Files browser) |
-| `files.convert` | `{ "path": str, "format": str (format id, extension or gaussian/orca/qchem) | "destination": str }` | `{ "path", "name", "format", "formatName", "frames", "atoms" }`: written next to the file (or to `destination`), never overwriting (`name 2.ext`). Ensembles keep every frame in XYZ/PDB/SDF; outputs give their final geometry with the job's charge and multiplicity. Outputs are no targets (`bad_request`); missing file → `not_found` |
+| `files.convert` | `{ "path": str, "format": str (format id, extension or gaussian/orca/qchem) | "destination": str }` | `{ "path", "name", "format", "formatName", "frames", "atoms" }`: written next to the file (or to `destination`), never overwriting (`name_2.ext`). Ensembles keep every frame in XYZ/PDB/SDF; outputs give their final geometry with the job's charge and multiplicity. Outputs are no targets (`bad_request`); missing file → `not_found` |
 | `session.save` / `session.load` | `{ "path": str, "docs": [docId]... }` | session JSON (same schema as `.vibeview` on macOS) |
 
 `EditOp` (tagged by `"type"`):
@@ -174,6 +183,10 @@ is either a clarification of something the table leaves open, or an additive fie
   is the number of alpha (or restricted) MOs in the wavefunction, or else in the parsed orbital table.
 - `doc.open` detects the format from the contents first. If that reader fails, it retries with the format the file
   extension names (an ORCA `.inp` whose first line is a `# comment` otherwise looks like a Gaussian route).
+- `doc.open` sends `request.progress` while it reads a big output (ORCA outputs report line by line, printed orbitals
+  included; other formats jump from 0.1 to the end) and is cancellable: `cancel` stops the read within a few thousand
+  lines and the request answers `cancelled` without creating a document. The front end shows this on the "Opening …"
+  card for files of 1 MB and more (renderer/src/opening.js).
 - `format` values are `MoleculeFileFormat` raw values (`xyz`, `pdb`, `mol`, `sdf`, `cml`, `gaussianInput`, `orcaInput`, `qchemInput`, …).
   `doc.save`/`doc.export`/`doc.openText` accept either a raw value or a file extension. Only the formats in `engine.info.formats.write` can be saved.
   Saving a structure format makes it the document's path; saving from a calculation output keeps the output as the path.
@@ -272,7 +285,8 @@ is either a clarification of something the table leaves open, or an additive fie
   is the text with the fixable problems repaired (missing title section, missing blank line after a section or at the end,
   %mem above the limit), null when nothing is fixable. Other programs return no issues.
   When `errors` isn't empty, `input` is "".
-- `calc.run`/`xtb.run`: `directory` defaults to `~/VibeView Jobs/<program>-<yyyyMMdd-HHmmss>` (xtb Settings > Output can name
+- `calc.run`/`xtb.run`: `directory` defaults to `<calculations folder>/<name>-<program>-<yyyyMMdd-HHmmss>`, the folder being
+  `%USERPROFILE%/calcs/vibeview` unless `calc.setFolder {path}` named another (names use `_`, never spaces; xtb Settings > Output can name
   another folder: the renderer passes `<folder>\<name>-xtb-<stamp>`). `xtb.run` also takes `deleteLogs: bool` (default false):
   after a successful run the `.log` files of the run folder (xtbopt.log, xtbsiman.log…) are deleted and `job.finished`
   lists them in `removedLogs`. `calc.run` also takes

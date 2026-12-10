@@ -9,6 +9,7 @@ import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
 import { colorMenuItems } from './atom-colors.js';
 import { ActivityCenter } from './activity.js';
+import { openInEngine } from './opening.js';
 
 const BOND_NAMES = { 1: 'single', 1.5: 'aromatic', 2: 'double', 3: 'triple' };
 
@@ -60,6 +61,8 @@ export class App {
       if (Array.isArray(saved.pinnedFragments)) this.settings.pinnedFragments = saved.pinnedFragments.filter((x) => typeof x === 'string');   // My Fragments pins (my-fragments.js)
       // Settings ▸ General switches the main process reads from settings.json (crash-report.js, update-check.js).
       for (const k of ['offerCrashReports', 'checkForUpdates']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
+      // Settings ▸ General ▸ Start (window-restore.js): 'empty' unless 'reopen' was chosen.
+      if (saved.startWith === 'reopen' || saved.startWith === 'empty') this.settings.startWith = saved.startWith;
       // Save dialog (save-dialog.js): Windows dialogs instead, the last folder per kind, recent folders.
       if (typeof saved.nativeSaveDialogs === 'boolean') this.settings.nativeSaveDialogs = saved.nativeSaveDialogs;
       if (saved.saveFolders && typeof saved.saveFolders === 'object') this.settings.saveFolders = Object.fromEntries(Object.entries(saved.saveFolders).filter(([, v]) => typeof v === 'string'));
@@ -73,6 +76,10 @@ export class App {
     api.onEvent((name, params) => this.onEngineEvent(name, params));
     api.onEngineStatus((s) => this.onEngineStatus(s));
     api.onEngineRestarted(() => this.onEngineRestarted());
+  }
+
+  /** The engine side of start-up (main.js calls it once the window chrome is on screen): status, info, fragments. */
+  async connectEngine() {
     const st = await api.engineStatus();
     this.onEngineStatus(st);
     await this.loadEngineInfo();
@@ -106,6 +113,7 @@ export class App {
   async loadEngineInfo() {
     this._selKey = null; // a restarted engine has no selection
     if (this.settings.programPaths && Object.keys(this.settings.programPaths).length) await this.sendProgramPaths();
+    if (this.settings.calcFolder) await request('calc.setFolder', { path: this.settings.calcFolder }).catch(() => {});   // Settings ▸ Calculations
     try { this.engineInfo = await engine.info(); } catch (e) { this.engineInfo = null; }
     try { this.fragments = (await engine.fragments()).fragments || []; } catch { this.fragments = []; }
     this.emit('engine-info', this.engineInfo);
@@ -163,9 +171,19 @@ export class App {
     const existing = this.docs.find((d) => d.path && d.path.toLowerCase() === path.toLowerCase());
     if (existing) { this.activate(existing); return existing; }
     if (/\.vibeview$/i.test(path)) return this.loadSession(path);
+    // The same file asked for again while it is still being read (a second drop, Open Recent): one document.
+    const key = path.toLowerCase();
+    const opening = (this._opening ||= new Map());
+    if (opening.has(key)) return opening.get(key);
+    const p = this.openPathNow(path);
+    opening.set(key, p);
+    try { return await p; } finally { opening.delete(key); }
+  }
+
+  async openPathNow(path) {
     this.setBusy(`Opening ${path.split(/[\\/]/).pop()}…`);
     try {
-      const s = await engine.open(path);
+      const s = await openInEngine(this, path);   // opening.js: big files show the "Opening …" card (progress, Cancel)
       const m = await engine.molecule(s.docId);
       // Replace an empty untitled document instead of piling up tabs.
       const blank = this.active && !this.active.path && !this.active.dirty && !this.active.molecule.atoms.length ? this.active : null;
@@ -177,7 +195,7 @@ export class App {
       if (unused.length) this.status(`Loaded with ${unused.map((c) => c.fileName).join(', ')}`);
       return d;
     } catch (e) {
-      this.error(`Could not open ${path.split(/[\\/]/).pop()}`, e);
+      if (e.code !== 'cancelled') this.error(`Could not open ${path.split(/[\\/]/).pop()}`, e);   // Cancel on the card
       return null;
     } finally { this.setBusy(null); }
   }
@@ -834,6 +852,7 @@ export class App {
     if (v.nmr) this.emit('nmr-command', v.nmr); // console `nmr [nucleus] [labels|off]` (nmr.js)
     if (v.wfn) this.emit('wfn-command', v.wfn); // console `wfn [charges <scheme>]` (wavefunction.js)
     if (v.identify) this.emit('identify-command'); // console `name` (wavefunction.js, naming.js)
+    if (v.autoOptimise) this.autoOptimise?.set(v.autoOptimise.on, v.autoOptimise.forceField || undefined); // console `autoopt` (auto-optimise.js)
     if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
     if (typeof v.unitCell === 'boolean') this.emit('unitcell-command', v.unitCell); // console `cell show|hide` (unit-cell.js)
     if (v.surface) this.emit('surface-command', v.surface); // console `surface …|off` (surfaces.js)
@@ -846,6 +865,8 @@ export class App {
     if (v.view) vp.viewAlong(v.view);
     else if (v.fit) vp.fit();
     if (v.orbital && v.orbital.index != null) { this.pendingOrbital = v.orbital; this.emit('results-tab', 'orbitals'); this.emit('show-orbital', v.orbital); }
+    // Console `orbital localised [on|off]` / `orbital canonical`: the Orbitals tab switches (results.js).
+    if (v.orbital && typeof v.orbital.localized === 'boolean' && d) { d.cache.localized = v.orbital.localized; this.emit('results-tab', 'orbitals'); this.emit('orbitals-localized', v.orbital.localized); }
     if (v.vibration) { this.emit('results-tab', 'vibrations'); this.emit('show-mode', v.vibration.mode); }
     if (v.exportImage?.token) {
       // Console `export image|gif|mp4|csv` (export.js runConsoleExport; the engine writes the bytes).

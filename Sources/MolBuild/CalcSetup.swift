@@ -23,6 +23,8 @@ import MolSIMD
 
 public enum JobType: String, CaseIterable, Identifiable, Sendable, Codable {
     case energy, optimize, frequency, optFreq, scan, irc, transitionState, excitedStates, nmr
+    /// ORCA's GOAT global optimizer (ORCA 6+): a conformer ensemble and the global minimum.
+    case conformerSearch
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -35,6 +37,7 @@ public enum JobType: String, CaseIterable, Identifiable, Sendable, Codable {
         case .transitionState: "Transition-State Search"
         case .excitedStates: "Excited States (TD-DFT)"
         case .nmr: "NMR Shielding"
+        case .conformerSearch: "Conformer Search (GOAT)"
         }
     }
 }
@@ -43,10 +46,12 @@ public enum Solvation: Sendable, Codable, Equatable {
     case none
     case pcm(String)
     case smd(String)
+    /// IEF-PCM through ORCA 7's MOIST toolkit ("! IEFPCM(water)"). ORCA 7+ only; other programs write plain PCM.
+    case iefpcm(String)
     public var solvent: String? {
-        switch self { case .none: nil; case .pcm(let s), .smd(let s): s }
+        switch self { case .none: nil; case .pcm(let s), .smd(let s), .iefpcm(let s): s }
     }
-    public var model: String { switch self { case .none: "None"; case .pcm: "PCM"; case .smd: "SMD" } }
+    public var model: String { switch self { case .none: "None"; case .pcm: "PCM"; case .smd: "SMD"; case .iefpcm: "IEFPCM" } }
     public var isNone: Bool { if case .none = self { return true } else { return false } }
 }
 
@@ -157,6 +162,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         else if basis.isEmpty || !Self.bases(for: p).contains(basis) { basis = Self.defaultBasis(for: p) }
         if !supportedJobTypes.contains(jobType) { jobType = .optimize }
         if p == .xtb, case .smd(let s) = solvation { solvation = .pcm(s) }
+        if p != .orca, case .iefpcm(let s) = solvation { solvation = .pcm(s) }
     }
 
     public var supportedJobTypes: [JobType] { Self.supportedJobTypes(for: program) }
@@ -179,7 +185,8 @@ public struct CalcSetup: Sendable, Codable, Equatable {
 
     public static func supportedJobTypes(for program: QCProgram) -> [JobType] {
         switch program {
-        case .gaussian, .orca, .qchem: JobType.allCases
+        case .orca: JobType.allCases
+        case .gaussian, .qchem: JobType.allCases.filter { $0 != .conformerSearch }
         case .xtb: [.energy, .optimize, .frequency, .optFreq]
         }
     }
@@ -315,10 +322,11 @@ public struct CalcSetup: Sendable, Codable, Equatable {
             }
             parts.append("TD=(" + o.joined(separator: ",") + ")")
         case .nmr: parts.append("NMR=GIAO")
+        case .conformerSearch: parts.append("Opt")   // ORCA only (supportedJobTypes); never offered for Gaussian
         }
         switch solvation {
         case .none: break
-        case .pcm(let s): parts.append("SCRF=(PCM,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
+        case .pcm(let s), .iefpcm(let s): parts.append("SCRF=(PCM,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
         case .smd(let s): parts.append("SCRF=(SMD,Solvent=\(Self.solventKeyword(s, program: .gaussian)))")
         }
         let extra = extraKeywords.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -428,6 +436,8 @@ public struct CalcSetup: Sendable, Codable, Equatable {
     static func basisOptional(_ method: String) -> Bool {
         let m = method.uppercased()
         return ["AM1", "PM3", "PM6", "PM7", "PM3MM", "RM1", "INDO", "CNDO", "MNDO", "ZINDO", "CBS-QB3", "CBS-4M", "CBS-APNO",
-                "G3", "G3MP2", "G3B3", "G4", "G4MP2", "W1U", "W1BD"].contains(m) || m.hasSuffix("-3C")
+                "G3", "G3MP2", "G3B3", "G4", "G4MP2", "W1U", "W1BD",
+                // ORCA 7's SURFF force field and the xtb levels ORCA runs through its bundled otool_xtb
+                "SURFF", "GFN2-XTB", "XTB1", "GFN1-XTB", "GFN-FF"].contains(m) || m.hasSuffix("-3C")
     }
 }

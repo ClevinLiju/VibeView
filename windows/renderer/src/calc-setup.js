@@ -11,17 +11,32 @@ import { openJobLog, confirmGeometry, openInstallXtb, prompt } from './dialogs.j
 import { PROGRAM_TITLES, METHODS, BASES, DISPERSIONS, ORCA_AUX, OTHER, methodsFor, basesFor, findMethod, findBasis, resolve, splitExtraKeywords } from './calc-catalog.js';
 
 const TASKS = [
-  { value: 'energy', label: 'Single point' }, { value: 'optimize', label: 'Optimization' }, { value: 'frequencies', label: 'Frequencies' },
-  { value: 'optimizeAndFrequencies', label: 'Optimization + frequencies' }, { value: 'transitionState', label: 'Transition state' },
+  { value: 'energy', label: 'Single point' }, { value: 'optimize', label: 'Optimisation' }, { value: 'frequencies', label: 'Frequencies' },
+  { value: 'optimizeAndFrequencies', label: 'Optimisation + frequencies' }, { value: 'transitionState', label: 'Transition state' },
   { value: 'scan', label: 'Relaxed scan' }, { value: 'irc', label: 'IRC' }, { value: 'gradient', label: 'Gradient' },
+  { value: 'conformerSearch', label: 'Conformer search (GOAT)' },   // ORCA only; the ensemble opens with its energies
 ];
+// Levels the GOAT conformer search offers (ORCA 7 SURFF, or GFN2-xTB through ORCA's xtb interface).
+const GOAT_METHODS = new Set(['SURFF', 'GFN2-xTB', 'GFN1-xTB', 'GFN-FF']);
 const SOLVENTS = ['water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dichloromethane', 'chloroform', 'thf', 'toluene', 'benzene', 'hexane', 'acetone'];
 const SOLVATION = {
   gaussian: [['pcm', 'PCM'], ['cpcm', 'CPCM'], ['smd', 'SMD']],
-  orca: [['cpcm', 'CPCM'], ['smd', 'SMD']],
+  orca: [['cpcm', 'CPCM'], ['smd', 'SMD']],   // + IEF-PCM (MOIST) with ORCA 7 (solvationFor)
   qchem: [['pcm', 'PCM'], ['cpcm', 'CPCM'], ['smd', 'SMD']],
   xtb: [['alpb', 'ALPB'], ['gbsa', 'GBSA']],
 };
+/** ORCA's major version (engine calc.orcaVersion: `orca --version`, else the folder name), or null; asked once. */
+let orcaMajor = null;
+let orcaVersionAsked = null;
+function askOrcaVersion() {
+  orcaVersionAsked ??= request('calc.orcaVersion').then((r) => { orcaMajor = r?.major ?? null; return r; }, () => null);
+  return orcaVersionAsked;
+}
+/** Solvent models offered for a program: ORCA 7 adds IEF-PCM (its MOIST solvation). */
+function solvationFor(program) {
+  const base = SOLVATION[program] || [];
+  return program === 'orca' && orcaMajor >= 7 ? [...base, ['iefpcm', 'IEF-PCM (MOIST)']] : base;
+}
 const INPUT_EXT = { orca: 'inp', gaussian: 'gjf', qchem: 'in', xtb: 'xyz' };
 // calc.parseGeometry formats that are calculation inputs (the setup is filled in from them).
 const INPUT_FORMATS = new Set(['gaussianInput', 'orcaInput', 'qchemInput']);
@@ -222,8 +237,20 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   // ---------- controls ----------
   const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] ? '' : ' (not found)'}`;
   const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p) })), spec.program, (v) => switchProgram(v));
-  const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; changed(); });
+  const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; goatDefaults(); changed(); });
   task.options[0].disabled = true;
+  // GOAT runs with ORCA only, on SURFF (ORCA 7) or GFN2-xTB: picking it chooses one of those unless one is chosen.
+  const goatTask = () => [...task.options].find((o) => o.value === 'conformerSearch');
+  const goatDefaults = () => {
+    if (spec.task !== 'conformerSearch' || GOAT_METHODS.has(st.methodId)) return;
+    st.methodId = orcaMajor >= 7 ? 'SURFF' : 'GFN2-xTB';
+    if (methodBox.isConnected || methodSel) buildMethodSel();
+  };
+  const goatTaskAvailability = () => {
+    const o = goatTask(); if (!o) return;
+    o.disabled = st.program !== null && st.program !== 'orca';
+    if (o.disabled && spec.task === 'conformerSearch') { spec.task = ''; task.value = ''; }
+  };
 
   const methodOther = h('input', { type: 'text', placeholder: 'Method keyword as the program spells it', value: st.methodText, oninput: () => { st.methodText = methodOther.value; changed(); } });
   const basisOther = h('input', { type: 'text', placeholder: 'Basis keyword as the program spells it', value: st.basisText, oninput: () => { st.basisText = basisOther.value; changed(); } });
@@ -269,11 +296,11 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   };
   const fillSolvation = () => {
     const cur = spec.solvation?.model || '';
-    const opts = SOLVATION[st.program] || [];
+    const opts = solvationFor(st.program);
     clear(solvModel).append(h('option', { value: '' }, 'None (gas phase)'), ...opts.map(([v, l]) => h('option', { value: v }, l)));
     if (opts.some(([v]) => v === cur)) solvModel.value = cur;
     else if (cur) {   // keep a solvent model of the same family when switching programs
-      const map = { alpb: 'cpcm', gbsa: 'cpcm', pcm: st.program === 'xtb' ? 'alpb' : 'cpcm', cpcm: st.program === 'xtb' ? 'alpb' : 'cpcm', smd: st.program === 'xtb' ? 'alpb' : 'smd' };
+      const map = { alpb: 'cpcm', gbsa: 'cpcm', pcm: st.program === 'xtb' ? 'alpb' : 'cpcm', iefpcm: st.program === 'xtb' ? 'alpb' : st.program === 'orca' ? 'cpcm' : 'pcm', cpcm: st.program === 'xtb' ? 'alpb' : 'cpcm', smd: st.program === 'xtb' ? 'alpb' : 'smd' };
       const nv = opts.some(([v]) => v === map[cur]) ? map[cur] : opts[0][0];
       solvModel.value = nv; spec.solvation = { model: nv, solvent: solvent.value };
     } else solvModel.value = '';
@@ -289,7 +316,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   // Left blank: not written (no %pal / %nprocshared / %maxcore / %mem / MEM_TOTAL), so the program's defaults apply.
   const nprocs = h('input', { type: 'number', min: 1, placeholder: 'cores', value: spec.nprocs ?? '', style: { width: '70px' }, title: 'Processor cores (blank: not written, the program default)', oninput: () => { spec.nprocs = Number(nprocs.value) > 0 ? Math.round(Number(nprocs.value)) : null; changed(); } });
   const mem = h('input', { type: 'number', min: 100, step: 500, placeholder: 'MB', value: spec.memoryMB ?? '', style: { width: '90px' }, title: 'Total memory in MB (blank: not written, the program default)', oninput: () => { spec.memoryMB = Number(mem.value) > 0 ? Math.round(Number(mem.value)) : null; changed(); } });
-  const maxIter = h('input', { type: 'number', min: 1, placeholder: 'opt', value: spec.maxIterations ?? '', style: { width: '70px' }, title: 'Maximum geometry-optimization cycles (ORCA %geom MaxIter, Gaussian Opt=(MaxCycles=N))', oninput: () => { spec.maxIterations = maxIter.value ? Number(maxIter.value) : null; changed(); } });
+  const maxIter = h('input', { type: 'number', min: 1, placeholder: 'opt', value: spec.maxIterations ?? '', style: { width: '70px' }, title: 'Maximum geometry-optimisation cycles (ORCA %geom MaxIter, Gaussian Opt=(MaxCycles=N))', oninput: () => { spec.maxIterations = maxIter.value ? Number(maxIter.value) : null; changed(); } });
   const scfIter = h('input', { type: 'number', min: 1, placeholder: 'SCF', style: { width: '70px' }, title: 'Maximum SCF iterations (ORCA %scf MaxIter, Gaussian SCF=(MaxCycle=N))', oninput: () => { spec.scfMaxIter = scfIter.value ? Number(scfIter.value) : null; changed(); } });
   const tight = h('input', { type: 'checkbox', checked: spec.tightOptimization, onchange: () => { spec.tightOptimization = tight.checked; changed(); } });
   const extraKw = h('input', { type: 'text', oninput: () => changed() });
@@ -307,7 +334,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   if (sel.length >= 2 && sel.length <= 4) { const v = app.measureValue(m, sel).value; scanStart.value = v.toFixed(3); scanEnd.value = (v + (sel.length === 2 ? 0.8 : 30)).toFixed(3); }
   for (const i of [scanAtoms, scanStart, scanEnd, scanSteps]) i.addEventListener('input', readScan);
   const scanBox = h('div.row', { hidden: spec.task !== 'scan' }, h('label', {}, 'Scan atoms'), scanAtoms, h('label', {}, 'from'), scanStart, h('label', {}, 'to'), scanEnd, h('label', {}, 'points'), scanSteps);
-  const dir = h('input', { type: 'text', placeholder: 'Default: a new folder in VibeView Jobs', style: { flex: 1 } });
+  const dir = h('input', { type: 'text', placeholder: `Default: a new folder in ${app.settings.calcFolder || '%USERPROFILE%\\calcs\\vibeview'}`, style: { flex: 1 } });
 
   // ---------- geometry text (no molecule in the viewer) ----------
   // geo.fileName is passed while the text is the imported file unchanged (its extension helps the engine pick a
@@ -427,7 +454,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const es = x.excitedStates;
       roots.value = es?.roots ? es.roots : ''; trip.checked = !!es?.triplets; tda.checked = !!es?.tammDancoff;
       spec.excitedStates = es?.roots ? { roots: es.roots, triplets: !!es.triplets, tammDancoff: !!es.tammDancoff } : null;
-      if (x.solvation && (SOLVATION[st.program] || []).some(([v]) => v === x.solvation.model)) {
+      if (x.solvation && solvationFor(st.program).some(([v]) => v === x.solvation.model)) {
         spec.solvation = { model: x.solvation.model, solvent: setSolvent(x.solvation.solvent) };
       } else spec.solvation = null;
       fillSolvation();
@@ -587,7 +614,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     // basis
     basisField.hidden = st.program === 'xtb';
     basisSel.disabled = r.basisHidden; basisOther.disabled = r.basisHidden;
-    basisNote.textContent = r.basisHidden && st.program !== 'xtb' ? `${methodSel.selectedOptions[0]?.textContent || 'This method'} ${r.kind === 'semi' ? 'is semi-empirical: no basis set' : 'brings its own basis set and corrections'}.` : '';
+    basisNote.textContent = r.basisHidden && st.program !== 'xtb' ? `${methodSel.selectedOptions[0]?.textContent || 'This method'} ${r.kind === 'semi' ? 'is semi-empirical: no basis set' : r.kind === 'ff' ? 'is a force field: no basis set' : r.kind === 'xtb' ? 'is tight-binding (xtb): no basis set' : 'brings its own basis set and corrections'}.` : '';
     // dispersion
     clear(disp);
     if (!st.methodId) { disp.append(h('option', { value: '' }, 'None (choose a method first)')); disp.disabled = true; }
@@ -604,7 +631,9 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     // warnings + keyword hint
     const kwHint = st.methodId !== OTHER && r.method && METHODS.find((x) => x.id === st.methodId)?.label !== r.method ? `${PROGRAM_TITLES[st.program]} keyword: ${r.method}` : '';
     const bHint = !r.basisHidden && st.basisId !== OTHER && r.basis && BASES.find((x) => x.id === st.basisId)?.id !== r.basis ? `basis keyword: ${r.basis}` : '';
-    methodWarn.textContent = [...r.warnings, [kwHint, bHint].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    if (st.methodId === 'SURFF' && st.program === 'orca' && orcaMajor != null && orcaMajor < 7) r.warnings.push(`SURFF needs ORCA 7 or later; this ORCA is version ${orcaMajor}. Use GFN2-xTB.`);
+    const goatHint = spec.task === 'conformerSearch' ? 'GOAT conformer search: the ensemble (lowest energy first) opens with its energies when the job finishes' : '';
+    methodWarn.textContent = [...r.warnings, [kwHint, bHint].filter(Boolean).join(', '), goatHint].filter(Boolean).join(' · ');
     methodWarn.classList.toggle('warn', r.warnings.length > 0);
     extraKw.placeholder = st.program === 'qchem' ? '$rem lines, separated by ";" (e.g. SCF_CONVERGENCE 8; THRESH 12)' : st.program === 'xtb' ? 'Not used for xtb: edit the "# xtb …" command line at the top of the input' : st.program === 'gaussian' ? 'e.g. Int=UltraFine SCF=XQC' : 'e.g. TightSCF DefGrid3';
     // xtb jobs from this dialog take no extra keywords or iteration limits (MolIO XTBInput.arguments)
@@ -625,6 +654,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   }
   function setProgram(v) {
     st.program = v; spec.program = v;
+    goatTaskAvailability();
     showFormchk();
     buildMethodSel(); buildBasisSel(); fillSolvation();
     changed();
@@ -768,8 +798,17 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const guard = guardClose(dlg, () => manual, async () => (await prompt.ask({ type: 'warning', title: 'Calculation Setup',
     message: 'Discard your edits to the input?', detail: 'The input file has hand edits that were not run or saved. Closing the setup discards them.',
     buttons: ['Discard Edits', 'Keep Editing'], defaultId: 1, cancelId: 1 })) === 0);
+  goatTaskAvailability(); goatDefaults();
   refreshOptions();
   showFormchk();
+  // ORCA 7 adds IEF-PCM (MOIST) to the solvent models and SURFF as the GOAT level.
+  askOrcaVersion().then(() => {
+    if (!dlg.root.isConnected) return;
+    fillSolvation();
+    const before = st.methodId;
+    if (spec.task === 'conformerSearch' && before === 'GFN2-xTB' && !preset.methodId && orcaMajor >= 7) { st.methodId = ''; goatDefaults(); }
+    refreshOptions(); update(true);
+  });
   if (geoEditor) {   // the geometry typed last time (this session), so closing the dialog does not lose it
     if (lastGeometry?.text && !preset.geometry) {
       geoEditor.value = lastGeometry.text; geo.fileName = lastGeometry.fileName; geo.importedText = lastGeometry.fileName ? lastGeometry.text : null;
@@ -809,6 +848,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (c.dispersion !== undefined) st.dispersion = c.dispersion;
       if (c.nprocs) { nprocs.value = c.nprocs; nprocs.dispatchEvent(new Event('input')); }
       if (c.memoryMB) { mem.value = c.memoryMB; mem.dispatchEvent(new Event('input')); }
+      if (c.solvation) { fillSolvation(); solvModel.value = c.solvation; spec.solvation = solvModel.value ? { model: solvModel.value, solvent: setSolvent(c.solvent || 'water') } : null; solvent.disabled = !solvModel.value; }
       changed();
     },
     /** What the controls show (smoke test). */
@@ -858,6 +898,8 @@ export async function smokeCalcDialog(app, arg, log) {
     log(`calc dialog asked: "${q.message}" -> ${q.buttons?.[a] ?? a}${q.detail ? ` (${q.detail.split('\n')[0]})` : ''}`);
     return a;
   };
+  // orcaPath: an ORCA to detect (e.g. a stand-in in a folder named orca_7_0_0) for the ORCA 7 options.
+  if (o.orcaPath) { try { await request('calc.setProgramPath', { program: 'orca', path: o.orcaPath }); log(`calc dialog ORCA: ${JSON.stringify(await askOrcaVersion())}`); } catch (e) { log(`calc dialog orcaPath: ${e.message}`); } }
   const hd = openCalcSetup(app, o.program, { methodId: o.methodId, basisId: o.basisId, dispersion: o.dispersion, aux: o.aux, task: o.task });
   if (!hd) return { ok: false };
   await hd.filled;

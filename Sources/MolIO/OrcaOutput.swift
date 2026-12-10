@@ -64,6 +64,14 @@ public struct OrcaScanPoint: Sendable, Codable, Equatable {
     public var energy: Double
 }
 
+/// One row of ORCA's "IRC PATH SUMMARY" (step, energy, signed displacement; the TS row is marked "<= TS").
+public struct OrcaIRCPoint: Sendable, Codable, Equatable {
+    public var step: Int
+    public var energy: Double
+    public var displacement: Double
+    public var isTS: Bool
+}
+
 public struct OrcaOutput: Sendable, Codable, Equatable {
     public var programVersion: String?
     public var inputLines: [String] = []
@@ -95,6 +103,9 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public var thermochemistry: ThermochemistrySummary?
     public var gradients: [[Vec3]] = []
     public var scanSurface: [OrcaScanPoint] = []
+    /// `geometries.count` when each "RELAXED SURFACE SCAN STEP n" began (its converged geometry is the last one before the next).
+    public var scanStepStarts: [Int] = []
+    public var ircPath: [OrcaIRCPoint] = []
     public var messages: [String] = []
     public var normalTermination = false
     public var errorTermination = false
@@ -106,6 +117,37 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public static let debyePerAU = 2.541746
 
     public static func read(url: URL) throws -> OrcaOutput { try parse(try readText(url)) }
+
+    /// Relaxed scan (the converged geometry of each scan step) or IRC path (geometries come from the
+    /// `<job>_IRC_Full_trj.xyz` companion, see Companions.swift).
+    public var reactionProfile: ReactionProfile? {
+        if !ircPath.isEmpty {
+            return ReactionProfile(kind: .irc, coordinateLabel: "Reaction coordinate",
+                                   points: ircPath.map { ReactionProfile.Point(coordinate: $0.displacement, energy: $0.energy) })
+        }
+        guard !scanSurface.isEmpty else { return nil }
+        var label = "Scan coordinate"
+        if let atoms = scanAtoms(), let m = geometries.first { label = ScanCoordinateLabel.label(atoms: atoms, in: m) }
+        let ends = scanStepStarts.count == scanSurface.count ? Array(scanStepStarts.dropFirst()) + [geometries.count] : []
+        let pts = scanSurface.enumerated().map { k, p -> ReactionProfile.Point in
+            let g = k < ends.count && ends[k] > 0 && ends[k] <= geometries.count ? geometries[ends[k] - 1] : nil
+            return ReactionProfile.Point(coordinate: p.coordinate, energy: p.energy, geometry: g)
+        }
+        return ReactionProfile(kind: .scan, coordinateLabel: label, points: pts)
+    }
+
+    /// 0-based atoms of the first scanned coordinate in the %geom Scan block ("B 0 1 = 0.9, 1.0, 3").
+    func scanAtoms() -> [Int]? {
+        guard let start = inputLines.firstIndex(where: { $0.lowercased().fastContains("scan") }) else { return nil }
+        for l in inputLines[start...] {
+            let t = l.replacingOccurrences(of: "=", with: " = ").split(separator: " ").map(String.init)
+            guard let kind = t.first?.uppercased(), let eq = t.firstIndex(of: "=") else { continue }
+            let n = ["B": 2, "A": 3, "D": 4][kind]
+            let ids = t[1..<eq].compactMap { Int($0) }
+            if let n, ids.count == n { return ids }
+        }
+        return nil
+    }
 
     /// Detailed vibrational modes without translation/rotation.
     public var vibrationalModes: [NormalMode] {
@@ -170,6 +212,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             if b.isEmpty { x.homoLumoGapEV = gap(a) }
             else if let ga = gap(a), let gb = gap(b) { x.homoLumoGapEV = min(ga, gb) }
         }
+        x.profile = reactionProfile
         r.extras = x
         if var n = nmr {
             if n.levelOfTheory == nil { n.levelOfTheory = info?.levelOfTheory }
@@ -190,7 +233,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
 
     public static func parse(_ text: String) throws -> OrcaOutput {
         var lines = splitLines(text)
-        guard text.contains("O   R   C   A") || text.contains("Program Version") else {
+        guard text.fastContains("O   R   C   A") || text.fastContains("Program Version") else {
             throw MolIOError.parse(format: "orca", line: nil, message: "not an ORCA output")
         }
         let lastTerminated = text.hasSuffix("\n") || text.hasSuffix("\r") || text.hasSuffix("\r\n")
@@ -210,9 +253,9 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         var haveThermo = false
         var vibCount = 0
 
-        func trimmed(_ k: Int) -> String { L[k].trimmingCharacters(in: .whitespaces) }
+        func trimmed(_ k: Int) -> Substring { trimBlanks(L[k]) }
         func header(_ k: Int, _ title: String) -> Bool {
-            k + 1 < L.count && trimmed(k) == title && L[k + 1].hasPrefix("---")
+            k + 1 < L.count && L[k + 1].fastHasPrefix("---") && trimmed(k) == title
         }
         func doubles(_ toks: [Substring]) -> [Double]? {
             var r: [Double] = []
@@ -242,23 +285,25 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         }
         func commitGeometry(_ m: Molecule) { out.geometries.append(m); energyForStepPending = true }
 
+        var nextReport = 0
         while i < L.count {
+            if i >= nextReport { try ReadProgress.report(i, of: L.count); nextReport = i + 4096 }
             let line = L[i]
             // Input echo
-            if line.contains("INPUT FILE") && !inputDone { inInput = true }
+            if !inputDone && line.fastContains("INPUT FILE") { inInput = true }
             if inInput {
-                if line.contains("****END OF INPUT****") { inInput = false; inputDone = true }
-                else if let r = line.range(of: "> "), line.hasPrefix("|") {
+                if line.fastContains("****END OF INPUT****") { inInput = false; inputDone = true }
+                else if let r = line.range(of: "> "), line.fastHasPrefix("|") {
                     let content = String(line[r.upperBound...]).trimmingCharacters(in: .whitespaces)
                     out.inputLines.append(content)
-                    if content.hasPrefix("!") { out.keywordLines.append(content) }
+                    if content.fastHasPrefix("!") { out.keywordLines.append(content) }
                 }
             }
             if out.programVersion == nil, let r = line.range(of: "Program Version ") {
                 out.programVersion = tokens(line[r.upperBound...]).first.map(String.init)
             }
-            if line.hasPrefix(" Total Charge"), let v = tokens(line).last, let c = Int(v) { out.charge = c }
-            if line.hasPrefix(" Multiplicity"), let v = tokens(line).last, let c = Int(v) { out.multiplicity = c }
+            if line.fastHasPrefix(" Total Charge"), let v = tokens(line).last, let c = Int(v) { out.charge = c }
+            if line.fastHasPrefix(" Multiplicity"), let v = tokens(line).last, let c = Int(v) { out.multiplicity = c }
 
             if header(i, "CARTESIAN COORDINATES (ANGSTROEM)") {
                 var k = i + 2
@@ -280,11 +325,11 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 commitGeometry(m)
                 i = k; continue
             }
-            if line.hasPrefix("FINAL SINGLE POINT ENERGY"), let v = tokens(line).last.flatMap({ Double($0) }) {
+            if line.fastHasPrefix("FINAL SINGLE POINT ENERGY"), let v = tokens(line).last.flatMap({ Double($0) }) {
                 out.finalEnergy = v
                 if energyForStepPending { out.energies.append(v); energyForStepPending = false }
             }
-            if line.contains("Geometry convergence|") {
+            if line.fastContains("Geometry convergence|") {
                 // header, "Item ..." row, dashes, items..., dashes
                 var k = i + 1
                 guard k + 2 < L.count else { throw fail(L.count - 1, "truncated convergence table") }
@@ -292,7 +337,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 var items: [OrcaConvergenceItem] = []
                 var closed = false
                 while k < L.count {
-                    if isDashes(L[k]) || L[k].trimmingCharacters(in: .whitespaces).hasPrefix("....") { closed = true; break }
+                    if isDashes(L[k]) || L[k].trimmingCharacters(in: .whitespaces).fastHasPrefix("....") { closed = true; break }
                     let t = tokens(L[k])
                     if t.count >= 4, let yn = t.last, yn == "YES" || yn == "NO",
                        let tol = Double(t[t.count - 2]), let val = Double(t[t.count - 3]) {
@@ -305,8 +350,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                                                                     geometryIndex: out.geometries.isEmpty ? nil : out.geometries.count - 1))
                 i = k; continue
             }
-            if line.contains("THE OPTIMIZATION HAS CONVERGED") { out.optimizationConverged = true }
-            if line.lowercased().contains("the optimization did not converge") { out.optimizationConverged = false }
+            if line.fastContains("THE OPTIMIZATION HAS CONVERGED") { out.optimizationConverged = true }
+            if line.fastContains("ptimization did not converge") || line.fastContains("PTIMIZATION DID NOT CONVERGE") { out.optimizationConverged = false }
 
             if header(i, "ORBITAL ENERGIES") {
                 var k = i + 2
@@ -316,9 +361,9 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 var sawRows = false
                 while k < L.count {
                     let s = trimmed(k)
-                    if s.hasPrefix("SPIN UP") { spin = .alpha; k += 1; continue }
-                    if s.hasPrefix("SPIN DOWN") { spin = .beta; k += 1; continue }
-                    if s.hasPrefix("NO ") { k += 1; continue }
+                    if s.fastHasPrefix("SPIN UP") { spin = .alpha; k += 1; continue }
+                    if s.fastHasPrefix("SPIN DOWN") { spin = .beta; k += 1; continue }
+                    if s.fastHasPrefix("NO ") { k += 1; continue }
                     let t = tokens(L[k])
                     if t.count >= 3, let idx = Int(t[0]), let occ = Double(t[1]), let e = Double(t[2]) {
                         rows.append(OrbitalInfo(index: idx + 1, energy: e, occupied: occ > 0.0, spin: spin))
@@ -329,7 +374,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                         // blank between spin-up and spin-down blocks (or before the *Only note)
                         var kk = k
                         while kk < L.count, trimmed(kk).isEmpty { kk += 1 }
-                        if kk < L.count, trimmed(kk).hasPrefix("SPIN DOWN") { k = kk; continue }
+                        if kk < L.count, trimmed(kk).fastHasPrefix("SPIN DOWN") { k = kk; continue }
                         if kk >= L.count { break }
                     }
                     ended = true; break
@@ -368,7 +413,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             }
             if header(i, "HIRSHFELD ANALYSIS") {
                 var k = i + 2
-                while k < L.count, !trimmed(k).hasPrefix("ATOM") { k += 1 }
+                while k < L.count, !trimmed(k).fastHasPrefix("ATOM") { k += 1 }
                 guard k < L.count else { throw fail(L.count - 1, "truncated Hirshfeld block") }
                 k += 1
                 var q: [Double] = [], s: [Double] = []
@@ -381,7 +426,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 guard closed else { throw fail(L.count - 1, "truncated Hirshfeld table") }
                 out.hirshfeldCharges = q; out.hirshfeldSpins = s; i = k; continue
             }
-            if line.hasPrefix("Expectation value of <S**2>"), let v = tokens(line).last.flatMap({ Double($0) }) { out.spinSquared = v }
+            if line.fastHasPrefix("Expectation value of <S**2>"), let v = tokens(line).last.flatMap({ Double($0) }) { out.spinSquared = v }
 
             if header(i, "CARTESIAN GRADIENT") {
                 var k = i + 2
@@ -399,7 +444,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 guard closed else { throw fail(L.count - 1, "truncated gradient block") }
                 out.gradients.append(g); i = k; continue
             }
-            if line.hasPrefix("Total Dipole Moment"), let c = line.firstIndex(of: ":") {
+            if line.fastHasPrefix("Total Dipole Moment"), let c = line.firstIndex(of: ":") {
                 let t = tokens(line[line.index(after: c)...])
                 if t.count >= 3, let x = Double(t[0]), let y = Double(t[1]), let z = Double(t[2]) {
                     out.dipoleDebye = Vec3(x, y, z) * debyePerAU
@@ -432,6 +477,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                     let t = tokens(L[k])
                     if !t.isEmpty, t.count <= 6, t.allSatisfy({ Int($0) != nil }), Int(t[0]) == got {
                         let nc = t.count
+                        guard got + nc <= vibCount else { throw fail(k, "normal mode table has more columns than the \(vibCount) frequencies") }
                         guard k + vibCount < L.count else { throw fail(L.count - 1, "truncated normal mode block") }
                         for r in 0..<vibCount {
                             let rt = tokens(L[k + 1 + r])
@@ -472,8 +518,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             }
 
             // Excited states
-            if (trimmed(i).hasPrefix("TD-DFT/TDA EXCITED STATES") || trimmed(i).hasPrefix("TD-DFT EXCITED STATES")) && i + 1 < L.count && L[i + 1].hasPrefix("---") {
-                lastStatesMult = trimmed(i).contains("TRIPLET") ? 3 : 1
+            if i + 1 < L.count && L[i + 1].fastHasPrefix("---") && (trimmed(i).fastHasPrefix("TD-DFT/TDA EXCITED STATES") || trimmed(i).fastHasPrefix("TD-DFT EXCITED STATES")) {
+                lastStatesMult = trimmed(i).fastContains("TRIPLET") ? 3 : 1
                 var k = i + 2
                 var cur: OrcaExcitedState?
                 while k < L.count {
@@ -485,14 +531,14 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                             throw fail(k, "bad STATE line")
                         }
                         var cm = ev * 8065.54429
-                        if let ic = t.firstIndex(where: { $0.hasPrefix("cm**") }), ic > 0, let v = Double(t[ic - 1]) { cm = v }
+                        if let ic = t.firstIndex(where: { $0.fastHasPrefix("cm**") }), ic > 0, let v = Double(t[ic - 1]) { cm = v }
                         var mult = lastStatesMult
                         if let im = t.firstIndex(of: "Mult"), im + 1 < t.count, let m = Int(t[im + 1]) { mult = m }
                         cur = OrcaExcitedState(index: idx, multiplicity: mult, energyEV: ev, energyCm1: cm, wavelengthNM: nil, oscillatorStrength: nil, transitions: [])
                     } else if t.count >= 5, t[1] == "->", t[3] == ":", let w = Double(t[4]), cur != nil {
                         // "7a ->   8a  :     0.998017 (c= -0.99900782)"; the sign of c is kept when printed.
                         var c: Double? = nil
-                        if let ic = t.firstIndex(where: { $0.hasPrefix("(c=") }) {
+                        if let ic = t.firstIndex(where: { $0.fastHasPrefix("(c=") }) {
                             let inline = t[ic].dropFirst(3).trimmingCharacters(in: CharacterSet(charactersIn: ")"))
                             c = Double(inline) ?? (ic + 1 < t.count ? Double(t[ic + 1].trimmingCharacters(in: CharacterSet(charactersIn: ")"))) : nil)
                         }
@@ -504,7 +550,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 if let c = cur { out.excitedStates.append(c) }
                 i = k; continue
             }
-            if trimmed(i).hasPrefix("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS") {
+            if line.fastContains("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"), trimmed(i).fastHasPrefix("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS") {
                 var k = i + 1
                 var hasEV = false
                 var rowsSeen = 0
@@ -512,7 +558,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 while k < L.count {
                     let s = L[k]
                     let t = tokens(s)
-                    if s.contains("(eV)") { hasEV = true }
+                    if s.fastContains("(eV)") { hasEV = true }
                     if t.isEmpty { if rowsSeen > 0 { closed = true; break }; k += 1; continue }
                     if isDashes(s) || !(t[0].first?.isNumber ?? false) { k += 1; continue }
                     var label: String; var rest: [Substring]
@@ -547,16 +593,29 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             }
 
             // Thermochemistry (single-line items)
-            if line.hasPrefix("Temperature         ..."), let v = tokens(line).dropLast().last.flatMap({ Double($0) }) { thermo.temperature = v; haveThermo = true }
-            else if line.hasPrefix("Pressure            ..."), let v = tokens(line).dropLast().last.flatMap({ Double($0) }) { thermo.pressure = v }
-            else if line.hasPrefix("Electronic energy  "), let v = eh(String(line)) { thermo.electronicEnergy = v }
-            else if line.hasPrefix("Zero point energy"), let v = eh(String(line)) { thermo.zeroPointEnergy = v }
-            else if line.hasPrefix("Total correction"), let v = eh(String(line)) { thermo.thermalEnergyCorrection = v }
-            else if line.hasPrefix("Total Enthalpy"), let v = eh(String(line)) { thermo.totalEnthalpy = v }
-            else if line.hasPrefix("Final entropy term"), let v = eh(String(line)) { thermo.entropy = v }
-            else if line.hasPrefix("Final Gibbs free energy"), let v = eh(String(line)) { thermo.totalGibbs = v }
-            else if line.hasPrefix("G-E(el)"), let v = eh(String(line)) { thermo.gibbsCorrection = v }
+            if line.fastHasPrefix("Temperature         ..."), let v = tokens(line).dropLast().last.flatMap({ Double($0) }) { thermo.temperature = v; haveThermo = true }
+            else if line.fastHasPrefix("Pressure            ..."), let v = tokens(line).dropLast().last.flatMap({ Double($0) }) { thermo.pressure = v }
+            else if line.fastHasPrefix("Electronic energy  "), let v = eh(String(line)) { thermo.electronicEnergy = v }
+            else if line.fastHasPrefix("Zero point energy"), let v = eh(String(line)) { thermo.zeroPointEnergy = v }
+            else if line.fastHasPrefix("Total correction"), let v = eh(String(line)) { thermo.thermalEnergyCorrection = v }
+            else if line.fastHasPrefix("Total Enthalpy"), let v = eh(String(line)) { thermo.totalEnthalpy = v }
+            else if line.fastHasPrefix("Final entropy term"), let v = eh(String(line)) { thermo.entropy = v }
+            else if line.fastHasPrefix("Final Gibbs free energy"), let v = eh(String(line)) { thermo.totalGibbs = v }
+            else if line.fastHasPrefix("G-E(el)"), let v = eh(String(line)) { thermo.gibbsCorrection = v }
 
+            if line.fastContains("RELAXED SURFACE SCAN STEP") { out.scanStepStarts.append(out.geometries.count) }
+            if line.fastContains("IRC PATH SUMMARY") {
+                // Step  E(Eh)  dE(kcal/mol)  max(|G|)  RMS(G)  SDispl.  [<= TS]   (checked against ORCA 7.0.0)
+                var k = i + 1, pts: [OrcaIRCPoint] = []
+                while k < L.count {
+                    let t = tokens(L[k])
+                    if t.count >= 6, let st = Int(t[0]), let e = Double(t[1]), let d = Double(t[5]) {
+                        pts.append(OrcaIRCPoint(step: st, energy: e, displacement: d, isTS: L[k].fastContains("<= TS")))
+                    } else if !pts.isEmpty { break }
+                    k += 1
+                }
+                if !pts.isEmpty { out.ircPath = pts; i = k; continue }
+            }
             if header(i, "RELAXED SURFACE SCAN RESULTS") {
                 var k = i + 2
                 var seen = false
@@ -564,7 +623,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 var closed = false
                 while k < L.count {
                     let s = trimmed(k)
-                    if s.hasPrefix("The Calculated Surface using the 'Actual") { seen = true; k += 1; continue }
+                    if s.fastHasPrefix("The Calculated Surface using the 'Actual") { seen = true; k += 1; continue }
                     if seen {
                         let t = tokens(L[k])
                         if t.count == 2, let c = Double(t[0]), let e = Double(t[1]) { pts.append(OrcaScanPoint(coordinate: c, energy: e)) }
@@ -576,12 +635,12 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 out.scanSurface = pts; i = k; continue
             }
 
-            if line.contains("ORCA finished by error termination") || line.contains("aborting the run") {
+            if line.fastContains("ORCA finished by error termination") || line.fastContains("aborting the run") {
                 out.errorTermination = true
                 let m = line.trimmingCharacters(in: .whitespaces)
                 if !out.messages.contains(m) { out.messages.append(m) }
             }
-            if line.contains("SCF NOT CONVERGED") || line.contains("SCF convergence failure") {
+            if line.fastContains("SCF NOT CONVERGED") || line.fastContains("SCF convergence failure") {
                 let m = line.trimmingCharacters(in: CharacterSet(charactersIn: " *"))
                 if !out.messages.contains(m) { out.messages.append(m) }
             }
@@ -595,7 +654,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         }
         // The first coordinate block comes before the SCF settings that state charge and multiplicity.
         for k in out.geometries.indices { out.geometries[k].charge = out.charge; out.geometries[k].multiplicity = out.multiplicity }
-        out.normalTermination = (text.contains("ORCA TERMINATED NORMALLY") || tailLine.contains("ORCA TERMINATED NORMALLY")) && !out.errorTermination
+        out.normalTermination = (text.fastContains("ORCA TERMINATED NORMALLY") || tailLine.fastContains("ORCA TERMINATED NORMALLY")) && !out.errorTermination
         if out.optimizationConverged == nil, out.keywordLines.joined(separator: " ").uppercased().split(separator: " ").contains(where: { $0 == "OPT" || $0 == "TIGHTOPT" || $0 == "OPTTS" }) {
             out.optimizationConverged = false
         }
@@ -626,7 +685,7 @@ public struct OrcaEngrad: Sendable, Codable, Equatable {
         var inHeader = true
         for l in splitLines(text) {
             let s = l.trimmingCharacters(in: .whitespaces)
-            if s.hasPrefix("#") {
+            if s.fastHasPrefix("#") {
                 if !inHeader { if !cur.isEmpty { sections.append(cur); cur = [] }; inHeader = true }
                 continue
             }

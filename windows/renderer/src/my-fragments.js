@@ -13,10 +13,15 @@ import { showContextMenu } from './app.js';
 import { drawFragmentSketch } from './fragment-sketch.js';
 import { drawThumbnail } from './sidebar.js';
 
+// The saved fragments of the last run, so the section is complete in the first frame (the engine lists them later).
+const CACHE_KEY = 'vibeview.myfragments.v1';
+const readCache = () => { try { const l = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]'); return Array.isArray(l) ? l.filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string') : []; } catch { return []; } };
+const writeCache = (l) => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(l)); } catch { /* storage full or unavailable */ } };
+
 class MyFragments {
   constructor(app) {
     this.app = app;
-    this.saved = [];
+    this.saved = readCache();
     this.directory = '';
     this.listeners = new Set();
     app.on('fragments', () => this.load());   // engine ready or restarted (it registers the files again on list)
@@ -30,14 +35,20 @@ class MyFragments {
   unpin(id) { this.app.settings.pinnedFragments = this.pinned.filter((x) => x !== id); this.app.saveSettingsSoon(); this.changed(); }
 
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  changed() { for (const f of this.listeners) { try { f(); } catch (e) { console.error(e); } } }
+  changed() {
+    if (this.listed) writeCache(this.saved);
+    for (const f of this.listeners) { try { f(); } catch (e) { console.error(e); } }
+  }
 
   async load() {
     try {
       const r = await request('fragments.list', {});
+      const before = JSON.stringify(this.saved);
       this.saved = r.fragments || [];
       this.directory = r.directory || '';
-    } catch { this.saved = []; }   // engine not ready, or an older engine
+      this.listed = true;
+      if (JSON.stringify(this.saved) === before) return;   // as drawn from the cache
+    } catch { this.saved = []; this.listed = false; }   // engine not ready, or an older engine
     this.changed();
   }
 

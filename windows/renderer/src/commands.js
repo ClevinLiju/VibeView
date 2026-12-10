@@ -117,7 +117,9 @@ export const CATALOG = [
   { id: 'results.uvvis', title: 'UV-Vis spectrum', category: 'Results' },
   { id: 'results.nmr', title: 'NMR spectrum', category: 'Results', keywords: 'nmr shift shielding spectrum coupling tms ppm' },
   { id: 'results.trajectory', title: 'Trajectory / energy profile', category: 'Results' },
-  { id: 'calc.xtbQuick', title: 'Optimize with xtb', category: 'Calculate', key: 'Ctrl+Shift+X' },
+  { id: 'calc.xtbQuick', title: 'Optimise with xtb', category: 'Calculate', key: 'Ctrl+Shift+X' },
+  { id: 'calc.conformerSearch', title: 'Conformer search (GOAT)…', category: 'Calculate', keywords: 'goat orca conformers ensemble surff xtb' },
+  { id: 'build.autoOptimise', title: 'Auto-optimise while editing (on/off)', category: 'Build', keywords: 'autoopt relax surff uff orca force field minimise optimize' },
   { id: 'calc.xtb', title: 'xtb settings…', category: 'Calculate' },
   { id: 'calc.setup', title: 'Calculation setup…', category: 'Calculate', key: 'Ctrl+Alt+C', keywords: 'orca gaussian qchem input' },
   { id: 'calc.jobs', title: 'Job log', category: 'Calculate', key: 'Ctrl+Alt+J' },
@@ -212,6 +214,8 @@ export function installCommands(app) {
     'calc.xtbQuick': () => runXTB(app, defaultXTBSettings(app)),
     'calc.xtb': () => openXTBSettings(app),
     'calc.setup': () => openCalcSetup(app),
+    'calc.conformerSearch': () => openCalcSetup(app, 'orca', { task: 'conformerSearch' }),   // ORCA GOAT
+    'build.autoOptimise': () => app.autoOptimise?.set(),   // auto-optimise.js
     'calc.jobs': (arg) => openJobLog(app, arg),
     'calc.programs': () => openProgramPaths(app),
     'calc.installXtb': () => openInstallXtb(app),

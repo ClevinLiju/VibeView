@@ -105,6 +105,7 @@ export const DEFAULT_OPTIONS = {
   cartoonColoring: 'auto', // auto | chain | ss | rainbow | uniform (cartoon.js; auto = RCSB look)
   cartoonAssembly: 'assembly', // assembly (biological assembly 1 of a PDB file) | asymmetric (every chain in the file)
   cartoonHidesWater: false, // cartoon: waters hidden instead of drawn as blue oxygen spheres
+  glycanSymbols: true, // cartoon: sugars as 3D-SNFG symbols (glycan-layer.js; macOS RenderOptions.glycanSymbols)
   atomScale: 0.25, bondRadius: 0.12, tubeRadius: 0.18, wireWidth: 1.5,
   showBondOrders: true, showHydrogens: true, splitBondColors: true,
   aromaticStyle: 'kekule', // kekule | dashed (macOS RenderOptions.aromaticStyle)

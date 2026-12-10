@@ -1,0 +1,15 @@
+start oh_uhf
+title "OH radical UHF/6-31G*"
+charge 0
+geometry units angstrom
+  O 0 0 0
+  H 0 0 0.97
+end
+basis
+  * library 6-31G*
+end
+scf
+  uhf
+  doublet
+end
+task scf energy

@@ -6,7 +6,8 @@ import MolIO
 // GAMESS-UK, DIRAC, GAMESS (US) and NWChem output checks. None of these programs is installed: the fixtures in
 // TestData/io/{gamessuk,dirac,gamess,nwchem}/ are SYNTHETIC files written to the layouts of real outputs (the cclib
 // regression files and the DIRAC test-suite reference outputs), so these checks validate the parsers against those
-// layouts, not against output produced for this project.
+// layouts, not against output produced for this project (NWChem: water_optfreq_synthetic.out; the real NWChem 7.3.0
+// outputs are checked in IOChecks+NWChem.swift).
 
 fileprivate func progFixture(_ n: String) throws -> String { try readText(testDataURL("io/" + n)) }
 
@@ -32,7 +33,7 @@ extension Checks {
             let cases: [(String, MoleculeFileFormat)] = [
                 ("gamessuk/water_opt.out", .gamessUKOutput), ("gamessuk/water_ir.out", .gamessUKOutput),
                 ("dirac/hbr_dc_scf.out", .diracOutput), ("dirac/h2o_x2c_opt.out", .diracOutput),
-                ("gamess/water_optfreq.out", .gamessOutput), ("nwchem/water_optfreq.out", .nwchemOutput),
+                ("gamess/water_optfreq.out", .gamessOutput), ("nwchem/water_optfreq_synthetic.out", .nwchemOutput),
             ]
             for (f, want) in cases {
                 let text = try progFixture(f)
@@ -48,7 +49,7 @@ extension Checks {
             try expect(MoleculeFileFormat.detect(contents: try progFixture("qchem/water_optfreq.out")) == .qchemOutput, "Q-Chem unchanged")
             // a banner beyond the first 4 KB (long pam / rungms preamble) is still found in the full text
             let pad = String(repeating: " preamble line of a job script that says nothing about the program\n", count: 100)
-            try expect(MoleculeFileFormat.detect(contents: pad + (try progFixture("nwchem/water_optfreq.out"))) == .nwchemOutput, "late banner")
+            try expect(MoleculeFileFormat.detect(contents: pad + (try progFixture("nwchem/water_optfreq_synthetic.out"))) == .nwchemOutput, "late banner")
         },
         Check("io.programs.gamessuk.optimization") {
             let o = try GamessUKOutput.parse(try progFixture("gamessuk/water_opt.out"))
@@ -182,7 +183,7 @@ extension Checks {
             try expectClose(r.normalModes[0].frequency, -612.30, tol: 1e-9)
         },
         Check("io.programs.nwchem.optfreq") {
-            let o = try NWChemOutput.parse(try progFixture("nwchem/water_optfreq.out"))
+            let o = try NWChemOutput.parse(try progFixture("nwchem/water_optfreq_synthetic.out"))
             let r = o.result
             try expect(o.version == "7.0.0", "version \(o.version ?? "nil")")
             // "@ 2" is printed twice (before and after "Optimization converged"): one step
@@ -212,7 +213,7 @@ extension Checks {
         },
         Check("io.programs.loader") {
             // the loader returns the optimization frames, the result and no QCProgram (no input writer for these)
-            for (f, frames) in [("gamessuk/water_opt.out", 3), ("dirac/h2o_x2c_opt.out", 3), ("gamess/water_optfreq.out", 3), ("nwchem/water_optfreq.out", 3),
+            for (f, frames) in [("gamessuk/water_opt.out", 3), ("dirac/h2o_x2c_opt.out", 3), ("gamess/water_optfreq.out", 3), ("nwchem/water_optfreq_synthetic.out", 3),
                                 ("dirac/hbr_dc_scf.out", 1), ("gamessuk/water_ir.out", 1)] {
                 let l = try progLoad(f)
                 try expect(l.molecules.count == frames && l.result != nil && l.program == nil, "\(f): \(l.molecules.count) frames")

@@ -201,6 +201,9 @@ final class Engine: @unchecked Sendable {
         case "doc.result": return try await docResult(p)
         case "doc.frames": return try await docFrames(p)
         case "doc.frameCoordinates": return try await docFrameCoordinates(p)
+        case "doc.profile": return try await docProfile(p)                          // Methods+Profile.swift (scan / IRC)
+        case "doc.profileCoordinates": return try await docProfileCoordinates(p)
+        case "doc.profileMolecule": return try await docProfileMolecule(p)
         case "doc.setSelection": return try await docSetSelection(p)
         // editing / building
         case "edit.apply": return try await editApply(p)
@@ -251,6 +254,7 @@ final class Engine: @unchecked Sendable {
         case "analysis.symmetryElements": return try await analysisSymmetryElements(p)   // Methods+Symmetry.swift
         case "analysis.orbitals": return try await analysisOrbitals(p)
         case "analysis.orbitalSurface": return try await analysisOrbitalSurface(p)
+        case "analysis.localizedOrbitals": return try await analysisLocalizedOrbitals(p)   // Methods+Localization.swift
         case "analysis.densitySurface": return try await analysisDensitySurface(p)
         case "analysis.excitedStates": return try await analysisExcitedStates(p)     // Methods+Density.swift
         case "analysis.excitedDensity": return try await analysisExcitedDensity(p)
@@ -264,6 +268,12 @@ final class Engine: @unchecked Sendable {
         case "analysis.secondaryStructure": return try await analysisSecondaryStructure(p)
         case "analysis.molecularSurface": return try await analysisMolecularSurface(p)   // Methods+Surface.swift
         // calculations
+        case "calc.orcaVersion": return try await calcOrcaVersion(p)   // Methods+AutoOptimize.swift
+        case "calc.setFolder": return try calcSetFolder(p)
+        case "autoopt.uff": return try await autooptUFF(p)
+        case "autoopt.surff": return try await autooptSURFF(p)
+        case "autoopt.apply": return try await autooptApply(p)
+        case "command.agentRefusal": return try commandAgentRefusal(p)
         case "calc.programs": return programs.json()
         case "calc.setProgramPath": return try calcSetProgramPath(p)
         case "calc.preview": return try await calcPreview(p)

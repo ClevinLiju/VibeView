@@ -3,7 +3,7 @@
 // so program-specific spelling lives here. A program key that's missing means "not offered for that program".
 //
 // Method entry:  { id, label, group, kind, disp, ri, programs: { <program>: keyword | { kw, disp, ri } } }
-//   kind  'hf' | 'dft' | 'dh' (double hybrid) | 'composite' (own basis + dispersion) | 'semi' (semi-empirical, no basis) | 'wft' (MP2/CC) | 'xtb'
+//   kind  'hf' | 'dft' | 'dh' (double hybrid) | 'composite' (own basis + dispersion) | 'semi' (semi-empirical, no basis) | 'wft' (MP2/CC) | 'xtb' | 'ff' (force field)
 //   disp  dispersion corrections that have parameters for this method: subset of ['d3bj','d3zero','d4'],
 //         or 'builtin' (part of the method, e.g. wB97X-D, B97-D3, composites) or [] (none, e.g. MP2/CC).
 //   ri    ORCA needs a /C auxiliary basis (RI-MP2, DLPNO, double hybrids).
@@ -81,10 +81,12 @@ export const METHODS = [
   { id: 'CCSD(T)', label: 'CCSD(T)', group: 'Wavefunction', kind: 'wft', disp: [], programs: g('CCSD(T)', 'CCSD(T)', 'CCSD(T)') },
   { id: 'DLPNO-CCSD(T)', label: 'DLPNO-CCSD(T)', group: 'Wavefunction', kind: 'wft', disp: [], ri: true, programs: g(null, 'DLPNO-CCSD(T)', null) },
   { id: 'DLPNO-CCSD(T1)', label: 'DLPNO-CCSD(T1)', group: 'Wavefunction', kind: 'wft', disp: [], ri: true, programs: g(null, 'DLPNO-CCSD(T1)', null) },
-  // xtb
-  { id: 'GFN2-xTB', label: 'GFN2-xTB', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN2-xTB' } },
-  { id: 'GFN1-xTB', label: 'GFN1-xTB', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN1-xTB' } },
-  { id: 'GFN-FF', label: 'GFN-FF', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN-FF' } },
+  // xtb (ORCA runs it through its xtb interface: GFN2-XTB, XTB1, GFN-FF; the GOAT conformer search's usual level)
+  { id: 'GFN2-xTB', label: 'GFN2-xTB', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN2-xTB', orca: 'GFN2-XTB' } },
+  { id: 'GFN1-xTB', label: 'GFN1-xTB', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN1-xTB', orca: 'XTB1' } },
+  { id: 'GFN-FF', label: 'GFN-FF', group: 'xtb', kind: 'xtb', disp: 'builtin', programs: { xtb: 'GFN-FF', orca: 'GFN-FF' } },
+  // Force field (ORCA 7): SURFF, no basis set
+  { id: 'SURFF', label: 'SURFF (ORCA 7)', group: 'Force field', kind: 'ff', disp: 'builtin', programs: { orca: 'SURFF' } },
 ];
 
 // maxZ: heaviest element the basis is defined for (all-electron or with its standard ECP).
@@ -199,7 +201,7 @@ export function resolve(state, molecule) {
   const kind = mEntry?.kind || (program === 'xtb' ? 'xtb' : 'dft');
   out.kind = kind;
   // basis
-  out.basisHidden = program === 'xtb' || kind === 'composite' || kind === 'semi' || kind === 'xtb';
+  out.basisHidden = program === 'xtb' || kind === 'composite' || kind === 'semi' || kind === 'xtb' || kind === 'ff';
   let bEntry = null;
   if (!out.basisHidden) {
     if (state.basisId === OTHER) out.basis = String(state.basisText || '').trim();

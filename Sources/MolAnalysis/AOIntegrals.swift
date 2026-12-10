@@ -141,7 +141,7 @@ public enum DenseMatrix {
     public static func multiply(_ a: [Double], _ b: [Double], n: Int) -> [Double] {
         var c = [Double](repeating: 0, count: n * n)
         guard n > 0 else { return c }
-        PortableLA.gemm(m: n, n: n, k: n, a, b, &c)
+        PortableLA.gemmParallel(m: n, n: n, k: n, a, b, &c)
         return c
     }
 
@@ -160,7 +160,7 @@ public enum DenseMatrix {
         var previous = Double.infinity
         for _ in 0..<maxIterations {
             // T = (3I − Z·Y) / 2
-            PortableLA.gemm(m: n, n: n, k: n, Z, Y, &T)
+            PortableLA.gemmParallel(m: n, n: n, k: n, Z, Y, &T)
             for i in 0..<(n * n) { T[i] *= -0.5 }
             var dev = 0.0
             for i in 0..<n {
@@ -168,9 +168,9 @@ public enum DenseMatrix {
                 for j in 0..<n { dev = max(dev, abs(T[i * n + j] - (i == j ? 1 : 0))) }
             }
             if !dev.isFinite { return nil }
-            PortableLA.gemm(m: n, n: n, k: n, Y, T, &tmp)
+            PortableLA.gemmParallel(m: n, n: n, k: n, Y, T, &tmp)
             swap(&Y, &tmp)
-            PortableLA.gemm(m: n, n: n, k: n, T, Z, &tmp)
+            PortableLA.gemmParallel(m: n, n: n, k: n, T, Z, &tmp)
             swap(&Z, &tmp)
             // Converged, or stagnated at round-off level.
             if dev < 1e-13 || (dev < 1e-9 && dev >= previous) {

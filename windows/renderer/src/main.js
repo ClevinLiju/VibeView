@@ -53,6 +53,13 @@ document.addEventListener('paste', (e) => {
   const text = e.clipboardData?.getData('text') || '';
   if (isNumberInput(e.target) && text.includes(',')) { e.preventDefault(); document.execCommand('insertText', false, text.trim().replace(/,/g, '.')); }
 }, true);
+const scriptStart = performance.timeOrigin + performance.now();   // start-up timing (smoke runs log it)
+
+/** Resolves once the current DOM has been painted (rAF, then a task); a hidden window may not run rAF, so at most 150 ms. */
+function afterPaint() {
+  return new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 0)); setTimeout(resolve, 150); });
+}
+
 async function start() {
   const app = new App();
   installSaveDialog(app); // in-app Save dialog (save-dialog.js)
@@ -109,9 +116,21 @@ async function start() {
   api.onOpenFile((p) => openPaths(app, [{ path: p }]));   // drop-router.js: folders join the Files sidebar
   installShortcutKeys();   // F1: Keyboard Shortcuts (shortcuts.js)
   api.onSmokeTest((opts) => smokeTest(app, opts));
+  // Start-up order: the whole window chrome above is built without waiting for the engine; the main process shows the
+  // window once a frame of it is painted (no half-built or empty window). The engine (fragments, info), the documents
+  // and the Files listings fill in afterwards, into placeholders of their final size.
+  await afterPaint();
+  api.shellReady?.();
   const info = await api.appInfo();
+  const t0 = info.createdAt || performance.timeOrigin;
+  const at = () => Math.round(performance.timeOrigin + performance.now() - t0);
+  const shellAt = at();
+  const scriptAt = Math.round(scriptStart - t0);
+  await app.connectEngine();
+  const engineAt = at();
   // window-restore.js: the last run's documents reopen (or are offered back after a crash); otherwise a blank one.
   if (!info.smoke && !(await restoreAtStart(app))) await app.newDocument();
+  if (info.smoke) api.smokeLog(`startup: page script ${scriptAt} ms, chrome on screen ${shellAt} ms after the window was created, engine ready ${engineAt} ms, first document ${at()} ms`);
   api.ready();
   // After the restore question (as on macOS): offer to report the last run's crash on GitHub (main/crash-report.js).
   api.crashCheck?.().then((r) => { if (r?.disableOffer) { app.settings.offerCrashReports = false; app.saveSettingsSoon?.(); } }, () => {});

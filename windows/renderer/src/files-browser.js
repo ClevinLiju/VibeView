@@ -122,11 +122,23 @@ export function buildFilesBrowser(app) {
   const collapsedRoots = new Set((Array.isArray(st.collapsed) ? st.collapsed : []).map((p) => p.toLowerCase()));
   const key = (p) => p.toLowerCase();
   const isOpen = (p, isRoot) => (isRoot ? !collapsedRoots.has(key(p)) : expanded.has(key(p)));
+  // The added folders' listings of the last run show at once at start; the engine lists them again moments later.
+  const LIST_CACHE = 'vibeview.files.listings.v1';
+  let listCache = {};
+  try { listCache = JSON.parse(localStorage.getItem(LIST_CACHE) || '{}') || {}; } catch { listCache = {}; }
+  for (const f of st.folders) { const c = listCache[key(f)]; if (c && Array.isArray(c.entries)) listings.set(key(f), { exists: !!c.exists, entries: c.entries }); }
+  const keepListing = (folder, l) => {
+    const roots = new Set(st.folders.map(key));
+    for (const k of Object.keys(listCache)) if (!roots.has(k)) delete listCache[k];
+    if (roots.has(key(folder)) && l.entries.length <= 2000) listCache[key(folder)] = { exists: l.exists, entries: l.entries };
+    try { localStorage.setItem(LIST_CACHE, JSON.stringify(listCache)); } catch { /* storage full: no cache */ }
+  };
 
   async function list(folder) {
     try {
       const r = await request('files.list', { folder });
       listings.set(key(folder), { exists: r.exists, entries: r.entries || [] });
+      keepListing(folder, listings.get(key(folder)));
       if (Array.isArray(r.writable) && r.writable.length) writable = r.writable;
     } catch (e) {
       listings.set(key(folder), { exists: false, entries: [], error: e.message });

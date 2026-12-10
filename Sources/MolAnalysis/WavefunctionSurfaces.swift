@@ -42,6 +42,17 @@ public enum WavefunctionSurfaces {
     /// Occupied orbitals with occupation weights for a density kind (from the MO coefficients).
     static func weightedOrbitals(_ wf: Wavefunction, _ kind: DensityKind) -> (orbs: [[Double]], w: [Double]) {
         let nA = wf.alphaElectrons, nB = wf.betaElectrons
+        if wf.beta == nil, kind == .total || kind == .spin {
+            // One orbital set (RHF, ROHF): each orbital once with its summed weight (2 when doubly occupied; the
+            // spin density drops the paired ones), half the work of listing the alpha and beta copies.
+            let na = min(nA, wf.alpha.orbitalCount), nb = min(nB, wf.alpha.orbitalCount)
+            var o: [[Double]] = [], w: [Double] = []
+            for k in 0..<max(na, nb, 0) {
+                let wk = (k < na ? 1.0 : 0) + (k < nb ? (kind == .spin ? -1.0 : 1.0) : 0)
+                if wk != 0 { o.append(Array(wf.alpha.orbital(k))); w.append(wk) }
+            }
+            return (o, w)
+        }
         let a = (0..<min(nA, wf.alpha.orbitalCount)).map { Array(wf.alpha.orbital($0)) }
         let bset = wf.beta ?? wf.alpha
         let b = (0..<min(nB, bset.orbitalCount)).map { Array(bset.orbital($0)) }
@@ -70,12 +81,14 @@ public enum WavefunctionSurfaces {
         let n = wf.basis.functionCount
         var P = [Double](repeating: 0, count: n * n)
         let (orbs, w) = weightedOrbitals(wf, kind)
-        for (c, wt) in zip(orbs, w) {
-            for mu in 0..<n where c[mu] != 0 {
-                let f = wt * c[mu]
-                for nu in 0..<n { P[mu * n + nu] += f * c[nu] }
-            }
+        let m = orbs.count
+        guard n > 0, m > 0 else { return P }
+        // P = Σ_k w_k c_k c_kᵀ as one product (n×m)(m×n), summed over the orbitals in order, on all cores.
+        var A = [Double](repeating: 0, count: n * m), B = [Double](repeating: 0, count: m * n)
+        for (k, (c, wt)) in zip(orbs, w).enumerated() {
+            for mu in 0..<n { A[mu * m + k] = wt * c[mu]; B[k * n + mu] = c[mu] }
         }
+        PortableLA.gemmParallel(m: n, n: n, k: m, A, B, &P)
         return P
     }
 

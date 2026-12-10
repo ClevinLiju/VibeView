@@ -241,7 +241,7 @@ export async function runXTB(app, settings) {
       task: { singlePoint: 'energy', optimize: 'optimize', hessian: 'optimizeAndFrequencies' }[settings?.task] });
     return;
   }
-  const label = settings.task === 'optimize' ? 'xtb optimization' : settings.task === 'hessian' ? 'xtb optimization + Hessian' : 'xtb single point';
+  const label = settings.task === 'optimize' ? 'xtb optimisation' : settings.task === 'hessian' ? 'xtb optimisation + Hessian' : 'xtb single point';
   if (!(await confirmGeometry(app, d.docId, 'xtb'))) { app.status('xtb run cancelled'); return; }
   app.setBusy('Starting xtb…');
   try {
@@ -257,7 +257,7 @@ export async function runXTB(app, settings) {
 export function openXTBSettings(app) {
   const s = defaultXTBSettings(app);
   const method = segmented([{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }, { value: 'gfn0', label: 'GFN0-xTB' }, { value: 'gfnff', label: 'GFN-FF' }], s.method, (v) => { s.method = v; upd(); });
-  const task = segmented([{ value: 'singlePoint', label: 'Single point' }, { value: 'optimize', label: 'Optimize' }, { value: 'hessian', label: 'Optimize + Hessian' }], s.task, (v) => { s.task = v; upd(); });
+  const task = segmented([{ value: 'singlePoint', label: 'Single point' }, { value: 'optimize', label: 'Optimise' }, { value: 'hessian', label: 'Optimise + Hessian' }], s.task, (v) => { s.task = v; upd(); });
   const opt = select(['crude', 'sloppy', 'loose', 'normal', 'tight', 'vtight', 'extreme'].map((v) => ({ value: v, label: v === 'vtight' ? 'Very tight' : v[0].toUpperCase() + v.slice(1) })), s.optLevel, (v) => { s.optLevel = v; upd(); });
   const cycles = h('input', { type: 'number', min: 1, placeholder: 'default', value: s.maxCycles ?? '', oninput: () => { s.maxCycles = cycles.value ? Number(cycles.value) : null; upd(); } });
   const solvent = h('select', { onchange: () => { s.solvent = solvent.value || null; upd(); } });
@@ -293,7 +293,7 @@ export function openXTBSettings(app) {
   const found = app.engineInfo?.programs?.xtb;
   const dlg = modal('xtb Settings', h('div', {},
     field('Method', method), field('Task', task),
-    h('div.grid2', {}, field('Optimization level', opt), field('Max cycles', cycles), field('Solvation', model), field('Solvent', solvent),
+    h('div.grid2', {}, field('Optimisation level', opt), field('Max cycles', cycles), field('Solvation', model), field('Solvent', solvent),
       field('Charge', charge, 'Empty: from the molecule'), field('Unpaired electrons (uhf)', uhf, 'Empty: multiplicity − 1'),
       field('Electronic temperature (K)', etemp), field('Accuracy', acc), field('Threads', threads), field('Extra arguments', extra)),
     h('div', { style: { fontWeight: 600, fontSize: '12px', marginTop: '6px' } }, 'Command'), previewEl, errs,
@@ -331,7 +331,7 @@ export function openInstallXtb(app) {
     st = await api.xtbStatus().catch(() => null);
     const used = app.engineInfo?.programs?.xtb || null;
     clear(info).append(
-      h('p', { style: { margin: '0 0 8px' } }, 'xtb (GFN-xTB from the Grimme group, LGPL-3.0) runs the quick geometry optimizations and the xtb jobs. VibeView can download the official Windows build from github.com/grimme-lab/xtb (about 38 MB), check its SHA-256 checksum, test it, and keep it in its own folder. Nothing else on the computer is changed.'),
+      h('p', { style: { margin: '0 0 8px' } }, 'xtb (GFN-xTB from the Grimme group, LGPL-3.0) runs the quick geometry optimisations and the xtb jobs. VibeView can download the official Windows build from github.com/grimme-lab/xtb (about 38 MB), check its SHA-256 checksum, test it, and keep it in its own folder. Nothing else on the computer is changed.'),
       h('div', {}, h('b', {}, 'Used now: '), used || 'not found'),
       h('div', {}, h('b', {}, 'Installed by VibeView: '), st?.installed ? `${st.version ? 'xtb ' + st.version : 'present, but it does not run'} in ${st.folder}` : 'no'));
     installBtn.textContent = st?.installed ? 'Reinstall latest' : 'Download and install';

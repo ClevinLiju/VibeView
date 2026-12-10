@@ -26,6 +26,35 @@ extension SelfTest {
         check("calc.preflight isolated atom", kinds.contains("isolatedAtom") && text.contains("H2") && text.hasSuffix("Run anyway?"),
               "\(kinds) \(text) \(err(pf))")
 
+        // Auto-optimise (Methods+AutoOptimize.swift): UFF bursts pull a stretched O–H back, as one undo step.
+        let stretched = "3\nstretched\nO 0 0 0.1173\nH 0 1.35 0.1173\nH 0 -0.7572 -0.4692\n"
+        let sd = await call("doc.openText", ["text": .string(stretched), "format": "xyz", "fileName": "stretched.xyz"])
+        let sId = sd["result"]?["docId"]?.stringValue ?? ""
+        var moved = false
+        for _ in 0..<30 {
+            let u = await call("autoopt.uff", ["docId": .string(sId), "steps": 8])
+            if u["result"]?["moved"]?.boolValue == true { moved = true }
+            if u["result"]?["converged"]?.boolValue == true || u["result"]?["moved"]?.boolValue != true { break }
+        }
+        let fm = await call("doc.molecule", ["docId": .string(sId)])
+        let hy = fm["result"]?["atoms"]?.arrayValue?[1]["pos"]?.arrayValue?[1].doubleValue ?? 99
+        let fs = await call("doc.summary", ["docId": .string(sId)])
+        check("autoopt.uff relaxes, one undo step", moved && hy < 1.2 && fs["result"]?["undoName"]?.stringValue == "Auto-Optimise",
+              "y=\(hy) \(err(fm)) \(fs["result"]?["undoName"] ?? .null)")
+        let ap = await call("autoopt.apply", ["docId": .string(sId), "positions": [[0, 0, 0]]])
+        check("autoopt.apply without a run", ap["result"]?["applied"]?.boolValue == false, err(ap))
+        let cf = await call("calc.setFolder", ["path": .null])
+        check("calc.setFolder default", cf["result"]?["path"]?.stringValue?.hasSuffix("vibeview") == true, err(cf))
+        let refuse = await call("command.agentRefusal", ["line": "select all; autoopt on"])
+        let allow = await call("command.agentRefusal", ["line": "autoopt off; measure 1 2"])
+        check("command.agentRefusal", refuse["result"]?["refusal"]?.stringValue?.contains("Full control") == true
+              && allow["result"]?["refusal"]?.isNull == true, err(refuse) + err(allow))
+        let ov = await call("calc.orcaVersion", [:])
+        check("calc.orcaVersion answers", ov["result"]?.objectValue?.keys.contains("major") == true, err(ov))
+        let ao = await call("command.execute", ["docId": .string(wId), "line": "autoopt uff"])
+        check("autoopt command → view change", ao["result"]?["view"]?["autoOptimise"]?["on"]?.boolValue == true
+              && ao["result"]?["view"]?["autoOptimise"]?["forceField"]?.stringValue == "uff", err(ao))
+
         // xtb preview: command line comment + XYZ; checkInput reports a broken command line.
         let xp = await call("calc.preview", ["docId": .string(wId), "spec": ["program": "xtb", "task": "optimize", "method": "GFN2-xTB", "nprocs": 2]])
         let xin = xp["result"]?["input"]?.stringValue ?? ""

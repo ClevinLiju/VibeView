@@ -93,6 +93,33 @@ extension Checks {
             try expect(!x.validationErrors().isEmpty)
             do { _ = try CalcInputWriter.write(x); throw CheckFailure(description: "invalid spec written") } catch is MolIOError {}
         },
+        Check("io.calcspec.orca7.iefpcmAndGOAT") {
+            // Calculation Setup with ORCA 7: IEF-PCM through MOIST, and Calculate ▸ Conformer Search (GOAT on SURFF or
+            // GFN2-xTB through ORCA's own xtb, no basis set).
+            var s = CalcSpec(program: .orca, task: .optimize, method: "B3LYP", basis: "def2-SVP", molecule: lcWater())
+            s.nprocs = 1; s.memoryMB = 0
+            s.solvation = Solvation(model: .iefpcm, solvent: "toluene")
+            var t = try CalcInputWriter.write(s)
+            try expect(t.contains("! B3LYP def2-SVP Opt IEFPCM(toluene)") && !t.contains("CPCM") && !t.contains("%cpcm"), t)
+            // Gaussian and Q-Chem write their own PCM (IEF-PCM is their default).
+            s.program = .gaussian
+            t = try CalcInputWriter.write(s)
+            try expect(t.contains("SCRF=(PCM,Solvent=toluene)") || t.contains("SCRF=(Solvent=toluene)"), t)
+            s.program = .qchem
+            t = try CalcInputWriter.write(s)
+            try expect(t.contains("SOLVENT_METHOD") && t.contains("theory iefpcm"), t)
+            for method in ["SURFF", "GFN2-XTB"] {
+                var g = CalcSpec(program: .orca, task: .conformerSearch, method: method, molecule: lcWater())
+                g.nprocs = 1; g.memoryMB = 0
+                try expect(g.validationErrors().isEmpty, "\(method): \(g.validationErrors())")
+                let gt = try CalcInputWriter.write(g)
+                try expect(gt.contains("! \(method) GOAT") && !gt.contains("def2") && !gt.contains("UKS"), gt)
+                g.program = .gaussian
+                try expect(g.validationErrors().contains { $0.contains("GOAT") }, "GOAT is ORCA only")
+            }
+            let plan = try CalcJobPlanner.plan(CalcSpec(program: .orca, task: .conformerSearch, method: "SURFF", molecule: lcWater()), baseName: "bu")
+            try expect(plan.inputText.contains("GOAT"), plan.inputText)
+        },
         Check("io.calcspec.gaussianAdapter") {
             var s = CalcSpec(program: .gaussian, task: .optimizeAndFrequencies, method: "B3LYP", basis: "6-31G(d)", molecule: lcWater())
             s.dispersion = .d3bj

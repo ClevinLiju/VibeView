@@ -12,8 +12,10 @@
 // blue oxygen spheres (option cartoonHidesWater hides them, as macOS 0.5.2 does),
 // ligands as ball and stick with their carbons tinted by chain, only the chains of biological assembly 1 shown (its
 // symmetry copies are drawn as transformed copies of the same meshes), chain gaps (missing residues, i.e. a jump in
-// the residue numbering) as dashes; a C-terminus (OXT) ends a segment, and real breaks are left open.
+// the residue numbering) as dashes; a C-terminus (OXT) ends a segment, and real breaks are left open. Sugars are drawn
+// as 3D-SNFG symbols on top (glycan-layer.js, option glycanSymbols).
 import * as THREE from 'three';
+import { GlycanSymbols } from './glycan-layer.js';
 import { STYLE_ICONS } from './icons.js';
 import { request } from './api.js';
 
@@ -201,6 +203,11 @@ export class CartoonLayer {
       this.mesh.frustumCulled = false; // vertices move with trajectory frames; bounds are recomputed lazily
       group.add(this.mesh);
     }
+    // 3D-SNFG sugar symbols (macOS GlycanLayer): one shape per monosaccharide at its ring centre.
+    if (vp.options.glycanSymbols !== false && this.data.glycans?.residues?.length) {
+      this.glycans = new GlycanSymbols(this.data.glycans, vp.positions, vp.material, vp.options.material === 'flat');
+      group.add(this.glycans.group);
+    }
     // Biological assembly copies: the cartoon, atoms and bonds again under each symmetry operator (display only,
     // sharing geometry and instance buffers with the originals).
     for (const op of this.operators()) {
@@ -242,6 +249,7 @@ export class CartoonLayer {
     this.lastSyncAt = performance.now();
     const t0 = performance.now();
     this.geom.update(this.vp.positions);
+    this.glycans?.sync(this.vp.positions);
     this.builtFrom = this.vp.positionsVersion;
     this.lastSyncMs = performance.now() - t0;
   }
@@ -249,6 +257,7 @@ export class CartoonLayer {
   disposeMesh() {
     for (const c of this.copies) c.parent?.remove(c); // geometry and buffers are shared: nothing of their own to free
     this.copies = [];
+    this.glycans?.dispose(); this.glycans = null;
     if (!this.mesh) return;
     this.mesh.parent?.remove(this.mesh);
     this.mesh.geometry.dispose();

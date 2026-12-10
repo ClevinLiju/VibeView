@@ -37,7 +37,7 @@ public enum XTBInput {
         switch spec.task {
         case .energy: break
         case .gradient: a.append("--grad")
-        case .optimize, .scan, .transitionState, .irc: a += ["--opt"] + tight
+        case .optimize, .scan, .transitionState, .irc, .conformerSearch: a += ["--opt"] + tight
         case .frequencies: a.append("--hess")
         case .optimizeAndFrequencies: a += ["--ohess"] + tight
         }

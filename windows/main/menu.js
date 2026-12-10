@@ -135,17 +135,21 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
         c('&2D Editor…', 'build.sketch', 'Ctrl+Alt+K'),
         c('From &Z-Matrix…', 'build.zmatrix'),
         c('Z-Matrix &Editor', 'results.zmatrix'),
+        { type: 'separator' },
+        c('Auto-&Optimise While Editing', 'build.autoOptimise'),
       ],
     },
     {
       label: '&Calculate',
       submenu: [
-        c('&Optimize with xtb', 'calc.xtbQuick', 'Ctrl+Shift+X'),
+        c('&Optimise with xtb', 'calc.xtbQuick', 'Ctrl+Shift+X'),
         c('&xtb Settings…', 'calc.xtb'),
         c('&Calculation Setup…', 'calc.setup', 'Ctrl+Alt+C'),
+        c('Conformer &Search (GOAT)…', 'calc.conformerSearch'),
         { type: 'separator' },
         c('&Job Log', 'calc.jobs', 'Ctrl+Alt+J'),
         c('&Energy Diagram…', 'calc.energyDiagram', 'Ctrl+Alt+E'),
+        { type: 'separator' },
         c('Program &Locations…', 'calc.programs'),
         c('&Install xtb…', 'calc.installXtb'),
         c('Point &Group', 'analysis.symmetry'),
@@ -168,21 +172,4 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
   return Menu.buildFromTemplate(template);
 }
 
-/** The title bar's "ƒ(x) Compute" pop-up (renderer titlebar.js, macOS ComputeMenu). The shortcuts are the
- *  application menu's; here they are only shown. */
-function buildComputeMenu({ send }) {
-  const c = (label, cmd, accelerator) => ({ label, accelerator, registerAccelerator: false, click: () => send(cmd) });
-  return Menu.buildFromTemplate([
-    c('&Optimize with xtb', 'calc.xtbQuick', 'Ctrl+Shift+X'),
-    c('&xtb Settings…', 'calc.xtb'),
-    c('&Calculation Setup…', 'calc.setup', 'Ctrl+Alt+C'),
-    { type: 'separator' },
-    c('&Job Log', 'calc.jobs', 'Ctrl+Alt+J'),
-    c('&Energy Diagram…', 'calc.energyDiagram', 'Ctrl+Alt+E'),
-    { type: 'separator' },
-    c('&Install xtb…', 'calc.installXtb'),
-    c('Program &Locations…', 'calc.programs'),
-  ]);
-}
-
-module.exports = { buildMenu, buildComputeMenu };
+module.exports = { buildMenu };

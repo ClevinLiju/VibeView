@@ -50,11 +50,12 @@ export async function copyText(text) {
 /**
  * Long, cancellable engine request shown as an activity in the status bar (activity.js): label, progress from the
  * engine's `request.progress` events (see docs/WINDOWS_PROTOCOL.md), elapsed time and Cancel. Rejects like
- * `request` (with code 'cancelled' after Cancel). `opts.onToken(token)` and `opts.onActivity(a)` are optional.
+ * `request` (with code 'cancelled' after Cancel). `opts.onToken(token)`, `opts.onActivity(a)` and `opts.onProgress(f)` are
+ * optional; without `app` no status-bar activity is shown (`onProgress` alone feeds the caller's own view).
  */
 const progressHandlers = new Map(); // renderer token -> fn(fraction)
 let progressHooked = false;
-export function requestWithProgress(method, params = {}, { label = 'Working…', app, onToken, onActivity } = {}) {
+export function requestWithProgress(method, params = {}, { label = 'Working…', app, onToken, onActivity, onProgress } = {}) {
   if (!progressHooked && typeof bridge.onProgress === 'function') {
     progressHooked = true;
     bridge.onProgress((token, fraction) => progressHandlers.get(token)?.(fraction));
@@ -64,7 +65,11 @@ export function requestWithProgress(method, params = {}, { label = 'Working…',
   if (act && onActivity) onActivity(act);
   const p = request(method, params, {
     cancellable: true,
-    onToken: (t) => { token = t; if (act) progressHandlers.set(t, (f) => act.progress(f)); onToken?.(t); },
+    onToken: (t) => {
+      token = t;
+      if (act || onProgress) progressHandlers.set(t, (f) => { act?.progress(f); onProgress?.(f); });   // onProgress: own UI (opening.js)
+      onToken?.(t);
+    },
   });
   return p.finally(() => { if (token != null) progressHandlers.delete(token); act?.done(); });
 }

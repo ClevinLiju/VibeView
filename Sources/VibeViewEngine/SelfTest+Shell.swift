@@ -31,7 +31,7 @@ extension SelfTest {
         check("files.convert xyz → sdf", c1["result"]?["name"]?.stringValue == "water.sdf" && c1["result"]?["atoms"]?.intValue == 3
               && fm.fileExists(atPath: root.appendingPathComponent("water.sdf").path), err(c1))
         let c2 = await call("files.convert", ["path": .string(water.path), "format": "sdf"])
-        check("files.convert never overwrites", c2["result"]?["name"]?.stringValue == "water 2.sdf", err(c2))
+        check("files.convert never overwrites", c2["result"]?["name"]?.stringValue == "water_2.sdf", err(c2))
         let c3 = await call("files.convert", ["path": .string(water.path), "format": "gaussianInput"])
         check("files.convert → Gaussian input", c3["result"]?["name"]?.stringValue == "water.gjf", err(c3))
         let bad = await call("files.convert", ["path": .string(water.path), "format": "log"])

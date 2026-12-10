@@ -4,7 +4,7 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
-const { buildMenu, buildComputeMenu } = require('./menu');
+const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
 const { AgentBridge } = require('./agent-server');
 const { FolderWatcher } = require('./folder-watch');
@@ -64,6 +64,7 @@ function main() {
   let crash = null;   // CrashReporting (below)
   let updates = null; // UpdateChecker (update-check.js, below)
   let rendererReady = false;
+  let windowCreatedAt = 0;   // start-up timing (renderer main.js logs it in smoke runs)
   // Acrylic needs Windows 11 22H2 (build 22621). Smoke screenshots capture the page only (no desktop behind it), so
   // they use the solid background unless VIBEVIEW_SMOKE_GLASS=1 (window on screen). VIBEVIEW_MATERIAL=none|mica|acrylic.
   const MATERIAL = ['mica', 'acrylic', 'tabbed'].includes(process.env.VIBEVIEW_MATERIAL) ? process.env.VIBEVIEW_MATERIAL : 'acrylic';
@@ -291,8 +292,7 @@ function main() {
   ipcMain.handle('menu:names', () => (Menu.getApplicationMenu()?.items || []).filter((i) => i.submenu && i.visible !== false).map((i) => i.label.replace(/&(?!&)/g, '')));
   ipcMain.handle('menu:popup', (_e, name, x, y) => {
     if (!win || typeof name !== 'string') return false;
-    const menu = name === 'compute' ? buildComputeMenu({ send: sendMenu })
-      : (Menu.getApplicationMenu()?.items || []).find((i) => i.submenu && i.label.replace(/&(?!&)/g, '') === name)?.submenu;
+    const menu = (Menu.getApplicationMenu()?.items || []).find((i) => i.submenu && i.label.replace(/&(?!&)/g, '') === name)?.submenu;
     if (!menu) return false;
     return new Promise((resolve) => menu.popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0), callback: () => resolve(true) }));
   });
@@ -335,9 +335,23 @@ function main() {
   ipcMain.handle('fs:kinds', (_e, list) => (Array.isArray(list) ? list.slice(0, 500) : []).map((p) => {
     try { if (!isAbsPath(p)) return 'missing'; const s = fs.statSync(p); return s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other'; } catch { return 'missing'; }
   }));
+  ipcMain.handle('fs:size', (_e, p) => { try { if (!isAbsPath(p)) return null; const s = fs.statSync(p); return s.isFile() ? s.size : null; } catch { return null; } });
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
-  const agents = new AgentBridge({ userDir, getWindow: () => win, isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
-  ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors }));
+  const agents = new AgentBridge({ userDir, getWindow: () => win,
+    // MolCommand AgentPolicy over the engine's command registry (aliases and prefixes); null when allowed.
+    engineRefusal: async (line) => (await engine.request('command.agentRefusal', { line }))?.refusal || null,
+    isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
+  ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors, createdAt: windowCreatedAt }));
+  // The renderer has painted the window chrome (title bar, sidebars, status bar): show the window now, so it never
+  // appears empty or half-built. Smoke runs show theirs off-screen at load; VIBEVIEW_SMOKE_STARTUP=1 captures the page
+  // at this moment next to the screenshot (<name>-startup.png).
+  ipcMain.on('renderer:shell-ready', async () => {
+    if (!win) return;
+    if (!cli.smoke) { if (!win.isVisible()) win.show(); return; }
+    if (process.env.VIBEVIEW_SMOKE_STARTUP === '1' && cli.screenshot) {
+      try { const img = await win.webContents.capturePage(); fs.mkdirSync(path.dirname(cli.screenshot), { recursive: true }); fs.writeFileSync(cli.screenshot.replace(/\.png$/i, '') + '-startup.png', img.toPNG()); } catch { /* no capture */ }
+    }
+  });
   ipcMain.on('renderer:ready', () => {
     rendererReady = true;
     updates?.scheduleAtLaunch(() => win);
@@ -383,7 +397,7 @@ function main() {
     const dark = windowTheme.dark ?? nativeTheme.shouldUseDarkColors;
     win = new BrowserWindow({
       width: cli.width, height: cli.height, minWidth: 900, minHeight: 600,
-      show: !cli.smoke,
+      show: false,   // shown when the renderer has painted its chrome (renderer:shell-ready), or after a timeout
       skipTaskbar: !!cli.smoke,
       title: 'VibeView',
       // Our own title bar (renderer titlebar.js) with the system caption buttons drawn over its right end.
@@ -401,7 +415,10 @@ function main() {
         backgroundThrottling: !cli.smoke,
       },
     });
+    windowCreatedAt = Date.now();
     win.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
+    // In case the renderer never reports its chrome (a start-up error), show the window anyway.
+    if (!cli.smoke) win.webContents.once('did-finish-load', () => setTimeout(() => { if (win && !win.isVisible()) win.show(); }, 4000));
     if (cli.smoke) {
       // A hidden window does not composite WebGL, so show it without focus, far off-screen (VIBEVIEW_SMOKE_GLASS=1: on screen, with the material).
       win.webContents.once('did-finish-load', () => { if (!smokeGlass) win.setPosition(-cli.width - 4000, 0); win.showInactive(); });

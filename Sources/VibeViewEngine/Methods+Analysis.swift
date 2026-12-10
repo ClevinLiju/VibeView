@@ -109,7 +109,13 @@ extension Engine {
         guard iso > 0 else { throw RPCError.badRequest("isovalue must be non-zero") }
         let quality = try Engine.quality(p.optString("quality"))
         let smoothing = max(0, min(p.optInt("smoothing") ?? 0, 50))
-        guard let service = d.surfaces else {
+        // Localised mode: occupied orbitals come from the Pipek–Mezey wavefunction (Methods+Localization.swift).
+        var localService: OrbitalSurfaceService? = nil
+        if p.bool("localized", default: false), d.wavefunction != nil {
+            let e = try await localizedOrbitals(docId: d.id, beta: spinName == "beta")
+            if orbital < e.result.orbitals.count { localService = e.service }
+        }
+        guard let service = localService ?? d.surfaces else {
             // Fall back to an orbital cube ("MO n", 1-based) when there is no wavefunction.
             if let k = d.volumes.firstIndex(where: { $0.name == "MO \(orbital + 1)" }) {
                 let meshes = try await Offload.run(AsyncCapture((d, k, iso))) { input, _ -> [IsoSurfaceMesh]? in
@@ -151,9 +157,11 @@ extension Engine {
             throw RPCError.notFound("no wavefunction: " + (WavefunctionDiagnostics.noSurfacesReason(d) ?? "open a .fchk, Molden or .wfn file to draw densities"))
         }
         let kind = p.optString("kind") ?? "total"
-        guard kind == "total" || kind == "spin" else { throw RPCError.badRequest("kind must be total or spin") }
+        guard ["total", "spin", "elf", "nci"].contains(kind) else { throw RPCError.badRequest("kind must be total, spin, elf or nci") }
         let n = wf.basis.functionCount
-        let hasMatrix = ((kind == "spin" ? wf.spinDensity : wf.totalDensity)?.count ?? 0) == n * (n + 1) / 2
+        // ELF and NCI need the occupied orbitals (gradients), never a density matrix (Methods+RealSpace.swift).
+        let realSpace = kind == "elf" || kind == "nci"
+        let hasMatrix = !realSpace && ((kind == "spin" ? wf.spinDensity : wf.totalDensity)?.count ?? 0) == n * (n + 1) / 2
         if !hasMatrix {
             let nOccA = min(wf.alphaElectrons, wf.alpha.orbitalCount), nOccB = min(wf.betaElectrons, (wf.beta ?? wf.alpha).orbitalCount)
             let missingOcc = WavefunctionDiagnostics.missingOrbitals(wf.alpha).filter { $0 < nOccA }.count
@@ -165,6 +173,7 @@ extension Engine {
         if kind == "spin", !WavefunctionSurfaces.hasSpin(wf) {
             throw RPCError.notFound("Closed shell: the spin density is zero everywhere.")
         }
+        if realSpace { return try await analysisRealSpaceSurface(p, docId: docId, wavefunction: wf, kind: kind) }
         // Factory isovalues as on macOS (Settings ▸ Results): electron density 0.02, spin density 0.004, ESP-mapped density 0.002 e/Bohr³.
         let iso = abs(p.optDouble("isovalue") ?? (kind == "spin" ? 0.004 : p.bool("esp", default: false) ? 0.002 : 0.02))
         guard iso > 0 else { throw RPCError.badRequest("isovalue must be non-zero") }

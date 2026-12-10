@@ -9,11 +9,11 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 // Methods that can legitimately run long. They are cancellable instead of timing out quickly.
 const LONG_METHODS = new Set([
   'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.excitedDensity', 'analysis.volumeSurface', 'analysis.wavefunction',
-  'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'session.load', 'command.execute',
+  'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
 // Ray-traced exports at print size and high sample counts can take longer (cancellable from the status bar).
-const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000]]);
+const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000], ['autoopt.surff', 2 * 60 * 60_000]]);
 
 function newestExe(root) {
   // ..\.build-*\{debug,release}\vibeview-engine.exe (also x86_64-unknown-windows-msvc subfolders).

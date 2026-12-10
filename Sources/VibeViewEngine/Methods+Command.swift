@@ -37,6 +37,10 @@ final class EngineCommandContext: CommandContext {
     var nmrDisplay: JSON?   // `nmr [element] [labels|off]` (Methods+NMR.swift)
     var wfnDisplay: JSON?   // `wfn [charges <scheme>]` (Methods+WfnAnalysis.swift)
     var identifyRequest = false   // `name` (Methods+WfnAnalysis.swift)
+    // `autoopt` (Methods+AutoOptimize.swift): the front end's state comes in, the change goes back.
+    var autoOptimizeOn = false
+    var autoOptimizeForceField = "surff"
+    var autoOptimizeChange: JSON?
     var activeChargeSchemeName: String?   // the scheme the front end shows (command.execute chargeScheme)
     // `smiles X new|layer`, `draw` (Methods+SMILES.swift)
     var smilesBuilds: [(molecule: Molecule, target: SMILESBuildTarget, name: String)] = []
@@ -129,6 +133,12 @@ final class EngineCommandContext: CommandContext {
         orbital = obj(["index": idx - 1, "number": idx, "spin": "alpha", "label": label])
     }
 
+    /// `orbital localised [on|off]` / `orbital canonical` (Methods+Localization.swift): the Orbitals tab switches.
+    func setLocalizedOrbitals(_ on: Bool) throws {
+        guard doc.wavefunction != nil else { throw CommandError("localised orbitals need a wavefunction (.fchk, Molden or .wfn file)") }
+        orbital = obj(["localized": on])
+    }
+
     func showVibration(_ mode: Int?) throws {
         guard let m = mode, m > 0 else { vibration = obj(["mode": JSON.null]); return }
         let modes = doc.result?.normalModes ?? []
@@ -165,6 +175,7 @@ final class EngineCommandContext: CommandContext {
         if let n = nmrDisplay { o["nmr"] = n }
         if let w = wfnDisplay { o["wfn"] = w }
         if identifyRequest { o["identify"] = .bool(true) }
+        if let a = autoOptimizeChange { o["autoOptimise"] = a }
         if let dr = drawing { o["drawing"] = dr }
         if !layersAdded.isEmpty { o["layers"] = obj(["added": JSON.array(layersAdded)]) }
         return .object(o)
@@ -175,6 +186,7 @@ final class EngineCommandContext: CommandContext {
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
             || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty || chargeDisplay != nil
             || unitCellVisible != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
+            || autoOptimizeChange != nil
     }
 }
 
@@ -208,6 +220,8 @@ extension Engine {
         let snap = try await store.get(id)
         let ctx = EngineCommandContext(doc: snap, xtbAvailable: programs.locate(.xtb) != nil)
         ctx.activeChargeSchemeName = p.optString("chargeScheme")
+        ctx.autoOptimizeOn = p.bool("autoOptimise", default: false)
+        ctx.autoOptimizeForceField = p.optString("autoOptimiseForceField") ?? "surff"
         // The console runs on a large-stack worker (clean, addh, select on big molecules), so the request stays
         // cancellable; a cancelled line commits nothing.
         let results = try await Offload.run(AsyncCapture(Unchecked((ctx, line)))) { input, _ -> [CommandResult]? in

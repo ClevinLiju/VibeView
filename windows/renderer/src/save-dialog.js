@@ -1,5 +1,8 @@
-// In-app Save dialog (macOS save sheet look): a name field with the extension, a format popup when there is a choice,
-// and a compact folder browser (places, breadcrumb, folder list with files of other types greyed, New Folder).
+// In-app Save dialog, a sheet in VibeView's own look (glass card, sidebar-style places, rounded rows): the name field
+// with the extension and a format popup on top; below, a folder browser that folds away (the chevron by the name, or
+// Ctrl+Shift+E; remembered) to leave a "Where" popup of places: Favourites, this document's folder, the calculations
+// folder, recent folders, drives. The browser has back/forward/up, a breadcrumb, a folder list with file-type icons
+// (files of other types greyed), type-to-select, arrow keys, and New Folder.
 // Every save in the app goes through saveFileDialog(opts) with the options of Electron's showSaveDialog
 // ({title, defaultPath, filters, kind?}); it resolves with the chosen absolute path or null. The main process lists
 // folders read-only (savefs:*) and puts the chosen path on its write allowlist (savefs:choose), as the native dialog
@@ -7,6 +10,7 @@
 // fall back to the native dialog. The last folder is remembered per kind (the first filter's extension, or opts.kind).
 import { h, clear } from './dom.js';
 import { api } from './api.js';
+import { fileKind } from './files-browser.js';
 
 let appRef = null;
 let current = null;   // the open dialog's handle (one at a time)
@@ -40,7 +44,19 @@ const ICON = {
   up: '<svg viewBox="0 0 20 20"><path d="M4.5 12.5L10 7l5.5 5.5"/></svg>',
   newFolder: '<svg viewBox="0 0 20 20"><path d="M2 5.5a1.5 1.5 0 0 1 1.5-1.5h3.7l1.6 1.6h7.7A1.5 1.5 0 0 1 18 7.1v8.4a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15.5z"/><path d="M10 9v5M7.5 11.5h5"/></svg>',
   chev: '<svg viewBox="0 0 10 10"><path d="M3.5 2l3 3-3 3"/></svg>',
+  calc: '<svg viewBox="0 0 20 20"><path d="M4 5.5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 16 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 14.5z"/><path d="M7 8h6M7 11h2M11 11h2M7 13.5h2M11 13.5h2"/></svg>',
+  disclose: '<svg viewBox="0 0 20 20"><path d="M6 8l4 4 4-4"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L19 8v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14.5 3.5V8H19"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5"/></svg>',
 };
+const EXPANDED_KEY = 'vibeview.saveDialog.expanded';
+const isExpanded = () => { try { return localStorage.getItem(EXPANDED_KEY) !== '0'; } catch { return true; } };
+const setExpandedPref = (on) => { try { localStorage.setItem(EXPANDED_KEY, on ? '1' : '0'); } catch { /* session only */ } };
+/** A file's icon: the Files browser's picture for what it holds (files-browser.js fileKind), tinted by program. */
+function fileIcon(fname) {
+  const k = extOf(fname) ? fileKind(fname, null) : null;
+  if (!k?.icon) return icon('file', 'doc');
+  return h('span.sd-ico.kind', { innerHTML: k.icon, 'aria-hidden': 'true', style: k.tint ? { color: k.tint } : {} });
+}
 const icon = (name, cls = '') => h('span.sd-ico' + (cls ? '.' + cls : ''), { innerHTML: ICON[name], 'aria-hidden': 'true' });
 
 const fmtSize = (n) => (n < 1024 ? `${n} bytes` : n < 1024 ** 2 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
@@ -100,6 +116,9 @@ async function openSaveDialog(opts) {
   const candidates = [def && isAbs(def) ? dirname(def) : null, saved[kind], saved._last, doc ? dirname(doc) : null, places.documents, places.home];
   const kinds = await api.pathKinds(candidates.filter(Boolean));
   let startDir = candidates.filter(Boolean).find((_c, i) => kinds[i] === 'folder') || places.home;
+  // The calculations folder (Settings ▸ Calculations; the engine's default otherwise) when it exists.
+  const calcCandidate = settings().calcFolder || (places.home ? join(places.home, 'calcs\\vibeview') : null);
+  const calcDir = calcCandidate && (await api.pathKinds([calcCandidate]))[0] === 'folder' ? calcCandidate : null;
 
   let fmtIndex = Math.max(0, formats.findIndex((f) => !f.all && f.extensions.includes(extOf(name))));
   return new Promise((resolve) => {
@@ -111,38 +130,55 @@ async function openSaveDialog(opts) {
     let done = false;
 
     // ----- controls -----
+    let expanded = isExpanded();
     const nameIn = h('input.sd-name', { type: 'text', value: name, spellcheck: false, 'aria-label': 'File name',
       title: 'File name, or a full path (C:\\folder\\name.ext); a folder path opens that folder' });
     const fmtSel = formats.length > 1 ? h('select.sd-format', { 'aria-label': 'Format' },
       ...formats.map((f, i) => h('option', { value: i, selected: i === fmtIndex }, f.all ? 'All files' : `${f.name} (${f.extensions.map((e) => '.' + e).join(', ')})`))) : null;
-    const backBtn = h('button.sd-nav', { title: 'Back (Alt+Left)', innerHTML: ICON.back, onclick: () => goBack() });
-    const fwdBtn = h('button.sd-nav', { title: 'Forward (Alt+Right)', innerHTML: ICON.fwd, onclick: () => goForward() });
-    const upBtn = h('button.sd-nav', { title: 'Enclosing folder (Alt+Up)', innerHTML: ICON.up, onclick: () => goUp() });
+    const fmtFixed = !fmtSel && real[0] ? h('span.sd-format-fixed', { title: 'The format of this file' }, `${real[0].name} (.${real[0].extensions[0]})`) : null;
+    const whereSel = h('select.sd-where', { 'aria-label': 'Where', title: 'Folder to save in', onchange: () => { const v = whereSel.value; if (v) navigate(v); } });
+    const toggleBtn = h('button.sd-toggle', { type: 'button', innerHTML: ICON.disclose, onclick: () => setExpanded(!expanded) });
+    const backBtn = h('button.sd-nav', { type: 'button', title: 'Back (Alt+Left)', 'aria-label': 'Back', innerHTML: ICON.back, onclick: () => goBack() });
+    const fwdBtn = h('button.sd-nav', { type: 'button', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', innerHTML: ICON.fwd, onclick: () => goForward() });
+    const upBtn = h('button.sd-nav', { type: 'button', title: 'Enclosing folder (Alt+Up)', 'aria-label': 'Enclosing folder', innerHTML: ICON.up, onclick: () => goUp() });
+    const newBtn = h('button.sd-nav.sd-new', { type: 'button', title: 'New Folder (Ctrl+Shift+N)', 'aria-label': 'New Folder', innerHTML: ICON.newFolder, onclick: () => newFolder() });
     const crumbs = h('div.sd-crumbs');
-    const newBtn = h('button.btn.small.sd-new', { title: 'New Folder (Ctrl+Shift+N)', onclick: () => newFolder() }, icon('newFolder'), 'New Folder');
-    const side = h('nav.sd-side');
+    const side = h('nav.sd-side', { 'aria-label': 'Places' });
     const listHead = h('div.sd-head');
     const list = h('div.sd-list', { tabindex: 0, role: 'listbox', 'aria-label': 'Folder contents' });
     const note = h('span.sd-note');
-    const saveBtn = h('button.btn.primary', { onclick: () => submit() }, 'Save');
-    const cancelBtn = h('button.btn', { onclick: () => finish(null) }, 'Cancel');
-    const nativeBtn = h('button.link.sd-native', { title: 'Choose the place with the standard Windows Save dialog instead', onclick: async () => {
+    const saveBtn = h('button.btn.primary.sd-save', { type: 'button', onclick: () => submit() }, 'Save');
+    const cancelBtn = h('button.btn.sd-cancel', { type: 'button', onclick: () => finish(null) }, 'Cancel');
+    const nativeBtn = h('button.sd-link', { type: 'button', title: 'Choose the place with the standard Windows Save dialog instead', onclick: async () => {
       const o = { ...opts, defaultPath: join(dir, nameIn.value.trim() || name) };
       finish(undefined);   // closes without resolving
       resolve(await api.saveFileDialog(o));
     } }, 'Windows Dialog…');
 
     const title = opts.title || 'Save As';
+    const browser = h('div.sd-browser', {}, side,
+      h('div.sd-main', {}, h('div.sd-bar', {}, h('div.sd-navs', {}, backBtn, fwdBtn, upBtn), crumbs, newBtn), listHead, list));
+    const whereRow = h('div.sd-field.sd-where-row', {}, h('label.sd-label', {}, 'Where'), whereSel);
     const dialog = h('div.modal.save-dialog', { role: 'dialog', 'aria-label': title },
-      h('div.modal-head', {}, h('h2', {}, title)),
-      h('div.sd-top', {},
-        h('label.sd-label', {}, 'Save As:'), nameIn,
-        fmtSel ? h('label.sd-label', {}, 'Format:') : null, fmtSel),
-      h('div.sd-bar', {}, backBtn, fwdBtn, upBtn, crumbs, newBtn),
-      h('div.sd-browser', {}, side, h('div.sd-main', {}, listHead, list)),
-      h('div.modal-foot', {}, nativeBtn, note, cancelBtn, saveBtn));
+      h('div.sd-header', {}, h('span.sd-badge', { innerHTML: ICON.save, 'aria-hidden': 'true' }), h('h2', {}, title)),
+      h('div.sd-fields', {},
+        h('div.sd-field', {}, h('label.sd-label', {}, 'Save As'), h('div.sd-name-wrap', {}, nameIn, toggleBtn)),
+        fmtSel || fmtFixed ? h('div.sd-field', {}, h('label.sd-label', {}, 'Format'), fmtSel || fmtFixed) : null,
+        whereRow),
+      browser,
+      h('div.modal-foot.sd-foot', {}, nativeBtn, note, cancelBtn, saveBtn));
     const backdrop = h('div.modal-backdrop.save-backdrop', {}, dialog);
     backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) e.preventDefault(); });   // a sheet: clicks outside do nothing
+
+    function setExpanded(on, { focus = true } = {}) {
+      expanded = !!on;
+      dialog.classList.toggle('collapsed', !expanded);
+      browser.hidden = !expanded; whereRow.hidden = expanded;
+      toggleBtn.title = expanded ? 'Hide the folder browser (Ctrl+Shift+E)' : 'Show the folder browser (Ctrl+Shift+E)';
+      toggleBtn.setAttribute('aria-expanded', String(expanded));
+      setExpandedPref(expanded);
+      if (focus) nameIn.focus();
+    }
 
     const currentFormat = () => formats[fmtIndex] || null;
     const accepts = (fname) => {
@@ -152,22 +188,41 @@ async function openSaveDialog(opts) {
     };
     const setNote = (text, kindCls = '') => { note.textContent = text || ''; note.className = 'sd-note' + (kindCls ? ' ' + kindCls : ''); };
 
-    // ----- sidebar -----
+    // ----- places: the sidebar (expanded) and the Where popup (folded) list the same folders -----
+    function placeGroups() {
+      const known = [places.home, places.desktop, places.documents, places.downloads].filter(Boolean);
+      const fav = [];
+      if (places.home) fav.push({ label: 'Home', path: places.home, ico: 'home', tip: 'Your user folder' });
+      if (places.desktop) fav.push({ label: 'Desktop', path: places.desktop, ico: 'desktop' });
+      if (places.documents) fav.push({ label: 'Documents', path: places.documents, ico: 'documents' });
+      if (places.downloads) fav.push({ label: 'Downloads', path: places.downloads, ico: 'downloads' });
+      const docDir = doc ? dirname(doc) : null;
+      const here = docDir && !known.some((k) => samePath(k, docDir)) ? [{ label: basename(docDir), path: docDir, ico: 'doc', tip: `Folder of ${basename(doc)}` }] : [];
+      if (calcDir && !known.some((k) => samePath(k, calcDir)) && !(docDir && samePath(docDir, calcDir))) fav.push({ label: 'Calculations', path: calcDir, ico: 'calc', tip: `Calculations folder: ${calcDir}` });
+      const taken = [...known, docDir, calcDir].filter(Boolean);
+      const recent = (settings().recentSaveFolders || []).filter((d) => !taken.some((k) => samePath(k, d))).slice(0, 5)
+        .map((d) => ({ label: basename(d) || d, path: d, ico: 'clock' }));
+      const drives = (places.drives || []).map((d) => ({ label: d.replace(/\\$/, ''), path: d, ico: 'drive', tip: `Drive ${d}` }));
+      return [['Favourites', fav], ['This Document', here], ['Recent', recent], ['Drives', drives]].filter(([, l]) => l.length);
+    }
     function renderSide() {
       clear(side);
-      const item = (label, path, ico, tip) => h('button.sd-place' + (samePath(path, dir) ? '.on' : ''), { title: tip || path, onclick: () => navigate(path) }, icon(ico), h('span', {}, label));
-      const sect = (label, items) => (items.length ? [h('div.sd-sect', {}, label), ...items] : []);
-      const fav = [];
-      if (places.home) fav.push(item('Home', places.home, 'home', 'Your user folder'));
-      if (places.desktop) fav.push(item('Desktop', places.desktop, 'desktop'));
-      if (places.documents) fav.push(item('Documents', places.documents, 'documents'));
-      if (places.downloads) fav.push(item('Downloads', places.downloads, 'downloads'));
-      const known = [places.home, places.desktop, places.documents, places.downloads].filter(Boolean);
-      const here = doc && !known.some((k) => samePath(k, dirname(doc))) ? [item(basename(dirname(doc)), dirname(doc), 'doc', `Folder of ${basename(doc)}`)] : [];
-      const recent = (settings().recentSaveFolders || []).filter((d) => !known.some((k) => samePath(k, d)) && !(doc && samePath(d, dirname(doc)))).slice(0, 5)
-        .map((d) => item(basename(d) || d, d, 'clock'));
-      const drives = (places.drives || []).map((d) => item(d.replace(/\\$/, ''), d, 'drive', `Drive ${d}`));
-      side.append(...sect('Favourites', fav), ...sect('This Document', here), ...sect('Recent', recent), ...sect('Drives', drives));
+      for (const [label, items] of placeGroups()) {
+        side.append(h('div.sd-sect', {}, label));
+        for (const p of items) {
+          side.append(h('button.sd-place' + (samePath(p.path, dir) ? '.on' : ''), { type: 'button', title: p.tip || p.path, onclick: () => navigate(p.path) },
+            icon(p.ico), h('span', {}, p.label)));
+        }
+      }
+      // Where popup: the folder shown first, then the places.
+      clear(whereSel);
+      const groups = placeGroups();
+      const listed = groups.some(([, l]) => l.some((p) => samePath(p.path, dir)));
+      if (!listed) whereSel.append(h('option', { value: dir, selected: true }, basename(dir) || dir));
+      for (const [label, items] of groups) {
+        whereSel.append(h('optgroup', { label }, items.map((p) => h('option', { value: p.path, selected: samePath(p.path, dir) }, p.label))));
+      }
+      whereSel.title = dir;
     }
 
     // ----- breadcrumb: from Home when inside it (shown as "Home", not the user name), else from the drive -----
@@ -210,14 +265,14 @@ async function openSaveDialog(opts) {
         const v = sort.key === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) : (a[sort.key] - b[sort.key]) || a.name.localeCompare(b.name);
         return v * sort.dir;
       });
-      if (!sorted.length) { list.append(h('div.sd-empty', {}, 'This folder is empty')); return; }
+      if (!sorted.length) { list.append(h('div.sd-empty', {}, icon('folder', 'fold'), h('div', {}, 'This folder is empty'))); return; }
       for (const e of sorted) {
         const off = !e.dir && !accepts(e.name);
         const row = h('div.sd-row' + (e.dir ? '.dir' : '.file') + (off ? '.off' : '') + (e.name === selected ? '.on' : ''), {
           role: 'option', title: off ? `${e.name} (another file type)` : e.name, dataset: { name: e.name },
           onclick: () => { if (off) return; select(e.name); if (!e.dir) { nameIn.value = e.name; syncFormatToName(); } },
           ondblclick: () => { if (off) return; if (e.dir) navigate(join(dir, e.name)); else { nameIn.value = e.name; submit(); } },
-        }, h('span.c-name', {}, icon(e.dir ? 'folder' : 'file', e.dir ? 'fold' : 'doc'), h('span.sd-fname', {}, e.name)),
+        }, h('span.c-name', {}, e.dir ? icon('folder', 'fold') : fileIcon(e.name), h('span.sd-fname', {}, e.name)),
         h('span.c-date', {}, fmtDate(e.mtime)), h('span.c-size', {}, e.dir ? '—' : fmtSize(e.size)));
         list.append(row);
       }
@@ -367,7 +422,14 @@ async function openSaveDialog(opts) {
       if (e.altKey && e.key === 'ArrowLeft') { stop(); goBack(); return; }
       if (e.altKey && e.key === 'ArrowRight') { stop(); goForward(); return; }
       if (e.altKey && e.key === 'ArrowUp') { stop(); goUp(); return; }
-      if (e.ctrlKey && e.shiftKey && (e.key === 'N' || e.key === 'n')) { stop(); newFolder(); return; }
+      if (e.ctrlKey && e.shiftKey && (e.key === 'N' || e.key === 'n')) { stop(); if (!expanded) setExpanded(true); newFolder(); return; }
+      if (e.ctrlKey && e.shiftKey && (e.key === 'E' || e.key === 'e')) { stop(); setExpanded(!expanded); return; }
+      // From the name field, Down goes into the folder list.
+      if (inName && e.key === 'ArrowDown' && expanded && !e.altKey) {
+        stop(); list.focus();
+        if (!selected) { const r0 = rows()[0]; if (r0) select(r0.dataset.name, true); }
+        return;
+      }
       if (e.key === 'Enter') {
         if (e.target instanceof HTMLButtonElement && !e.target.classList.contains('primary')) return;   // a focused button acts itself
         if (inList && selected) {
@@ -389,8 +451,27 @@ async function openSaveDialog(opts) {
         if (ent && !ent.dir) { nameIn.value = ent.name; syncFormatToName(); }
         return;
       }
-      if (inList && e.key === 'Backspace') { stop(); goUp(); }
+      if (inList && e.key === 'Backspace') { stop(); goUp(); return; }
+      if (inList && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.altKey) {   // into the folder / out of it
+        stop();
+        const ent = listing.find((x) => x.name === selected);
+        if (e.key === 'ArrowRight' && ent?.dir) navigate(join(dir, ent.name)); else if (e.key === 'ArrowLeft') goUp();
+        return;
+      }
+      // Type to select: the first row (folder or file of this type) whose name starts with what was typed.
+      if (inList && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        stop();
+        const now = Date.now();
+        typed = (now - typedAt > 900 ? '' : typed) + e.key.toLowerCase(); typedAt = now;
+        const hit = rows().find((r) => r.dataset.name.toLowerCase().startsWith(typed));
+        if (hit) {
+          select(hit.dataset.name, true);
+          const ent = listing.find((x) => x.name === hit.dataset.name);
+          if (ent && !ent.dir) { nameIn.value = ent.name; syncFormatToName(); }
+        }
+      }
     }
+    let typed = ''; let typedAt = 0;
     window.addEventListener('keydown', onKey, true);
 
     function finish(value) {
@@ -405,9 +486,10 @@ async function openSaveDialog(opts) {
       dialog, focus: () => nameIn.focus(), dispose: () => finish(undefined),
       get dir() { return dir; }, setName: (v) => { nameIn.value = v; syncFormatToName(); }, navigate, submit, cancel: () => finish(null), newFolder,
       sheetButton: (label) => [...dialog.querySelectorAll('.sd-sheet .btn')].find((b) => b.textContent === label),
-      hasSheet: () => !!sheet,
+      hasSheet: () => !!sheet, setExpanded: (on) => setExpanded(on, { focus: false }),
     };
 
+    setExpanded(expanded, { focus: false });
     document.body.append(backdrop);
     renderHead();
     navigate(dir, { push: false }).then((okNav) => {
@@ -423,7 +505,7 @@ export const activeSaveDialog = () => current;
 
 /**
  * Smoke hook (VIBEVIEW_SMOKE_SAVE="<mode>|<folder>"): `show` opens the dialog on that folder and leaves it for the
- * screenshot; `replace` leaves the overwrite sheet open; `newfolder` the New Folder sheet; `test` saves a file
+ * screenshot (`collapsed`: with the folder browser folded away); `replace` leaves the overwrite sheet open; `newfolder` the New Folder sheet; `test` saves a file
  * through the dialog into the folder, checks Cancel at the overwrite sheet, Cancel/Esc of the dialog, then Replace.
  */
 export async function smokeSaveDialog(app, spec, log) {
@@ -432,15 +514,16 @@ export async function smokeSaveDialog(app, spec, log) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const settle = async () => { for (let i = 0; i < 40 && (!current || current.dialog.querySelector('.sd-list.loading')); i++) await wait(50); await wait(150); };
   const filters = [{ name: 'XYZ', extensions: ['xyz'] }, { name: 'MDL Molfile', extensions: ['mol'] }, { name: 'PDB', extensions: ['pdb'] }, { name: 'VibeView session', extensions: ['vibeview'] }];
-  if (mode === 'show' || mode === 'replace' || mode === 'newfolder') {
+  if (mode === 'show' || mode === 'collapsed' || mode === 'replace' || mode === 'newfolder') {
     const existing = mode === 'replace' ? (await api.listFolder(folder)).entries.find((e) => !e.dir && /\.xyz$/i.test(e.name))?.name : null;
     saveFileDialog({ title: 'Save As', defaultPath: join(folder, existing || 'water.xyz'), filters });
     await settle();
+    current?.setExpanded(mode !== 'collapsed');
     if (mode === 'replace') { current?.submit(); await wait(400); }
     if (mode === 'newfolder') { current?.newFolder(); await wait(300); }
     const rowsN = document.querySelectorAll('.save-dialog .sd-row').length;
     log?.(`save dialog ${mode}: ${current?.dir} rows ${rowsN} sheet ${current?.hasSheet()}`);
-    return { ok: !!current && rowsN > 0 && (mode === 'show' || current.hasSheet()) };
+    return { ok: !!current && rowsN > 0 && (mode === 'show' || mode === 'collapsed' || current.hasSheet()) };
   }
   // mode 'test'
   const results = [];

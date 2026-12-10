@@ -1,6 +1,9 @@
 import Foundation
 import MolCore
 import MolBuild
+import struct MolIO.OrcaOutput
+import enum MolIO.XYZFormat
+import func MolIO.readText
 
 // Checks for CalcSetup (route + input generation + validation). Expected strings are hand-written.
 
@@ -228,6 +231,7 @@ extension Checks {
                 case .irc: try has(t, " IRC", "%irc", "Direction both")
                 case .excitedStates: try has(t, "%tddft\n  nroots 10\nend")
                 case .nmr: try has(t, " NMR")
+                case .conformerSearch: try has(t, " GOAT")
                 case .scan: try has(t, "%geom\n  Scan\n    B 0 1 = ", ", 11\n  end\nend")
                 }
             }
@@ -250,6 +254,49 @@ extension Checks {
             t = s.inputText(molecule: water())
             try has(t, "! B3LYP def2-SVP Opt CPCM", "%cpcm\n  smd true\n  SMDsolvent \"water\"\nend")
         },
+        Check("build.calc.orca.goat") {
+            // Calculate ▸ Conformer Search (GOAT): ORCA only, SURFF or GFN2-xTB through ORCA's own xtb, no basis.
+            var s = setup(.gaussian, .optimize)
+            try expect(!s.supportedJobTypes.contains(.conformerSearch), "GOAT is ORCA only")
+            s.setProgram(.orca); s.jobType = .conformerSearch; s.method = "GFN2-XTB"; s.basis = ""; s.nprocs = 1
+            var t = s.inputText(molecule: water())
+            try has(t, "! GFN2-XTB GOAT", "* xyz 0 1\n"); try hasNot(t, "def2", "RIJCOSX", "D3", "%pal")
+            try expect(s.validate(molecule: water()).isEmpty, "valid: \(s.validate(molecule: water()))")
+            s.method = "SURFF"
+            t = s.inputText(molecule: water())
+            try has(t, "! SURFF GOAT"); try hasNot(t, "def2", "D3")
+            try expect(s.validate(molecule: water()).isEmpty, "SURFF valid: \(s.validate(molecule: water()))")
+            try expect(JobType.conformerSearch.title == "Conformer Search (GOAT)")
+            // The run info names the job; the real ensemble (ORCA 7.0.0, GOAT XTB on 1-butanol) has every conformer's energy.
+            let i = OrcaOutput.runInfo(text: "", inputLines: ["! GFN2-XTB GOAT"], keywordLines: ["! GFN2-XTB GOAT"])
+            try expect(i.jobTypes == ["Conformer search (GOAT)"], "jobs \(i.jobTypes)")
+            let ens = try XYZFormat.parse(try readText(testDataURL("io/orca/butanol_goat.finalensemble.xyz")))
+            let e = XYZFormat.frameEnergies(ens) ?? []
+            try expect(ens.count == 16 && e.count == 16 && ens.allSatisfy { $0.atoms.count == 15 }, "\(ens.count) conformers, \(e.count) energies")
+            try expect(e == e.sorted(), "lowest energy first")
+            try expectClose(e[0], -17.7229971459, tol: 1e-10)
+            // GOAT's table: conformer 15 is 3.212 kcal/mol above the minimum.
+            try expectClose((e[15] - e[0]) * 627.509474, 3.212, tol: 2e-3)
+        },
+        Check("build.calc.orca.iefpcm") {
+            // ORCA 7 MOIST: "! IEFPCM(solvent)" with ORCA's solvent keyword; other programs write their (IEF-)PCM.
+            var s = setup(.orca, .optimize)
+            s.solvation = .iefpcm("Dichloromethane")
+            var t = s.inputText(molecule: water())
+            try has(t, "! B3LYP def2-SVP Opt IEFPCM(CH2Cl2)"); try hasNot(t, "CPCM", "%cpcm")
+            try expect(s.solvation.model == "IEFPCM" && s.solvation.solvent == "Dichloromethane")
+            s.solvation = .iefpcm("Water"); s.setProgram(.gaussian)
+            try expect(s.solvation == .pcm("Water"), "gaussian keeps PCM: \(s.solvation)")
+            t = s.inputText(molecule: water())
+            try has(t, "SCRF=(PCM,Solvent=Water)")
+            s.solvation = .iefpcm("Water"); s.setProgram(.qchem)
+            try expect(s.solvation == .pcm("Water"), "qchem keeps PCM")
+            s.solvation = .iefpcm("Water"); s.setProgram(.xtb)
+            try expect(s.solvation == .pcm("Water"), "xtb ALPB")
+            s.setProgram(.orca); s.solvation = .iefpcm("Toluene")
+            let data = try JSONEncoder().encode(s.solvation)
+            try expect(try JSONDecoder().decode(Solvation.self, from: data) == .iefpcm("Toluene"), "codable")
+        },
         Check("build.calc.qchem.allJobs") {
             for job in CalcSetup.supportedJobTypes(for: .qchem) {
                 var s = setup(.qchem, job)
@@ -269,6 +316,7 @@ extension Checks {
                 case .irc: try has(t, "JOBTYPE rpath", "RPATH_MAX_CYCLES 20")
                 case .excitedStates: try has(t, "CIS_N_ROOTS 10", "RPA TRUE")
                 case .nmr: try has(t, "JOBTYPE nmr")
+                case .conformerSearch: throw CheckFailure(description: "GOAT is ORCA only")
                 case .scan: try has(t, "JOBTYPE pes_scan", "$scan\nstre 1 2 ")
                 }
                 if job != .optFreq { try expect(jobs == 0, "no @@@ for \(job)") }

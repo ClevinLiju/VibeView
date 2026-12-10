@@ -27,14 +27,14 @@ public struct OrcaOutputOrbitals: Sendable {
     struct Fail: Error, CustomStringConvertible { var description: String }
 
     public static func read(_ text: String) -> OrcaOutputOrbitals? {
-        guard text.contains("MOLECULAR ORBITALS"), text.contains("BASIS SET IN INPUT FORMAT") else { return nil }
+        guard text.fastContains("MOLECULAR ORBITALS"), text.fastContains("BASIS SET IN INPUT FORMAT") else { return nil }
         return try? parse(text)
     }
 
     public static func diagnose(_ text: String) -> Diagnosis {
         var d = Diagnosis()
         for l in splitLines(text) {
-            let t = l.trimmingCharacters(in: .whitespaces)
+            let t = trimBlanks(l)
             if t.hasPrefix("MOLECULAR ORBITALS") { d.hasCoefficients = true }
             else if t == "BASIS SET IN INPUT FORMAT" { d.hasBasisPrintout = true }
             else if t.hasPrefix("|"), let gt = t.firstIndex(of: ">") {
@@ -42,9 +42,9 @@ public struct OrcaOutputOrbitals: Sendable {
                 let body = t[t.index(after: gt)...].lowercased().replacingOccurrences(of: " ", with: "")
                 let code = body.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
                 if code.hasPrefix("!") {
-                    if code.contains("largeprint") { d.inputHasLargePrint = true }
-                    if code.contains("printbasis") { d.inputHasPrintBasis = true }
-                    if code.contains("printmos") { d.inputPrintsMOs = true }
+                    if code.fastContains("largeprint") { d.inputHasLargePrint = true }
+                    if code.fastContains("printbasis") { d.inputHasPrintBasis = true }
+                    if code.fastContains("printmos") { d.inputPrintsMOs = true }
                 }
                 // "Print[ P_MOs ] 1" / "print[p_mos] true"; "Print[ P_Basis ] 2" (or higher)
                 if let r = code.range(of: "print[p_mos]") {
@@ -123,6 +123,36 @@ public struct OrcaOutputOrbitals: Sendable {
 
     /// "  0C   1s         0.466145 -0.002206" → ("1s", values); also "1000H  1s", "12Ru 10s", "3C 1dx2y2".
     static func coefficientRow(_ line: Substring, count n: Int) -> (label: String, values: [Double])? {
+        // ASCII rows (all of them in practice) are scanned as bytes: this runs on every coefficient row, hundreds of
+        // thousands in a big printout, and walking Characters dominated the read.
+        let u = line.utf8
+        let span: (Int, Int, Int)?? = u.withContiguousStorageIfAvailable { b -> (Int, Int, Int)? in
+            let e = b.count
+            var i = 0
+            @inline(__always) func digit(_ c: UInt8) -> Bool { c >= 48 && c <= 57 }
+            @inline(__always) func letter(_ c: UInt8) -> Bool { (c | 0x20) >= 97 && (c | 0x20) <= 122 }
+            guard !b.contains(where: { $0 >= 0x80 }) else { return (-1, -1, -1) }
+            while i < e, b[i] == 32 || b[i] == 9 { i += 1 }
+            let atomStart = i
+            while i < e, digit(b[i]) { i += 1 }
+            guard i > atomStart, i < e, letter(b[i]) else { return nil }
+            while i < e, letter(b[i]) { i += 1 }
+            while i < e, b[i] == 32 || b[i] == 9 { i += 1 }
+            let labelStart = i
+            guard i < e, digit(b[i]) else { return nil }
+            var hasLetter = false
+            while i < e, b[i] != 32, b[i] != 9 { if letter(b[i]) { hasLetter = true }; i += 1 }
+            guard hasLetter else { return nil }
+            return (labelStart, i, e)
+        }
+        switch span {
+        case .some(.some(let s)) where s.0 >= 0:
+            let lo = u.index(u.startIndex, offsetBy: s.0), hi = u.index(lo, offsetBy: s.1 - s.0)
+            guard let v = fixedDecimalValues(line[hi...], count: n) else { return nil }
+            return (String(line[lo..<hi]).lowercased(), v)
+        case .some(.none): return nil
+        default: break   // non-ASCII or bridged text: the Character scan below
+        }
         var i = line.startIndex
         func skipSpaces() { while i < line.endIndex, line[i] == " " || line[i] == "\t" { i = line.index(after: i) } }
         skipSpaces()
@@ -144,7 +174,7 @@ public struct OrcaOutputOrbitals: Sendable {
     static func parse(_ text: String) throws -> OrcaOutputOrbitals {
         let lines = splitLines(text)
         var starts: [Int] = []
-        for (k, l) in lines.enumerated() where l.trimmingCharacters(in: .whitespaces).hasPrefix("MOLECULAR ORBITALS") { starts.append(k) }
+        for (k, l) in lines.enumerated() where l.fastContains("MOLECULAR ORBITALS") && trimBlanks(l).hasPrefix("MOLECULAR ORBITALS") { starts.append(k) }
         guard !starts.isEmpty else { throw Fail(description: "the output prints no MO coefficients (add %output Print[P_MOs] 1 end)") }
         // The last complete printout wins (optimizations print one per cycle; a run stopped while printing leaves a
         // partial last one). Report the failure of the last block if none can be used.
@@ -159,11 +189,11 @@ public struct OrcaOutputOrbitals: Sendable {
         // Geometry (Bohr), basis printout, basis groups and dimension: last ones before the MO block.
         var coordLine: Int?, basisLine: Int?, groupLine: Int?, basisDimension: Int?
         for k in 0..<ms {
-            let t = lines[k].trimmingCharacters(in: .whitespaces)
+            let t = trimBlanks(lines[k])
             if t == "CARTESIAN COORDINATES (A.U.)" { coordLine = k }
             else if t == "BASIS SET IN INPUT FORMAT" { basisLine = k }
             else if t == "BASIS SET INFORMATION" { groupLine = k }
-            else if t.hasPrefix("Basis Dimension"), t.contains("...."), let n = tokens(lines[k]).last.flatMap({ Int($0) }) { basisDimension = n }
+            else if t.hasPrefix("Basis Dimension"), t.fastContains("...."), let n = tokens(lines[k]).last.flatMap({ Int($0) }) { basisDimension = n }
         }
         guard let cl = coordLine else { throw Fail(description: "no CARTESIAN COORDINATES (A.U.) before the MO coefficients") }
         guard let bl = basisLine else {
@@ -204,7 +234,7 @@ public struct OrcaOutputOrbitals: Sendable {
                 continue
             }
             if t.isEmpty || t.first == "#" { i += 1; continue }
-            if lines[i].contains("-----") && !printed.isEmpty && el == nil { break }
+            if lines[i].fastContains("-----") && !printed.isEmpty && el == nil { break }
             i += 1
         }
         let perAtom = try shellsPerAtom(printed, symbols: symbols, lines: lines, groupLine: groupLine, end: bl)
@@ -227,6 +257,7 @@ public struct OrcaOutputOrbitals: Sendable {
         i = ms + 1
         while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("---") || lines[i].trimmingCharacters(in: .whitespaces).isEmpty { i += 1 }
         while i < lines.count {
+            try ReadProgress.report(i - ms, of: lines.count - ms)
             var t = tokens(lines[i])
             if t.isEmpty {
                 // blank lines between the alpha and beta sets / at the end
@@ -245,7 +276,7 @@ public struct OrcaOutputOrbitals: Sendable {
                 throw Fail(description: "unreadable energy/occupation lines of orbitals \(idx.first!)–\(idx.last!) (line \(i + 2))")
             }
             i += 3
-            if lines[i].contains("--------") { i += 1 }
+            if lines[i].fastContains("--------") { i += 1 }
             var cols = [[Double]](repeating: [], count: n)
             cols = cols.map { var c = $0; c.reserveCapacity(nbf); return c }
             var labels: [String] = []
@@ -362,7 +393,7 @@ public struct OrcaOutputOrbitals: Sendable {
             let t = tokens(lines[k])
             if t.first == "Group", t.count >= 2, let g = Int(t[1]), let c = t.firstIndex(of: "to"), c + 1 < t.count {
                 groupPattern[g] = String(t[c + 1]).lowercased()
-            } else if t.first == "Atom", t.count >= 2, let g = t.last.flatMap({ Int($0) }), lines[k].contains("group =>") {
+            } else if t.first == "Atom", t.count >= 2, let g = t.last.flatMap({ Int($0) }), lines[k].fastContains("group =>") {
                 let a = Int(t[1].prefix { $0.isNumber }) ?? -1
                 atomGroup[a] = g
             }

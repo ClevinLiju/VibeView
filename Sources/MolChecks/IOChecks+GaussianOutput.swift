@@ -156,6 +156,7 @@ extension Checks {
         Check("io.glog.scanAndIRC") {
             let g1 = glOrient([(8, 0, 0, 0), (1, 0, 0, 0.9)]), g2 = glOrient([(8, 0, 0, 0), (1, 0, 0, 1.0)])
             let scan = glHead + " #p hf/sto-3g opt=modredundant\n Charge =  0 Multiplicity = 2\n"
+                + " The following ModRedundant input section has been read:\n B       1       2 S   1 0.1000\n\n"
                 + " Step number   1 out of a maximum of   20 on scan point     1 out of     2\n" + g1
                 + " SCF Done:  E(UHF) =  -74.30000000     A.U. after    5 cycles\n Optimization completed.\n    -- Stationary point found.\n"
                 + " Step number   1 out of a maximum of   20 on scan point     2 out of     2\n" + g2
@@ -166,6 +167,13 @@ extension Checks {
             try expect(s.scanPoints.map(\.index) == [1, 2] && s.scanPoints[1].total == 2)
             try expectClose(s.scanPoints[1].energy ?? 0, -74.31, tol: 1e-9)
             try expectClose(s.scanPoints[0].geometry?.atoms[1].position.z ?? 0, 0.9, tol: 1e-9)
+            // Profile: x = the scanned O1–H2 bond measured on each converged geometry (no summary table here).
+            try expect(s.scanAtoms == [0, 1], "scan atoms \(String(describing: s.scanAtoms))")
+            guard let sp = s.result.extras?.profile else { throw CheckFailure(description: "no scan profile") }
+            try expect(sp.kind == .scan && sp.coordinateLabel == "O1–H2 (Å)", sp.coordinateLabel)
+            try expect(sp.points.count == 2 && sp.points.allSatisfy { $0.geometry != nil }, "points")
+            try expectClose(sp.points[0].coordinate, 0.9, tol: 1e-9); try expectClose(sp.points[1].coordinate, 1.0, tol: 1e-9)
+            try expectClose(sp.points[1].energy, -74.31, tol: 1e-9)
 
             let irc = glHead + " #p irc=calcfc hf/sto-3g\n Charge =  0 Multiplicity = 2\n" + g1
                 + " SCF Done:  E(UHF) =  -74.30000000     A.U. after    5 cycles\n"
@@ -179,6 +187,16 @@ extension Checks {
             try expect(i.ircPoints.count == 2, "irc \(i.ircPoints.count)")
             try expectClose(i.ircPoints[1].reactionCoordinate ?? 0, 0.19998, tol: 1e-9)
             try expect(i.ircPoints[1].path == 1 && i.ircPoints[1].point == 2)
+            guard let ip = i.result.extras?.profile else { throw CheckFailure(description: "no IRC profile") }
+            try expect(ip.kind == .irc && ip.coordinateLabel == "Reaction coordinate" && ip.points.map(\.coordinate) == [0.09999, 0.19998], "\(ip.points.map(\.coordinate))")
+            try expect(ip.points.allSatisfy { $0.geometry?.atoms.count == 2 }, "IRC geometries")
+            // Dihedral helper (Gaussian D scans): 90° for a twisted chain.
+            var dm = Molecule(atoms: [Atom(id: 0, atomicNumber: 6, position: Vec3(1, 0, 0)), Atom(id: 1, atomicNumber: 6, position: Vec3(0, 0, 0)),
+                                      Atom(id: 2, atomicNumber: 6, position: Vec3(0, 0, 1.5)), Atom(id: 3, atomicNumber: 6, position: Vec3(0, 1, 1.5))])
+            try expectClose(abs(ScanCoordinateLabel.value(atoms: [0, 1, 2, 3], in: dm) ?? 0), 90, tol: 1e-9)
+            dm.atoms[3].position = Vec3(-1, 0, 1.5)
+            try expectClose(abs(ScanCoordinateLabel.value(atoms: [0, 1, 2, 3], in: dm) ?? 0), 180, tol: 1e-9)
+            try expectClose(ScanCoordinateLabel.value(atoms: [0, 1, 2], in: dm) ?? 0, 90, tol: 1e-9)
         },
         Check("io.glog.crlfAndFortranD") {
             let s = try glFixture("water_optfreq_td.log")

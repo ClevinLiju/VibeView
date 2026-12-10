@@ -364,16 +364,16 @@ extension Engine {
         return nil
     }
 
-    /// Default job folder: ~/VibeView Jobs/<prefix>-<timestamp>.
-    static func defaultJobDirectory(prefix: String) -> URL {
-        let f = DateFormatter()
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VibeView Jobs", isDirectory: true)
-        var dir = root.appendingPathComponent("\(prefix)-\(f.string(from: Date()))", isDirectory: true)
+    /// Default job folder: <calculations folder>\<name>-<program>-<timestamp> (%USERPROFILE%\calcs\vibeview unless
+    /// Settings ▸ Calculations names another; CalcFolders in Methods+AutoOptimize.swift). No spaces in the names.
+    static func defaultJobDirectory(name: String? = nil, program: String) -> URL {
+        let stamp = CalcFolders.stamp()
+        let root = CalcFolders.root
+        let prefix = (name.map { CalcFolders.safeName($0) + "-" } ?? "") + program
+        var dir = root.appendingPathComponent("\(prefix)-\(stamp)", isDirectory: true)
         var k = 2
         while FileManager.default.fileExists(atPath: dir.path) {
-            dir = root.appendingPathComponent("\(prefix)-\(f.string(from: Date()))-\(k)", isDirectory: true); k += 1
+            dir = root.appendingPathComponent("\(prefix)-\(stamp)_\(k)", isDirectory: true); k += 1
         }
         return dir
     }
@@ -447,7 +447,7 @@ extension Engine {
             throw RPCError.notInstalled("\(spec.program.displayName) was not found. Set its path in Settings (calc.setProgramPath) or add it to PATH.")
         }
         let dir = p.optString("directory").map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? Engine.defaultJobDirectory(prefix: spec.program.rawValue)
+            ?? Engine.defaultJobDirectory(name: src.title, program: spec.program.rawValue)
         do { try plan.write(to: dir) } catch { throw RPCError.io("could not write job files to \(dir.path): \(error.localizedDescription)") }
         // A hand-edited Gaussian input may name another checkpoint: run formchk on that one.
         let chkOverride = spec.program == .gaussian ? editedText.flatMap { Engine.gaussianCheckpoint(in: $0, directory: dir) } : nil
@@ -537,6 +537,14 @@ extension Engine {
                 let outName = CalcJobResults.resolvedOutputFileName(plan, directory: dir) ?? plan.outputFileName   // G09W writes job.out
                 var nd = Preparation.document(id: nid, file: file, path: dir.appendingPathComponent(outName).path, fileName: outName)
                 nd.displayTitle = "\(spec.program.displayName) \(spec.task.rawValue) – \(sourceTitle)"
+                // ORCA GOAT: the conformer ensemble (lowest energy first, each energy in its comment line) is the result;
+                // the output stays in the job folder.
+                let ensemble = dir.appendingPathComponent(plan.baseName + ".finalensemble.xyz")
+                if spec.task == .conformerSearch, FileManager.default.fileExists(atPath: ensemble.path),
+                   let ens = try? MolecularFileLoader.load(url: ensemble) {
+                    nd = Preparation.document(id: nid, file: ens, path: ensemble.path, fileName: ensemble.lastPathComponent)
+                    nd.displayTitle = "Conformers (GOAT) – \(sourceTitle)"
+                }
                 await self.store.insert(nd)
                 newDoc = nd
                 // A custom checkpoint name doesn't share the log's stem, so the companion merge can't find its .fchk.
@@ -592,7 +600,7 @@ extension Engine {
         guard let exe = programs.locate(.xtb) else {
             throw RPCError.notInstalled("xtb was not found. Install it (conda install -c conda-forge xtb) or set its path in Settings.")
         }
-        let dir = directory ?? Engine.defaultJobDirectory(prefix: "xtb")
+        let dir = directory ?? Engine.defaultJobDirectory(name: d.displayTitle, program: "xtb")
         let jobId = await jobs.newId()
         await jobs.add(jobId, .init(kind: "xtb", docId: docId, directory: dir.path, task: nil, status: "running",
                                     commandLine: settings.commandLine(molecule: mol, executable: ProgramPaths.nativePath(exe)),
