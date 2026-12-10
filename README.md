@@ -52,7 +52,7 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 - **Gauge** (⌘6) keeps distance, angle and dihedral monitors on screen; type a new value and the smaller side moves.
 - **Colours** per atom, per selection or per element (right-click ▸ Colour).
 - **Tool cards:** the inspector shows the active tool's controls on top. Shift moves or rotates by exact amounts (Å, degrees) around the origin, the selection's centre or an atom, and can centre the structure or turn its principal axes onto x, y and z; Pick selects by element, whole fragment, one bond further or atom numbers (`1-5, 8`); Orbit looks along an axis; Sketch adds hydrogens or cleans up the geometry; Link and Gauge keep their bond order and measurements there.
-- **Auto-optimise while editing** (Structure ▸ Auto-Optimise, the Sketch card, or `autoopt on`): the structure relaxes as you build, and the whole relaxation undoes in one step. With ORCA 7 it uses **SURFF** (ORCA's Simple, Universal and Robust Force Field: every element, polarisable charges, hydrogen and halogen bonds; about 0.15 s per edit for small molecules), with VibeView's bonds as the topology; otherwise the built-in UFF, which you can watch settle. Atoms moved with the Shift tool stay put. Settings ▸ Auto-Optimise picks the force field, where SURFF runs are saved (`~/calcs/vibeview/surff_runs`), and whether runs that converge are deleted (on by default; failed runs are kept).
+- **Auto-optimise while editing** (Structure ▸ Auto-Optimise, the Sketch card, or `autoopt on`): the structure relaxes as you build, and the whole relaxation undoes in one step. With ORCA 7 it uses **SURFF** (ORCA's Simple, Universal and Robust Force Field: every element, polarisable charges, hydrogen and halogen bonds; about 0.15 s per edit for small molecules), with VibeView's bonds as the topology (an edit stops a run that's still going; if a run fails, UFF relaxes that structure and SURFF is tried again after the next edit); otherwise the built-in UFF, which you can watch settle. Atoms moved with the Shift tool stay put. Settings ▸ Auto-Optimise picks the force field, SURFF's optimiser (L-Opt or Opt), convergence (loose, normal, tight) and maximum cycles (1000 by default; ORCA's own limit of 3 per atom often stops L-Opt short), where SURFF runs are saved (`~/calcs/vibeview/surff_runs`), and whether runs that converge are deleted (on by default; failed runs are kept).
 - **Coordinates** (View ▸ Show Coordinates, ⌥⌘Z, or `coords`): the structure as XYZ text, a Z-matrix or a table. Copy it, or edit it and press Apply (one undo step): the same atoms move in place, added or removed lines rebuild the structure.
 
 <p align="center"><img src="docs/screenshots/modify-dihedral.png" width="62%" alt="Modify Dihedral panel on cis-2-butene with numbered atoms, highlighted moving methyl group and two dihedral planes"></p>
@@ -61,7 +61,7 @@ To read the script first: `curl -fsSLO https://raw.githubusercontent.com/ClevinL
 
 <p align="center"><img src="docs/screenshots/my-fragments.png" width="62%" alt="My Fragments at the top of the library sidebar: a pinned benzene, a Boc group made from SMILES and a methyl cut from a structure"></p>
 
-<p align="center"><img src="docs/screenshots/settings-auto-optimise.png" width="56%" alt="Settings ▸ Auto-Optimise: SURFF with ORCA 7.0.0 found, SURFF runs saved in ~/calcs/vibeview/surff_runs, converged runs deleted"></p>
+<p align="center"><img src="docs/screenshots/settings-auto-optimise.png" width="56%" alt="Settings ▸ Auto-Optimise: SURFF with ORCA 7.0.0 found, SURFF optimiser (L-Opt, normal convergence, up to 1000 cycles), SURFF runs saved in ~/calcs/vibeview/surff_runs, converged runs deleted"></p>
 
 <p align="center"><img src="docs/screenshots/window-coordinates.png" width="62%" alt="The Coordinates tab showing ibuprofen as XYZ text, with Copy, Open as New Document and Apply"></p>
 
@@ -97,7 +97,7 @@ The other way round, Inspector ▸ **Name** ▸ Identify asks PubChem what the s
 
 ## View and compare
 
-Two pills float over the 3D view. The **display pill** (top left) holds the style, hydrogens, labels, every display setting (⋯), and the 2D and Layers panels. The **tool pill** (top right) holds the tools and the Inspector button; the active tool's controls show at the top of the inspector, right below it. **Compute** and **Search** (⌘K) sit in the title bar. The inspector floats as a rounded card that matches the library sidebar; drag its left edge to resize it.
+Two pills float over the 3D view. The **display pill** (top left) holds the style, hydrogens, labels, every display setting (⋯), and the 2D and Layers panels. The **tool pill** (top right) holds the tools and the Inspector button; the active tool's controls show at the top of the inspector, right below it. **Search** (⌘K) sits in the title bar, and calculations are in the **Calculate** menu. The inspector floats as a rounded card that matches the library sidebar; drag its left edge to resize it.
 
 - **Fine-tune the look** in ⋯ Display: atom size and bond thickness, ambient occlusion (strength, radius), shadows, depth cueing (fog strength and where it starts), depth blur and an outline (width, colour). Sliders appear under each effect while it is on, changes are remembered for new windows, and Reset Look puts them back.
 - Styles: ball and stick, tubes, wireframe, space filling (van der Waals radii) and cartoon. **Style: Auto** picks cartoon for proteins and ball and stick otherwise. From 300 atoms the atoms and bonds are drawn as merged meshes with the same detail (a 1,000-atom structure redraws in about 1 ms instead of 24); above 1,200 atoms the atoms are drawn as GPU sphere impostors: perfectly round at any zoom and far lighter than meshed spheres, so proteins, solvated boxes and large supercells stay smooth to rotate. Settings ▸ Viewer ▸ Fast sphere drawing switches back to meshed spheres.
@@ -157,13 +157,13 @@ Open a crystallographic **CIF** (the symmetry operations are applied to fill the
 
 ### Symmetry
 
-The inspector shows the point group and lists its elements. Tick any combination to draw them (rotation axes as rods, mirror planes as discs); each element is least-squares fitted to the atoms. **Symmetrize** snaps the coordinates to the exact group.
+The inspector shows the point group and lists its elements. Tick any combination to draw them (rotation axes as rods, mirror planes as discs); each element is least-squares fitted to the atoms. **Symmetrise** snaps the coordinates to the exact group.
 
 ![Benzene (D6h) with the C6 axis, σh and a σv plane drawn](docs/screenshots/symmetry-elements.png)
 
 ## Calculate
 
-- Everything is in the **Calculate** menu: New Calculation (⌥⌘C), Conformer Search (GOAT), Optimize with xtb, xtb Settings, Job Queue and Energy Diagram.
+- Everything is in the **Calculate** menu: New Calculation (⌥⌘C), Conformer Search (GOAT), Optimise with xtb, xtb Settings, Job Queue and Energy Diagram.
 - Every calculation is written to **`~/calcs/vibeview`** (one folder per job, e.g. `aspirin-orca-20261209-143012`; change it in Settings ▸ Calculations). Folder and file names VibeView makes use `_` instead of spaces.
 - Job setup for **xtb, ORCA, Gaussian and Q-Chem**; the generated input is editable, and "Revert to Generated" undoes your edits. Solvent models: PCM (CPCM in ORCA, ALPB in xtb) and SMD; with ORCA 7 or later, also IEF-PCM through ORCA's MOIST toolkit.
 - **Conformer search with ORCA's GOAT**: Calculate ▸ Conformer Search (GOAT)… sets up `! SURFF GOAT` with ORCA 7 (1-butanol: about 40 s on one core), with a switch to GFN2-xTB (`! GFN2-XTB GOAT`, about 5 min; ORCA runs xtb itself, and it is used automatically with ORCA 6). When the run finishes, the final ensemble opens with every conformer and its energy, lowest first; the output stays one click away in the job queue. ORCA's GFN1-xTB (`XTB1`) and GFN-FF are in the method list too.
@@ -249,13 +249,13 @@ Outputs that report atomic charges (Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT,
 
 ### Energy diagrams
 
-**Energy Diagram** (⌥⌘E, or Compute ▸ Energy Diagram…) turns a set of output files into a reaction profile. Drop or paste the files, drag them into order and rename the levels; transition states (one imaginary mode) are picked out automatically. Choose electronic energy, E + ZPE, H or G, the units and the zero level, then copy the image or export PNG, PDF or SVG.
+**Energy Diagram** (⌥⌘E, or Calculate ▸ Energy Diagram…) turns a set of output files into a reaction profile. Drop or paste the files, drag them into order and rename the levels; transition states (one imaginary mode) are picked out automatically. Choose electronic energy, E + ZPE, H or G, the units and the zero level, then copy the image or export PNG, PDF or SVG.
 
 ## Automate
 
 - **Command line** (⌘⇧C) with history and Tab completion: `open`, `save`, `smiles`, `draw fig.svg`, `layer add`, `rmsd`, `focus`, `symmetry`, `cell`, `supercell`, `surface ses chain`, `density spin`, `excited 1`, `traj play`, `export image fig.png 4k`, `export image fig.png raytrace`, and more (`help` lists them).
-- **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files or start calculations; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
-- **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder.
+- **AI agents (MCP):** turn on Settings ▸ AI Agents and point Claude, Gemini CLI, Codex, LM Studio or any MCP client at the bundled `vibeview-mcp`. Agents can build from SMILES, open files, run commands, compare structures and take screenshots; what they do shows up in the command line. By default agents can view and build but not save files, start calculations (auto-optimise included) or list folders; switch **Agents can** to **Full control** to allow that. See [AGENTS.md](AGENTS.md).
+- **Sessions** (`.vibeview`), File ▸ Open Recent, and **Quick Look** previews in Finder, also for files that Avogadro, ChemDraw or macOS (`.log`) claim; files that aren't structures preview as text, and very large outputs from their first 64 MB.
 
 <p align="center">
   <img src="docs/screenshots/console.png" width="49%" alt="Built-in command line">

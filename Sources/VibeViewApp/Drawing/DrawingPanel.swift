@@ -131,7 +131,7 @@ struct DrawingPanel: View {
             } label: { Label("Build 3D", systemImage: "cube") } primaryAction: { build(model.isTyped ? .replace : .newWindow) }
             .fixedSize()
             .disabled(model.depiction == nil || model.text.isEmpty)
-            .help("Make a 3D structure from the SMILES (UFF cleanup; use Optimize with xtb afterwards for a real geometry)")
+            .help("Make a 3D structure from the SMILES (UFF cleanup; use Optimise with xtb afterwards for a real geometry)")
             Spacer()
             Menu { exportMenu } label: { Label("Copy / Export", systemImage: "square.and.arrow.up") }
                 .fixedSize().disabled(model.drawing == nil)

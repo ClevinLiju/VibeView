@@ -70,7 +70,7 @@ convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/cif/vasp/gjf/
 cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
 supercell 2 | 2 2 1     repeat the periodic cell
 select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
-label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb (optimise)
+label on|off [atoms|charges]   measure 1 2 [3] [4]   addh    xtb opt (optimise)
 charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, xtb
 surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh] [selection]
 density total|esp|spin|elf|nci|off [iso]   electron/ESP/spin density, ELF (0–1) or NCI (s) from the wavefunction
@@ -95,8 +95,9 @@ swapped methyls), and hydrogens are then paired by position.
   inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
 - The socket exists only while the setting is on.
 - **Agents can** (same pane) sets what agents may do. **View & build** (the default) refuses commands that write
-  files or start work: `save`, `export`, `convert`, `xtb`, `close` and `draw <file>`; they fail with `not_allowed` and a note in
-  the window's command line. **Full control** allows everything. `vibeview_status` reports the mode as
+  files, start work or list folders: `save`, `export`, `convert`, `xtb`, `close`, `ls`, `autoopt` (except `autoopt off`)
+  and `draw <file>`; they fail with `not_allowed` and a note in the window's command line. The rules are in
+  `Sources/MolCommand/AgentPolicy.swift`. **Full control** allows everything. `vibeview_status` reports the mode as
   `agent_permission`.
 
 ### Wire protocol (if you build your own client)

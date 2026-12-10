@@ -553,5 +553,18 @@ extension Checks {
             let data = try JSONEncoder().encode(o)
             try expect(try JSONDecoder().decode(OrcaOutput.self, from: data) == o, "codable round trip")
         },
+        Check("io.orca.normalModes.moreColumnsThanFrequencies") {
+            // Water's NORMAL MODES table has 9 columns; with one frequency line missing the list has 8. That once read
+            // past the end of the column array (a crash); it is a parse error now.
+            let text = try readText(testDataURL("io/orca/water_optfreq.out"))
+            let broken = text.replacingOccurrences(of: #"\n\s*7:\s+4139\.64 cm\*\*-1"#, with: "", options: .regularExpression)
+            try expect(broken != text, "fixture line not found")
+            do {
+                _ = try OrcaOutput.parse(broken)
+                throw CheckFailure(description: "parsed although the normal mode table has more columns than frequencies")
+            } catch let e as MolIOError {
+                try expect("\(e)".contains("normal mode"), "\(e)")
+            }
+        },
     ]
 }

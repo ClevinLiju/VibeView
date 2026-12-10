@@ -4,6 +4,7 @@ import MolBuild
 import MolRender
 import MolAnalysis
 import enum MolCompute.OrcaVersion
+import enum MolCompute.SURFFRelax
 
 /// Settings: a sidebar of sections with grouped rows, searchable.
 struct PreferencesView: View {
@@ -83,7 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .results: ["orbital", "isovalue", "density", "spin", "excited", "nto", "surface", "probe", "hydrophobicity", "trajectory", "md", "playback", "quality", "grid", "default"]
         case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
         case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
-        case .autoOptimize: ["surff", "uff", "force field", "auto", "optimise", "optimize", "relax", "orca", "folder", "delete", "converged"]
+        case .autoOptimize: ["surff", "uff", "force field", "auto", "optimise", "optimize", "relax", "orca", "folder", "delete", "converged", "cycles", "iterations", "maxiter", "convergence", "l-opt", "optimiser", "optimizer"]
         case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
         case .agents: ["mcp", "claude", "gemini", "codex", "ai", "agent", "socket"]
         }
@@ -393,6 +394,9 @@ private struct AutoOptimizePrefs: View {
     @AppStorage(AutoOptimizeEngine.key) private var engine = AutoOptimizeEngine.surff.rawValue
     @AppStorage(SURFFOutputOptions.folderKey) private var folder = ""
     @AppStorage(SURFFOutputOptions.deleteConvergedKey) private var deleteConverged = true
+    @AppStorage(SURFFOutputOptions.optimizerKey) private var optimizer = SURFFRelax.Optimizer.lopt.rawValue
+    @AppStorage(SURFFOutputOptions.convergenceKey) private var convergence = SURFFRelax.Convergence.normal.rawValue
+    @AppStorage(SURFFOutputOptions.maxIterationsKey) private var maxIterations = SURFFRelax.Options.defaultMaxIterations
     @State private var orcaVersion: String? = nil
     @State private var checked = false
     var body: some View {
@@ -408,6 +412,30 @@ private struct AutoOptimizePrefs: View {
                         Caption(orcaVersion.map { "ORCA \($0) found; SURFF needs ORCA 7 or later, so UFF is used." } ?? "ORCA was not found; UFF is used. Set ORCA's location under Programs.")
                     }
                 }
+            }
+            Section("SURFF Optimiser") {
+                Picker("Optimiser", selection: $optimizer) {
+                    Text("L-Opt (Cartesian L-BFGS, quick)").tag(SURFFRelax.Optimizer.lopt.rawValue)
+                    Text("Opt (internal coordinates, thorough)").tag(SURFFRelax.Optimizer.opt.rawValue)
+                }
+                Picker("Convergence", selection: $convergence) {
+                    Text("Loose").tag(SURFFRelax.Convergence.loose.rawValue)
+                    Text("Normal").tag(SURFFRelax.Convergence.normal.rawValue)
+                    Text("Tight").tag(SURFFRelax.Convergence.tight.rawValue)
+                }
+                LabeledContent("Maximum cycles") {
+                    HStack {
+                        TextField("", value: $maxIterations, format: .number)
+                            .labelsHidden().multilineTextAlignment(.trailing).frame(width: 70)
+                        Stepper("", value: $maxIterations, in: SURFFOutputOptions.maxIterationsRange, step: 100).labelsHidden()
+                        if maxIterations != SURFFRelax.Options.defaultMaxIterations {
+                            Button("Use Default") { maxIterations = SURFFRelax.Options.defaultMaxIterations }
+                        }
+                    }
+                }
+                Caption(maxIterations <= 0
+                        ? "0 leaves ORCA's own limit of 3 cycles per atom, which L-Opt often runs out of before converging."
+                        : "L-Opt cycles take a couple of milliseconds, but a 50-atom structure can need 500 or more. Opt needs fewer cycles, each much slower (seconds rather than a fraction of one). Tight may not converge with L-Opt.")
             }
             Section("SURFF Runs") {
                 LabeledContent("Save runs in") {
@@ -459,7 +487,7 @@ private struct XTBPrefs: View {
                     }
                 }
                 Toggle("Delete .log files after a successful run", isOn: $deleteLogs)
-                Caption("xtb.out and the optimized geometry are kept; failed runs keep everything.")
+                Caption("xtb.out and the optimised geometry are kept; failed runs keep everything.")
             }
             Section("Program") { ProgramRow(program: .xtb) }
         }

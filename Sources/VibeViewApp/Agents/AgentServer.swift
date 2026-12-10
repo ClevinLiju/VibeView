@@ -4,6 +4,7 @@ import MolCore
 import MolBuild
 import MolRender
 import MolCommand
+import enum MolCompute.PrivateFolder
 
 // Local control endpoint for AI agents. The `vibeview-mcp` program (an MCP server that Claude, Gemini CLI, Codex,
 // LM Studio and other MCP clients launch) talks to the running app through a Unix-domain socket that only this
@@ -19,25 +20,10 @@ enum AgentSettings {
     static let permissionKey = "vibeview.agents.permission"
     static var fullControl: Bool { UserDefaults.standard.string(forKey: permissionKey) == "full" }
 
-    /// Commands that write files, run external programs or close windows: blocked unless full control is allowed.
-    static let fullControlCommands: Set<String> = ["save", "export", "xtb", "close", "convert"]
-
-    /// Why a command line isn't allowed in safe mode (nil = allowed).
+    /// Why a command line isn't allowed in safe mode (nil = allowed). The rules are in MolCommand's AgentCommandPolicy.
     static func safeModeRefusal(_ line: String, registry: CommandRegistry) -> String? {
         guard !fullControl else { return nil }
-        guard let cmds = try? CommandTokenizer.parse(line) else { return nil }   // syntax errors are reported by the executor
-        for c in cmds {
-            let name = registry.lookup(c.name)?.name ?? c.name
-            var blocked = fullControlCommands.contains(name)
-            // draw <file.svg|png|pdf|cdxml|mol> writes a file; draw / draw flat|edit|tilt|'SMILES' don't.
-            if name == "draw", let first = c.arguments.first,
-               ["svg", "png", "pdf", "cdxml", "mol"].contains((first as NSString).pathExtension.lowercased()) { blocked = true }
-            if blocked {
-                return "'\(c.raw)' writes files or runs programs, which agents can't do in View & Build mode. "
-                    + "The user can allow it in VibeView ▸ Settings ▸ AI Agents ▸ Agents can: Full control."
-            }
-        }
-        return nil
+        return AgentCommandPolicy.viewAndBuildRefusal(line, registry: registry)
     }
     /// The setting, or VIBEVIEW_AGENTS=1 in the environment (development, CI).
     static var enabled: Bool {
@@ -49,7 +35,7 @@ enum AgentSettings {
         if let p = ProcessInfo.processInfo.environment["VIBEVIEW_SOCKET"], !p.isEmpty { return p }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(AppInfo.name, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? PrivateFolder.ensure(dir)   // 0700 even if it already existed
         return dir.appendingPathComponent("agent.sock").path
     }
 
@@ -207,7 +193,7 @@ enum AgentHandler {
             return ["app": AppInfo.name, "version": AppInfo.version]
         case "state":
             return ["app": AppInfo.name, "version": AppInfo.version,
-                    "agent_permission": AgentSettings.fullControl ? "full control" : "view & build (no saving files, exports, calculations or closing windows)",
+                    "agent_permission": AgentSettings.fullControl ? "full control" : "view & build (no saving files, exports, calculations, auto-optimise, folder listings or closing windows)",
                     "windows": editors.enumerated().map { summary($1, index: $0) }]
         case "commands":
             let r = CommandRegistryAccess.app

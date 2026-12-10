@@ -8,7 +8,16 @@ import Foundation
 // Logs go to stderr; stdout carries only protocol messages.
 
 let protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
-let serverVersion = "0.6.0"
+/// The version of the app this copy ships in (VibeView.app/Contents/MacOS/vibeview-mcp), or "dev" for a development
+/// build, like the app's own AppInfo.version.
+let serverVersion: String = {
+    let exe = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
+    let macOS = exe.deletingLastPathComponent(), contents = macOS.deletingLastPathComponent()
+    guard macOS.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
+          let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")),
+          let v = info["CFBundleShortVersionString"] as? String, !v.isEmpty else { return "dev" }
+    return v
+}()
 
 func log(_ s: String) { FileHandle.standardError.write(Data("[vibeview-mcp] \(s)\n".utf8)) }
 
@@ -145,10 +154,11 @@ let tools: [Tool] = [
          description: """
          Run VibeView command-line commands in a window (several can be separated by ';'). Atom numbers are 1-based. \
          Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; \
-         rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; labels atoms|charges|off; \
-         measure <a> <b> [c] [d]; addh; xtb (optimise); orbital homo|lumo|<n>; vibration <n>; export image <file.png>; undo; help. \
-         Call vibeview_help for the full list. By default the user allows View & Build only: save, export, xtb, close and \
-         draw <file> are refused unless they switch Settings ▸ AI Agents to Full control (vibeview_status shows the mode).
+         rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; label on|off [atoms|charges]; \
+         measure <a> <b> [c] [d]; addh; xtb opt; orbital homo|lumo|<n>; vibration <n>; export image <file.png>; undo; help. \
+         Call vibeview_help for the full list. By default the user allows View & Build only: save, export, convert, xtb, close, ls, \
+         autoopt (except autoopt off) and draw <file> are refused unless they switch Settings ▸ AI Agents to Full control \
+         (vibeview_status shows the mode).
          """,
          schema: obj(["command": ["type": "string", "description": "e.g. \"layer align heavy\""], "window": windowProp], required: ["command"])) { a in
         let r = try AppBridge.call("run", withWindow(a, ["command": a["command"] ?? ""]))

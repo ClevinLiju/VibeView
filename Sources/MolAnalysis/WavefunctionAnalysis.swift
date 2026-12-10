@@ -24,7 +24,7 @@ public struct WavefunctionAnalysis: Sendable {
     public enum Stage: String, Sendable {
         case integrals = "AO integrals"
         case density = "Density matrices"
-        case lowdin = "Löwdin orthogonalization"
+        case lowdin = "Löwdin orthogonalisation"
         case bondOrders = "Bond orders"
         case quadrature = "Numerical integration"
     }

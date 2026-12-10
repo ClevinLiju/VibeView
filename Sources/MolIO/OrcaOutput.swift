@@ -475,6 +475,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                     let t = tokens(L[k])
                     if !t.isEmpty, t.count <= 6, t.allSatisfy({ Int($0) != nil }), Int(t[0]) == got {
                         let nc = t.count
+                        guard got + nc <= vibCount else { throw fail(k, "normal mode table has more columns than the \(vibCount) frequencies") }
                         guard k + vibCount < L.count else { throw fail(L.count - 1, "truncated normal mode block") }
                         for r in 0..<vibCount {
                             let rt = tokens(L[k + 1 + r])

@@ -8,16 +8,29 @@ import simd
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
-        let html = (try? QuickLookRenderer.html(for: url)) ?? QuickLookRenderer.errorHTML(url)
-        return QLPreviewReply(dataOfContentType: .html, contentSize: CGSize(width: 820, height: 560)) { _ in Data(html.utf8) }
+        let size = CGSize(width: 820, height: 560)
+        let source = try PreviewText.read(url, maxBytes: QuickLookRenderer.maxBytes)
+        if let html = try? QuickLookRenderer.html(for: url, source: source) {
+            return QLPreviewReply(dataOfContentType: .html, contentSize: size) { _ in Data(html.utf8) }
+        }
+        // Not a structure VibeView reads (an ordinary .log, say): its text, as Quick Look shows it without VibeView.
+        if source.isBinary {
+            let html = QuickLookRenderer.errorHTML(url)
+            return QLPreviewReply(dataOfContentType: .html, contentSize: size) { _ in Data(html.utf8) }
+        }
+        let text = String(source.text.prefix(QuickLookRenderer.maxTextCharacters))
+        return QLPreviewReply(dataOfContentType: .plainText, contentSize: size) { _ in Data(text.utf8) }
     }
 }
 
 enum QuickLookRenderer {
     struct Info { var molecule: Molecule; var kind: String; var details: [(String, String)] }
+    /// Quick Look reads at most this much of a file (a long optimisation log can be hundreds of MB).
+    static let maxBytes = 64 << 20
+    /// Text shown for files that aren't structures.
+    static let maxTextCharacters = 400_000
 
-    static func load(_ url: URL) throws -> Info {
-        let text = try String(contentsOf: url, encoding: .utf8)
+    static func load(_ url: URL, text: String) throws -> Info {
         let fmt = MoleculeFileFormat.detect(contents: String(text.prefix(4096)), fileName: url.lastPathComponent)
             ?? MoleculeFileFormat.format(forExtension: url.pathExtension)
         var details: [(String, String)] = []
@@ -48,7 +61,9 @@ enum QuickLookRenderer {
             let recs = try MDLMolFormat.parse(text); m = recs.first?.molecule ?? Molecule()
             if recs.count > 1 { details.append(("Records", "\(recs.count)")) }
         case .pdb?:
-            let p = try PDBFormat.parse(text); m = p.models.first ?? Molecule()
+            // PDBx/mmCIF (.cif, .mmcif) comes in as .pdb, as in the app.
+            let p = MMCIFFormat.looksLikeMMCIF(text) ? try MMCIFFormat.parse(text).pdb : try PDBFormat.parse(text)
+            m = p.models.first ?? Molecule()
         case .cml?:
             m = try CMLFormat.parse(text).first ?? Molecule()
         case .formattedCheckpoint?:
@@ -93,13 +108,15 @@ enum QuickLookRenderer {
         return Info(molecule: m, kind: fmt?.displayName ?? "Structure", details: details)
     }
 
-    static func html(for url: URL) throws -> String {
-        let info = try load(url)
+    static func html(for url: URL, source: PreviewText) throws -> String {
+        let info = try load(url, text: source.text)
         let m = info.molecule
+        guard !m.atoms.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         let svg = drawing(m, width: 520, height: 520)
-        var rows = [("Formula", m.atoms.isEmpty ? "—" : m.formula), ("Atoms", "\(m.atoms.count)"),
+        var rows = [("Formula", m.formula), ("Atoms", "\(m.atoms.count)"),
                     ("Weight", String(format: "%.3f g/mol", m.molecularWeight))]
         rows += info.details
+        if source.truncated { rows.append(("Preview", "From the first \(maxBytes >> 20) MB of the file")) }
         let table = rows.map { "<tr><th>\(esc($0.0))</th><td>\(esc($0.1))</td></tr>" }.joined()
         return page(title: url.lastPathComponent, subtitle: info.kind, body: """
         <div class="wrap"><div class="art">\(svg)</div><div class="card"><table>\(table)</table>

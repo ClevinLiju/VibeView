@@ -356,15 +356,15 @@ struct VibeViewCommands: Commands {
             Button("Remove Hydrogens") { editor?.removeHydrogens() }
                 .keyboardShortcut("h", modifiers: [.command, .option, .shift])
                 .disabled(!hasAtoms)
-            Button("Optimize with xtb") { editor?.optimizeWithXTB() }
+            Button("Optimise with xtb") { editor?.optimizeWithXTB() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
             Toggle("Auto-Optimise (UFF)", isOn: Binding(get: { editor?.autoOptimize ?? false }, set: { editor?.autoOptimize = $0 }))
                 .disabled(editor == nil)
             Divider()
-            Button("Invert Through Center") { editor?.invertStructure() }.disabled(!hasAtoms)
+            Button("Invert Through Centre") { editor?.invertStructure() }.disabled(!hasAtoms)
             Button("Mirror Through XY Plane") { editor?.mirrorStructure() }.disabled(!hasAtoms)
-            Button("Center at Origin") { editor?.centerAtOrigin() }.disabled(!hasAtoms)
+            Button("Centre at Origin") { editor?.centerAtOrigin() }.disabled(!hasAtoms)
             Button("Rebuild Bonds") { editor?.rebuildBonds() }.disabled(!hasAtoms)
             Divider()
             Menu("Periodic Cell") {
@@ -395,7 +395,7 @@ struct VibeViewCommands: Commands {
             Button("Conformer Search (GOAT)…") { editor?.showConformerSearch() }
                 .disabled(!hasAtoms)
             Divider()
-            Button("Optimize with xtb") { editor?.optimizeWithXTB() }
+            Button("Optimise with xtb") { editor?.optimizeWithXTB() }
                 .disabled(!hasAtoms)
             Button("xtb Settings…") { editor?.showXTBSettings = true }
                 .keyboardShortcut("x", modifiers: [.command, .option])

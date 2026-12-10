@@ -21,7 +21,7 @@ struct AgentPrefs: View {
             .disabled(!enabled)
             Text(permission == "full"
                  ? "Agents can do everything the command line can, including saving and exporting files, starting calculations and closing windows."
-                 : "Agents can open files, build structures (SMILES, layers, 2D), change the display, measure, focus and take screenshots, but can't save or export files, start calculations or close windows.")
+                 : "Agents can open files, build structures (SMILES, layers, 2D), change the display, measure, focus and take screenshots, but can't save or export files, start calculations (auto-optimise included), list folders or close windows.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("What agents run shows up in each window's command line. Only programs running as your user on this Mac can connect.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

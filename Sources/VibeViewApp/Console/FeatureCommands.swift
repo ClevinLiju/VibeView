@@ -300,7 +300,7 @@ extension CommandRegistry {
         })
 
         register(CommandDefinition(name: "autoopt", aliases: ["autooptimise", "autooptimize"], usage: "autoopt [on|off] [uff|surff]",
-                                   summary: "Relax the structure continuously with the UFF force field while you edit (up to \(EditorModel.cleanUpAtomLimit) atoms). Atoms moved with the Shift tool stay put; undo takes back the whole relaxation.") { inv in
+                                   summary: "Relax the structure continuously while you edit (up to \(EditorModel.cleanUpAtomLimit) atoms): SURFF with ORCA 7 (options in Settings ▸ Auto-Optimise), otherwise UFF; uff or surff picks one. Atoms moved with the Shift tool stay put; undo takes back the whole relaxation.") { inv in
             try onEditor(inv) { e in
                 var args = inv.arguments.map { $0.lowercased() }
                 if let ff = args.first(where: { $0 == "uff" || $0 == "surff" }) {

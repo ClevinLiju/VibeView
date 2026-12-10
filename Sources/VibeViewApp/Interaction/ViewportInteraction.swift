@@ -136,7 +136,7 @@ extension EditorModel {
         apply("Add Hydrogens") { BuildOps.addHydrogens(&$0, atoms: sel) }
     }
     func centerAtOrigin() {
-        apply("Center at Origin") { m in let c = m.centroid; for i in m.atoms.indices { m.atoms[i].position -= c } }
+        apply("Centre at Origin") { m in let c = m.centroid; for i in m.atoms.indices { m.atoms[i].position -= c } }
     }
     func rebuildBonds() {
         apply("Rebuild Bonds") { m in m.bonds = []; m.perceiveBonds(); m.perceiveBondOrders() }

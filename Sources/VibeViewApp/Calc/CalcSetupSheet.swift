@@ -321,7 +321,7 @@ struct CalcSetupSheet: View {
             if CalcIterations.supports(setup.program) {
                 OptionalCountField(title: "SCF max iterations", value: $iterations.scfMaxIter, prompt: "default")
                 if setup.jobType != .energy && setup.jobType != .frequency && setup.jobType != .nmr && setup.jobType != .excitedStates {
-                    OptionalCountField(title: "Optimization max steps", value: $iterations.optMaxIter, prompt: "default")
+                    OptionalCountField(title: "Optimisation max steps", value: $iterations.optMaxIter, prompt: "default")
                 }
             }
             TextField(setup.program == .qchem ? "Extra $rem lines" : "Extra keywords", text: $setup.extraKeywords,

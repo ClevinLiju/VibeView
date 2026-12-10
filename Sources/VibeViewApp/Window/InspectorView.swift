@@ -121,7 +121,7 @@ private struct AtomSection: View {
                 }
             }.padding(4)
         }
-        LabeledContent("Hybridization", value: BuildOps.hybridization(m, atom: index))
+        LabeledContent("Hybridisation", value: BuildOps.hybridization(m, atom: index))
         LabeledContent("Neighbours", value: "\(m.neighbors(of: index).count)")
         if let s = editor.activeChargeScheme, editor.activeCharges.indices.contains(index) {
             LabeledContent("Charge (\(s))", value: String(format: "%+.4f", editor.activeCharges[index]))
@@ -392,10 +392,10 @@ private struct SymmetrySection: View {
             Text("Tight 0.01 Å").tag(0.01); Text("Normal 0.1 Å").tag(0.1); Text("Loose 0.3 Å").tag(0.3)
         }
         HStack {
-            Button("Symmetrize") {
+            Button("Symmetrise") {
                 let t = tolerance
-                editor.apply("Symmetrize") { $0 = Symmetry.symmetrize($0, tolerance: t) }
-                editor.statusMessage = "Symmetrized to \(Symmetry.detect(editor.molecule, tolerance: 0.01).schoenflies)"
+                editor.apply("Symmetrise") { $0 = Symmetry.symmetrize($0, tolerance: t) }
+                editor.statusMessage = "Symmetrised to \(Symmetry.detect(editor.molecule, tolerance: 0.01).schoenflies)"
             }
             .help("Snap the coordinates to the exact point group found at this tolerance")
             Spacer()

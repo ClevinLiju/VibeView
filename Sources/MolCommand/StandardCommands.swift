@@ -118,14 +118,14 @@ extension CommandRegistry {
             inv.context.setStyle(s)
             return CommandOutput("style \(s.rawValue)")
         }
-        add("color", ["colour"], "color <spec|sel> <color>", "Colour atoms; color is a name or #rrggbb.") { inv in
-            try need(inv, 2, "color <spec|sel> <color>")
-            guard let c = CommandColor.parse(inv.arguments.last!) else { throw CommandError("unknown color '\(inv.arguments.last!)'") }
+        add("color", ["colour"], "color <spec|sel> <colour>", "Colour atoms; the colour is a name or #rrggbb.") { inv in
+            try need(inv, 2, "color <spec|sel> <colour>")
+            guard let c = CommandColor.parse(inv.arguments.last!) else { throw CommandError("unknown colour '\(inv.arguments.last!)'") }
             let s = try inv.atoms(Array(inv.arguments.dropLast()))
             inv.context.setColor(c, atoms: s)
             return CommandOutput("coloured \(s.count) atom(s)", value: .atoms(s))
         }
-        add("label", [], "label on|off [atoms|charges]", "Show or hide atom labels.") { inv in
+        add("label", ["labels"], "label on|off [atoms|charges]", "Show or hide atom labels.") { inv in
             try need(inv, 1, "label on|off [atoms|charges]")
             let a = inv.arguments.map { $0.lowercased() }
             if a[0] == "off" || a[0] == "none" { inv.context.setLabels(nil); return CommandOutput("labels off") }
@@ -138,18 +138,28 @@ extension CommandRegistry {
             inv.context.setLabels(kind)
             return CommandOutput("labels \(kind.rawValue)")
         }
-        add("measure", [], "measure distance i j | angle i j k | dihedral i j k l", "Measure geometry (1-based atoms). Returns Å or degrees.") { inv in
-            try need(inv, 1, "measure distance i j | angle i j k | dihedral i j k l")
+        add("measure", [], "measure [distance|angle|dihedral] i j [k [l]]",
+            "Measure geometry (1-based atoms): 2 atoms give the distance, 3 the angle, 4 the dihedral. Returns Å or degrees.") { inv in
+            try need(inv, 1, "measure [distance|angle|dihedral] i j [k [l]]")
             let word = inv.arguments[0].lowercased()
-            let counts = ["distance": 2, "angle": 3, "dihedral": 4, "torsion": 4]
-            // full name or a unique prefix ("dist", "ang", "dih")
-            let hits = counts.keys.filter { $0.hasPrefix(word) && $0 != "torsion" || $0 == word }
-            guard hits.count == 1, let kindName = hits.first, let n = counts[kindName] else {
-                throw CommandError("measure kind must be distance, angle or dihedral (got '\(word)')")
+            let kind: String, rest: [String]
+            if Int(word) != nil {
+                // Bare atom numbers: how many there are says what to measure.
+                rest = inv.arguments
+                guard (2...4).contains(rest.count) else { throw CommandError("measure needs 2, 3 or 4 atoms (distance, angle, dihedral), got \(rest.count)") }
+                kind = ["distance", "angle", "dihedral"][rest.count - 2]
+            } else {
+                let counts = ["distance": 2, "angle": 3, "dihedral": 4, "torsion": 4]
+                // full name or a unique prefix ("dist", "ang", "dih")
+                let hits = counts.keys.filter { $0.hasPrefix(word) && $0 != "torsion" || $0 == word }
+                guard hits.count == 1, let kindName = hits.first, let count = counts[kindName] else {
+                    throw CommandError("measure kind must be distance, angle or dihedral (got '\(word)')")
+                }
+                kind = kindName == "torsion" ? "dihedral" : kindName
+                rest = Array(inv.arguments.dropFirst())
+                guard rest.count == count else { throw CommandError("measure \(kind) needs \(count) atoms, got \(rest.count)") }
             }
-            let kind = kindName == "torsion" ? "dihedral" : kindName
-            let rest = Array(inv.arguments.dropFirst())
-            guard rest.count == n else { throw CommandError("measure \(kind) needs \(n) atoms, got \(rest.count)") }
+            let n = rest.count
             let ix = try rest.map { try inv.atomIndex($0) }
             guard Set(ix).count == n else { throw CommandError("measure \(kind) needs \(n) different atoms") }
             let m = inv.context.molecule

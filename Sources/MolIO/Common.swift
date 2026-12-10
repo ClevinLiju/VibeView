@@ -82,6 +82,31 @@ public func parseFortranDouble<S: StringProtocol>(_ s: S) -> Double? {
 }
 
 /// Read a text file as UTF-8, falling back to Latin-1.
+/// The start of a file, for Quick Look (Finder previews any .log or .out, however large): at most `maxBytes`, cut
+/// back to the last complete line when the file is longer, read as UTF-8 or else Latin-1. `isBinary`: NUL bytes near
+/// the start, so the file isn't worth showing as text.
+public struct PreviewText: Sendable, Equatable {
+    public var text: String
+    public var truncated: Bool
+    public var isBinary: Bool
+
+    public static func read(_ url: URL, maxBytes: Int) throws -> PreviewText {
+        guard let h = try? FileHandle(forReadingFrom: url) else { throw MolIOError.unreadable(url.path) }
+        defer { try? h.close() }
+        let data = (try? h.read(upToCount: maxBytes + 1)) ?? Data()
+        let truncated = data.count > maxBytes
+        var bytes = truncated ? data.prefix(maxBytes) : data
+        let isBinary = bytes.prefix(8192).contains(0)
+        if truncated, let nl = bytes.lastIndex(of: 0x0A) { bytes = bytes[...nl] }
+        var text = String(data: bytes, encoding: .utf8)
+        // One long line cut inside a multi-byte character: drop the partial character rather than read it all as Latin-1.
+        if text == nil, truncated {
+            for k in 1...3 where text == nil && bytes.count > k { text = String(data: bytes.dropLast(k), encoding: .utf8) }
+        }
+        return PreviewText(text: text ?? String(data: bytes, encoding: .isoLatin1) ?? "", truncated: truncated, isBinary: isBinary)
+    }
+}
+
 public func readText(_ url: URL) throws -> String {
     guard let data = try? Data(contentsOf: url) else { throw MolIOError.unreadable(url.path) }
     if let s = String(data: data, encoding: .utf8) { return s }

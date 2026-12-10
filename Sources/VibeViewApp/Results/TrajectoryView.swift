@@ -189,7 +189,7 @@ struct TrajectoryView: View {
             if s.converged == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(.green) }
             Text(parts.joined(separator: " · ")).monospacedDigit().foregroundStyle(.secondary)
         }
-        .help("Optimizer convergence for this step (forces in Hartree/Bohr, as printed by the program)")
+        .help("Optimiser convergence for this step (forces in Hartree/Bohr, as printed by the program)")
     }
 
     // MARK: Playback

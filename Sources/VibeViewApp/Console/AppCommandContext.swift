@@ -85,7 +85,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     func addHydrogens() throws { try ed.addHydrogens() }
     func runXTBOptimization(options: [String]) throws {
         let e = try ed
-        guard !e.molecule.atoms.isEmpty else { throw CommandError("nothing to optimize") }
+        guard !e.molecule.atoms.isEmpty else { throw CommandError("nothing to optimise") }
         e.optimizeWithXTB()
     }
 

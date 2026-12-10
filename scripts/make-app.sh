@@ -150,6 +150,15 @@ xcrun swiftc -O -parse-as-library -application-extension -module-name VibeViewQu
   -Xlinker -e -Xlinker _NSExtensionMain "$QLSRC"/*.swift -o "$APPEX/Contents/MacOS/VibeViewQuickLook"
 QLUTIS=""
 for f in "${FORMATS[@]}"; do IFS='|' read -r _ id _ _ _ <<<"$f"; QLUTIS+="        <string>$id</string>"$'\n'; done
+# Types other apps declare for the same extensions win over VibeView's own on Macs that have them (Avogadro: Gaussian
+# and Open Babel types; ChemDraw: MDL and Revvity types), and macOS types every .log as com.apple.log. Files the
+# preview can't read as a structure (an ordinary .log) are shown as text.
+for id in com.apple.log com.gaussian.input com.gaussian.fchk com.gaussian.cube \
+          net.sourceforge.openbabel.xyz net.sourceforge.openbabel.pdb net.sourceforge.openbabel.cml net.sourceforge.openbabel.mdl \
+          com.mdli.molfile com.mdli.sketchfile com.revvity.external.cif com.revvity.external.cml \
+          com.revvity.external.mdl3000 com.revvity.external.sdf3; do
+  QLUTIS+="        <string>$id</string>"$'\n'
+done
 python3 - "$ROOT/Extensions/QuickLook/Info.plist" "$APPEX/Contents/Info.plist" "$VERSION" "$QLUTIS" <<'PY'
 import sys
 src, dst, ver, utis = sys.argv[1:5]

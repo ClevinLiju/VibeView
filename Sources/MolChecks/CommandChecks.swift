@@ -286,7 +286,7 @@ extension Checks {
             let all = ex(ctx, "help")[0]
             for n in ["open", "select", "measure", "bond", "undo", "xtb", "export"] { try expect(all.text.contains(n), "help lacks \(n)") }
             let one = ex(ctx, "help measure")[0]
-            try expect(one.success && one.text.contains("usage: measure distance"), one.text)
+            try expect(one.success && one.text.contains("usage: measure [distance|angle|dihedral]"), one.text)
             try expect(!ex(ctx, "help zzzzzz")[0].success)
         },
         Check("command.color.parse") {
@@ -349,6 +349,40 @@ extension Checks {
             try expect(CommandCompleter.candidates(for: "open data/", cwd: dir) == ["data/w.pdb"])
             try expect(CommandCompleter.candidates(for: "ls ", cwd: dir).count == 2)
             try expect(CommandCompleter.candidates(for: "export image ", cwd: dir).count == 2)
+        },
+        Check("command.exec.measureBareAtomNumbers") {
+            // `measure 1 2` (the form AGENTS.md and the MCP tool text use): 2, 3 or 4 atoms mean distance, angle, dihedral.
+            let ctx = MockContext(water())
+            guard case .number(let d, "Å")? = ex(ctx, "measure 1 2")[0].value else { throw CheckFailure(description: "no distance") }
+            try expectClose(d, 0.9572, tol: 1e-9)
+            guard case .number(let a, "°")? = ex(ctx, "measure 2 1 3")[0].value else { throw CheckFailure(description: "no angle") }
+            try expectClose(a, 104.52, tol: 0.02)
+            try expect(ctx.calls == ["measure:[0, 1]", "measure:[1, 0, 2]"], "\(ctx.calls)")
+            // Ethanol's H5, C1, C2 and O3 all lie in z = 0 with H5 and O3 on the same side: dihedral 0°.
+            guard case .number(let t, "°")? = ex(MockContext(ethanol()), "measure 5 1 2 3")[0].value else { throw CheckFailure(description: "no dihedral") }
+            try expectClose(abs(t), 0, tol: 1e-6)
+            try expect(!ex(ctx, "measure 1")[0].success && !ex(MockContext(ethanol()), "measure 1 2 3 4 5")[0].success)
+        },
+        Check("command.exec.labelsAlias") {
+            // The MCP tool text says `labels atoms|charges|off`.
+            let ctx = MockContext(water())
+            try expect(ex(ctx, "labels charges")[0].success && ex(ctx, "labels off")[0].success)
+            try expect(ctx.calls == ["labels:charges", "labels:off"], "\(ctx.calls)")
+        },
+        Check("command.agentPolicy.viewAndBuild") {
+            // What agents can't run in View & Build mode. AgentServer passes the app's registry; the app-only commands
+            // are stand-ins here so their names and aliases resolve the same way.
+            var r = CommandRegistry.standard
+            for (name, aliases) in [("autoopt", ["autooptimise", "autooptimize"]), ("draw", ["depict"]), ("convert", []), ("layer", ["layers"])] {
+                r.register(CommandDefinition(name: name, aliases: aliases, usage: name, summary: "") { _ in .empty })
+            }
+            let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
+                           "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
+                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz"]
+            for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
+            let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
+                           "select all; measure distance 1 2", "name", "smiles 'CCO' new"]
+            for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
         },
     ]
 }

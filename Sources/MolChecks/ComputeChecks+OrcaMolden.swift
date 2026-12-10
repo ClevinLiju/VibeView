@@ -54,7 +54,11 @@ extension Checks {
             // Input: SURFF with L-Opt, connectivity from VibeView's bonds (MolFile).
             let inp = SURFFRelax.input(charge: -1, multiplicity: 1)
             try expect(inp.hasPrefix("! SURFF L-Opt\n") && inp.contains("* MolFile -1 1 job.mol"), inp)
-            try expect(SURFFRelax.input(charge: 0, multiplicity: 1, maxIterations: 5).contains("MaxIter 5"))
+            try expect(inp.contains("MaxIter 1000") && !inp.contains("Convergence"), "default caps at 1000 cycles: \(inp)")
+            let custom = SURFFRelax.input(charge: 0, multiplicity: 1, options: .init(optimizer: .opt, convergence: .tight, maxIterations: 5))
+            try expect(custom.hasPrefix("! SURFF Opt\n") && custom.contains("MaxIter 5") && custom.contains("Convergence tight"), custom)
+            let orcaDefault = SURFFRelax.input(charge: 0, multiplicity: 1, options: .init(maxIterations: nil))
+            try expect(!orcaDefault.contains("%geom"), "nil cap leaves ORCA's default: \(orcaDefault)")
             guard let orca = checkLocateORCA(),
                   let v = try computeRunAsync(timeout: 30, { await OrcaVersion.detect(orca: orca) }), (OrcaVersion.major(v) ?? 0) >= 7 else {
                 print("    SKIP live run (ORCA 7 not installed)"); return
@@ -129,6 +133,55 @@ extension Checks {
             try expect(wf.alpha.orbitalCount == 7 && wf.alpha.basisCount == 7, "MOs \(wf.alpha.orbitalCount) basis \(wf.alpha.basisCount)")
             try expect(wf.homoIndex == 4, "HOMO \(String(describing: wf.homoIndex))")
             if let e = loaded.file.result?.extras?.finalEnergy { try expect(abs(e + 74.96) < 0.02, "E \(e)") }
+        },
+        Check("compute.interruptibleWork") {
+            // Auto-optimise runs SURFF through this, so an edit stops the run: the program is killed and nothing comes
+            // back. Work that isn't stopped returns its result, and its errors come through.
+            let tag = "31.\(Int.random(in: 100...999))"   // an unusual duration, to find this sleep in the process list
+            let start = Date(), flip = start.addingTimeInterval(0.4)
+            let stopped: ProcessOutput? = try computeRunAsync(timeout: 15) {
+                try await InterruptibleWork.run(stopWhen: { Date() >= flip }) {
+                    try await ProgramRunner.run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: [tag])
+                }
+            }
+            let took = Date().timeIntervalSince(start)
+            try expect(stopped == nil, "a stopped run returned a result")
+            try expect(took < 5, "took \(took) s")
+            let pgrep = Process()
+            pgrep.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+            pgrep.arguments = ["-f", "sleep \(tag)"]
+            pgrep.standardOutput = FileHandle.nullDevice
+            try pgrep.run(); pgrep.waitUntilExit()
+            try expect(pgrep.terminationStatus == 1, "the program is still running")
+            let done: Int? = try computeRunAsync(timeout: 15) { try await InterruptibleWork.run(stopWhen: { false }) { 42 } }
+            try expect(done == 42, "\(String(describing: done))")
+            let err = computeRunAsyncError { _ = try await InterruptibleWork.run(stopWhen: { false }) { () -> Int in throw ComputeError.timeout } }
+            try expect((err as? ComputeError) == .timeout, "\(String(describing: err))")
+        },
+        Check("compute.surff.retryPolicy") {
+            // After SURFF fails on a structure, auto-optimise relaxes that structure with UFF (its positions keep
+            // changing) and tries SURFF again after the next structural edit; after three failures in a row it stays
+            // with UFF.
+            let m = Molecule(atoms: [Atom(id: 0, atomicNumber: 6, position: Vec3(0, 0, 0)), Atom(id: 1, atomicNumber: 8, position: Vec3(1.2, 0, 0))],
+                             bonds: [Bond(0, 1, order: .double)])
+            var p = SURFFRetry()
+            try expect(p.shouldTry(m), "fresh")
+            p.failed(m)
+            try expect(!p.shouldTry(m), "same structure after a failure")
+            var moved = m; moved.atoms[1].position = Vec3(1.3, 0.1, 0)
+            try expect(!p.shouldTry(moved), "only the positions changed (UFF relaxing it)")
+            var sulfur = m; sulfur.atoms[1].atomicNumber = 16
+            try expect(p.shouldTry(sulfur), "element changed")
+            var single = m; single.bonds[0].order = .single
+            try expect(p.shouldTry(single), "bond order changed")
+            var anion = m; anion.charge = -1
+            try expect(p.shouldTry(anion), "charge changed")
+            p.failed(sulfur); p.failed(anion)
+            var silicon = m; silicon.atoms[0].atomicNumber = 14
+            try expect(!p.shouldTry(silicon), "three failures in a row: UFF from then on")
+            var q = SURFFRetry()
+            q.failed(m); q.failed(sulfur); q.succeeded()
+            try expect(q.shouldTry(m) && q.shouldTry(sulfur), "a success clears the failures")
         },
     ]
 }

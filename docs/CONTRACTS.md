@@ -361,8 +361,8 @@ Atom numbers in command TEXT are 1-based; every index crossing the Swift API (`s
   `exportImage(to:width:height:)`, `undo() -> Bool`, `redo() -> Bool`. Throw `CommandError("msg")` to report failures.
 - Commands (`CommandRegistry.standard`; unique prefixes and aliases resolve, typos get "Did you mean"):
   `open <path…>` (globs), `save <path> [format]`, `cd [path]`, `pwd`, `ls [path|glob]`, `close`, `select [spec]`,
-  `hide|show [hydrogens|spec]`, `style ball|stick|spacefill|wire`, `color <spec> <name|#hex>`, `label on|off [atoms|charges]`,
-  `measure distance i j | angle i j k | dihedral i j k l`, `turn x|y|z <deg>`, `view [x|y|z]`, `bond i j [order]`,
+  `hide|show [hydrogens|spec]`, `style ball|stick|spacefill|wire`, `color <spec> <name|#hex>`, `label|labels on|off [atoms|charges]`,
+  `measure [distance|angle|dihedral] i j [k [l]]` (bare: 2/3/4 atoms), `turn x|y|z <deg>`, `view [x|y|z]`, `bond i j [order]`,
   `unbond i j`, `element i Sym`, `addh`, `info`, `xtb opt [opts…]`, `orbital homo|lumo|homo-N|lumo+N|N`,
   `vibration N|off`, `export image <path> [w h]`, `undo`, `redo`, `help [command]`.
 - Syntax: whitespace words, `'…'`/`"…"` quoting with backslash escapes, `;` or newline separates commands, `#` starts a

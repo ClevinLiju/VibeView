@@ -57,7 +57,7 @@ enum ShellWords {
 
 extension XTBTask {
     var sheetTitle: String {
-        switch self { case .singlePoint: "Single point"; case .optimize: "Geometry optimization"; case .hessian: "Optimization + frequencies" }
+        switch self { case .singlePoint: "Single point"; case .optimize: "Geometry optimisation"; case .hessian: "Optimisation + frequencies" }
     }
 }
 
@@ -133,7 +133,7 @@ enum XTBJobRunner {
                 var replaced = false
                 if isOptimizing {
                     if editor.molecule.atoms.count == result.molecule.atoms.count {
-                        editor.replaceMolecule(result.molecule, actionName: "xtb Optimization")
+                        editor.replaceMolecule(result.molecule, actionName: "xtb Optimisation")
                         replaced = true
                     }
                 }
@@ -144,7 +144,7 @@ enum XTBJobRunner {
                 case .some(false): conv = ", NOT converged" + (result.optimizationCycles.map { " after \($0) cycles" } ?? "")
                 case .none: conv = ""
                 }
-                let verb = isOptimizing ? (replaced ? "optimized geometry loaded" : "geometry not loaded (molecule changed)") : "single point"
+                let verb = isOptimizing ? (replaced ? "optimised geometry loaded" : "geometry not loaded (molecule changed)") : "single point"
                 let normal = result.exitCode == 0 && result.converged != false
                 // Optional clean-up, only after a successful run (failed runs keep their logs for diagnosis).
                 var cleaned = ""
@@ -153,7 +153,7 @@ enum XTBJobRunner {
                     if !gone.isEmpty { cleaned = "; deleted " + gone.joined(separator: ", ") }
                 }
                 editor.statusMessage = "xtb \(settings.method.title): E = \(e)\(conv); \(verb)\(cleaned)"
-                queue.finishExternal(id, status: .finished(normal: normal), message: normal ? nil : "The optimization stopped before converging.")
+                queue.finishExternal(id, status: .finished(normal: normal), message: normal ? nil : "The optimisation stopped before converging.")
                 completion?(.success(Outcome(energy: result.energy, converged: result.converged, cycles: result.optimizationCycles,
                                              atoms: result.molecule.atoms.count, logLines: log.totalLines, geometryReplaced: replaced,
                                              directory: result.workingDirectory)))
@@ -315,7 +315,7 @@ struct XTBSettingsSheet: View {
                  : "Each run gets its own folder inside this one.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Delete .log files after a successful run", isOn: $deleteLogs)
-                .help("Removes xtbopt.log and other .log files once the run finishes normally. xtb.out and the optimized geometry are kept; failed runs keep everything.")
+                .help("Removes xtbopt.log and other .log files once the run finishes normally. xtb.out and the optimised geometry are kept; failed runs keep everything.")
         }
     }
 
@@ -360,7 +360,7 @@ struct XTBSettingsSheet: View {
             if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
             Button("Reset") {
                 settings = XTBSettings(threads: settings.threads); extraText = ""
-            }.help("Back to the defaults (GFN2, geometry optimization)")
+            }.help("Back to the defaults (GFN2, geometry optimisation)")
             Spacer()
             Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
             Button("Run") { run() }

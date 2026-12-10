@@ -100,7 +100,10 @@ enum DrawingExport {
 
     static func openInNewWindow(_ m: Molecule) {
         do {
+            // A folder per window: isomers share a formula, and opening a file that's already open only brings its
+            // window forward instead of showing the new structure.
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VibeView-SMILES", isDirectory: true)
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let safe = String(m.formula.prefix(40)).replacingOccurrences(of: "/", with: "-")
             let url = dir.appendingPathComponent("\(safe.isEmpty ? "smiles" : safe).mol")

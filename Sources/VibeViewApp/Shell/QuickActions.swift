@@ -3,17 +3,17 @@ import AppKit
 import MolCore
 import MolCompute
 
-// Lead C: "Optimize with xtb" and "Open from PubChem…", built on Lead D's MolCompute.
+// Lead C: "Optimise with xtb" and "Open from PubChem…", built on Lead D's MolCompute.
 
 enum XTBAvailability {
     static var executable: URL? { ProgramLocator.locate(.xtb) ?? XTBRunner.locate() }
     static var helpText: String {
-        executable == nil ? "Optimize with GFN2-xTB — xtb was not found: run the VibeView installer or “conda install -c conda-forge xtb”"
-                          : "Optimize the structure with GFN2-xTB (⌥⌘K)"
+        executable == nil ? "Optimise with GFN2-xTB — xtb was not found: run the VibeView installer or “conda install -c conda-forge xtb”"
+                          : "Optimise the structure with GFN2-xTB (⌥⌘K)"
     }
     static let condaCommand = "conda install -c conda-forge xtb"
     /// Shown wherever xtb is needed but missing. VibeView has no built-in geometry optimizer.
-    static let installHint = "VibeView optimizes geometries with the free xtb program (GFN2-xTB). Install it by re-running the VibeView installer (it offers to download xtb), or with “\(condaCommand)”, then restart VibeView or set its location in Settings ▸ Programs."
+    static let installHint = "VibeView optimises geometries with the free xtb program (GFN2-xTB). Install it by re-running the VibeView installer (it offers to download xtb), or with “\(condaCommand)”, then restart VibeView or set its location in Settings ▸ Programs."
 }
 
 extension EditorModel {
@@ -51,7 +51,7 @@ extension EditorModel {
         // listed in the Job Queue without popping up the log.
         var settings = XTBSettingsStore.load()
         settings.task = .optimize
-        busyMessage = "Optimizing with \(settings.method.title)…"
+        busyMessage = "Optimising with \(settings.method.title)…"
         let id = XTBJobRunner.run(editor: self, settings: settings, showLog: false) { [weak self] _ in self?.busyMessage = nil }
         if id == nil { busyMessage = nil }   // couldn't start; statusMessage says why
     }
