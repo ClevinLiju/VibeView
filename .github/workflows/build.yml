@@ -67,3 +67,21 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/*.dmg --generate-notes
           fi
+
+      - name: Hide older releases
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'macos-26'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Only the newest Mac (v*) and Windows (windows-v*) releases stay public; older ones become drafts,
+          # which keeps their downloads and lets them be republished. The update checker skips drafts.
+          list="$(gh release list --limit 300 --json tagName,isDraft,createdAt)"
+          for prefix in 'v' 'windows-v'; do
+            echo "$list" | jq -r --arg p "$prefix" '
+              [ .[] | select(.isDraft | not) | select(.tagName | test("^" + $p + "[0-9]")) ]
+              | sort_by(.createdAt) | reverse | .[1:][] | .tagName' |
+            while read -r tag; do
+              echo "Hiding $tag"
+              gh release edit "$tag" --draft=true >/dev/null || echo "Could not hide $tag"
+            done
+          done
