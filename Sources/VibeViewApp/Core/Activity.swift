@@ -18,6 +18,9 @@ extension EditorModel {
         for a in activities where a.key == key { a.progress.cancel() }
         activities.removeAll { $0.key == key }
         let p = GridProgress()
+        // A new job supersedes whatever the last one left in the status bar ("… cancelled", a failure): without
+        // this, that text came back once the new job's progress bar went away.
+        statusMessage = ""
         activities.append(Activity(key: key, title: title, progress: p))
         return p
     }

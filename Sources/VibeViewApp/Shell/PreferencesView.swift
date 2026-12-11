@@ -260,12 +260,13 @@ private struct ResultsPrefs: View {
                     Text("Mesh").tag(SurfaceDisplayMode.wireframe); Text("Dots").tag(SurfaceDisplayMode.points)
                 }
                 if surface.mode == .transparent {
-                    LabeledContent("Opacity") { Slider(value: $surface.opacity, in: 0.15...0.9).frame(width: 200) }
+                    LabeledContent("Opacity") { HStack { Slider(value: $surface.opacity, in: 0.15...0.9).frame(width: 160)
+                        SliderValueField(value: $surface.opacity, format: "%.0f", range: 0.15...0.9, scale: 100, suffix: "%", width: 52) } }
                 }
                 LabeledContent("Probe radius") {
                     HStack {
                         Slider(value: $surface.probe, in: 0.5...3, step: 0.1).frame(width: 160)
-                        Text(String(format: "%.1f Å", surface.probe)).monospacedDigit().frame(width: 48, alignment: .trailing)
+                        SliderValueField(value: $surface.probe, format: "%.1f", range: 0.5...3, suffix: "Å", width: 56)
                     }
                 }
                 Caption("How a surface first appears. 1.4 Å is a water molecule; the probe only matters for the solvent excluded and accessible types. Electrostatic colouring falls back to element colours when the file has no charges.")
@@ -321,7 +322,7 @@ private struct IsoRow: View {
             HStack {
                 Slider(value: Binding(get: { log(max(value, lo) / lo) / log(hi / lo) }, set: { value = lo * pow(hi / lo, $0) }), in: 0...1)
                     .frame(width: 160)
-                Text(String(format: value < 0.01 ? "%.4f" : "%.3f", value)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                SliderValueField(value: $value, format: value < 0.01 ? "%.4f" : "%.3f", range: lo * 0.1...hi * 5, width: 60)
             }
         }
     }

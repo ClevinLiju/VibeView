@@ -75,6 +75,21 @@ private func kekSegs(_ m: Molecule, _ s: AromaticBondStyle) -> [BondSegment] {
 
 extension Checks {
     static let renderKekule: [Check] = [
+        Check("render.kekule.ring.styles") {
+            // Ring: the circle replaces the dashes on circled bonds; Ring + dashes keeps them; an aromatic bond no
+            // ring circle covers is still dashed, never a plain single bond.
+            let m = kekBenzene(h: false)
+            let ring = kekSegs(m, .circle)
+            try expect(ring.count == 6 && !ring.contains(where: \.dashed), "ring: 6 plain lines, got \(ring.count)")
+            let both = kekSegs(m, .circleDashed)
+            try expect(both.count == 12 && both.filter(\.dashed).count == 6, "ring + dashes: \(both.count)")
+            try expect(BondGeometry.aromaticRingCircles(molecule: m, options: kekOpts(.circleDashed)).count == 1)
+            var chain = Molecule()
+            for i in 0..<2 { chain.atoms.append(Atom(id: i, atomicNumber: 6, position: Vec3(Double(i) * 1.4, 0, 0))) }
+            chain.bonds = [Bond(0, 1, order: .aromatic)]
+            let lone = kekSegs(chain, .circle)
+            try expect(lone.count == 2 && lone.filter(\.dashed).count == 1, "uncircled aromatic bond dashed: \(lone)")
+        },
         Check("render.kekule.benzene.alternation") {
             let m = kekBenzene(h: false)
             try expect(m.bonds.count == 6)

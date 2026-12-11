@@ -123,6 +123,7 @@ struct VibrationsView: View {
         HStack(spacing: 10) {
             Text("Amplitude").font(.caption).foregroundStyle(.secondary)
             Slider(value: $editor.vibrationAmplitude, in: 0.1...2).frame(maxWidth: 140)
+            SliderValueField(value: $editor.vibrationAmplitude, format: "%.2f", range: 0.05...5, width: 48)
             Toggle("Arrows", isOn: $editor.showDisplacementArrows).toggleStyle(.checkbox).font(.caption)
             Spacer()
             Button { editor.activeModeIndex = nil } label: { Label("Stop", systemImage: "stop.fill") }

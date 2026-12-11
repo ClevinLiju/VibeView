@@ -89,7 +89,7 @@ File ▸ **Open Collection…** opens an SDF, SMILES or CSV/TSV file (with a SMI
 
 ### Find a structure online
 
-Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS by name, CAS number, SMILES or ID; Auto picks the database from what you type. Insert a small molecule into your structure or open it; PDB entries open as their own document.
+Search PubChem, the RCSB PDB, ChEMBL, DrugBank (through PubChem) or NCI CACTUS by name, CAS number, SMILES or ID; Auto picks the database from what you type. Insert a small molecule into your structure or open it; PDB entries open as their own document. A misspelt name finds the nearest real one ("ibuprofn" → ibuprofen); a class name lists its isomers ("xylene" → o-, m-, p-xylene); an exact hit comes with its close variants (salts, hydrates, stereoisomers) but not labelled isotopologues or long complexes, and machine-made PubChem titles are replaced by the common name.
 
 The other way round, Inspector ▸ **Name** ▸ Identify asks PubChem what the structure on screen is: common and IUPAC name, CAS number, formula, InChIKey and SMILES, with a link to the record. Only the structure is sent; hydrogens are added first to structures that have none. The console has `name`.
 
@@ -108,9 +108,11 @@ Two pills float over the 3D view. The **display pill** (top left) holds the styl
 - **Windows come back:** the windows open when you quit reopen on the next launch, with their view and unsaved changes (Settings ▸ General ▸ Reopen windows). After a crash, VibeView offers to restore them.
 - **Keyboard shortcuts:** Help ▸ Keyboard Shortcuts (⌘/) lists them all, with a search field.
 - **Defaults for results:** Settings ▸ Results sets how orbitals start (isovalue, look, grid quality, colours), the starting isovalues of electron, spin and excited-state densities, how a molecular surface first appears (type, colouring, look, probe radius), and MD playback (whole molecules, drift removal, speed).
-- **Progress:** orbitals, densities and surfaces that take a while show a progress bar in the window's status bar, with the percentage, the elapsed time and a button to cancel.
+- **Progress:** orbitals, densities, surfaces and the wavefunction analysis show a progress bar in the window's status bar, with the percentage, the elapsed time and a button to cancel. Starting a new job clears what a cancelled or failed one left there.
+- **Exact values:** the number beside a slider (isovalues, NCI's s, opacity, amplitude, widths, atom size…) is a text field: type a value and press Return.
+- **Read-only files:** a calculation output you edit is never autosaved back over itself; closing asks whether to save, and Save writes a format VibeView can write.
 - **Ray-traced pictures:** File ▸ Export Image… ▸ **Ray-traced** renders the view with exact spheres and cylinders, soft shadows and ray-traced ambient occlusion, at 1–4× the window size (Draft, Good or Best quality). It runs in the background with a progress bar; a 2800-pixel picture usually takes seconds. Labels and measurements aren't drawn. The console has `export image fig.png width 3000 raytrace samples 64`.
-- Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style, depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
+- Ambient occlusion and the corner axes are on by default; materials, background, labels, bond orders, aromatic style (Kekulé, dashed, ring, or ring with dashes; an aromatic bond outside any ring circle stays dashed), depth cueing, orthographic view, a scale bar and hydrogen bonds are in ⋯.
 - The default **Classic** interface follows macOS light or dark mode; its sidebars carry a colour wash, strongest at the top, whatever is on the desktop behind the window. The colour is slate blue by default; change it in Settings ▸ General ▸ Sidebar colour.
 - **Graphite** (Settings ▸ General ▸ Interface): a flat, dark workspace with card panels and 2D drawings on white paper.
 
@@ -183,7 +185,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ### Orbitals
 
-Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, wireframe or point surfaces, with an energy-level diagram. Orbitals come from the `.fchk`, Molden, `.wfn`/`.wfx` or cube file, or straight from an output that prints its MO coefficients (Gaussian `pop=full`, with `gfinput` or a standard basis set; ORCA `Print[P_MOs]` with `PrintBasis`), so no checkpoint is needed. A companion file of the same run is preferred when there is one, since printed coefficients have only 5–6 decimals. Natural orbitals (CASSCF, MP2 and other correlated densities) keep their fractional occupations ("NO 1.80"), and the HOMO is the highest orbital at least half full.
+Occupied orbitals in red/blue and virtual orbitals in green/yellow, as solid, transparent, **glass**, wireframe or point surfaces, with an energy-level diagram. Glass draws see-through lobes with dark rims and a glossy finish, one hue per kind (pale positive lobe, dark negative one), in the manner of IboView. The isovalue can be a fixed |ψ| or **% density**: the lobes then enclose that share of the orbital's electron (80 % to start), so compact and diffuse orbitals come out alike in size. The shown orbital is named on the 3D view with a ✕ to hide it; clicking it again in the list, Esc, Hide or `orbital off` do the same. Orbitals come from the `.fchk`, Molden, `.wfn`/`.wfx` or cube file, or straight from an output that prints its MO coefficients (Gaussian `pop=full`, with `gfinput` or a standard basis set; ORCA `Print[P_MOs]` with `PrintBasis`), so no checkpoint is needed. A companion file of the same run is preferred when there is one, since printed coefficients have only 5–6 decimals. Natural orbitals (CASSCF, MP2 and other correlated densities) keep their fractional occupations ("NO 1.80"), and the HOMO is the highest orbital at least half full.
 
 ![VibeView showing the HOMO of formaldehyde with the orbital list](docs/screenshots/window-orbitals.png)
 

@@ -124,26 +124,41 @@ public struct WavefunctionAnalysis: Sendable {
         case point(Vec3)
     }
 
-    /// Runs the full analysis. `progress` is called (on the calling thread) as each stage starts; returns nil if
-    /// `isCancelled` becomes true between stages.
+    /// Runs the full analysis. `progress` is called (on the calling thread) as each stage starts; `bar`, if given,
+    /// is filled in proportion to the work (the Becke integration, by far the slowest stage, ticks per chunk of grid
+    /// points and fills most of it, so the bar only reaches the end when the work does). Returns nil if
+    /// `isCancelled` becomes true (checked between stages and inside the integration).
     public static func compute(_ wf: Wavefunction, options: Options = Options(),
                                progress: (@Sendable (Stage) -> Void)? = nil,
+                               bar: GridProgress? = nil,
                                isCancelled: (@Sendable () -> Bool)? = nil) -> WavefunctionAnalysis? {
         let cancelled = { isCancelled?() ?? false }
+        // Share of the bar where each stage starts; the integration (when run) takes the rest.
+        let quad = options.numericalIntegration
+        let starts: [Stage: Double] = quad
+            ? [.integrals: 0, .density: 0.02, .bondOrders: 0.05, .lowdin: 0.09, .quadrature: 0.12]
+            : [.integrals: 0, .density: 0.15, .bondOrders: 0.4, .lowdin: 0.7]
+        let order: [Stage] = [.integrals, .density, .bondOrders, .lowdin, .quadrature]
+        let progress: @Sendable (Stage) -> Void = { [progress] s in
+            progress?(s)
+            guard let bar, let from = starts[s] else { return }
+            let next = order.drop(while: { $0 != s }).dropFirst().compactMap { starts[$0] }.first ?? 1
+            bar.stage(from: from, to: next, units: 1)
+        }
         let basis = AnalysisBasis(wf.basis)
         let n = basis.functionCount
         let nAtoms = wf.atomicNumbers.count
         let fAtoms = AOIntegrals.functionAtoms(basis)
         let nA = wf.alphaElectrons, nB = wf.betaElectrons
 
-        progress?(.integrals)
+        progress(.integrals)
         let ints = AOIntegrals.overlapAndDipole(basis)
         let S = ints.s
         var normErr = 0.0
         for i in 0..<n { normErr = max(normErr, abs(S[i * n + i] - 1)) }
         if cancelled() { return nil }
 
-        progress?(.density)
+        progress(.density)
         let Pa = WavefunctionSurfaces.densityMatrix(wf, spin: .alpha)
         let Pb = WavefunctionSurfaces.densityMatrix(wf, spin: .beta)
         let P = zip(Pa, Pb).map { $0 + $1 }
@@ -198,7 +213,7 @@ public struct WavefunctionAnalysis: Sendable {
         if cancelled() { return nil }
 
         // Mayer bond orders: B_AB = 2 Σ [(PαS)μν(PαS)νμ + (PβS)μν(PβS)νμ].
-        progress?(.bondOrders)
+        progress(.bondOrders)
         let PaS = DenseMatrix.multiply(Pa, S, n: n)
         let PbS = open || wf.beta != nil ? DenseMatrix.multiply(Pb, S, n: n) : PaS
         result.mayerBondOrders = atomPairSums(n: n, nAtoms: nAtoms, fAtoms: fAtoms) { mu, nu in
@@ -214,7 +229,7 @@ public struct WavefunctionAnalysis: Sendable {
         if cancelled() { return nil }
 
         // Löwdin.
-        progress?(.lowdin)
+        progress(.lowdin)
         if let (sh, _) = DenseMatrix.sqrtAndInverseSqrt(S, n: n) {
             let Qa = DenseMatrix.multiply(DenseMatrix.multiply(sh, Pa, n: n), sh, n: n)
             let Qb = open || wf.beta != nil ? DenseMatrix.multiply(DenseMatrix.multiply(sh, Pb, n: n), sh, n: n) : Qa
@@ -233,19 +248,28 @@ public struct WavefunctionAnalysis: Sendable {
 
         // Becke fuzzy-cell integration.
         if options.numericalIntegration {
-            progress?(.quadrature)
+            progress(.quadrature)
             let big = nAtoms > 40 || n > 600
-            let q = MolecularQuadrature(wavefunction: wf, radialPoints: big ? 60 : 100, thetaPoints: big ? 18 : 26)
+            let nr = big ? 60 : 100
+            // The fuzzy-cell partition (atoms² per point) usually outweighs the density itself: most of the bar.
+            let q0 = starts[.quadrature]!, split = q0 + (1 - q0) * 0.7
+            bar?.stage(from: q0, to: split, units: MolecularQuadrature.shellCount(atoms: nAtoms, radialPoints: nr))
+            let q = MolecularQuadrature(nuclei: wf.nuclearPositions, atomicNumbers: wf.atomicNumbers, radialPoints: nr,
+                                        thetaPoints: big ? 18 : 26, progress: bar, isCancelled: isCancelled)
             if cancelled() { return nil }
             let ev = OrbitalEvaluator(basis: basis)
             let (o, w) = WavefunctionSurfaces.weightedOrbitals(wf, .total)
-            let rho = ev.evaluate(.orbitalDensity(orbitals: o, weights: w), atBohr: q.points)
+            let chunks = OrbitalEvaluator.chunkCount(q.points.count)
+            bar?.stage(from: split, to: 1, units: open ? 2 * chunks : chunks)
+            let rho = ev.evaluate(.orbitalDensity(orbitals: o, weights: w), atBohr: q.points, progress: bar, isCancelled: isCancelled)
+            if cancelled() { return nil }
             result.integratedElectrons = q.integrate(rho)
             result.charges[.becke] = zip(Zeff, q.integratePerAtom(rho)).map { $0 - $1 }
             if open {
                 if cancelled() { return nil }
                 let (os, ws) = WavefunctionSurfaces.weightedOrbitals(wf, .spin)
-                let rs = ev.evaluate(.orbitalDensity(orbitals: os, weights: ws), atBohr: q.points)
+                let rs = ev.evaluate(.orbitalDensity(orbitals: os, weights: ws), atBohr: q.points, progress: bar, isCancelled: isCancelled)
+                if cancelled() { return nil }
                 result.spinPopulations[.becke] = q.integratePerAtom(rs)
             }
         }

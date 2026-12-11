@@ -74,6 +74,9 @@ extension EditorModel {
     func refreshOrbitalSurface() {
         let r = viewport.renderer
         guard let mo = activeOrbitalIndex else {
+            // A grid or mesh still being built must not put the surface back once it finishes.
+            OrbitalSurfaceCache.shared.generation += 1
+            OrbitalSurfaceCache.shared.shown[ObjectIdentifier(self)] = nil
             for a in activities where a.key == "orbital" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: "orbital"); orbitalStatus = ""; return
         }
@@ -122,7 +125,10 @@ extension EditorModel {
         }
     }
 
-    private func show(grid g: VolumeGrid, iso: Double, gen: Int, label: String) {
+    private func show(grid g: VolumeGrid, iso fixedIso: Double, gen: Int, label: String) {
+        // "% density": the isovalue whose lobes hold that share of the orbital (one pass over the grid).
+        let fraction = orbitalLook.enclosedFraction
+        let iso = fraction.flatMap { g.isovalueEnclosing(fraction: $0) } ?? fixedIso
         // Re-selecting what is already drawn (same grid, isovalue and look) would only rebuild the same mesh.
         let me = ObjectIdentifier(self)
         let occupied = result?.orbitals.first { $0.index == activeOrbitalIndex }?.occupied ?? true
@@ -144,14 +150,17 @@ extension EditorModel {
                 let occ = self.result?.orbitals.first { $0.index == self.activeOrbitalIndex }?.occupied ?? true
                 var s = Isosurface(id: "orbital", meshes: lobes, colors: self.orbitalLook.scheme(occupied: occ))
                 s.mode = self.orbitalLook.mode
-                s.opacity = self.orbitalLook.mode == .transparent ? 1 : 0.95
+                s.opacity = self.orbitalLook.mode.isSeeThrough ? 1 : 0.95
+                s.transparentOpacity = self.orbitalLook.seeThroughOpacity
                 self.viewport.renderer.setIsosurface(s)
                 OrbitalSurfaceCache.shared.shown[ObjectIdentifier(self)] = .init(grid: g, iso: iso, look: self.orbitalLook, occupied: occ)
                 MoleculeRenderer.releaseFreedMemory()   // grid evaluation and marching-cubes temporaries
                 if PerfProbe.enabled { self.viewport.renderer.onNextFrame { _ in PerfProbe.log("\(label) surface on screen") } }
                 let tri = lobes.reduce(0) { $0 + $1.indices.count / 3 }
+                let at = fraction.map { String(format: "%.0f %% of the density (±%.3g a.u.)", $0 * 100, iso) }
+                    ?? String(format: "±%.3g a.u.", iso)
                 self.orbitalStatus = tri == 0 ? "\(label): no surface at ±\(iso) — try a smaller isovalue"
-                                              : String(format: "%@ at ±%.3g a.u.", label, iso)
+                                              : "\(label) at \(at)"
             }
         }
     }

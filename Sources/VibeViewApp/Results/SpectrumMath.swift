@@ -85,7 +85,7 @@ struct LineShapeControls: View {
                 width("FWHM", $profile.fwhm)
                 Text("η").font(.caption).foregroundStyle(.secondary)
                 Slider(value: $profile.eta, in: 0...1).frame(maxWidth: 70)
-                Text(String(format: "%.2f", profile.eta)).monospacedDigit().font(.caption).frame(width: 30, alignment: .trailing)
+                SliderValueField(value: $profile.eta, format: "%.2f", range: 0...1, width: 44)
                     .help("Lorentzian fraction: η·Lorentzian + (1 − η)·Gaussian, same FWHM")
             case .voigt:
                 width("Gauss", $profile.gaussianFWHM)
@@ -103,8 +103,7 @@ struct LineShapeControls: View {
         HStack(spacing: 4) {
             Text(label).font(.caption).foregroundStyle(.secondary)
             Slider(value: value, in: range).frame(minWidth: 50, maxWidth: 100)
-            Text(String(format: "\(format) \(unit)", value.wrappedValue)).monospacedDigit().font(.caption)
-                .frame(minWidth: 44, alignment: .trailing)
+            SliderValueField(value: value, format: format, range: 0.0001...(range.upperBound * 10), suffix: unit, width: 70)
         }
         .help("\(label) FWHM in \(unit)")
     }

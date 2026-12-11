@@ -10,7 +10,15 @@ import MolAnalysis
 /// - `wireframe`: unique mesh edges as lines in a constant-lit tone slightly darker than the lobe color.
 /// - `mesh`: like `wireframe` but self-lit in the full lobe color (legacy look).
 /// - `points`: one point per vertex.
-public enum SurfaceDisplayMode: String, Sendable, Codable, CaseIterable { case solid, transparent, wireframe, mesh, points }
+/// `.glass`: see-through lobes whose rims darken and turn opaque, with a glossy highlight (in the manner of IboView's
+/// orbital pictures), drawn at `transparentOpacity`.
+public enum SurfaceDisplayMode: String, Sendable, Codable, CaseIterable {
+    case solid, transparent, wireframe, mesh, points, glass
+    /// Drawn as shaded triangles (not lines or dots).
+    public var isFilled: Bool { self == .solid || self == .transparent || self == .glass }
+    /// Drawn see-through at `transparentOpacity`.
+    public var isSeeThrough: Bool { self == .transparent || self == .glass }
+}
 
 /// Sign colors for orbital-like lobes. Users may override either color.
 public struct OrbitalColorScheme: Sendable, Hashable, Codable {
@@ -120,10 +128,10 @@ public enum IsosurfaceGeometry {
         var sources: [SCNGeometrySource] = [SCNGeometrySource(vertices: verts.map { SCNVector3($0) })]
         var elements: [SCNGeometryElement] = []
         switch mode {
-        case .solid, .transparent, .wireframe, .mesh:
+        case .solid, .transparent, .glass, .wireframe, .mesh:
             let idx = validIndices(mesh)
             guard !idx.isEmpty else { return nil }
-            if mode == .solid || mode == .transparent {
+            if mode.isFilled {
                 var normals = mesh.normals
                 if normals.count != verts.count || normals.contains(where: { !($0.x.isFinite && $0.y.isFinite && $0.z.isFinite) }) {
                     normals = computeNormals(vertices: verts, indices: idx)
@@ -172,6 +180,23 @@ public enum IsosurfaceNodeBuilder {
         """
     }
 
+    /// Glass: the colour darkens toward the silhouette while the alpha rises to nearly opaque, so each lobe reads as
+    /// a tinted shell with a dark rim. `_output.color` is premultiplied.
+    static func glassModifier(opacity: Double) -> String {
+        let base = String(format: "%.4f", max(0.05, opacity))
+        return """
+        #pragma transparent
+        #pragma body
+        float3 V = normalize(-_surface.position);
+        float f = pow(1.0 - abs(dot(normalize(_surface.normal), V)), 2.2);
+        float a0 = max(_output.color.a, 0.0001);
+        float3 rgb = _output.color.rgb / a0;
+        float a = mix(\(base), 0.96, f);
+        rgb *= mix(1.0, 0.3, f);
+        _output.color = float4(min(rgb, float3(1.0)) * a, a);
+        """
+    }
+
     private static func solidMaterial(_ color: NSColor, opacity: Double, fresnel: Bool, hasVC: Bool) -> SCNMaterial {
         let m = SCNMaterial()
         m.diffuse.contents = color
@@ -193,7 +218,8 @@ public enum IsosurfaceNodeBuilder {
 
     public static func build(_ s: Isosurface) -> SCNNode {
         let node = SCNNode(); node.name = "surface:\(s.id)"
-        let isTransparent = s.mode == .transparent
+        let isTransparent = s.mode.isSeeThrough
+        let glass = s.mode == .glass
         let opacity = max(0, min(1, isTransparent ? s.transparentOpacity : s.opacity))
         for mesh in s.meshes where !mesh.isEmpty || (s.mode == .points && !mesh.vertices.isEmpty) {
             guard let g = IsosurfaceGeometry.geometry(for: mesh, mode: s.mode, smoothingIterations: s.smoothingIterations) else { continue }
@@ -204,8 +230,14 @@ public enum IsosurfaceNodeBuilder {
             child.name = mesh.sign == .positive ? "lobe.positive" : "lobe.negative"
             child.renderingOrder = renderingOrder
             switch s.mode {
-            case .solid, .transparent:
+            case .solid, .transparent, .glass:
                 let m = solidMaterial(base, opacity: opacity, fresnel: true, hasVC: hasVC)
+                if glass {
+                    // Polished: a tight specular highlight and a full clear coat over the tint.
+                    m.roughness.contents = NSNumber(value: 0.12)
+                    m.clearCoat.contents = NSNumber(value: 1.0)
+                    m.clearCoatRoughness.contents = NSNumber(value: 0.05)
+                }
                 // Nearly opaque solid surfaces (orbital lobes at 95 %) still write depth, so a lobe in front always
                 // hides the one behind it whatever order SceneKit draws them in. Clearly see-through ones don't.
                 if !isTransparent && opacity >= 0.9 { m.writesToDepthBuffer = true }
@@ -216,7 +248,8 @@ public enum IsosurfaceNodeBuilder {
                     m.isDoubleSided = false
                     m.cullMode = .back
                     m.transparencyMode = .aOne
-                    m.shaderModifiers = [.fragment: IsosurfaceNodeBuilder.fresnelModifier(opacity: opacity)]
+                    m.shaderModifiers = [.fragment: glass ? IsosurfaceNodeBuilder.glassModifier(opacity: opacity)
+                                                          : IsosurfaceNodeBuilder.fresnelModifier(opacity: opacity)]
                     child.renderingOrder = renderingOrder + 1
                     if let bg = g.copy() as? SCNGeometry {
                         let bm = solidMaterial(base, opacity: opacity, fresnel: false, hasVC: hasVC)

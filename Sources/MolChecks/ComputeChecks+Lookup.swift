@@ -15,6 +15,25 @@ extension Checks {
             try expect(k("CID 2519") == .cid(2519) && k("2519") == .cid(2519))
             try expect(k("1,2-dichloroethane") == .name("1,2-dichloroethane"))
         },
+        Check("compute.lookup.refine") {
+            // Isomers and plain variants; labelled forms, complexes and derivatives are not listed.
+            try expect(NameLookup.isIsomerName("o-Xylene", of: "xylene") && NameLookup.isIsomerName("1,2-xylene", of: "xylene"))
+            try expect(NameLookup.isIsomerName("beta-D-Glucose", of: "glucose") && NameLookup.isIsomerName("(R)-(-)-Ibuprofen", of: "ibuprofen"))
+            try expect(!NameLookup.isIsomerName("Musk Xylene", of: "xylene") && !NameLookup.isIsomerName("4-Iodo-m-xylene", of: "xylene"))
+            try expect(!NameLookup.isIsomerName("2,3,4,5,6-Penta-O-acetyl-D-glucose", of: "glucose"))
+            try expect(NameLookup.isVariant("Caffeine Citrate", of: "caffeine") && !NameLookup.isVariant("Toluene-3,4-dithiol", of: "toluene"))
+            try expect(!NameLookup.isVariant("Udp-Glucose", of: "glucose"))
+            try expect(!NameLookup.isPlainRelative("Di((2H3)methyl) sulphoxide") && !NameLookup.isPlainRelative("D-Glucose-1-13C"))
+            try expect(!NameLookup.isPlainRelative("Aspirin CD3") && !NameLookup.isPlainRelative("Paracetamol-d4") && NameLookup.isPlainRelative("Caffeine Monohydrate"))
+            // Typos: nearest names, including single words inside longer suggestions.
+            try expect(NameLookup.editDistance("ibuprofn", "ibuprofen") == 1 && NameLookup.editDistance("cafiene", "caffeine") == 2)
+            try expect(NameLookup.closestTerms(["IBUPROFEN LYSINE", "Ibuproxam", "1-Oxo Ibuprofen"], to: "ibuprofn", limit: 1) == ["Ibuprofen"])
+            try expect(NameLookup.closestTerms(["Ethylbenzene"], to: "ibuprofn", limit: 3).isEmpty)
+            // Machine-made titles give way to the matching or first plain synonym.
+            try expect(NameLookup.displayTitle("azane;dichloroplatinum", synonyms: ["cisplatin", "15663-27-1"], query: "cisplatin") == "Cisplatin")
+            try expect(NameLookup.displayTitle("Ibuprofen, (+-)-", synonyms: ["ibuprofen", "15687-27-1"], query: "x") == "Ibuprofen")
+            try expect(NameLookup.displayTitle("Caffeine", synonyms: ["x"], query: "caffeine") == "Caffeine")
+        },
         Check("compute.lookup.cas") {
             for s in ["58-08-2", "50-00-0", "64-17-5", "7732-18-5", "50-78-2"] { try expect(CASNumber.isValid(s), s) }
             for s in ["58-08-3", "5808-2", "abc", "58-8-2", ""] { try expect(!CASNumber.isValid(s), s) }

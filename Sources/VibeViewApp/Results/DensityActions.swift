@@ -225,7 +225,7 @@ extension EditorModel {
                 r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
                 for var s in shown {
                     s.mode = look.mode
-                    s.opacity = look.mode == .transparent ? 1 : 0.95
+                    s.opacity = look.mode.isSeeThrough ? 1 : 0.95
                     r.setIsosurface(s)
                 }
                 MoleculeRenderer.releaseFreedMemory()

@@ -131,6 +131,83 @@ public actor NameLookup {
         }.map(\.element)
     }
 
+    /// Not an isotopically labelled form ("(2H4)", "13C", "-d6"), and short enough to be a compound people mean
+    /// (no long complexes or "compd. with" mixtures).
+    public static func isPlainRelative(_ t: String) -> Bool {
+        let l = t.lowercased()
+        if t.count > 40 || l.contains("compd") || l.contains(" with ") { return false }
+        if t.range(of: #"\(\d*[23]?H\d*\)|\b1[345]C\b|-1[345]C|\bd\d+\b|-d\d+\b|\bCD\d\b|deuter|tritium"#, options: [.regularExpression, .caseInsensitive]) != nil { return false }
+        return true
+    }
+
+    /// A variant worth listing beside an exact hit: an isomer ("beta-D-glucose") or the name followed by a word or
+    /// two ("caffeine citrate", "ibuprofen sodium"), not a derivative named around it ("toluene-3,4-dithiol").
+    public static func isVariant(_ t: String, of word: String) -> Bool {
+        if isIsomerName(t, of: word) { return true }
+        let l = t.lowercased()
+        guard l.hasPrefix(word + " ") else { return false }
+        return l.dropFirst(word.count + 1).split(separator: " ").count <= 2
+    }
+
+    /// "o-xylene", "1,2-xylene", "cis-decalin", "L-alanine": `word` with only locants or stereo prefixes in front.
+    public static func isIsomerName(_ t: String, of word: String) -> Bool {
+        let p = #"^(?:(?:[omp]|ortho|meta|para|cis|trans|alpha|beta|gamma|[dl]|dl|n|sec|tert|iso|neo|\d+(?:,\d+)*|\(?[rsez+\-]\)?)[- ])+"#
+        let w = NSRegularExpression.escapedPattern(for: word)
+        return t.range(of: p + w + "$", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Damerau–Levenshtein distance (adjacent swaps count once), case-insensitive.
+    public static func editDistance(_ a: String, _ b: String) -> Int {
+        let x = Array(a.lowercased()), y = Array(b.lowercased())
+        if x.isEmpty { return y.count }
+        if y.isEmpty { return x.count }
+        var d = [[Int]](repeating: [Int](repeating: 0, count: y.count + 1), count: x.count + 1)
+        for i in 0...x.count { d[i][0] = i }
+        for j in 0...y.count { d[0][j] = j }
+        for i in 1...x.count { for j in 1...y.count {
+            let cost = x[i - 1] == y[j - 1] ? 0 : 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1, j > 1, x[i - 1] == y[j - 2], x[i - 2] == y[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+        } }
+        return d[x.count][y.count]
+    }
+
+    /// The names nearest to a mistyped `query` (within about a quarter of its length), nearest first. Single words
+    /// inside the terms count too: autocomplete offers "IBUPROFEN LYSINE" but never plain "ibuprofen".
+    public static func closestTerms(_ terms: [String], to query: String, limit: Int) -> [String] {
+        let tol = max(2, query.count / 4)
+        var seen = Set<String>()
+        var scored: [(term: String, d: Int)] = []
+        let singleWord = !query.contains(" ")
+        var pool = terms
+        if singleWord {
+            for t in terms {
+                for w in t.split(whereSeparator: { !$0.isLetter }) where w.count >= 4 {
+                    pool.append(w.prefix(1).uppercased() + w.dropFirst().lowercased())
+                }
+            }
+        }
+        for t in pool where seen.insert(t.lowercased()).inserted {
+            let d = editDistance(t, query)
+            if d <= tol { scored.append((t, d)) }
+        }
+        scored.sort { a, b in a.d != b.d ? a.d < b.d : a.term.count < b.term.count }
+        return scored.prefix(limit).map { $0.term }
+    }
+
+    /// PubChem titles that are machine-made ("azane;dichloroplatinum", "Ibuprofen, (+-)-", "Binap, (A+-)-") give way
+    /// to the synonym that matches what was typed, else to the first short, plain synonym.
+    public static func displayTitle(_ title: String, synonyms: [String], query: String) -> String {
+        let ugly = title.contains(";") || title.range(of: #", \(.*\)-?$"#, options: .regularExpression) != nil
+        guard ugly else { return title }
+        let q = query.lowercased()
+        if let s = synonyms.first(where: { $0.lowercased() == q }) { return s.prefix(1).uppercased() + s.dropFirst() }
+        if let s = synonyms.first(where: { $0.count <= 30 && !$0.contains(";") && !$0.contains(",") && !CASNumber.isValid($0)
+                                         && $0.rangeOfCharacter(from: .letters) != nil }) {
+            return s.prefix(1).uppercased() + s.dropFirst()
+        }
+        return title
+    }
 
     public let timeout: TimeInterval
     public let thumbnailSize: Int
@@ -252,6 +329,18 @@ public actor NameLookup {
         catch ComputeError.httpStatus(let c) where c == 404 || c == 400 { return [] }
     }
 
+    /// The first CID of each name, looked up concurrently (the throttle still spaces the requests); in `terms` order.
+    private func firstCIDs(_ terms: [String]) async throws -> [(String, Int)] {
+        let found: [Int: Int] = try await withThrowingTaskGroup(of: (Int, Int?).self) { g in
+            for (k, t) in terms.enumerated() { g.addTask { [self] in (k, try await self.cids(forName: t).first) } }
+            var r: [Int: Int] = [:]
+            for try await (k, c) in g { if let c { r[k] = c } }
+            return r
+        }
+        var seen = Set<Int>()
+        return terms.indices.compactMap { k in found[k].flatMap { seen.insert($0).inserted ? (terms[k], $0) : nil } }
+    }
+
     private func autocompleteTerms(_ q: String, limit: Int) async throws -> [String] {
         guard let u = URL(string: baseURL.absoluteString + "/autocomplete/compound/\(Self.enc(q))/json?limit=\(limit)") else { return [] }
         do { return Self.parseAutocomplete(try await send(u)) }
@@ -282,45 +371,59 @@ public actor NameLookup {
             case .cid(let n):
                 add(n, .cid, q)
             case .smiles(let s):
-                for c in try await cids(forSMILES: s).prefix(limit) { add(c, .smiles, s) }
+                // Capitals only ("NBS", "DMF") read as SMILES but are usually names: try the name first.
+                if s.allSatisfy({ $0.isUppercase && $0.isLetter }) {
+                    for c in try await cids(forName: s).prefix(limit) { add(c, .exact, s) }
+                }
+                if entries.isEmpty { for c in try await cids(forSMILES: s).prefix(limit) { add(c, .smiles, s) } }
             case .cas(let s):
                 for c in try await cids(forName: s).prefix(limit) { add(c, .cas, s) }
             case .name(let n):
                 let found = try await cids(forName: n)
                 if !found.isEmpty {
-                    for (i, c) in found.enumerated() { add(c, (found.count > 1 && i > 0) ? .ambiguous : .exact, n) }
+                    for (i, c) in found.enumerated() { add(c, i > 0 ? .ambiguous : .exact, n) }
                     if found.count < 3 {
-                        let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
+                        // A few close relatives (isomers, salts, hydrates), never labelled isotopologues or
+                        // long complexes; looked up together, not one after another.
                         let ql = n.lowercased()
-                        var resolved = 0
-                        for t in terms where resolved < 4 {
-                            guard t.lowercased() != ql, Self.containsWord(t, ql) else { continue }
-                            if let c = try await cids(forName: t).first, !entries.contains(where: { $0.cid == c }) {
-                                add(c, .ambiguous, t); resolved += 1
-                            }
+                        let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
+                            .filter { $0.lowercased() != ql && Self.isVariant($0, of: ql) && Self.isPlainRelative($0) }
+                        for (t, c) in try await firstCIDs(Array(terms.prefix(3))) where !entries.contains(where: { $0.cid == c }) {
+                            add(c, .ambiguous, t)
                         }
                     }
                 } else {
                     // Not a PubChem name: either a class name ("xylene" -> o-/m-/p-xylene) or a typo ("cafeine").
-                    let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
                     let ql = n.lowercased()
-                    let isomers = terms.filter { Self.containsWord($0, ql) }
-                    let picks = isomers.isEmpty ? Array(terms.prefix(3)) : Array(isomers.prefix(5))
-                    for t in picks {
-                        if let c = try await cids(forName: t).first {
-                            add(c, isomers.isEmpty ? .spellingSuggestion : .ambiguous, t)
+                    let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
+                    let words = terms.filter { Self.containsWord($0, ql) && Self.isPlainRelative($0) }
+                    let isomers = words.filter { Self.isIsomerName($0, of: ql) }
+                    var picks = Array((isomers.isEmpty ? words : isomers).prefix(isomers.isEmpty ? 3 : 5))
+                    var kind = LookupMatchKind.ambiguous
+                    if picks.isEmpty {
+                        // A typo: names close to what was typed, also from shorter prefixes ("ibuprofn" -> "ibupro…").
+                        var pool = terms
+                        for cut in [1, 2, 3] where n.count - cut >= 4 {
+                            pool += try await autocompleteTerms(String(n.dropLast(cut)), limit: 10)
                         }
+                        picks = Self.closestTerms(pool, to: n, limit: 3)
+                        kind = .spellingSuggestion
                     }
+                    for (t, c) in try await firstCIDs(picks) { add(c, kind, t) }
                     if entries.isEmpty, useCactusFallback, let smi = try await cactusSMILES(n) {
                         for c in try await cids(forSMILES: smi).prefix(limit) { add(c, .exact, smi) }
                     }
                 }
             }
             let capped = Array(entries.prefix(limit))
-            let base = try await candidates(for: capped.map { $0.cid })
+            let base = try await candidates(for: capped.map { $0.cid },
+                                            queries: Dictionary(capped.map { ($0.cid, $0.matched) }, uniquingKeysWith: { a, _ in a }))
             var result: [LookupCandidate] = []
             for e in capped {
-                if var c = base[e.cid] { c.matchKind = e.kind; c.matchedQuery = e.matched; result.append(c) }
+                guard var c = base[e.cid] else { continue }
+                // PubChem's extra matches for a name include labelled forms too: keep the list to plain compounds.
+                if e.kind == .ambiguous, !result.isEmpty, !Self.isPlainRelative(c.title) { continue }
+                c.matchKind = e.kind; c.matchedQuery = e.matched; result.append(c)
             }
             if result.isEmpty { lastError = .notFound(q) }
             queryCache[key] = result
@@ -355,7 +458,7 @@ public actor NameLookup {
         URL(string: baseURL.absoluteString + "/pug/compound/cid/\(cid)/PNG?image_size=\(thumbnailSize)x\(thumbnailSize)")!
     }
 
-    private func candidates(for cidList: [Int]) async throws -> [Int: LookupCandidate] {
+    private func candidates(for cidList: [Int], queries titleQuery: [Int: String] = [:]) async throws -> [Int: LookupCandidate] {
         var out: [Int: LookupCandidate] = [:]
         let missing = cidList.filter { cidCache[$0] == nil }
         if !missing.isEmpty {
@@ -374,7 +477,7 @@ public actor NameLookup {
                 let p = pmap[cid]
                 let syn = smap[cid] ?? []
                 var c = LookupCandidate(
-                    cid: cid, title: p?.title ?? p?.iupacName ?? "CID \(cid)", iupacName: p?.iupacName, formula: p?.formula,
+                    cid: cid, title: Self.displayTitle(p?.title ?? p?.iupacName ?? "CID \(cid)", synonyms: syn, query: titleQuery[cid] ?? ""), iupacName: p?.iupacName, formula: p?.formula,
                     molecularWeight: p?.molecularWeight, canonicalSMILES: p?.smiles, synonyms: Array(syn.prefix(5)),
                     casNumber: syn.first(where: CASNumber.isValid), depictionURL: depiction(cid), thumbnail: nil,
                     matchKind: .exact, matchedQuery: "")

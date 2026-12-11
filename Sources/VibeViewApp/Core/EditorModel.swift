@@ -17,7 +17,7 @@ public enum EditorTool: String, CaseIterable, Identifiable, Sendable {
     public var symbol: String {
         switch self {
         case .rotate: "rotate.3d"; case .select: "lasso"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
-        case .build: "pencil.and.outline"
+        case .build: "pencil"
         case .bond: "link"; case .measure: "ruler"
         }
     }

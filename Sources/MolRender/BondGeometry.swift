@@ -91,7 +91,7 @@ public enum BondGeometry {
     /// One circle per aromatic ring (center = ring centroid, normal = ring plane normal, radius = 0.6 x mean
     /// center-to-atom distance). Empty unless the style is ball-and-stick with bond orders shown and `.circle`.
     public static func aromaticRingCircles(molecule: Molecule, options: RenderOptions) -> [(center: Vec3, normal: Vec3, radius: Double)] {
-        guard options.aromaticStyle == .circle, options.showBondOrders, options.style == .ballAndStick || options.style == .cartoon else { return [] }
+        guard options.aromaticStyle.drawsCircles, options.showBondOrders, options.style == .ballAndStick || options.style == .cartoon else { return [] }
         var out: [(center: Vec3, normal: Vec3, radius: Double)] = []
         for ring in molecule.aromaticRings() where ring.count >= 3 {
             let pts = ring.map { molecule.atoms[$0].position }
@@ -118,6 +118,8 @@ public enum BondGeometry {
         let multi = options.showBondOrders && (options.style == .ballAndStick || options.style == .cartoon)
         var ctx: Context? = nil
         var kekule: [BondOrder]? = nil
+        // Ring style: the bonds a circle covers (others keep their dashes).
+        var circled: Set<AtomPair>? = nil
         var out: [BondSegment] = []
         out.reserveCapacity(molecule.bonds.count * 2)
         func color(_ i: Int) -> RGBA { i < colors.count ? colors[i] : options.bondColor }
@@ -140,7 +142,16 @@ public enum BondGeometry {
                 case .aromatic:
                     switch options.aromaticStyle {
                     case .dashed: lines = [(u * (-h), r, dashed), (u * h, r, true)]
-                    case .circle: break
+                    case .circleDashed: lines = [(u * (-h), r, dashed), (u * h, r, true)]
+                    case .circle:
+                        if circled == nil {
+                            var s = Set<AtomPair>()
+                            for ring in molecule.aromaticRings() where ring.count >= 3 {
+                                for k in ring.indices { s.insert(AtomPair(ring[k], ring[(k + 1) % ring.count])) }
+                            }
+                            circled = s
+                        }
+                        if !circled!.contains(AtomPair(bond.a, bond.b)) { lines = [(u * (-h), r, dashed), (u * h, r, true)] }
                     case .kekule:
                         if kekule == nil { kekule = molecule.kekuleDisplayOrders() }
                         if bi < kekule!.count, kekule![bi] == .double {

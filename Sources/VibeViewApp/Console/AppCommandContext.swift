@@ -91,10 +91,11 @@ final class AppCommandContext: @preconcurrency CommandContext {
 
     func showOrbital(_ which: OrbitalSelector) throws {
         let e = try ed
+        if which == .off { e.activeOrbitalIndex = nil; return }
         guard let orbs = e.result?.orbitals, !orbs.isEmpty else { throw CommandError("this document has no orbitals") }
         let alpha = orbs.filter { $0.spin != .beta }
         guard let homo = alpha.filter(\.occupied).map(\.index).max() else { throw CommandError("no occupied orbitals") }
-        let idx: Int = switch which { case .homo(let k): homo + k; case .lumo(let k): homo + 1 + k; case .index(let n): n }
+        let idx: Int = switch which { case .homo(let k): homo + k; case .lumo(let k): homo + 1 + k; case .index(let n): n; case .off: 0 }
         guard alpha.contains(where: { $0.index == idx }) else { throw CommandError("no orbital \(idx)") }
         e.activeOrbitalIndex = idx
         e.showResults = true

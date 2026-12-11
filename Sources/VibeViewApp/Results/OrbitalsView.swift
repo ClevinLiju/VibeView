@@ -78,13 +78,24 @@ struct OrbitalsView: View {
                     Button("HOMO") { if let h = homo { editor.activeOrbitalIndex = h.index } }.disabled(homo == nil)
                     Button("LUMO") { if let l = lumo { editor.activeOrbitalIndex = l.index } }.disabled(lumo == nil)
                     Button("Hide") { editor.activeOrbitalIndex = nil }.disabled(editor.activeOrbitalIndex == nil)
+                        .help("Remove the orbital surface (also: click the orbital again, Esc in the list, or the ✕ on the view)")
                 }
                 .controlSize(.small)
                 HStack {
-                    Text("Isovalue").font(.caption).foregroundStyle(.secondary)
-                    Slider(value: isoSlider, in: 0...1)
-                    Text(String(format: "%.3f", editor.orbitalIsovalue)).monospacedDigit().font(.caption)
-                        .frame(width: 40, alignment: .trailing)
+                    Picker("", selection: Binding(get: { editor.orbitalLook.enclosedFraction != nil },
+                                                  set: { editor.orbitalLook.enclosedFraction = $0 ? 0.8 : nil })) {
+                        Text("Isovalue").tag(false); Text("% density").tag(true)
+                    }
+                    .labelsHidden().fixedSize().controlSize(.small)
+                    .help("Isovalue: a fixed |ψ|. % density: the lobes enclose that share of the orbital's electron (80 % is IboView's default), so diffuse and compact orbitals look alike in size.")
+                    if let f = editor.orbitalLook.enclosedFraction {
+                        let b = Binding(get: { f }, set: { editor.orbitalLook.enclosedFraction = min(max($0, 0.3), 0.98) })
+                        Slider(value: b, in: 0.3...0.98)
+                        SliderValueField(value: b, format: "%.0f", range: 0.3...0.98, scale: 100, suffix: "%", width: 52)
+                    } else {
+                        Slider(value: isoSlider, in: 0...1)
+                        SliderValueField(value: $editor.orbitalIsovalue, format: "%.3f", range: 0.0005...0.5, width: 56)
+                    }
                 }
                 OrbitalLookControls(editor: editor)
                 DensityControls(editor: editor)
@@ -161,7 +172,8 @@ struct OrbitalsView: View {
             .padding(.horizontal, 6)
             .id(id)
             .contentShape(Rectangle())
-            .onTapGesture { editor.activeOrbitalIndex = id; listFocused = true }
+            // Clicking the orbital that is drawn hides it again.
+            .onTapGesture { editor.activeOrbitalIndex = selected ? nil : id; listFocused = true }
     }
 
     private var canonicalList: some View {
@@ -187,6 +199,7 @@ struct OrbitalsView: View {
             .focusEffectDisabled()
             .onKeyPress(.upArrow) { moveSelection(-1, in: shown.map(\.index), proxy: sp) }
             .onKeyPress(.downArrow) { moveSelection(1, in: shown.map(\.index), proxy: sp) }
+            .onKeyPress(.escape) { guard editor.activeOrbitalIndex != nil else { return .ignored }; editor.activeOrbitalIndex = nil; return .handled }
             .onAppear { if let l = editor.activeOrbitalIndex ?? lumoIndex { sp.scrollTo(l, anchor: .center) } }
         }
     }

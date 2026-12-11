@@ -153,7 +153,7 @@ private struct OpacitySlider: View {
         HStack(spacing: 6) {
             Image(systemName: "circle.lefthalf.filled").font(.caption).foregroundStyle(.secondary)
             Slider(value: $value, in: 0.05...1).controlSize(.small)
-            Text("\(Int((value * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 34, alignment: .trailing)
+            SliderValueField(value: $value, format: "%.0f", range: 0.05...1, scale: 100, suffix: "%", width: 50)
         }
         .help("Opacity")
     }

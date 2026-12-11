@@ -335,17 +335,24 @@ struct MoleculeViewport: View {
                 if editor.showLayers { LayersPanel(editor: editor) }
             }
             .overlay(alignment: .bottomLeading) {
-                if let f = editor.focusLabel {
-                    HStack(spacing: 6) {
-                        Image(systemName: "scope").font(.caption)
-                        Text(f).font(.callout.monospacedDigit())
-                        Button { editor.viewport.clearFocus(); editor.fitView() } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
-                            .buttonStyle(.plain).help("Leave focus (or click empty space)")
+                VStack(alignment: .leading, spacing: 6) {
+                    // What surface is drawn, with a way to clear it even when the Results panel is closed.
+                    if let o = editor.shownOrbitalTitle {
+                        ViewportChip(symbol: "circle.lefthalf.filled", text: o, help: "Hide the orbital (or run “orbital off”)") {
+                            editor.activeOrbitalIndex = nil
+                        }
+                    } else if let d = editor.densityView {
+                        ViewportChip(symbol: "cloud", text: d.title, help: "Hide the density surface") {
+                            editor.densityView = nil
+                        }
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .panelCard(radius: 14)
-                    .padding(12)
+                    if let f = editor.focusLabel {
+                        ViewportChip(symbol: "scope", text: f, help: "Leave focus (or click empty space)") {
+                            editor.viewport.clearFocus(); editor.fitView()
+                        }
+                    }
                 }
+                .padding(12)
             }
             .overlay {
                 if editor.molecule.atoms.isEmpty && editor.result == nil && editor.layers.isEmpty { EmptyCanvasHint(editor: editor) }
@@ -369,5 +376,36 @@ private struct EmptyCanvasHint: View {
         }
         .padding(24)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// A small card over the 3D view naming something shown (focus, orbital, density) with a close button.
+struct ViewportChip: View {
+    let symbol: String
+    let text: String
+    let help: String
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.caption)
+            Text(text).font(.callout.monospacedDigit())
+            Button(action: close) { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                .buttonStyle(.plain).help(help)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .panelCard(radius: 14)
+    }
+}
+
+extension EditorModel {
+    /// "HOMO−1 (MO 129)" for the orbital being drawn, nil when none is.
+    var shownOrbitalTitle: String? {
+        guard let mo = activeOrbitalIndex else { return nil }
+        let alpha = result?.orbitals.filter { $0.spin != .beta } ?? []
+        guard let h = alpha.filter(\.occupied).map(\.index).max() else { return "MO \(mo)" }
+        let d = mo - h
+        let name = d == 0 ? "HOMO" : d < 0 ? "HOMO−\(-d)" : d == 1 ? "LUMO" : "LUMO+\(d - 1)"
+        let local = showLocalizedOrbitals && d <= 0 ? "Localised " : ""
+        return "\(local)\(name) (MO \(mo))"
     }
 }

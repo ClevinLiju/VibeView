@@ -9,6 +9,27 @@ public struct OrbitalLook: Codable, Equatable, Sendable {
     public var virtual: OrbitalColorScheme = .virtual       // green (+) / yellow (−)
     public var mode: SurfaceDisplayMode = .transparent
     public var quality: OrbitalGridQuality = .normal
+    /// Glass mode: one hue per kind, a pale positive lobe and a dark negative one.
+    public var glassOccupied: RGBA = RGBA(0.30, 0.45, 0.82)   // steel blue
+    public var glassVirtual: RGBA = RGBA(0.58, 0.36, 0.82)    // violet
+    /// When set, the isovalue is chosen so the lobes enclose this share of the orbital's electron (0.8 = 80 %)
+    /// instead of the fixed isovalue.
+    public var enclosedFraction: Double? = nil
+
+    public init() {}
+    private enum CodingKeys: String, CodingKey { case occupied, virtual, mode, quality, glassOccupied, glassVirtual, enclosedFraction }
+    // Settings saved by older versions lack the newer keys.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        let def = OrbitalLook()
+        occupied = try c.decodeIfPresent(OrbitalColorScheme.self, forKey: .occupied) ?? def.occupied
+        virtual = try c.decodeIfPresent(OrbitalColorScheme.self, forKey: .virtual) ?? def.virtual
+        mode = (try? c.decodeIfPresent(SurfaceDisplayMode.self, forKey: .mode)) ?? def.mode
+        quality = (try? c.decodeIfPresent(OrbitalGridQuality.self, forKey: .quality)) ?? def.quality
+        glassOccupied = try c.decodeIfPresent(RGBA.self, forKey: .glassOccupied) ?? def.glassOccupied
+        glassVirtual = try c.decodeIfPresent(RGBA.self, forKey: .glassVirtual) ?? def.glassVirtual
+        enclosedFraction = try c.decodeIfPresent(Double.self, forKey: .enclosedFraction)
+    }
 
     static let key = "vibeview.orbital.look"
     public static func load() -> OrbitalLook {
@@ -16,15 +37,25 @@ public struct OrbitalLook: Codable, Equatable, Sendable {
         return l
     }
     func save() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) } }
-    func scheme(occupied o: Bool) -> OrbitalColorScheme { o ? occupied : virtual }
+    func scheme(occupied o: Bool) -> OrbitalColorScheme {
+        guard mode == .glass else { return o ? occupied : virtual }
+        return Self.glassPair(o ? glassOccupied : glassVirtual)
+    }
+    /// Pale tint (+) and dark shade (−) of one hue.
+    static func glassPair(_ c: RGBA) -> OrbitalColorScheme {
+        OrbitalColorScheme(positive: RGBA(c.r * 0.45 + 0.55, c.g * 0.45 + 0.55, c.b * 0.45 + 0.55),
+                           negative: RGBA(c.r * 0.38, c.g * 0.38, c.b * 0.38))
+    }
+    /// Opacity of see-through lobes.
+    var seeThroughOpacity: Double { mode == .glass ? 0.6 : 0.55 }
 
     /// Modes offered in the picker (`.mesh` is the same look as wireframe).
-    static let modes: [SurfaceDisplayMode] = [.solid, .transparent, .wireframe, .points]
+    static let modes: [SurfaceDisplayMode] = [.solid, .transparent, .glass, .wireframe, .points]
 }
 
 extension SurfaceDisplayMode {
     var title: String {
-        switch self { case .solid: "Solid"; case .transparent: "Transparent"; case .wireframe, .mesh: "Wireframe"; case .points: "Points" }
+        switch self { case .solid: "Solid"; case .transparent: "Transparent"; case .wireframe, .mesh: "Wireframe"; case .points: "Points"; case .glass: "Glass" }
     }
 }
 
@@ -48,10 +79,17 @@ struct OrbitalLookControls: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Mode").font(.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                Picker("Mode", selection: $editor.orbitalLook.mode) {
+                Picker("Mode", selection: Binding(get: { editor.orbitalLook.mode }, set: { m in
+                    // Glass pictures are usually drawn at a share of the density: start it at 80 % (switchable).
+                    if m == .glass && editor.orbitalLook.mode != .glass && editor.orbitalLook.enclosedFraction == nil {
+                        editor.orbitalLook.enclosedFraction = 0.8
+                    }
+                    editor.orbitalLook.mode = m
+                })) {
                     ForEach(OrbitalLook.modes, id: \.self) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
+                .help("Glass: see-through lobes with dark rims and a glossy finish, one hue per orbital kind (pale +, dark −), as IboView draws them")
             }
             HStack {
                 Text("Quality").font(.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
@@ -61,6 +99,14 @@ struct OrbitalLookControls: View {
             }
             .help("Grid spacing used to compute the orbital: finer grids give smoother surfaces but take longer")
             // One row when the panel is wide enough, otherwise colours and Reset on two rows.
+            if editor.orbitalLook.mode == .glass {
+                HStack(spacing: 10) {
+                    glassColor("Occupied", \.glassOccupied)
+                    glassColor("Virtual", \.glassVirtual)
+                    Spacer(minLength: 4)
+                    resetButton
+                }
+            } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     colorPair("Occupied", \.occupied)
@@ -77,6 +123,7 @@ struct OrbitalLookControls: View {
                     }
                 }
             }
+            }
         }
         .onChange(of: editor.orbitalLook) { _, l in l.save() }
     }
@@ -87,9 +134,19 @@ struct OrbitalLookControls: View {
     }
 
     private var resetButton: some View {
-        Button("Reset") { let q = editor.orbitalLook.quality, m = editor.orbitalLook.mode
-            editor.orbitalLook = OrbitalLook(); editor.orbitalLook.quality = q; editor.orbitalLook.mode = m }
-            .controlSize(.small).fixedSize().help("Back to red/blue (occupied) and green/yellow (virtual)")
+        Button("Reset") { let q = editor.orbitalLook.quality, m = editor.orbitalLook.mode, f = editor.orbitalLook.enclosedFraction
+            editor.orbitalLook = OrbitalLook(); editor.orbitalLook.quality = q; editor.orbitalLook.mode = m
+            editor.orbitalLook.enclosedFraction = f }
+            .controlSize(.small).fixedSize().help("Back to the default colours")
+    }
+
+    private func glassColor(_ title: String, _ kp: WritableKeyPath<OrbitalLook, RGBA>) -> some View {
+        HStack(spacing: 3) {
+            Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            ColorPicker(title, selection: Binding(get: { editor.orbitalLook[keyPath: kp].color },
+                                                  set: { editor.orbitalLook[keyPath: kp] = RGBA($0) }), supportsOpacity: false)
+                .labelsHidden().help("\(title) orbitals: the positive lobe is a pale tint of this colour, the negative lobe a dark shade")
+        }
     }
 
     private func colorPair(_ title: String, _ kp: WritableKeyPath<OrbitalLook, OrbitalColorScheme>) -> some View {

@@ -92,7 +92,12 @@ struct MDView: View {
                 Slider(value: Binding(get: { log(max(speed, 1)) / log(ResultDefaults.mdMaxRate) },
                                       set: { speed = max(1, min(ResultDefaults.mdMaxRate, pow(ResultDefaults.mdMaxRate, $0).rounded())); maxSpeed = false }), in: 0...1)
                     .frame(width: 90).opacity(maxSpeed ? 0.4 : 1)
-                Text(maxSpeed ? "Max" : "\(Int(speed)) fps").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
+                if maxSpeed {
+                    Text("Max").monospacedDigit().font(.caption).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
+                } else {
+                    SliderValueField(value: Binding(get: { speed }, set: { speed = $0.rounded(); maxSpeed = false }),
+                                     format: "%.0f", range: 1...ResultDefaults.mdMaxRate, suffix: "fps", width: 60)
+                }
             }
             .help(speedHelp)
         }

@@ -16,8 +16,9 @@ struct DensityIsovalueSlider: View {
             Slider(value: Binding(get: { log(max(editor.densityIsovalue, lo) / lo) / log(hi / lo) },
                                   set: { editor.densityIsovalue = lo * pow(hi / lo, $0) }), in: 0...1)
             }
-            Text(String(format: "%.4f", editor.densityIsovalue)).monospacedDigit().font(.caption)
-                .frame(width: 46, alignment: .trailing)
+            SliderValueField(value: $editor.densityIsovalue,
+                             format: editor.densityView?.isovalueRange != nil ? "%.3f" : "%.4f",
+                             range: editor.densityView?.isovalueRange ?? 0.00001...1, width: 60)
         }
     }
 }

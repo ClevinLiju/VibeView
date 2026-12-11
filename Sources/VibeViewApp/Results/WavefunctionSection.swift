@@ -14,11 +14,11 @@ extension EditorModel {
         guard let wf = wavefunction, wavefunctionAnalysis == nil, !wavefunctionAnalysisRunning else { return }
         wavefunctionAnalysisRunning = true
         let prog = beginActivity("Analysing the wavefunction…", key: "wfnanalysis")
-        prog.begin(5)
+        prog.begin(1)
         let charge = molecule.charge
         Task.detached(priority: .userInitiated) {
             let a = WavefunctionAnalysis.compute(wf, options: .init(molecularCharge: charge),
-                                                 progress: { _ in prog.step() }, isCancelled: { prog.isCancelled })
+                                                 bar: prog, isCancelled: { prog.isCancelled })
             await MainActor.run {
                 self.endActivity(prog)
                 self.wavefunctionAnalysisRunning = false

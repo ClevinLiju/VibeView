@@ -48,8 +48,8 @@ extension MoleculeRenderer {
         if o.style == .cartoon { appendTriangles(of: cartoonLayer, to: &scene, alpha: alpha) }
         // Visible surfaces (orbitals, densities, molecular surfaces).
         for s in isosurfaces.values.sorted(by: { $0.id < $1.id }) where s.visible {
-            guard s.mode == .solid || s.mode == .transparent else { omitted.append("mesh and dot surfaces"); continue }
-            let a = Float(s.mode == .transparent ? s.transparentOpacity : s.opacity)
+            guard s.mode.isFilled else { omitted.append("mesh and dot surfaces"); continue }
+            let a = Float(s.mode.isSeeThrough ? s.transparentOpacity : s.opacity)
             for mesh in s.meshes where !mesh.isEmpty {
                 let base = c3(mesh.sign == .positive ? s.positiveColor : s.negativeColor)
                 let vc = mesh.vertexColors.flatMap { $0.count == mesh.vertices.count ? $0 : nil }

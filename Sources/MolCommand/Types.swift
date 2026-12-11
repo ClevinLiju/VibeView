@@ -43,13 +43,14 @@ public enum LabelKind: String, Sendable, CaseIterable { case atoms, charges }
 public enum Axis: String, Sendable, CaseIterable { case x, y, z }
 
 /// Orbital choice: `.homo(offset)` / `.lumo(offset)` are relative (`homo-2` = `.homo(-2)`, `lumo+1` = `.lumo(1)`),
-/// `.index(n)` is a 1-based orbital number.
+/// `.index(n)` is a 1-based orbital number, `.off` hides the orbital.
 public enum OrbitalSelector: Sendable, Equatable {
-    case homo(Int), lumo(Int), index(Int)
+    case homo(Int), lumo(Int), index(Int), off
 
-    /// Parses `homo`, `lumo`, `homo-2`, `lumo+1`, or `7`.
+    /// Parses `homo`, `lumo`, `homo-2`, `lumo+1`, `7`, or `off` / `hide` / `none`.
     public static func parse(_ s: String) -> OrbitalSelector? {
         let t = s.lowercased().replacingOccurrences(of: " ", with: "")
+        if ["off", "hide", "none"].contains(t) { return .off }
         if let n = Int(t), n >= 1 { return .index(n) }
         for (prefix, make) in [("homo", { OrbitalSelector.homo($0) }), ("lumo", { OrbitalSelector.lumo($0) })] as [(String, (Int) -> OrbitalSelector)] {
             guard t.hasPrefix(prefix) else { continue }

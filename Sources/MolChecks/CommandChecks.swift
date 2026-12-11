@@ -296,6 +296,7 @@ extension Checks {
         },
         Check("command.orbital.parse") {
             try expect(OrbitalSelector.parse("homo") == .homo(0))
+            try expect(OrbitalSelector.parse("off") == .off && OrbitalSelector.parse("Hide") == .off)
             try expect(OrbitalSelector.parse("HOMO-2") == .homo(-2))
             try expect(OrbitalSelector.parse("lumo+1") == .lumo(1))
             try expect(OrbitalSelector.parse("12") == .index(12))

@@ -16,13 +16,16 @@ struct DisplayPopover: View {
                 Picker("Labels", selection: Binding(get: { editor.renderOptions.labelMode }, set: { editor.setLabels($0) })) {
                     ForEach(LabelMode.menuCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                LabeledContent("Atom size") { Slider(value: lookBinding(\.atomScale), in: 0.12...0.5) }
-                LabeledContent("Bond thickness") { Slider(value: lookBinding(\.bondRadius), in: 0.05...0.3) }
+                LabeledContent("Atom size") { HStack { Slider(value: lookBinding(\.atomScale), in: 0.12...0.5)
+                    SliderValueField(value: lookBinding(\.atomScale), format: "%.2f", range: 0.05...1, width: 46) } }
+                LabeledContent("Bond thickness") { HStack { Slider(value: lookBinding(\.bondRadius), in: 0.05...0.3)
+                    SliderValueField(value: lookBinding(\.bondRadius), format: "%.2f", range: 0.02...0.6, width: 46) } }
                 Toggle("Bond orders", isOn: $editor.renderOptions.showBondOrders)
                 Picker("Aromatic bonds", selection: $editor.renderOptions.aromaticStyle) {
                     Text("Kekulé").tag(AromaticBondStyle.kekule)
                     Text("Dashed").tag(AromaticBondStyle.dashed)
                     Text("Ring").tag(AromaticBondStyle.circle)
+                    Text("Ring + dashes").tag(AromaticBondStyle.circleDashed)
                 }
             }
             if editor.renderOptions.style == .cartoon {
@@ -107,8 +110,13 @@ struct DisplayPopover: View {
 
     private func slider(_ title: String, _ kp: WritableKeyPath<RenderOptions, Double>, _ range: ClosedRange<Double>, help: String = "") -> some View {
         LabeledContent(title) {
-            Slider(value: Binding(get: { editor.renderOptions[keyPath: kp] }, set: { editor.renderOptions[keyPath: kp] = $0 }),
-                   in: range, onEditingChanged: { if !$0 { editor.saveLook() } })
+            HStack {
+                Slider(value: Binding(get: { editor.renderOptions[keyPath: kp] }, set: { editor.renderOptions[keyPath: kp] = $0 }),
+                       in: range, onEditingChanged: { if !$0 { editor.saveLook() } })
+                SliderValueField(value: Binding(get: { editor.renderOptions[keyPath: kp] },
+                                                set: { editor.renderOptions[keyPath: kp] = $0; editor.saveLook() }),
+                                 format: "%.2f", range: range, width: 46)
+            }
         }
         .padding(.leading, 12)
         .help(help)

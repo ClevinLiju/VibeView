@@ -67,8 +67,13 @@ public enum LabelMode: String, Sendable, Codable, CaseIterable {
 
 /// How aromatic bonds (BondOrder.aromatic) are drawn when `showBondOrders` is on.
 /// kekule = alternating single/double from a Kekulé structure, inner line offset toward the ring center (default);
-/// dashed = one solid line plus a dashed inner line; circle = single bonds plus a ring circle inside each aromatic ring.
-public enum AromaticBondStyle: String, Sendable, Codable, CaseIterable { case kekule, dashed, circle }
+/// dashed = one solid line plus a dashed inner line; circle = single bonds plus a ring circle inside each aromatic ring
+/// (the Robinson convention: the circle stands for the delocalised bonds); circleDashed = the circle and the dashed
+/// lines together. Aromatic bonds outside any drawn circle are always dashed, so they never pass for single bonds.
+public enum AromaticBondStyle: String, Sendable, Codable, CaseIterable {
+    case kekule, dashed, circle, circleDashed
+    public var drawsCircles: Bool { self == .circle || self == .circleDashed }
+}
 
 public enum ProjectionMode: String, Sendable, Codable, CaseIterable { case perspective, orthographic }
 

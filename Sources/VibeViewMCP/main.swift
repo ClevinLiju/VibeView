@@ -155,7 +155,7 @@ let tools: [Tool] = [
          Run VibeView command-line commands in a window (several can be separated by ';'). Atom numbers are 1-based. \
          Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; \
          rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; label on|off [atoms|charges]; \
-         measure <a> <b> [c] [d]; addh; xtb opt; orbital homo|lumo|<n>; vibration <n>; export image <file.png>; undo; help. \
+         measure <a> <b> [c] [d]; addh; xtb opt; orbital homo|lumo|<n>|off; vibration <n>; export image <file.png>; undo; help. \
          Call vibeview_help for the full list. By default the user allows View & Build only: save, export, convert, xtb, close, ls, \
          autoopt (except autoopt off) and draw <file> are refused unless they switch Settings ▸ AI Agents to Full control \
          (vibeview_status shows the mode).

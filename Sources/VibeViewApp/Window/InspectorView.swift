@@ -178,9 +178,8 @@ private struct SummarySection: View {
     @ObservedObject var editor: EditorModel
     var body: some View {
         let m = editor.molecule
-        Text("Molecule").font(.headline)
-        TextField("Title", text: Binding(get: { m.title }, set: { t in editor.apply("Edit Title") { $0.title = t } }))
-            .textFieldStyle(.roundedBorder)
+        // No title field: the window's title bar already names the file (the title still comes from the file or
+        // a name lookup, and is written to files and job inputs).
         if !m.atoms.isEmpty {
             LabeledContent("Formula", value: hillFormula(m))
             LabeledContent("Mass", value: String(format: "%.2f g/mol", m.molecularWeight))
@@ -295,6 +294,7 @@ private struct SurfaceSection: View {
                 HStack {
                     Text("Opacity").font(.caption).foregroundStyle(.secondary)
                     Slider(value: binding(\.opacity, s), in: 0.15...0.9)
+                    SliderValueField(value: binding(\.opacity, s), format: "%.0f", range: 0.15...0.9, scale: 100, suffix: "%", width: 50)
                 }
             }
             if s.colouring == .charge { SurfaceLegend(left: "−", right: "+", colours: [.init(red: 0.84, green: 0.10, blue: 0.11), .white, .init(red: 0.13, green: 0.30, blue: 0.86)]) }
