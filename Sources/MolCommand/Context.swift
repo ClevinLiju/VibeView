@@ -30,10 +30,14 @@ public protocol CommandContext: AnyObject {
     func runXTBOptimization(options: [String]) throws
     func showOrbital(_ which: OrbitalSelector) throws
     /// Orbitals ▸ Localised (Pipek–Mezey) on or off.
-    func setLocalizedOrbitals(_ on: Bool) throws
+    /// `method`: "ibo", "pm" or nil (keep the current one).
+    func setLocalizedOrbitals(_ on: Bool, method: String?) throws
     /// Orbital surface mode, one of `OrbitalLookMode.names`.
     func setOrbitalLook(_ mode: String) throws
     func setOrbitalIso(_ iso: OrbitalIsoSetting) throws
+    /// Follows localised orbitals along the frames: `mode` "on"/"xtb", "orca" or "gaussian" (a single point per frame), or
+    /// "off" to remove them. Returns what was started.
+    func followPathOrbitals(_ mode: String) throws -> String
     /// Keeps an orbital on the view in its own colour; nil keeps the one shown, `.off` removes every kept orbital.
     /// Returns the kept orbital's name.
     func keepOrbital(_ which: OrbitalSelector?) throws -> String
@@ -70,9 +74,10 @@ public extension CommandContext {
     func addHydrogens() throws { throw CommandError("addh is not supported here") }
     func runXTBOptimization(options: [String]) throws { throw CommandError("xtb is not supported here") }
     func showOrbital(_ which: OrbitalSelector) throws { throw CommandError("orbital display is not supported here") }
-    func setLocalizedOrbitals(_ on: Bool) throws { throw CommandError("localised orbitals are not supported here") }
+    func setLocalizedOrbitals(_ on: Bool, method: String?) throws { throw CommandError("localised orbitals are not supported here") }
     func setOrbitalLook(_ mode: String) throws { throw CommandError("orbital display is not supported here") }
     func setOrbitalIso(_ iso: OrbitalIsoSetting) throws { throw CommandError("orbital display is not supported here") }
+    func followPathOrbitals(_ mode: String) throws -> String { throw CommandError("orbital display is not supported here") }
     func keepOrbital(_ which: OrbitalSelector?) throws -> String { throw CommandError("orbital display is not supported here") }
     func showVibration(_ mode: Int?) throws { throw CommandError("vibration display is not supported here") }
     func exportImage(to url: URL, width: Int?, height: Int?) throws { throw CommandError("image export is not supported here") }

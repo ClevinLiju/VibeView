@@ -71,6 +71,7 @@ struct TrajectoryView: View {
                 chart
                 footer
             }
+            if editor.hasPath { PathOrbitalsStrip(editor: editor) }
         }
         .padding(10)
         .task(id: "\(playing)-\(speed)-\(smooth)-\(mode)") { await runPlayback() }
@@ -339,6 +340,7 @@ struct ReactionProfileView: View {
     private func show(_ k: Int) {
         let k = min(max(k, 0), n - 1)
         index = k
+        editor.profilePointIndex = k
         guard hasGeometry, let g = profile.points[k].geometry else { return }
         editor.viewport.renderer.updatePositions(g.positions)
     }

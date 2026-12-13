@@ -424,7 +424,7 @@ struct CalcSetupSheet: View {
     }
 
     private var runHelp: String {
-        if programMissing { return "\(setup.program.title) not found \u{2014} set its path in Settings" }
+        if programMissing { return setup.program == .xtb ? XTBAvailability.notInstalled : "\(setup.program.title) not found \u{2014} set its path in Settings" }
         if !blockingProblems.isEmpty { return "Fix the problems listed below the preview first" }
         if draft.isEdited { return "Run \(setup.program.title) with the edited input" }
         return "Run \(setup.program.title) on this molecule"

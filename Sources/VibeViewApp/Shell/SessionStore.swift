@@ -28,6 +28,10 @@ struct VibeViewSession: Codable {
     var molSurface: MolSurfaceSettings?
     var densityView: DensityView?
     var densityIsovalue: Double?
+    /// Orbitals kept on the view, and whether localised orbitals were shown (and by which method).
+    var keptOrbitals: [KeptOrbital]?
+    var localizedOrbitals: Bool?
+    var localizationMethod: LocalizationMethod?
 }
 
 extension UTType {
@@ -43,7 +47,10 @@ enum SessionStore {
                                 activeOrbitalIndex: e.activeOrbitalIndex, activeModeIndex: e.activeModeIndex,
                                 orbitalIsovalue: e.orbitalIsovalue, frameIndex: e.frameIndex, chargeScheme: e.chargeScheme,
                                 trajectoryFile: e.md?.sourcePath, mdFrame: e.mdFrame, molSurface: e.molSurface,
-                                densityView: e.densityView, densityIsovalue: e.densityView == nil ? nil : e.densityIsovalue)
+                                densityView: e.densityView, densityIsovalue: e.densityView == nil ? nil : e.densityIsovalue,
+                                keptOrbitals: e.keptOrbitals.filter { $0.track == nil }.isEmpty ? nil : e.keptOrbitals.filter { $0.track == nil },
+                                localizedOrbitals: e.showLocalizedOrbitals ? true : nil,
+                                localizationMethod: e.showLocalizedOrbitals ? e.localizationMethod : nil)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
@@ -122,6 +129,14 @@ enum SessionStore {
         if let l = s.orbitalLook { e.orbitalLook = l }
         if let v = s.orbitalIsovalue { e.orbitalIsovalue = v }
         if let f = s.frameIndex, e.result?.steps.indices.contains(f) == true { e.frameIndex = f }
+        if let m = s.localizationMethod { e.localizationMethod = m }
+        if s.localizedOrbitals == true, e.wavefunction != nil {
+            e.showLocalizedOrbitals = true
+            e.ensureLocalizedOrbitals(beta: false)
+        }
+        // Kept orbitals that still exist in this document (localised ones are drawn once their set is computed).
+        let count = e.result?.orbitals.count ?? 0
+        e.keptOrbitals = (s.keptOrbitals ?? []).filter { $0.track == nil && $0.index >= 1 && ($0.localized || $0.index <= count) }
         e.activeOrbitalIndex = s.activeOrbitalIndex
         e.activeModeIndex = s.activeModeIndex
         e.chargeScheme = s.chargeScheme

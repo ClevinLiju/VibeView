@@ -2,8 +2,8 @@ import Foundation
 import MolCore
 
 extension VolumeGrid {
-    /// The orbital isovalue |ψ| whose ±lobes enclose `fraction` of the orbital's electron (Σψ² over the grid), the
-    /// way IboView sets its thresholds ("80 % of the density inside"). One pass over the grid with logarithmic bins
+    /// The orbital isovalue |ψ| whose ±lobes enclose `fraction` of the orbital's electron (Σψ² over the grid), so that
+    /// compact and diffuse orbitals are drawn at a comparable size ("80 % of the density inside"). One pass over the grid with logarithmic bins
     /// of |ψ| (no sort), accurate to about 0.5 % in the isovalue. Nil when the grid is empty or zero.
     public func isovalueEnclosing(fraction: Double) -> Double? {
         let f = min(max(fraction, 0.01), 0.999)

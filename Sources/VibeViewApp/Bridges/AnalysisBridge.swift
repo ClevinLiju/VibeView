@@ -16,9 +16,14 @@ final class OrbitalSurfaceCache {
     private var grids: [String: VolumeGrid] = [:]   // key: object id + MO
     private var order: [String] = []
     private(set) var bytes = 0
-    var generation = 0
-    /// Separate counter for density pictures, so a density refresh never discards an orbital still being drawn.
-    var densityGeneration = 0
+    /// Generation counters per window and kind ("orbital", "density", "kept"): a newer request makes older work in
+    /// flight drop its result. Per window, so opening or changing another window never discards this one's surface;
+    /// per kind, so a density refresh never discards an orbital still being drawn.
+    private var counters: [String: Int] = [:]
+    func nextGeneration(_ kind: String, _ owner: ObjectIdentifier) -> Int {
+        let k = "\(kind)-\(owner.hashValue)"; counters[k, default: 0] += 1; return counters[k]!
+    }
+    func generation(_ kind: String, _ owner: ObjectIdentifier) -> Int { counters["\(kind)-\(owner.hashValue)"] ?? 0 }
 
     /// The orbital surface currently on screen per editor: the grid it came from and how it was drawn.
     struct Shown {
@@ -41,7 +46,6 @@ final class OrbitalSurfaceCache {
     struct KeptSignature: Equatable { var look: OrbitalLook; var fixedIso: Double; var color: RGBA }
     struct KeptShown { var key: String; var sig: KeptSignature }
     var keptShown: [ObjectIdentifier: [String: KeptShown]] = [:]
-    var keptGeneration = 0
 
     static func size(_ g: VolumeGrid) -> Int { g.values.count * MemoryLayout<Float>.size }
 
@@ -61,17 +65,37 @@ final class OrbitalSurfaceCache {
 }
 
 extension EditorModel {
-    /// Pipek–Mezey orbitals for a spin set (computed once per wavefunction, in the background), then redraw.
+    /// Localised orbitals for a spin set (IBOs or Pipek–Mezey, computed once per wavefunction in the background),
+    /// then redraw. IBOs need the STO-3G minimal basis (H–Kr); past that Pipek–Mezey is used and the status says so.
     func ensureLocalizedOrbitals(beta: Bool) {
         guard localizedOrbitals[beta] == nil, let wf = wavefunction,
               !activities.contains(where: { $0.key == "localize" }) else { refreshOrbitalSurface(); return }
-        let prog = beginActivity("Localising orbitals (Pipek–Mezey)…", key: "localize")
+        let method = localizationMethod
+        let prog = beginActivity("Localising orbitals (\(method.title))…", key: "localize")
         Task.detached(priority: .userInitiated) {
-            let r = OrbitalLocalization.pipekMezey(wf, spin: beta ? .beta : .alpha, isCancelled: { prog.isCancelled })
+            let spin: WavefunctionSurfaces.Spin = beta ? .beta : .alpha
+            var used = method, note: String? = nil
+            var r: OrbitalLocalization.Result? = nil
+            if method == .ibo {
+                switch IntrinsicOrbitals.intrinsicBondOrbitals(wf, spin: spin, isCancelled: { prog.isCancelled }) {
+                case .success(let x): r = x
+                case .failure(let f):
+                    if !prog.isCancelled {
+                        note = "Pipek–Mezey orbitals shown: \(f.description)."
+                        used = .pipekMezey
+                        r = OrbitalLocalization.pipekMezey(wf, spin: spin, isCancelled: { prog.isCancelled })
+                    }
+                }
+            } else {
+                r = OrbitalLocalization.pipekMezey(wf, spin: spin, isCancelled: { prog.isCancelled })
+            }
             await MainActor.run {
                 self.endActivity(prog)
-                if let r, self.wavefunction == wf { self.localizedOrbitals[beta] = r; self.refreshOrbitalSurface() }
-                else if r == nil, !prog.isCancelled { self.statusMessage = "These orbitals could not be localised." }
+                if let r, self.wavefunction == wf, self.localizationMethod == method {
+                    self.localizedOrbitals[beta] = r; self.localizedMethodUsed[beta] = used
+                    if let note { self.statusMessage = note }
+                    self.refreshOrbitalSurface(); self.refreshKeptOrbitals()
+                } else if r == nil, !prog.isCancelled { self.statusMessage = "These orbitals could not be localised." }
             }
         }
     }
@@ -81,7 +105,7 @@ extension EditorModel {
         let r = viewport.renderer
         guard let mo = activeOrbitalIndex else {
             // A grid or mesh still being built must not put the surface back once it finishes.
-            OrbitalSurfaceCache.shared.generation += 1
+            _ = OrbitalSurfaceCache.shared.nextGeneration("orbital", ObjectIdentifier(self))
             OrbitalSurfaceCache.shared.shown[ObjectIdentifier(self)] = nil
             for a in activities where a.key == "orbital" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: "orbital"); orbitalStatus = ""; return
@@ -89,8 +113,7 @@ extension EditorModel {
         let iso = orbitalIsovalue
         PerfProbe.log("orbital \(mo) requested")
         let cache = OrbitalSurfaceCache.shared
-        cache.generation += 1
-        let gen = cache.generation
+        let gen = cache.nextGeneration("orbital", ObjectIdentifier(self))
         let spinBeta = result?.orbitals.first { $0.index == mo && $0.spin == .beta } != nil
             && result?.orbitals.first { $0.index == mo && $0.spin != .beta } == nil
 
@@ -125,7 +148,7 @@ extension EditorModel {
                 guard let g = g0 else { return }
                 PerfProbe.log("orbital \(mo) grid \(g.counts.map(String.init).joined(separator: "x")) in \(String(format: "%.1f ms", took * 1000))")
                 cache.store(key, g)
-                guard cache.generation == gen else { return }
+                guard cache.generation("orbital", ObjectIdentifier(self)) == gen else { return }
                 self.show(grid: g, iso: self.orbitalIsovalue, gen: gen, label: "MO \(mo)")
             }
         }
@@ -151,7 +174,7 @@ extension EditorModel {
             await MainActor.run {
                 self.endActivity(prog)
                 guard !prog.isCancelled else { return }
-                guard OrbitalSurfaceCache.shared.generation == gen else { return }
+                guard OrbitalSurfaceCache.shared.generation("orbital", ObjectIdentifier(self)) == gen else { return }
                 PerfProbe.log("\(label) surface (marching cubes + post) in \(String(format: "%.1f ms", took * 1000))")
                 let occ = self.result?.orbitals.first { $0.index == self.activeOrbitalIndex }?.occupied ?? true
                 var s = Isosurface(id: "orbital", meshes: lobes, colors: self.orbitalLook.scheme(occupied: occ))
@@ -165,8 +188,11 @@ extension EditorModel {
                 let tri = lobes.reduce(0) { $0 + $1.indices.count / 3 }
                 let at = fraction.map { String(format: "%.0f %% of the density (±%.3g a.u.)", $0 * 100, iso) }
                     ?? String(format: "±%.3g a.u.", iso)
+                let mo = self.activeOrbitalIndex ?? 0
+                let src = self.orbitalSource(mo)
+                let makeup = src.localized ? nil : self.orbitalMakeupText(mo, beta: src.beta).map { " · \($0)" }
                 self.orbitalStatus = tri == 0 ? "\(label): no surface at ±\(iso) — try a smaller isovalue"
-                                              : "\(label) at \(at)"
+                                              : "\(label) at \(at)\(makeup ?? "")"
             }
         }
     }

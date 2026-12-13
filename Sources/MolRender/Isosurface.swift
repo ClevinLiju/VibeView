@@ -10,8 +10,8 @@ import MolAnalysis
 /// - `wireframe`: unique mesh edges as lines in a constant-lit tone slightly darker than the lobe color.
 /// - `mesh`: like `wireframe` but self-lit in the full lobe color (legacy look).
 /// - `points`: one point per vertex.
-/// `.glass`: see-through lobes whose rims darken and turn opaque, with a glossy highlight (in the manner of IboView's
-/// orbital pictures), drawn at `transparentOpacity`.
+/// `.glass`: see-through lobes whose rims darken and turn opaque, with a glossy highlight, drawn at
+/// `transparentOpacity` (on dark backgrounds the rims lighten instead).
 public enum SurfaceDisplayMode: String, Sendable, Codable, CaseIterable {
     case solid, transparent, wireframe, mesh, points, glass
     /// Drawn as shaded triangles (not lines or dots).

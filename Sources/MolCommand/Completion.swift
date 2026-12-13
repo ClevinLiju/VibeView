@@ -48,13 +48,15 @@ public enum CommandCompleter {
         case "xtb": return n == 1 ? filter(["opt"]) : []
         case "vibration": return n == 1 ? filter(["off"]) : []
         case "orbital":
-            if n == 1 { return filter(["homo", "lumo", "homo-1", "homo-2", "lumo+1", "lumo+2", "off", "keep", "look", "iso", "localised", "canonical"]) }
+            if n == 1 { return filter(["homo", "lumo", "homo-1", "homo-2", "lumo+1", "lumo+2", "off", "keep", "look", "iso", "path", "localised", "canonical"]) }
             guard n == 2 else { return [] }
             let head = words[1].lowercased()
             switch head {
             case "look": return filter(OrbitalLookMode.names)
             case "iso": return filter(["0.02", "0.05", "80%", "90%"])
             case "keep": return filter(["homo", "lumo", "homo-1", "lumo+1", "off"])
+            case "localised", "localized": return filter(["on", "off", "ibo", "pm"])
+            case "path": return filter(["xtb", "orca", "gaussian", "off"])
             default: return filter(["on", "off"])
             }
         case "help": return n == 1 ? filter(registry.allNames) : []

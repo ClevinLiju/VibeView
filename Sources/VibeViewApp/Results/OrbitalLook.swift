@@ -94,7 +94,7 @@ struct OrbitalLookControls: View {
                     ForEach(OrbitalLook.modes, id: \.self) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
-                .help("Glass: see-through lobes with dark rims and a glossy finish, one hue per orbital kind (pale +, dark −), as IboView draws them")
+                .help("Glass: see-through lobes with dark rims and a glossy finish, one hue per orbital kind (pale + lobe, dark − lobe)")
             }
             HStack {
                 Text("Quality").font(.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)

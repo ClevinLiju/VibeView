@@ -359,6 +359,7 @@ struct VibeViewCommands: Commands {
             Button("Optimise with xtb") { editor?.optimizeWithXTB() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
+                .help(XTBAvailability.help("Optimise the structure with GFN2-xTB"))
             Toggle("Auto-Optimise (UFF)", isOn: Binding(get: { editor?.autoOptimize ?? false }, set: { editor?.autoOptimize = $0 }))
                 .disabled(editor == nil)
             Divider()
@@ -397,7 +398,9 @@ struct VibeViewCommands: Commands {
             Divider()
             Button("Optimise with xtb") { editor?.optimizeWithXTB() }
                 .disabled(!hasAtoms)
+                .help(XTBAvailability.help("Optimise the structure with GFN2-xTB"))
             Button("xtb Settings…") { editor?.showXTBSettings = true }
+                .help(XTBAvailability.help("GFN level, optimisation level, solvent, charge and threads for xtb runs"))
                 .keyboardShortcut("x", modifiers: [.command, .option])
                 .disabled(editor == nil)
             Divider()

@@ -124,6 +124,30 @@ final class AppCommandContext: @preconcurrency CommandContext {
         e.orbitalLook.save()
     }
 
+    func followPathOrbitals(_ mode: String) throws -> String {
+        let e = try ed
+        guard mode != "off" else { e.keptOrbitals.removeAll { $0.track != nil }; return "path orbitals removed" }
+        guard e.hasPath else { throw CommandError("this document has no path (IRC, scan or optimisation frames)") }
+        if e.pathOrbitals != nil, mode == "on" { let n = e.keepReactingTracks(); return "\(n) reacting orbitals kept along the path" }
+        let done: @MainActor (String?) -> Void = { err in
+            if let err { e.statusMessage = err } else { let n = e.keepReactingTracks(); e.statusMessage = "\(n) reacting orbitals kept along the path" }
+        }
+        e.showResults = true
+        e.resultsTab = .trajectory
+        switch mode {
+        case "orca", "gaussian":
+            let program: QCProgram = mode == "orca" ? .orca : .gaussian
+            guard JobQueue.shared.isAvailable(program) else { throw CommandError("\(program.title) not installed") }
+            let s = e.defaultPathJobSettings(program)
+            e.computePathOrbitalsWithJobs(s, then: done)
+            return "following orbitals along the path: \(min(s.maxPoints, e.pathGeometries.molecules.count)) \(program.title) single points (\(s.method)\(s.basis.isEmpty ? "" : "/" + s.basis)) queued"
+        default:
+            guard XTBAvailability.isInstalled else { throw CommandError("xtb not installed") }
+            e.computePathOrbitals(then: done)
+            return "following orbitals along the path (xtb at each frame)…"
+        }
+    }
+
     func keepOrbital(_ which: OrbitalSelector?) throws -> String {
         let e = try ed
         if which == .off { e.keptOrbitals = []; return "" }
@@ -137,8 +161,9 @@ final class AppCommandContext: @preconcurrency CommandContext {
         return e.keptOrbitalTitle(k)
     }
 
-    func setLocalizedOrbitals(_ on: Bool) throws {
+    func setLocalizedOrbitals(_ on: Bool, method: String?) throws {
         let e = try ed
+        if let m = method { e.localizationMethod = m == "pm" ? .pipekMezey : .ibo }
         guard e.wavefunction != nil else { throw CommandError("localised orbitals need a wavefunction (.fchk, Molden or .wfn file)") }
         e.showLocalizedOrbitals = on
         if on { e.ensureLocalizedOrbitals(beta: false) } else { e.refreshOrbitalSurface() }

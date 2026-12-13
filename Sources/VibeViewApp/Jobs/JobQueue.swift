@@ -38,6 +38,8 @@ struct JobRun: Identifiable, Equatable {
     var isPostProcessing = false
     /// ORCA: the Molden file written by `orca_2mkl` after the run.
     var moldenURL: URL? = nil
+    /// Convert the orbitals after the run whatever the Settings say (orbitals along a path need them).
+    var alwaysConvertOrbitals = false
     var status: JobStatus = .queued
     var startDate: Date? = nil
     var endDate: Date? = nil
@@ -130,7 +132,7 @@ final class JobQueue: ObservableObject {
     @discardableResult
     func submit(setup: CalcSetup, molecule: Molecule, name: String, documentURL: URL?, autoOpen: Bool = true,
                 iterations: CalcIterations = CalcIterations(),
-                inputOverride: String? = nil, xtbArguments: [String]? = nil,
+                inputOverride: String? = nil, xtbArguments: [String]? = nil, alwaysConvertOrbitals: Bool = false,
                 completion: ((JobRunResult) -> Void)? = nil) throws -> UUID {
         let program = setup.program
         guard let exe = resolveExecutable(program) else { throw JobSubmitError.programMissing(program) }
@@ -166,6 +168,7 @@ final class JobQueue: ObservableObject {
         run.message = note
         run.autoOpen = autoOpen
         run.inputEdited = inputOverride != nil
+        run.alwaysConvertOrbitals = alwaysConvertOrbitals
         if program == .xtb {
             let args = xtbArguments ?? effective.commandArguments(inputFileName: input.lastPathComponent)
             run.xtbArguments = args
@@ -385,7 +388,7 @@ final class JobQueue: ObservableObject {
                 jobs[i].failureReason = Self.gaussianFailureReason(jobs[i].outputURL)
             }
             let job = jobs[i]
-            if job.program == .orca, job.status != .cancelled, Self.orcaMoldenEnabled,
+            if job.program == .orca, job.status != .cancelled, Self.orcaMoldenEnabled || job.alwaysConvertOrbitals,
                OrcaMoldenConversion.hasWavefunction(baseName: job.inputURL.deletingPathExtension().lastPathComponent, in: job.directory) {
                 // The next job may start meanwhile; this one is opened once its orbitals are converted.
                 jobs[i].isPostProcessing = true
@@ -393,7 +396,7 @@ final class JobQueue: ObservableObject {
                     await self.convertOrbitals(id)
                     self.finalize(id)
                 }
-            } else if job.program == .gaussian, job.status != .cancelled, Self.gaussianFormchkEnabled, let chk = Self.checkpointURL(job),
+            } else if job.program == .gaussian, job.status != .cancelled, Self.gaussianFormchkEnabled || job.alwaysConvertOrbitals, let chk = Self.checkpointURL(job),
                       GaussianFormchk.needsConversion(chk: chk, fchk: Self.fchkURL(job)) {
                 jobs[i].isPostProcessing = true
                 Task { @MainActor in

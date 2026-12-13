@@ -59,15 +59,21 @@ struct OrbitalsView: View {
                     .onChange(of: spin) { _, _ in localizeIfNeeded(); editor.refreshOrbitalSurface() }
                 }
                 if editor.wavefunction != nil {
-                    Picker("", selection: Binding(get: { editor.showLocalizedOrbitals }, set: { v in
-                        editor.showLocalizedOrbitals = v; localizeIfNeeded(); editor.refreshOrbitalSurface()
-                    })) {
-                        Text("Canonical").tag(false); Text("Localised").tag(true)
+                    // Canonical, or the occupied orbitals localised by one of two methods.
+                    Picker("", selection: Binding<LocalizationMethod?>(
+                        get: { editor.showLocalizedOrbitals ? editor.localizationMethod : nil },
+                        set: { v in
+                            if let v { editor.localizationMethod = v }
+                            editor.showLocalizedOrbitals = v != nil; localizeIfNeeded(); editor.refreshOrbitalSurface()
+                        })) {
+                        Text("Canonical").tag(LocalizationMethod?.none)
+                        ForEach(LocalizationMethod.allCases, id: \.self) { Text($0.title).tag(LocalizationMethod?.some($0)) }
                     }
                     .pickerStyle(.segmented).labelsHidden()
-                    .help("Localised: the occupied orbitals rotated into bonds, lone pairs and cores (Pipek–Mezey). They span the same space, so the density is unchanged; empty orbitals stay canonical.")
+                    .help("Localised orbitals: the occupied orbitals rotated into bonds, lone pairs and cores. They span the same space, so the density is unchanged; empty orbitals stay canonical.\n\n" + LocalizationMethod.allCases.map(\.detail).joined(separator: "\n\n"))
                     if let l = localized {
-                        Text("\(l.orbitals.count) localised occupied orbitals (\(l.sweeps) sweeps). Energies are ⟨F⟩ from the canonical ones.")
+                        let m = editor.localizedMethodUsed[isBeta] ?? editor.localizationMethod
+                        Text("\(l.orbitals.count) \(m == .ibo ? "intrinsic bond orbitals" : "Pipek–Mezey orbitals") (\(l.sweeps) sweeps). Energies are ⟨F⟩ from the canonical ones.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else if localizing { ProgressView().controlSize(.small) }
                 }
@@ -92,7 +98,7 @@ struct OrbitalsView: View {
                         Text("Isovalue").tag(false); Text("% density").tag(true)
                     }
                     .labelsHidden().fixedSize().controlSize(.small)
-                    .help("Isovalue: a fixed |ψ|. % density: the lobes enclose that share of the orbital's electron (80 % is IboView's default), so diffuse and compact orbitals look alike in size.")
+                    .help("Isovalue: a fixed |ψ|. % density: the lobes enclose that share of the orbital's electron (80 % is a common choice), so diffuse and compact orbitals look alike in size.")
                     if let f = editor.orbitalLook.enclosedFraction {
                         let b = Binding(get: { f }, set: { editor.orbitalLook.enclosedFraction = min(max($0, 0.3), 0.98) })
                         Slider(value: b, in: 0.3...0.98)
@@ -231,6 +237,7 @@ struct OrbitalsView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(shown, id: \.index) { o in
                         selectableRow(o.index) { sel in canonicalRowContent(o, homo: homoIndex, lumo: lumoIndex, selected: sel) }
+                            .help(editor.orbitalMakeupText(o.index, beta: isBeta).map { "Made of \($0) (Mulliken shares)" } ?? "")
                     }
                 }
                 .padding(.vertical, 4)
@@ -242,7 +249,11 @@ struct OrbitalsView: View {
             .onKeyPress(.upArrow) { moveSelection(-1, in: shown.map(\.index), proxy: sp) }
             .onKeyPress(.downArrow) { moveSelection(1, in: shown.map(\.index), proxy: sp) }
             .onKeyPress(.escape) { guard editor.activeOrbitalIndex != nil else { return .ignored }; editor.activeOrbitalIndex = nil; return .handled }
-            .onAppear { if let l = editor.activeOrbitalIndex ?? lumoIndex { sp.scrollTo(l, anchor: .center) } }
+            .onAppear {
+                if let l = editor.activeOrbitalIndex ?? lumoIndex { sp.scrollTo(l, anchor: .center) }
+                editor.ensureOrbitalMakeup(beta: isBeta)
+            }
+            .onChange(of: spin) { _, _ in editor.ensureOrbitalMakeup(beta: isBeta) }
         }
     }
 

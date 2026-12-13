@@ -42,7 +42,19 @@ public enum BuildPayload: Equatable, Sendable {
 @MainActor
 public final class EditorModel: ObservableObject {
     @Published public var molecule: Molecule
-    @Published public var result: CalculationResult? { didSet { excitationCache = [:]; if result?.nmr == nil { labelOverrides = nil } } }
+    @Published public var result: CalculationResult? {
+        didSet {
+            excitationCache = [:]; if result?.nmr == nil { labelOverrides = nil }
+            if oldValue?.steps != result?.steps || oldValue?.extras?.profile != result?.extras?.profile {
+                pathOrbitals = nil; pathFrameSteps = []; profilePointIndex = nil; keptOrbitals.removeAll { $0.track != nil }
+            }
+        }
+    }
+    /// Localised orbitals followed along the frames (`PathOrbitalsBridge.swift`), and the step each path frame is.
+    @Published var pathOrbitals: PathOrbitals.Result? = nil
+    var pathFrameSteps: [Int] = []
+    /// The IRC / scan profile point shown in the Trajectory tab (nil: none picked).
+    @Published var profilePointIndex: Int? = nil
     @Published public var selection: Set<Int> = []          // atom indices
     @Published public var selectedBond: Bond? = nil
     @Published public var tool: EditorTool = .rotate
@@ -76,10 +88,23 @@ public final class EditorModel: ObservableObject {
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
-    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:]; if oldValue != wavefunction { keptOrbitals = [] } } }
+    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:]; if oldValue != wavefunction { keptOrbitals = []; orbitalMakeup = [:] } } }
     /// Orbitals tab ▸ Localised: Pipek–Mezey occupied orbitals per spin set (false = alpha/restricted, true = beta).
     @Published var localizedOrbitals: [Bool: OrbitalLocalization.Result] = [:]
     @Published var showLocalizedOrbitals = false
+    /// How the occupied orbitals are localised; changing it drops the computed sets (and kept localised orbitals).
+    @Published var localizationMethod: LocalizationMethod = .load() {
+        didSet {
+            guard localizationMethod != oldValue else { return }
+            localizationMethod.save()
+            localizedOrbitals = [:]; localizedMethodUsed = [:]
+            keptOrbitals.removeAll { $0.localized }
+        }
+    }
+    /// "O1 62 % p, H3 21 % s" per orbital (0-based) and spin set, computed once in the background (`OrbitalMakeup.swift`).
+    @Published var orbitalMakeup: [Bool: [String]] = [:]
+    /// The method each spin set was actually localised with (IBOs fall back to Pipek–Mezey past Kr).
+    var localizedMethodUsed: [Bool: LocalizationMethod] = [:]
     /// Long-running background work (xtb, PubChem…) shown in the status bar.
     @Published public var busyMessage: String? = nil
     /// Window chrome toggled from menus / the command palette.

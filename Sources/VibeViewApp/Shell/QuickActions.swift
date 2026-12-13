@@ -7,13 +7,14 @@ import MolCompute
 
 enum XTBAvailability {
     static var executable: URL? { ProgramLocator.locate(.xtb) ?? XTBRunner.locate() }
-    static var helpText: String {
-        executable == nil ? "Optimise with GFN2-xTB — xtb was not found: run the VibeView installer or “conda install -c conda-forge xtb”"
-                          : "Optimise the structure with GFN2-xTB (⌥⌘K)"
-    }
+    static var isInstalled: Bool { executable != nil }
+    /// Hover text for anything that needs xtb when it is missing.
+    static let notInstalled = "xtb not installed — VibeView finds it once it is (conda or Homebrew), or set its location in Settings ▸ Programs"
+    /// `text` when xtb is there, otherwise the not-installed note.
+    static func help(_ text: String) -> String { isInstalled ? text : notInstalled }
     static let condaCommand = "conda install -c conda-forge xtb"
     /// Shown wherever xtb is needed but missing. VibeView has no built-in geometry optimizer.
-    static let installHint = "VibeView optimises geometries with the free xtb program (GFN2-xTB). Install it by re-running the VibeView installer (it offers to download xtb), or with “\(condaCommand)”, then restart VibeView or set its location in Settings ▸ Programs."
+    static let installHint = "VibeView optimises geometries with the free xtb program (GFN2-xTB). Install it with “\(condaCommand)” or “brew install xtb”, then restart VibeView or set its location in Settings ▸ Programs."
 }
 
 extension EditorModel {

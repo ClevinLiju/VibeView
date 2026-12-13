@@ -22,6 +22,8 @@ private final class MockContext: CommandContext {
     func rotate(axis: Axis, degrees: Double) { calls.append("turn:\(axis.rawValue):\(degrees)") }
     func showOrbital(_ w: OrbitalSelector) throws { calls.append("orb:\(w)") }
     func setOrbitalLook(_ m: String) throws { calls.append("look:\(m)") }
+    func setLocalizedOrbitals(_ on: Bool, method: String?) throws { calls.append("loc:\(on):\(method ?? "-")") }
+    func followPathOrbitals(_ mode: String) throws -> String { calls.append("path:\(mode)"); return "ok" }
     func setOrbitalIso(_ v: OrbitalIsoSetting) throws { calls.append("iso:\(v)") }
     func keepOrbital(_ w: OrbitalSelector?) throws -> String { calls.append("keep:\(w.map { "\($0)" } ?? "shown")"); return "MO 5" }
     func showVibration(_ m: Int?) throws { calls.append("vib:\(m.map(String.init) ?? "off")") }
@@ -319,6 +321,12 @@ extension Checks {
             try expect(CommandCompleter.candidates(for: "orbital look g", cwd: cwd) == ["glass"])
             try expect(CommandCompleter.candidates(for: "orbital k", cwd: cwd) == ["keep"])
             try expect(CommandCompleter.candidates(for: "orbital localised o", cwd: cwd) == ["off", "on"])
+            ctx.calls = []
+            try expect(ex(ctx, "orbital localised pm; orbital localised; orbital ibo; orbital canonical; orbital localised x").map(\.success) == [true, true, true, true, false])
+            try expect(ctx.calls == ["loc:true:pm", "loc:true:-", "loc:true:ibo", "loc:false:-"], "\(ctx.calls)")
+            ctx.calls = []
+            try expect(ex(ctx, "orbital path; orbital path off; orbital path orca; orbital path g16; orbital path x").map(\.success) == [true, true, true, true, false])
+            try expect(ctx.calls == ["path:on", "path:off", "path:orca", "path:gaussian"], "\(ctx.calls)")
         },
         Check("command.history.basics") {
             var h = CommandHistory(maxCount: 3)
@@ -397,10 +405,10 @@ extension Checks {
             }
             let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
                            "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
-                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz"]
+                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca"]
             for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
             let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
-                           "select all; measure distance 1 2", "name", "smiles 'CCO' new"]
+                           "select all; measure distance 1 2", "name", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
             for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
         },
     ]

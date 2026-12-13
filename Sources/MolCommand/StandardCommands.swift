@@ -224,17 +224,25 @@ extension CommandRegistry {
             try inv.context.runXTBOptimization(options: Array(inv.arguments.dropFirst()))
             return CommandOutput("xtb optimisation started")
         }
-        let orbitalUsage = "orbital homo|lumo|homo-N|lumo+N|N|off | orbital keep [homo|N…|off] | orbital look solid|transparent|glass|wireframe|points | orbital iso <value>|<n>% | orbital localised [on|off]"
+        let orbitalUsage = "orbital homo|lumo|homo-N|lumo+N|N|off | orbital keep [homo|N…|off] | orbital look solid|transparent|glass|wireframe|points | orbital iso <value>|<n>% | orbital localised [on|off|ibo|pm] | orbital path [xtb|orca|gaussian|off]"
         add("orbital", ["mo"], orbitalUsage,
-            "Show a molecular orbital ('orbital off' removes it). 'orbital keep' keeps the shown orbital (or the one named) on the view in its own colour so others can be drawn beside it; 'orbital keep off' removes them. 'orbital look' sets how lobes are drawn (glass: see-through with dark rims). 'orbital iso' sets the isovalue, or with % the share of the orbital's electron inside the lobes. 'orbital localised' switches the occupied orbitals to Pipek–Mezey localised ones (bonds, lone pairs, cores).") { inv in
+            "Show a molecular orbital ('orbital off' removes it). 'orbital keep' keeps the shown orbital (or the one named) on the view in its own colour so others can be drawn beside it; 'orbital keep off' removes them. 'orbital look' sets how lobes are drawn (glass: see-through with dark rims). 'orbital iso' sets the isovalue, or with % the share of the orbital's electron inside the lobes. 'orbital path' follows the localised orbitals along the frames of an IRC, scan or optimisation (a single point at each frame with xtb, the default, or with ORCA or Gaussian through the Job Queue) and keeps the ones that react. 'orbital localised' switches the occupied orbitals to localised ones (bonds, lone pairs, cores): intrinsic bond orbitals (ibo, the default) or Pipek–Mezey (pm).") { inv in
             try need(inv, 1, orbitalUsage)
             let head = inv.arguments[0].lowercased()
             let rest = Array(inv.arguments.dropFirst())
-            if ["localised", "localized", "local", "canonical"].contains(head) {
+            if ["localised", "localized", "local", "canonical", "ibo"].contains(head) {
                 let a = rest.first?.lowercased()
                 let on = head != "canonical" && a != "off"
-                try inv.context.setLocalizedOrbitals(on)
-                return CommandOutput(on ? "localised orbitals on" : "canonical orbitals")
+                var method: String? = head == "ibo" ? "ibo" : nil
+                if let a, a != "on", a != "off" {
+                    switch a {
+                    case "ibo", "intrinsic": method = "ibo"
+                    case "pm", "pipek", "pipek-mezey", "pipekmezey": method = "pm"
+                    default: throw CommandError("usage: orbital localised [on|off|ibo|pm]")
+                    }
+                }
+                try inv.context.setLocalizedOrbitals(on, method: method)
+                return CommandOutput(on ? "localised orbitals on\(method.map { $0 == "ibo" ? " (IBO)" : " (Pipek–Mezey)" } ?? "")" : "canonical orbitals")
             }
             if head == "look" || head == "mode" || head == "style" {
                 guard let m = rest.first?.lowercased(), OrbitalLookMode.names.contains(m) else {
@@ -252,6 +260,13 @@ extension CommandRegistry {
                 case .value(let x): return CommandOutput(String(format: "orbital isovalue ±%g a.u.", x))
                 case .enclosed(let f): return CommandOutput(String(format: "orbital lobes enclose %.0f %% of the density", f * 100))
                 }
+            }
+            if head == "path" {
+                let a = rest.first?.lowercased() ?? "on"
+                guard ["on", "off", "reacting", "xtb", "orca", "gaussian", "g16"].contains(a) else {
+                    throw CommandError("usage: orbital path [xtb|orca|gaussian|off]")
+                }
+                return CommandOutput(try inv.context.followPathOrbitals(a == "g16" ? "gaussian" : (a == "reacting" ? "on" : a)))
             }
             if head == "keep" || head == "add" {
                 if rest.isEmpty { return CommandOutput("kept \(try inv.context.keepOrbital(nil))") }

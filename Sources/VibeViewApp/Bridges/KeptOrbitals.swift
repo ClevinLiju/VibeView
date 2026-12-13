@@ -5,14 +5,16 @@ import MolRender
 import MolAnalysis
 
 /// An orbital kept on the view next to the selected one, drawn in its own colour (pale + lobe, dark − lobe), so
-/// several orbitals can be compared in one picture (bonding patterns, as in IboView).
-public struct KeptOrbital: Hashable, Sendable {
+/// several orbitals can be compared in one picture (a bonding pattern, the orbitals of a reaction centre).
+public struct KeptOrbital: Hashable, Sendable, Codable {
     /// 1-based MO number, or the 1-based localised orbital number when `localized`.
     public var index: Int
     public var beta: Bool
     public var localized: Bool
     public var color: RGBA
-    var surfaceID: String { Self.surfaceID(index: index, beta: beta, localized: localized) }
+    /// A followed orbital along the reaction path (`PathOrbitals` track number): drawn at the frame shown.
+    public var track: Int? = nil
+    var surfaceID: String { track.map { "orbital.kept.path\($0)" } ?? Self.surfaceID(index: index, beta: beta, localized: localized) }
     static func surfaceID(index: Int, beta: Bool, localized: Bool) -> String {
         "orbital.kept.\(beta ? "b" : "a")\(localized ? "L" : "")\(index)"
     }
@@ -44,15 +46,18 @@ extension EditorModel {
     func orbitalSource(_ mo: Int) -> (beta: Bool, localized: Bool) {
         let beta = result?.orbitals.first { $0.index == mo && $0.spin == .beta } != nil
             && result?.orbitals.first { $0.index == mo && $0.spin != .beta } == nil
-        let loc = showLocalizedOrbitals ? localizedOrbitals[beta] : nil
-        return (beta, loc.map { mo <= $0.orbitals.count } ?? false)
+        guard showLocalizedOrbitals else { return (beta, false) }
+        if let loc = localizedOrbitals[beta] { return (beta, mo <= loc.orbitals.count) }
+        // Still being localised: the occupied orbitals will be localised ones.
+        let occupied = result?.orbitals.first { $0.index == mo && ($0.spin == .beta) == beta }?.occupied ?? false
+        return (beta, occupied)
     }
 
     /// Keeps orbital `mo` on the view in its own colour (no-op when it is already kept).
     @discardableResult
     func keepOrbital(_ mo: Int) -> KeptOrbital {
         let (beta, local) = orbitalSource(mo)
-        if let k = keptOrbitals.first(where: { $0.index == mo && $0.beta == beta && $0.localized == local }) { return k }
+        if let k = keptOrbitals.first(where: { $0.track == nil && $0.index == mo && $0.beta == beta && $0.localized == local }) { return k }
         let occ = result?.orbitals.first { $0.index == mo }?.occupied ?? true
         let activeHue = orbitalLook.mode == .glass ? [occ ? orbitalLook.glassOccupied : orbitalLook.glassVirtual] : []
         let k = KeptOrbital(index: mo, beta: beta, localized: local,
@@ -73,11 +78,14 @@ extension EditorModel {
     /// The kept entry for orbital `mo` as it would be drawn now, if any.
     func keptOrbital(for mo: Int) -> KeptOrbital? {
         let (beta, local) = orbitalSource(mo)
-        return keptOrbitals.first { $0.index == mo && $0.beta == beta && $0.localized == local }
+        return keptOrbitals.first { $0.track == nil && $0.index == mo && $0.beta == beta && $0.localized == local }
     }
 
     /// "HOMO−1 (MO 129)", "Localised 12" for a kept orbital.
-    func keptOrbitalTitle(_ k: KeptOrbital) -> String { orbitalTitle(k.index, beta: k.beta, localized: k.localized) }
+    func keptOrbitalTitle(_ k: KeptOrbital) -> String {
+        if let t = k.track, let p = pathOrbitals, t < p.tracks.count { return p.tracks[t].title }
+        return orbitalTitle(k.index, beta: k.beta, localized: k.localized)
+    }
 
     /// "HOMO−1 (MO 129)" for MO `mo` (1-based), or the localised orbital's name ("C1–C2 σ (LMO 12)").
     func orbitalTitle(_ mo: Int, beta: Bool = false, localized: Bool = false) -> String {
@@ -99,8 +107,7 @@ extension EditorModel {
         let r = viewport.renderer
         let cache = OrbitalSurfaceCache.shared
         let me = ObjectIdentifier(self)
-        cache.keptGeneration += 1
-        let gen = cache.keptGeneration
+        let gen = cache.nextGeneration("kept", me)
         let activeID = activeOrbitalIndex.map { mo -> String in
             let s = orbitalSource(mo); return KeptOrbital.surfaceID(index: mo, beta: s.beta, localized: s.localized)
         }
@@ -115,13 +122,22 @@ extension EditorModel {
         struct Job: @unchecked Sendable {
             var kept: KeptOrbital; var sig: OrbitalSurfaceCache.KeptSignature
             var grid: VolumeGrid?; var wf: Wavefunction?; var key: String; var quality: OrbitalGridQuality
+            var mo: Int; var beta: Bool
         }
         let look = orbitalLook, fixedIso = orbitalIsovalue, quality = look.quality
         var jobs: [Job] = []
         for k in wanted {
             let sig = OrbitalSurfaceCache.KeptSignature(look: look, fixedIso: fixedIso, color: k.color)
             var grid: VolumeGrid? = nil, wf: Wavefunction? = nil, key: String
-            if let vols = result?.volumes, !vols.isEmpty, !k.localized, let g = vols["MO \(k.index)"] {
+            var mo = k.index, beta = k.beta
+            if let t = k.track {
+                // Followed along the path: this track's orbital in the frame shown.
+                guard let p = pathOrbitals, let f = currentPathFrame, t < p.tracks.count else { continue }
+                mo = p.tracks[t].orbitalInFrame[f] + 1; beta = false
+                wf = p.frames[f].wavefunction
+                key = "\(me.hashValue)-path\(f)-\(mo)-\(quality.rawValue)"
+                grid = cache.grid(key)
+            } else if let vols = result?.volumes, !vols.isEmpty, !k.localized, let g = vols["MO \(k.index)"] {
                 grid = g; key = "cube-\(k.index)"
             } else {
                 let loc = k.localized ? localizedOrbitals[k.beta] : nil
@@ -131,7 +147,7 @@ extension EditorModel {
                 grid = cache.grid(key); wf = w
             }
             if r.isosurfaces[k.surfaceID] != nil, let s = cache.keptShown[me]?[k.surfaceID], s.key == key, s.sig == sig { continue }
-            jobs.append(Job(kept: k, sig: sig, grid: grid, wf: wf, key: key, quality: quality))
+            jobs.append(Job(kept: k, sig: sig, grid: grid, wf: wf, key: key, quality: quality, mo: mo, beta: beta))
         }
         guard !jobs.isEmpty else { return }
         let prog = beginActivity(jobs.count == 1 ? "Drawing \(keptOrbitalTitle(jobs[0].kept))…"
@@ -142,7 +158,7 @@ extension EditorModel {
                 guard !prog.isCancelled else { break }
                 var g = job.grid
                 if g == nil, let wf = job.wf {
-                    g = WavefunctionSurfaces.orbitalGrid(wf, mo: job.kept.index - 1, spin: job.kept.beta ? .beta : .alpha,
+                    g = WavefunctionSurfaces.orbitalGrid(wf, mo: job.mo - 1, spin: job.beta ? .beta : .alpha,
                                                          grid: GridSpec.adaptive(wf, quality: job.quality), progress: GridProgress())
                     if let g { let key = job.key; await MainActor.run { cache.store(key, g) } }
                 }
@@ -151,7 +167,7 @@ extension EditorModel {
                 let lobes = MarchingCubes.orbitalLobes(grid: g, isovalue: iso)
                 prog.step()
                 await MainActor.run {
-                    guard cache.keptGeneration == gen, self.keptOrbitals.contains(where: { $0.surfaceID == job.kept.surfaceID }) else { return }
+                    guard cache.generation("kept", me) == gen, self.keptOrbitals.contains(where: { $0.surfaceID == job.kept.surfaceID }) else { return }
                     var s = Isosurface(id: job.kept.surfaceID, meshes: lobes, colors: OrbitalLook.glassPair(job.kept.color))
                     s.mode = job.sig.look.mode
                     s.opacity = s.mode.isSeeThrough ? 1 : 0.95

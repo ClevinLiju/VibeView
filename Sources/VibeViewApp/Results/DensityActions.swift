@@ -107,8 +107,7 @@ extension EditorModel {
     func refreshDensitySurface() {
         let r = viewport.renderer
         let cache = OrbitalSurfaceCache.shared
-        cache.densityGeneration += 1
-        let gen = cache.densityGeneration
+        let gen = cache.nextGeneration("density", ObjectIdentifier(self))
         guard let view = densityView else {
             for a in activities where a.key == "density" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2); densityInfo = ""; return
@@ -221,7 +220,7 @@ extension EditorModel {
             }
             let shown = surfaces, note = extra
             await MainActor.run {
-                guard cache.densityGeneration == gen, !prog.isCancelled else { return }
+                guard cache.generation("density", ObjectIdentifier(self)) == gen, !prog.isCancelled else { return }
                 r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
                 for var s in shown {
                     s.mode = look.mode

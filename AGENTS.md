@@ -80,7 +80,8 @@ nmr [H|C…] [labels|off] chemical shifts from computed shieldings (NMR tab); la
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
 traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories
-orbital homo|lumo|<n>|off | orbital keep [<n>|off] | orbital look glass|solid|… | orbital iso 0.03|80% | orbital localised [on|off]
+orbital homo|lumo|<n>|off | orbital keep [<n>|off] | orbital look glass|solid|… | orbital iso 0.03|80% | orbital localised [on|off|ibo|pm]
+orbital path [xtb|orca|gaussian|off]   follow the localised orbitals along IRC/scan frames (a single point per frame; Full control only)
 vibration <n>   export image fig.png [width 2000] [transparent]
 export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 help [command]
@@ -96,7 +97,7 @@ swapped methyls), and hydrogens are then paired by position.
   inside a `0700` folder. It also checks the peer's user id. Nothing listens on the network.
 - The socket exists only while the setting is on.
 - **Agents can** (same pane) sets what agents may do. **View & build** (the default) refuses commands that write
-  files, start work or list folders: `save`, `export`, `convert`, `xtb`, `close`, `ls`, `autoopt` (except `autoopt off`)
+  files, start work or list folders: `save`, `export`, `convert`, `xtb`, `orbital path`, `close`, `ls`, `autoopt` (except `autoopt off`)
   and `draw <file>`; they fail with `not_allowed` and a note in the window's command line. The rules are in
   `Sources/MolCommand/AgentPolicy.swift`. **Full control** allows everything. `vibeview_status` reports the mode as
   `agent_permission`.

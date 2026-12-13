@@ -95,6 +95,14 @@ final class ViewportSync {
                 ed.refreshKeptOrbitals()
             }
             .store(in: &bag)
+        // Orbitals followed along a path are redrawn at the frame shown.
+        Publishers.CombineLatest(editor.$frameIndex.removeDuplicates(), editor.$profilePointIndex.removeDuplicates()).dropFirst()
+            .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let ed = self?.editor, ed.keptOrbitals.contains(where: { $0.track != nil }) else { return }
+                ed.refreshKeptOrbitals()
+            }
+            .store(in: &bag)
         // Kept orbitals: drawn next to the selected one.
         editor.$keptOrbitals.removeDuplicates().dropFirst()
             .debounce(for: .milliseconds(60), scheduler: RunLoop.main)
