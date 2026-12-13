@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import MolRender
 import MolCore
 import MolAnalysis
 
@@ -79,8 +81,11 @@ struct OrbitalsView: View {
                     Button("LUMO") { if let l = lumo { editor.activeOrbitalIndex = l.index } }.disabled(lumo == nil)
                     Button("Hide") { editor.activeOrbitalIndex = nil }.disabled(editor.activeOrbitalIndex == nil)
                         .help("Remove the orbital surface (also: click the orbital again, Esc in the list, or the ✕ on the view)")
+                    Button("Keep") { editor.keepActiveOrbital() }.disabled(editor.activeOrbitalIndex == nil)
+                        .help("Keep this orbital on the view in its own colour, then pick another to show beside it (⌘-click in the list does the same)")
                 }
                 .controlSize(.small)
+                if !editor.keptOrbitals.isEmpty { keptList }
                 HStack {
                     Picker("", selection: Binding(get: { editor.orbitalLook.enclosedFraction != nil },
                                                   set: { editor.orbitalLook.enclosedFraction = $0 ? 0.8 : nil })) {
@@ -108,6 +113,30 @@ struct OrbitalsView: View {
                     editor.activeOrbitalIndex = idx
                 }
                 .frame(minHeight: 180, maxHeight: fill ? .infinity : 180)
+        }
+    }
+
+    /// Orbitals kept on the view: colour (editable), name, remove.
+    private var keptList: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("Kept on the view").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Remove All") { editor.keptOrbitals = [] }.controlSize(.mini)
+            }
+            ForEach(editor.keptOrbitals, id: \.surfaceID) { k in
+                HStack(spacing: 6) {
+                    ColorPicker("", selection: Binding(get: { k.color.color }, set: { c in
+                        if let i = editor.keptOrbitals.firstIndex(of: k) { editor.keptOrbitals[i].color = RGBA(c) }
+                    }), supportsOpacity: false)
+                    .labelsHidden().controlSize(.mini).frame(width: 26, height: 16)
+                    .help("Colour of this orbital: a pale tint for the + lobe, a dark shade for the − lobe")
+                    Text(editor.keptOrbitalTitle(k)).font(.caption).monospacedDigit().lineLimit(1)
+                    Spacer()
+                    Button { editor.removeKeptOrbital(k) } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                        .buttonStyle(.plain).help("Remove this orbital from the view")
+                }
+            }
         }
     }
 
@@ -164,7 +193,13 @@ struct OrbitalsView: View {
     /// One list row with the selection highlight; a click selects it (`id` is the orbital selection id).
     private func selectableRow<C: View>(_ id: Int, @ViewBuilder content: (Bool) -> C) -> some View {
         let selected = editor.activeOrbitalIndex == id
-        return HStack(spacing: 8) { content(selected) }
+        let kept = editor.keptOrbital(for: id)
+        return HStack(spacing: 8) {
+            content(selected)
+            // Kept orbitals: their colour at the end of the row.
+            Circle().fill(kept?.color.color ?? .clear).frame(width: 8, height: 8)
+                .help(kept == nil ? "" : "Kept on the view (⌘-click to remove)")
+        }
             .monospacedDigit().font(.callout)
             .foregroundStyle(selected ? Color.white : Color.primary)
             .padding(.horizontal, 10).frame(height: 24)
@@ -172,8 +207,15 @@ struct OrbitalsView: View {
             .padding(.horizontal, 6)
             .id(id)
             .contentShape(Rectangle())
-            // Clicking the orbital that is drawn hides it again.
-            .onTapGesture { editor.activeOrbitalIndex = selected ? nil : id; listFocused = true }
+            // Clicking the orbital that is drawn hides it again; ⌘-click keeps it on the view (or lets it go).
+            .onTapGesture {
+                if NSEvent.modifierFlags.contains(.command) {
+                    if let k = kept { editor.removeKeptOrbital(k) } else { editor.keepOrbital(id); if selected { editor.activeOrbitalIndex = nil } }
+                } else {
+                    editor.activeOrbitalIndex = selected ? nil : id
+                }
+                listFocused = true
+            }
     }
 
     private var canonicalList: some View {

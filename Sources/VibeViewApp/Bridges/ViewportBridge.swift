@@ -92,6 +92,16 @@ final class ViewportSync {
                 guard let ed = self?.editor else { return }
                 if ed.activeOrbitalIndex != nil && ed.densityView != nil { ed.densityView = nil }
                 ed.refreshOrbitalSurface()
+                ed.refreshKeptOrbitals()
+            }
+            .store(in: &bag)
+        // Kept orbitals: drawn next to the selected one.
+        editor.$keptOrbitals.removeDuplicates().dropFirst()
+            .debounce(for: .milliseconds(60), scheduler: RunLoop.main)
+            .sink { [weak self] k in
+                guard let ed = self?.editor else { return }
+                if !k.isEmpty && ed.densityView != nil { ed.densityView = nil }
+                ed.refreshKeptOrbitals()
             }
             .store(in: &bag)
         // Densities (electron, spin, excited states): also redrawn when the wavefunction file arrives.
@@ -337,6 +347,11 @@ struct MoleculeViewport: View {
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 6) {
                     // What surface is drawn, with a way to clear it even when the Results panel is closed.
+                    ForEach(editor.keptOrbitals.filter { k in editor.activeOrbitalIndex.map { editor.keptOrbital(for: $0) != k } ?? true },
+                            id: \.surfaceID) { k in
+                        ViewportChip(symbol: "circle.lefthalf.filled", tint: k.color.color, text: editor.keptOrbitalTitle(k),
+                                     help: "Remove this kept orbital") { editor.removeKeptOrbital(k) }
+                    }
                     if let o = editor.shownOrbitalTitle {
                         ViewportChip(symbol: "circle.lefthalf.filled", text: o, help: "Hide the orbital (or run “orbital off”)") {
                             editor.activeOrbitalIndex = nil
@@ -382,12 +397,13 @@ private struct EmptyCanvasHint: View {
 /// A small card over the 3D view naming something shown (focus, orbital, density) with a close button.
 struct ViewportChip: View {
     let symbol: String
+    var tint: Color? = nil
     let text: String
     let help: String
     let close: () -> Void
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).font(.caption)
+            Image(systemName: symbol).font(.caption).foregroundStyle(tint ?? .primary)
             Text(text).font(.callout.monospacedDigit())
             Button(action: close) { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
                 .buttonStyle(.plain).help(help)
@@ -401,11 +417,7 @@ extension EditorModel {
     /// "HOMO−1 (MO 129)" for the orbital being drawn, nil when none is.
     var shownOrbitalTitle: String? {
         guard let mo = activeOrbitalIndex else { return nil }
-        let alpha = result?.orbitals.filter { $0.spin != .beta } ?? []
-        guard let h = alpha.filter(\.occupied).map(\.index).max() else { return "MO \(mo)" }
-        let d = mo - h
-        let name = d == 0 ? "HOMO" : d < 0 ? "HOMO−\(-d)" : d == 1 ? "LUMO" : "LUMO+\(d - 1)"
-        let local = showLocalizedOrbitals && d <= 0 ? "Localised " : ""
-        return "\(local)\(name) (MO \(mo))"
+        let s = orbitalSource(mo)
+        return orbitalTitle(mo, beta: s.beta, localized: s.localized)
     }
 }

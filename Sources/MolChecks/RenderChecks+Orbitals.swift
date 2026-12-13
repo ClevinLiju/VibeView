@@ -121,6 +121,27 @@ extension Checks {
                 try expect(IsosurfaceNodeBuilder.build(s).childNodes[0].geometry!.firstMaterial!.writesToDepthBuffer, "solid opaque")
             }
         },
+        Check("render.orbital.glassOnDark") {
+            try MainActor.assumeIsolated {
+                var a = orbSphere(level: 2, noise: 0.01); a.sign = .positive
+                var b = a; b.sign = .negative
+                b.vertices = b.vertices.map { $0 + SIMD3<Float>(0, 0, 0.5) }
+                var s = Isosurface(id: "g", meshes: [a, b], colors: OrbitalColorScheme(positive: RGBA(0.8, 0.85, 0.95), negative: RGBA(0.1, 0.17, 0.3)))
+                s.mode = .glass; s.transparentOpacity = 0.6
+                func neg(_ dark: Bool) -> NSColor {
+                    IsosurfaceNodeBuilder.build(s, darkBackground: dark).childNodes[1].geometry!.firstMaterial!.diffuse.contents as! NSColor
+                }
+                try expect(neg(true).brightnessComponent > neg(false).brightnessComponent + 0.2, "− lobe lifted on dark")
+                func frag(_ dark: Bool) -> String {
+                    IsosurfaceNodeBuilder.build(s, darkBackground: dark).childNodes[0].geometry!.firstMaterial!.shaderModifiers?[.fragment] ?? ""
+                }
+                try expect(frag(true).contains("mix(rgb, float3(1.0)") && frag(false).contains("rgb *= mix(1.0, 0.3, f)"), "rim lightens on dark")
+                var o = RenderOptions(); o.theme = .dark
+                try expect(MoleculeRenderer.isDark(o), "dark theme")
+                o.theme = .white; try expect(!MoleculeRenderer.isDark(o), "white theme")
+                o.theme = .dark; o.transparentBackground = true; try expect(!MoleculeRenderer.isDark(o), "transparent export")
+            }
+        },
         Check("render.orbital.png") {
             guard let dir = pngDir() else { return }
             guard let wf = try MoldenFile.read(url: testDataURL("io/orca/h2co_tddft.molden.input")).wavefunction else {

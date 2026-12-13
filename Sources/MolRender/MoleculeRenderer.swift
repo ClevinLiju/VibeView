@@ -286,7 +286,20 @@ public struct PickEvent: Sendable {
         for m in s.meshes { for v in m.vertices where v.x.isFinite && v.y.isFinite && v.z.isFinite { lo = simd_min(lo, v); hi = simd_max(hi, v) } }
         surfaceBounds[s.id] = lo.x <= hi.x ? (Vec3(lo), Vec3(hi)) : nil
         surfaceLayer.childNode(withName: "surface:\(s.id)", recursively: false)?.removeFromParentNode()
-        if s.visible { surfaceLayer.addChildNode(IsosurfaceNodeBuilder.build(s)) }
+        if s.visible { surfaceLayer.addChildNode(IsosurfaceNodeBuilder.build(s, darkBackground: hasDarkBackground)) }
+    }
+    /// The view's background is dark (glass surfaces then lighten their rims instead of darkening them).
+    public var hasDarkBackground: Bool {
+        Self.isDark(options)
+    }
+    public static func isDark(_ o: RenderOptions) -> Bool {
+        guard !o.transparentBackground else { return false }
+        let c = o.resolvedBackground
+        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.4
+    }
+    /// Rebuilds glass surfaces after the background turns dark or light.
+    private func rebuildGlassSurfaces() {
+        for s in isosurfaces.values where s.mode == .glass { setIsosurface(s) }
     }
     public func removeIsosurface(id: String) {
         isosurfaces[id] = nil; surfaceBounds[id] = nil
@@ -374,6 +387,7 @@ public struct PickEvent: Sendable {
             }
         }
         if old.projection != options.projection { camera.projection = options.projection }
+        if Self.isDark(old) != hasDarkBackground { rebuildGlassSurfaces() }
         if old.slabNear != options.slabNear || old.slabFar != options.slabFar { applySlab() }
         if old.showAxes != options.showAxes || old.showScaleBar != options.showScaleBar || old.scaleBarUnit != options.scaleBarUnit || (annotationsShown && old.theme != options.theme) {
             refreshAnnotations(); annotationsShown = options.showAxes || options.showScaleBar

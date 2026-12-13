@@ -242,6 +242,19 @@ private struct ResultsPrefs: View {
                 }
                 colours("Occupied", \.occupied)
                 colours("Virtual", \.virtual)
+                LabeledContent("Glass colours") {
+                    HStack {
+                        ColorPicker("Occupied", selection: Binding(get: { look.glassOccupied.color }, set: { look.glassOccupied = RGBA($0) }), supportsOpacity: false)
+                        ColorPicker("Virtual", selection: Binding(get: { look.glassVirtual.color }, set: { look.glassVirtual = RGBA($0) }), supportsOpacity: false)
+                    }
+                }
+                LabeledContent("Glass opacity") {
+                    HStack {
+                        Slider(value: $look.glassOpacity, in: OrbitalLook.glassOpacityRange).frame(width: 160)
+                        SliderValueField(value: $look.glassOpacity, format: "%.0f", range: OrbitalLook.glassOpacityRange, scale: 100, suffix: "%", width: 52)
+                    }
+                }
+                .help("How see-through glass lobes are away from their rims (the rims stay nearly opaque). Lower shows more of the structure and of other orbitals inside.")
                 Caption("Used by new windows; a window's own look and quality controls change these too. Finer grids give smoother surfaces but take longer.")
             }
             Section("Densities") {

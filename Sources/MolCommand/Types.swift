@@ -62,6 +62,27 @@ public enum OrbitalSelector: Sendable, Equatable {
     }
 }
 
+/// How orbital surfaces are cut: a fixed |ψ| (`orbital iso 0.03`) or the share of the orbital's electron the lobes
+/// enclose (`orbital iso 80%`).
+public enum OrbitalIsoSetting: Sendable, Equatable {
+    case value(Double), enclosed(Double)
+
+    public static func parse(_ s: String) -> OrbitalIsoSetting? {
+        let t = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")
+        if t.hasSuffix("%") {
+            guard let v = Double(t.dropLast()), v >= 30, v <= 98 else { return nil }
+            return .enclosed(v / 100)
+        }
+        guard let v = Double(t), v.isFinite, v >= 0.0005, v <= 0.5 else { return nil }
+        return .value(v)
+    }
+}
+
+/// Orbital display modes accepted by `orbital look`.
+public enum OrbitalLookMode {
+    public static let names = ["solid", "transparent", "glass", "wireframe", "points"]
+}
+
 /// RGBA colour with components in 0...1.
 public struct CommandColor: Sendable, Equatable {
     public var r: Double, g: Double, b: Double, a: Double

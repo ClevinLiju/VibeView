@@ -80,7 +80,8 @@ nmr [H|C…] [labels|off] chemical shifts from computed shieldings (NMR tab); la
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
 excited <n> [difference|hole|nto|nto-electron|off]   draw an excited state (TD-DFT output + wavefunction)
 traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories
-orbital homo|lumo|<n>|off | orbital localised [on|off]   vibration <n>   export image fig.png [width 2000] [transparent]
+orbital homo|lumo|<n>|off | orbital keep [<n>|off] | orbital look glass|solid|… | orbital iso 0.03|80% | orbital localised [on|off]
+vibration <n>   export image fig.png [width 2000] [transparent]
 export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 help [command]
 ```
@@ -131,7 +132,7 @@ Use full Xcode's toolchain. The Command Line Tools lack SwiftUI's macro plugins,
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build                          # app, checks and MCP server
-swift run vibeview-check             # all checks (~830); pass a substring to filter: swift run vibeview-check depict
+swift run vibeview-check             # all checks (~930); pass a substring to filter: swift run vibeview-check depict
 swift run vibeview-check live        # network checks (PubChem etc.), only when asked for by name
 scripts/make-app.sh [out-dir]        # release VibeView.app (bundles vibeview-mcp, Quick Look), ad-hoc signed
 ```

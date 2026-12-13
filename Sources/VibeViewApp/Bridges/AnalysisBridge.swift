@@ -37,6 +37,12 @@ final class OrbitalSurfaceCache {
     }
     var shown: [ObjectIdentifier: Shown] = [:]
 
+    /// Kept orbitals (`KeptOrbitals.swift`): what each surface was drawn from, so unchanged ones aren't rebuilt.
+    struct KeptSignature: Equatable { var look: OrbitalLook; var fixedIso: Double; var color: RGBA }
+    struct KeptShown { var key: String; var sig: KeptSignature }
+    var keptShown: [ObjectIdentifier: [String: KeptShown]] = [:]
+    var keptGeneration = 0
+
     static func size(_ g: VolumeGrid) -> Int { g.values.count * MemoryLayout<Float>.size }
 
     func grid(_ key: String) -> VolumeGrid? {

@@ -62,6 +62,8 @@ public final class EditorModel: ObservableObject {
     @Published public var activeOrbitalIndex: Int? = nil     // 1-based orbital index for display
     @Published public var orbitalIsovalue: Double = ResultDefaults.orbitalIsovalue      // |isovalue| (a.u.) for orbital surfaces
     @Published public var orbitalStatus: String = ""
+    /// Orbitals kept on the view next to the selected one, each in its own colour (`KeptOrbitals.swift`).
+    @Published public var keptOrbitals: [KeptOrbital] = []
     /// Orbital surface look (persisted app-wide in UserDefaults by `OrbitalLook`).
     @Published public var orbitalLook: OrbitalLook = .load()          // e.g. "Computing…", "Needs a .fchk file"
     @Published public var showDisplacementArrows: Bool = false // arrows for the active normal mode
@@ -74,7 +76,7 @@ public final class EditorModel: ObservableObject {
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
-    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:] } }
+    @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:]; if oldValue != wavefunction { keptOrbitals = [] } } }
     /// Orbitals tab ▸ Localised: Pipek–Mezey occupied orbitals per spin set (false = alpha/restricted, true = beta).
     @Published var localizedOrbitals: [Bool: OrbitalLocalization.Result] = [:]
     @Published var showLocalizedOrbitals = false

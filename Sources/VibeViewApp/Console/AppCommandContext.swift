@@ -92,13 +92,49 @@ final class AppCommandContext: @preconcurrency CommandContext {
     func showOrbital(_ which: OrbitalSelector) throws {
         let e = try ed
         if which == .off { e.activeOrbitalIndex = nil; return }
+        e.activeOrbitalIndex = try orbitalIndex(which, in: e)
+        e.showResults = true
+    }
+
+    /// The 1-based MO number a selector names in this document.
+    private func orbitalIndex(_ which: OrbitalSelector, in e: EditorModel) throws -> Int {
         guard let orbs = e.result?.orbitals, !orbs.isEmpty else { throw CommandError("this document has no orbitals") }
         let alpha = orbs.filter { $0.spin != .beta }
         guard let homo = alpha.filter(\.occupied).map(\.index).max() else { throw CommandError("no occupied orbitals") }
         let idx: Int = switch which { case .homo(let k): homo + k; case .lumo(let k): homo + 1 + k; case .index(let n): n; case .off: 0 }
         guard alpha.contains(where: { $0.index == idx }) else { throw CommandError("no orbital \(idx)") }
-        e.activeOrbitalIndex = idx
+        return idx
+    }
+
+    func setOrbitalLook(_ mode: String) throws {
+        let e = try ed
+        guard let m = SurfaceDisplayMode(rawValue: mode), OrbitalLook.modes.contains(m) else { throw CommandError("unknown orbital look '\(mode)'") }
+        // As in the panel: glass starts at 80 % of the density unless a share is already set.
+        if m == .glass && e.orbitalLook.mode != .glass && e.orbitalLook.enclosedFraction == nil { e.orbitalLook.enclosedFraction = 0.8 }
+        e.orbitalLook.mode = m
+        e.orbitalLook.save()
+    }
+
+    func setOrbitalIso(_ iso: OrbitalIsoSetting) throws {
+        let e = try ed
+        switch iso {
+        case .value(let v): e.orbitalLook.enclosedFraction = nil; e.orbitalIsovalue = v
+        case .enclosed(let f): e.orbitalLook.enclosedFraction = f
+        }
+        e.orbitalLook.save()
+    }
+
+    func keepOrbital(_ which: OrbitalSelector?) throws -> String {
+        let e = try ed
+        if which == .off { e.keptOrbitals = []; return "" }
+        let idx: Int
+        if let w = which { idx = try orbitalIndex(w, in: e) }
+        else if let a = e.activeOrbitalIndex { idx = a }
+        else { throw CommandError("no orbital is shown: name one, e.g. 'orbital keep homo'") }
+        let k = e.keepOrbital(idx)
+        if e.activeOrbitalIndex == idx { e.activeOrbitalIndex = nil }
         e.showResults = true
+        return e.keptOrbitalTitle(k)
     }
 
     func setLocalizedOrbitals(_ on: Bool) throws {

@@ -15,9 +15,12 @@ public struct OrbitalLook: Codable, Equatable, Sendable {
     /// When set, the isovalue is chosen so the lobes enclose this share of the orbital's electron (0.8 = 80 %)
     /// instead of the fixed isovalue.
     public var enclosedFraction: Double? = nil
+    /// Opacity of glass lobes away from their rims (Settings ▸ Results).
+    public var glassOpacity: Double = 0.6
+    static let glassOpacityRange: ClosedRange<Double> = 0.15...0.9
 
     public init() {}
-    private enum CodingKeys: String, CodingKey { case occupied, virtual, mode, quality, glassOccupied, glassVirtual, enclosedFraction }
+    private enum CodingKeys: String, CodingKey { case occupied, virtual, mode, quality, glassOccupied, glassVirtual, enclosedFraction, glassOpacity }
     // Settings saved by older versions lack the newer keys.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -29,6 +32,8 @@ public struct OrbitalLook: Codable, Equatable, Sendable {
         glassOccupied = try c.decodeIfPresent(RGBA.self, forKey: .glassOccupied) ?? def.glassOccupied
         glassVirtual = try c.decodeIfPresent(RGBA.self, forKey: .glassVirtual) ?? def.glassVirtual
         enclosedFraction = try c.decodeIfPresent(Double.self, forKey: .enclosedFraction)
+        glassOpacity = (try c.decodeIfPresent(Double.self, forKey: .glassOpacity)).map {
+            min(max($0, Self.glassOpacityRange.lowerBound), Self.glassOpacityRange.upperBound) } ?? def.glassOpacity
     }
 
     static let key = "vibeview.orbital.look"
@@ -47,7 +52,7 @@ public struct OrbitalLook: Codable, Equatable, Sendable {
                            negative: RGBA(c.r * 0.38, c.g * 0.38, c.b * 0.38))
     }
     /// Opacity of see-through lobes.
-    var seeThroughOpacity: Double { mode == .glass ? 0.6 : 0.55 }
+    var seeThroughOpacity: Double { mode == .glass ? glassOpacity : 0.55 }
 
     /// Modes offered in the picker (`.mesh` is the same look as wireframe).
     static let modes: [SurfaceDisplayMode] = [.solid, .transparent, .glass, .wireframe, .points]
@@ -135,8 +140,9 @@ struct OrbitalLookControls: View {
 
     private var resetButton: some View {
         Button("Reset") { let q = editor.orbitalLook.quality, m = editor.orbitalLook.mode, f = editor.orbitalLook.enclosedFraction
+            let o = editor.orbitalLook.glassOpacity
             editor.orbitalLook = OrbitalLook(); editor.orbitalLook.quality = q; editor.orbitalLook.mode = m
-            editor.orbitalLook.enclosedFraction = f }
+            editor.orbitalLook.enclosedFraction = f; editor.orbitalLook.glassOpacity = o }
             .controlSize(.small).fixedSize().help("Back to the default colours")
     }
 

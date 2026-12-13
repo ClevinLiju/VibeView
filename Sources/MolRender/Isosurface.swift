@@ -182,8 +182,10 @@ public enum IsosurfaceNodeBuilder {
 
     /// Glass: the colour darkens toward the silhouette while the alpha rises to nearly opaque, so each lobe reads as
     /// a tinted shell with a dark rim. `_output.color` is premultiplied.
-    static func glassModifier(opacity: Double) -> String {
+    /// On a dark background a dark rim would vanish into it, so the rim lightens instead.
+    static func glassModifier(opacity: Double, darkBackground: Bool = false) -> String {
         let base = String(format: "%.4f", max(0.05, opacity))
+        let rim = darkBackground ? "rgb = mix(rgb, float3(1.0), f * 0.55);" : "rgb *= mix(1.0, 0.3, f);"
         return """
         #pragma transparent
         #pragma body
@@ -192,7 +194,7 @@ public enum IsosurfaceNodeBuilder {
         float a0 = max(_output.color.a, 0.0001);
         float3 rgb = _output.color.rgb / a0;
         float a = mix(\(base), 0.96, f);
-        rgb *= mix(1.0, 0.3, f);
+        \(rim)
         _output.color = float4(min(rgb, float3(1.0)) * a, a);
         """
     }
@@ -216,14 +218,20 @@ public enum IsosurfaceNodeBuilder {
         return m
     }
 
-    public static func build(_ s: Isosurface) -> SCNNode {
+    /// The negative glass lobe is a dark shade of the hue; on a dark background it is lifted so it still stands out.
+    public static func glassNegativeOnDark(_ c: RGBA) -> RGBA {
+        RGBA(min(1, c.r * 1.7 + 0.06), min(1, c.g * 1.7 + 0.06), min(1, c.b * 1.7 + 0.06), c.a)
+    }
+
+    public static func build(_ s: Isosurface, darkBackground: Bool = false) -> SCNNode {
         let node = SCNNode(); node.name = "surface:\(s.id)"
         let isTransparent = s.mode.isSeeThrough
         let glass = s.mode == .glass
         let opacity = max(0, min(1, isTransparent ? s.transparentOpacity : s.opacity))
         for mesh in s.meshes where !mesh.isEmpty || (s.mode == .points && !mesh.vertices.isEmpty) {
             guard let g = IsosurfaceGeometry.geometry(for: mesh, mode: s.mode, smoothingIterations: s.smoothingIterations) else { continue }
-            let color = mesh.sign == .positive ? s.positiveColor : s.negativeColor
+            var color = mesh.sign == .positive ? s.positiveColor : s.negativeColor
+            if glass && darkBackground && mesh.sign != .positive { color = glassNegativeOnDark(color) }
             let hasVC = mesh.vertexColors?.count == mesh.vertices.count
             let base: NSColor = hasVC ? .white : color.nsColor
             let child = SCNNode(geometry: g)
@@ -248,7 +256,7 @@ public enum IsosurfaceNodeBuilder {
                     m.isDoubleSided = false
                     m.cullMode = .back
                     m.transparencyMode = .aOne
-                    m.shaderModifiers = [.fragment: glass ? IsosurfaceNodeBuilder.glassModifier(opacity: opacity)
+                    m.shaderModifiers = [.fragment: glass ? IsosurfaceNodeBuilder.glassModifier(opacity: opacity, darkBackground: darkBackground)
                                                           : IsosurfaceNodeBuilder.fresnelModifier(opacity: opacity)]
                     child.renderingOrder = renderingOrder + 1
                     if let bg = g.copy() as? SCNGeometry {

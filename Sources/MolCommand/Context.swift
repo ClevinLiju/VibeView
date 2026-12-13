@@ -31,6 +31,12 @@ public protocol CommandContext: AnyObject {
     func showOrbital(_ which: OrbitalSelector) throws
     /// Orbitals ▸ Localised (Pipek–Mezey) on or off.
     func setLocalizedOrbitals(_ on: Bool) throws
+    /// Orbital surface mode, one of `OrbitalLookMode.names`.
+    func setOrbitalLook(_ mode: String) throws
+    func setOrbitalIso(_ iso: OrbitalIsoSetting) throws
+    /// Keeps an orbital on the view in its own colour; nil keeps the one shown, `.off` removes every kept orbital.
+    /// Returns the kept orbital's name.
+    func keepOrbital(_ which: OrbitalSelector?) throws -> String
     /// 1-based mode number; nil or 0 stops the animation.
     func showVibration(_ mode: Int?) throws
     func exportImage(to url: URL, width: Int?, height: Int?) throws
@@ -65,6 +71,9 @@ public extension CommandContext {
     func runXTBOptimization(options: [String]) throws { throw CommandError("xtb is not supported here") }
     func showOrbital(_ which: OrbitalSelector) throws { throw CommandError("orbital display is not supported here") }
     func setLocalizedOrbitals(_ on: Bool) throws { throw CommandError("localised orbitals are not supported here") }
+    func setOrbitalLook(_ mode: String) throws { throw CommandError("orbital display is not supported here") }
+    func setOrbitalIso(_ iso: OrbitalIsoSetting) throws { throw CommandError("orbital display is not supported here") }
+    func keepOrbital(_ which: OrbitalSelector?) throws -> String { throw CommandError("orbital display is not supported here") }
     func showVibration(_ mode: Int?) throws { throw CommandError("vibration display is not supported here") }
     func exportImage(to url: URL, width: Int?, height: Int?) throws { throw CommandError("image export is not supported here") }
     func exportImage(_ request: ImageExportRequest, to url: URL) throws {

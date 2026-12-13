@@ -21,6 +21,9 @@ private final class MockContext: CommandContext {
     func addMeasurement(atoms: [Int]) { calls.append("measure:\(atoms)") }
     func rotate(axis: Axis, degrees: Double) { calls.append("turn:\(axis.rawValue):\(degrees)") }
     func showOrbital(_ w: OrbitalSelector) throws { calls.append("orb:\(w)") }
+    func setOrbitalLook(_ m: String) throws { calls.append("look:\(m)") }
+    func setOrbitalIso(_ v: OrbitalIsoSetting) throws { calls.append("iso:\(v)") }
+    func keepOrbital(_ w: OrbitalSelector?) throws -> String { calls.append("keep:\(w.map { "\($0)" } ?? "shown")"); return "MO 5" }
     func showVibration(_ m: Int?) throws { calls.append("vib:\(m.map(String.init) ?? "off")") }
     func exportImage(to url: URL, width: Int?, height: Int?) throws { calls.append("img:\(url.lastPathComponent):\(width ?? 0)x\(height ?? 0)") }
     func undo() -> Bool { guard let m = undoStack.popLast() else { return false }; redoStack.append(molecule); molecule = m; return true }
@@ -301,6 +304,21 @@ extension Checks {
             try expect(OrbitalSelector.parse("lumo+1") == .lumo(1))
             try expect(OrbitalSelector.parse("12") == .index(12))
             try expect(OrbitalSelector.parse("homo2") == nil)
+        },
+        Check("command.orbital.lookIsoKeep") {
+            try expect(OrbitalIsoSetting.parse("80%") == .enclosed(0.8) && OrbitalIsoSetting.parse("90 %") == .enclosed(0.9))
+            try expect(OrbitalIsoSetting.parse("0,03") == .value(0.03) && OrbitalIsoSetting.parse("0.05") == .value(0.05))
+            try expect(OrbitalIsoSetting.parse("5%") == nil && OrbitalIsoSetting.parse("2") == nil && OrbitalIsoSetting.parse("x") == nil)
+            let ctx = MockContext(water())
+            let r = ex(ctx, "orbital look glass; orbital iso 80 %; orbital iso 0.04; orbital keep; orbital keep homo-1; mo keep off")
+            try expect(r.allSatisfy(\.success), "\(r.map(\.text))")
+            try expect(ctx.calls == ["look:glass", "iso:enclosed(0.8)", "iso:value(0.04)", "keep:shown", "keep:homo(-1)", "keep:off"], "\(ctx.calls)")
+            try expect(r[3].text == "kept MO 5" && r[5].text == "kept orbitals removed", r[5].text)
+            try expect(!ex(ctx, "orbital look cube")[0].success && !ex(ctx, "orbital iso")[0].success && !ex(ctx, "orbital keep q")[0].success)
+            let cwd = URL(fileURLWithPath: NSTemporaryDirectory())
+            try expect(CommandCompleter.candidates(for: "orbital look g", cwd: cwd) == ["glass"])
+            try expect(CommandCompleter.candidates(for: "orbital k", cwd: cwd) == ["keep"])
+            try expect(CommandCompleter.candidates(for: "orbital localised o", cwd: cwd) == ["off", "on"])
         },
         Check("command.history.basics") {
             var h = CommandHistory(maxCount: 3)
