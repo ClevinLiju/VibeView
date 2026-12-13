@@ -12,7 +12,49 @@ private func iboWF(_ path: String) throws -> Wavefunction {
 
 extension Checks {
     static let analysisIBO: [Check] = [
-        Check("analysis.ibo.jacobiAngle") {
+        Check("analysis.ibo.jacobiAngle", check_analysis_ibo_jacobiAngle),
+        Check("analysis.ibo.iaoWater", check_analysis_ibo_iaoWater),
+        Check("analysis.ibo.formaldehyde", check_analysis_ibo_formaldehyde),
+        Check("analysis.ibo.valenceOnlyXTB", check_analysis_ibo_valenceOnlyXTB),
+        Check("analysis.ibo.spanGuard", check_analysis_ibo_spanGuard),
+        Check("analysis.ibo.openShellAndLimits", check_analysis_ibo_openShellAndLimits),
+    ]
+}
+
+/// Deterministic generator so the angle check never flakes (SplitMix64).
+private struct IBOSeededRandom: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+extension Checks {
+    static let analysisComposition: [Check] = [
+        Check("analysis.orbital.composition", check_analysis_orbital_composition),
+    ]
+}
+
+extension Checks {
+    static let analysisPathOrbitals: [Check] = [
+        Check("analysis.ibo.pathTracking", check_analysis_ibo_pathTracking),
+    ]
+}
+
+extension Checks {
+    static let analysisQuadratureSpeed: [Check] = [
+        Check("analysis.quadrature.screenedEqualsFull", check_analysis_quadrature_screenedEqualsFull),
+    ]
+}
+
+// Check bodies as separate functions: one array literal of long closures took the Xcode 26.3 compiler too long to type-check.
+extension Checks {
+    fileprivate static func check_analysis_ibo_jacobiAngle() throws {
             // Exponent 2: the analytic angle is the exact optimum (it beats a fine scan). Exponent 4: the formula keeps the
             // leading Fourier terms only, so it never makes things worse and lands close to the optimum; sweeps converge.
             var rng = IBOSeededRandom(seed: 7)
@@ -47,8 +89,9 @@ extension Checks {
                     else { try expect(f(phi) >= f(0) - 1e-12 && f(phi) >= best - 0.02 * (best - f(0)) - 1e-9, "p=4: \(f(phi)) vs \(f(0))…\(best)") }
                 }
             }
-        },
-        Check("analysis.ibo.iaoWater") {
+    }
+
+    fileprivate static func check_analysis_ibo_iaoWater() throws {
             // Water dimer B3LYP/def2-SVP: the IAOs are orthonormal, span the occupied space exactly, and give
             // charges that sum to zero with O negative and H positive.
             let wf = try iboWF("analysis/water_dimer_b3lyp_svp.molden")
@@ -67,8 +110,9 @@ extension Checks {
             print("    IAO charges: " + q.map { String(format: "%.3f", $0) }.joined(separator: " "))
             try expectClose(q.reduce(0, +), 0, tol: 1e-6)
             for (z, c) in zip(wf.atomicNumbers, q) { try expect(z == 8 ? (c < -0.3 && c > -1.1) : (c > 0.15 && c < 0.6), "charge \(c) on Z=\(z)") }
-        },
-        Check("analysis.ibo.formaldehyde") {
+    }
+
+    fileprivate static func check_analysis_ibo_formaldehyde() throws {
             // H2CO: the IBOs are two cores, two O lone pairs, the C=O σ and π and two C–H bonds; the same occupied
             // space (density and Σ⟨F⟩ unchanged), more local than the canonical orbitals.
             let wf = try iboWF("io/orca/h2co_tddft.molden.input")
@@ -90,8 +134,9 @@ extension Checks {
             let canon = WavefunctionSurfaces.densityMatrix(wf, spin: .alpha), loc = WavefunctionSurfaces.densityMatrix(r.wavefunction, spin: .alpha)
             try expect(zip(canon, loc).allSatisfy { abs($0 - $1) < 1e-7 }, "density unchanged")
             try expect(Array(r.wavefunction.alpha.orbital(8)) == Array(wf.alpha.orbital(8)), "LUMO unchanged")
-        },
-        Check("analysis.ibo.valenceOnlyXTB") {
+    }
+
+    fileprivate static func check_analysis_ibo_valenceOnlyXTB() throws {
             // xtb (GFN2) writes valence-only orbitals: the IAOs then use STO-3G without the 1s shells, and H2CO gives
             // two O lone pairs, the C=O σ and π and two C–H bonds, with charges summing to zero.
             let wf = try iboWF("analysis/h2co_xtb.molden")
@@ -106,8 +151,9 @@ extension Checks {
             guard case .success(let q) = IntrinsicOrbitals.charges(wf) else { throw CheckFailure(description: "charges") }
             try expectClose(q.reduce(0, +), 0, tol: 1e-6)
             try expect(q[1] < -0.1 && q[2] > 0, "O negative, H positive: \(q)")
-        },
-        Check("analysis.ibo.spanGuard") {
+    }
+
+    fileprivate static func check_analysis_ibo_spanGuard() throws {
             // The core guess picks the full STO-3G for an all-electron file and the valence shells for xtb's; the span
             // test (‖Qᵢ‖² = 1 for every occupied orbital) passes for both, so neither falls back by mistake.
             let ae = try iboWF("io/orca/h2co_tddft.molden.input")
@@ -123,8 +169,9 @@ extension Checks {
                     try expectClose(n, 1, tol: 1e-8)
                 }
             }
-        },
-        Check("analysis.ibo.openShellAndLimits") {
+    }
+
+    fileprivate static func check_analysis_ibo_openShellAndLimits() throws {
             let wf = try iboWF("analysis/oh_uhf_svp.molden")
             guard case .success(let a) = IntrinsicOrbitals.intrinsicBondOrbitals(wf, spin: .alpha),
                   case .success(let b) = IntrinsicOrbitals.intrinsicBondOrbitals(wf, spin: .beta) else { throw CheckFailure(description: "nil") }
@@ -135,26 +182,9 @@ extension Checks {
             var heavy = wf; heavy.atomicNumbers[0] = 53
             if case .failure(let f) = IntrinsicOrbitals.iaos(heavy) { try expect(f == .elementNotCovered(53), "\(f)") }
             else { throw CheckFailure(description: "iodine should fail") }
-        },
-    ]
-}
-
-/// Deterministic generator so the angle check never flakes (SplitMix64).
-private struct IBOSeededRandom: RandomNumberGenerator {
-    var state: UInt64
-    init(seed: UInt64) { state = seed }
-    mutating func next() -> UInt64 {
-        state &+= 0x9E3779B97F4A7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-        return z ^ (z >> 31)
     }
-}
 
-extension Checks {
-    static let analysisComposition: [Check] = [
-        Check("analysis.orbital.composition") {
+    fileprivate static func check_analysis_orbital_composition() throws {
             // H2CO: the core orbitals are pure O 1s and C 1s, the HOMO is mostly the O lone pair (p), shares sum ≤ 1.
             let wf = try iboWF("io/orca/h2co_tddft.molden.input")
             let sh = OrbitalComposition.shares(wf)
@@ -167,13 +197,9 @@ extension Checks {
             for s in sh { try expect(s.reduce(0) { $0 + $1.fraction } <= 1 + 1e-9, "sum") }
             let text = OrbitalComposition.describe(homo, atomicNumbers: z)
             try expect(text.hasPrefix("O2 ") && text.contains("% p"), text)
-        },
-    ]
-}
+    }
 
-extension Checks {
-    static let analysisPathOrbitals: [Check] = [
-        Check("analysis.ibo.pathTracking") {
+    fileprivate static func check_analysis_ibo_pathTracking() throws {
             // HCN → HNC in five xtb frames: the C–H bond turns into the C lone pair and the N lone pair into the N–H
             // bond (the two most changing tracks); a C≡N bond follows; signs stay continuous between frames.
             let frames = try (0..<5).map { k -> OrbitalLocalization.Result in
@@ -198,13 +224,9 @@ extension Checks {
             // Same frame twice: identity matching, nothing changes.
             guard let same = PathOrbitals.track([frames[0], frames[0]]) else { throw CheckFailure(description: "same") }
             try expect(same.tracks.allSatisfy { $0.orbitalInFrame[0] == $0.orbitalInFrame[1] && $0.change < 1e-9 }, "identity")
-        },
-    ]
-}
+    }
 
-extension Checks {
-    static let analysisQuadratureSpeed: [Check] = [
-        Check("analysis.quadrature.screenedEqualsFull") {
+    fileprivate static func check_analysis_quadrature_screenedEqualsFull() throws {
             // The evaluator multiplies only the functions that reach each chunk; the density matrix path multiplies
             // all of them. Both must give the same density at every Becke point, and the electron count must hold.
             let wf = try iboWF("analysis/water_dimer_b3lyp_svp.molden")
@@ -217,6 +239,5 @@ extension Checks {
             for i in a.indices { worst = max(worst, abs(a[i] - b[i]) / max(1, abs(b[i]))) }
             try expect(worst < 1e-10, "screened vs full: \(worst)")
             try expectClose(q.integrate(a), Double(wf.alphaElectrons + wf.betaElectrons), tol: 2e-3)
-        },
-    ]
+    }
 }
