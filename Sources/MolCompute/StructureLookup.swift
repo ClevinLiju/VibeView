@@ -252,7 +252,8 @@ public actor StructureLookup {
         let ident = src == .pdb || src == .chembl ? parts[1].uppercased() : parts[1]
         if src == .pubchem, Int(ident) == nil { return nil }
         var c = LookupCandidate(cid: src == .pubchem ? Int(ident) ?? 0 : 0, title: ident,
-                                depictionURL: URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/\(ident)/PNG")!,
+                                depictionURL: URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/\(LookupHTTP.pathSegment(ident))/PNG")
+                                    ?? URL(string: "https://pubchem.ncbi.nlm.nih.gov")!,
                                 matchKind: .exact, matchedQuery: ident, source: src, identifier: ident)
         c.isMacromolecule = src == .pdb
         return c

@@ -205,7 +205,24 @@ public final class EditorModel: ObservableObject {
     public var undoActionName: String? { undoStack.last?.0 }
     public var redoActionName: String? { redoStack.last?.0 }
 
+    /// A number no other editor in this run has or will have. Caches and per-window state are keyed by it rather than by
+    /// the object's address (ObjectIdentifier), which a later window can reuse once this editor is freed.
+    let uid: Int
+    private static var lastUID = 0
+    /// The console of this window (its command context holds the editor weakly).
+    lazy var console: ConsoleModel = ConsoleModel(editor: self)
+    /// The 2D panel's state for this window (kept so commands and agents can drive it).
+    lazy var drawingModel: DrawingPanelModel = DrawingPanelModel()
+
+    deinit {
+        // The window closed: let go of its cached grids and surfaces.
+        let id = uid
+        Task { @MainActor in OrbitalSurfaceCache.shared.forget(id) }
+    }
+
     public init(molecule: Molecule = Molecule(), result: CalculationResult? = nil, wavefunction: Wavefunction? = nil, trajectory: MDTrajectory? = nil) {
+        Self.lastUID += 1
+        self.uid = Self.lastUID
         self.molecule = molecule
         self.result = result
         self.wavefunction = wavefunction

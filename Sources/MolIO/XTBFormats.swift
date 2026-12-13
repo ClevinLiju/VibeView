@@ -8,65 +8,6 @@ import MolCore
 // a file cut inside a table/frame/block throws; a log cut cleanly between blocks parses with
 // `normalTermination == false`.
 
-// MARK: - Input (command line + xcontrol)
-
-public enum XTBInput {
-    /// Compress sorted 0-based atom indices into xtb's 1-based "1-3,5" list.
-    static func atomList(_ zeroBased: [Int]) -> String {
-        let s = Array(Set(zeroBased.map { $0 + 1 })).sorted()
-        var parts: [String] = []
-        var k = 0
-        while k < s.count {
-            var e = k
-            while e + 1 < s.count, s[e + 1] == s[e] + 1 { e += 1 }
-            parts.append(e > k ? "\(s[k])-\(s[e])" : "\(s[k])")
-            k = e + 1
-        }
-        return parts.joined(separator: ",")
-    }
-
-    /// Command line arguments (without the executable). The first argument is the geometry file name.
-    public static func arguments(for spec: CalcSpec) -> [String] {
-        var a: [String] = ["input.xyz"]
-        let m = spec.method.uppercased()
-        if m.contains("GFN-FF") || m.contains("GFNFF") || m == "GFN-FF" { a += ["--gfnff"] }
-        else if m.contains("GFN0") { a += ["--gfn", "0"] }
-        else if m.contains("GFN1") { a += ["--gfn", "1"] }
-        else { a += ["--gfn", "2"] }
-        let tight: [String] = spec.tightOptimization ? ["tight"] : []
-        switch spec.task {
-        case .energy: break
-        case .gradient: a.append("--grad")
-        case .optimize, .scan, .transitionState, .irc: a += ["--opt"] + tight
-        case .frequencies: a.append("--hess")
-        case .optimizeAndFrequencies: a += ["--ohess"] + tight
-        }
-        a += ["--chrg", String(spec.molecule.charge), "--uhf", String(max(0, spec.molecule.multiplicity - 1))]
-        if let s = spec.solvation {
-            a += [s.model == .gbsa ? "--gbsa" : "--alpb", s.solvent]
-        }
-        a += ["-P", String(max(1, spec.nprocs))]
-        if xcontrol(for: spec) != nil { a += ["--input", "xcontrol.inp"] }
-        return a
-    }
-
-    /// `$fix` / `$constrain` / `$scan` control text, or nil when nothing is needed.
-    public static func xcontrol(for spec: CalcSpec) -> String? {
-        var lines: [String] = []
-        if !spec.frozenAtoms.isEmpty {
-            lines += ["$fix", "  atoms: \(atomList(spec.frozenAtoms))"]
-        }
-        if spec.task == .scan, let s = spec.scan {
-            let ids = s.atoms.map { String($0 + 1) }.joined(separator: ",")
-            let kind = ["", "", "distance", "angle", "dihedral"][min(max(s.atoms.count, 0), 4)]
-            lines += ["$constrain", "  force constant=0.5", "  \(kind): \(ids),auto",
-                      "$scan", "  1: \(String(format: "%g", s.start)), \(String(format: "%g", s.end)), \(s.steps)"]
-        }
-        if lines.isEmpty { return nil }
-        return (lines + ["$end"]).joined(separator: "\n") + "\n"
-    }
-}
-
 // MARK: - Shared small helpers
 
 private func xtbFail(_ fmt: String, _ line: Int?, _ msg: String) -> MolIOError { .parse(format: fmt, line: line.map { $0 + 1 }, message: msg) }

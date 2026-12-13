@@ -1,6 +1,7 @@
 import Foundation
 import simd
 import MolCore
+import MolIO
 import MolBuild
 
 private func jcWater() -> Molecule {

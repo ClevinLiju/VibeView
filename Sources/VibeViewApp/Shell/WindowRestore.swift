@@ -36,12 +36,13 @@ enum WindowRestore {
 
     private static var timer: Timer?
     private static var pending: DispatchWorkItem?
-    private static var observed = Set<ObjectIdentifier>()
-    private static var bag: [ObjectIdentifier: AnyCancellable] = [:]
+    /// Watched editors (weakly) and their change subscriptions, by the editor's never-reused `uid`.
+    private static var observed: [Int: WeakEditor] = [:]
+    private static var bag: [Int: AnyCancellable] = [:]
     /// Last bytes written per session file, so unchanged windows aren't rewritten.
     private static var lastWritten: [String: Data] = [:]
     /// Session file name per window (stable while the window is open).
-    private static var names: [ObjectIdentifier: String] = [:]
+    private static var names: [Int: String] = [:]
     private static var started = false
     /// True while the previous run's windows are reopening: saving then would delete sessions not yet read.
     private static var restoring = false
@@ -105,8 +106,11 @@ enum WindowRestore {
 
     /// Watch an editor: save shortly after each edit. Called when its window appears.
     static func watch(_ e: EditorModel) {
-        let id = ObjectIdentifier(e)
-        guard started, observed.insert(id).inserted else { return }
+        let id = e.uid
+        guard started, observed[id] == nil else { return }
+        // Forget editors that are gone (closed windows), then watch this one.
+        for (k, w) in observed where w.editor == nil { observed[k] = nil; bag[k] = nil }
+        observed[id] = WeakEditor(editor: e)
         bag[id] = e.$molecule.dropFirst().sink { _ in scheduleSave() }
     }
 
@@ -131,8 +135,8 @@ enum WindowRestore {
             let hasStructure = !e.molecule.atoms.isEmpty
             guard hasStructure || e.fileURL != nil else { continue }   // blank Untitled windows aren't worth restoring
             let edited = e.canUndo
-            let name = names[ObjectIdentifier(e)] ?? "window-\(UUID().uuidString).vibeview"
-            names[ObjectIdentifier(e)] = name
+            let name = names[e.uid] ?? "window-\(UUID().uuidString).vibeview"
+            names[e.uid] = name
             keep.insert(name)
             entries.append(Entry(file: name, title: title(of: e), edited: edited))
             // Unedited files reopen from disk: leave the structure out so big proteins don't get rewritten.

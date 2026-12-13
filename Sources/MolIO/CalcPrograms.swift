@@ -8,24 +8,35 @@ import MolCore
 // Q-Chem : "$molecule" / "$rem" (+ "$solvent" or "$smx", "$scan"); Opt+Freq is two jobs separated by "@@@".
 // xtb    : the input file is an XYZ; the job is selected with command-line flags (see commandArguments).
 
+/// The programs VibeView writes inputs for and runs (one definition for the calculation setup, the job queue, file
+/// reading and conversion).
 public enum QCProgram: String, CaseIterable, Identifiable, Sendable, Codable {
     case gaussian, orca, qchem, xtb
     public var id: String { rawValue }
     public var title: String {
         switch self { case .gaussian: "Gaussian"; case .orca: "ORCA"; case .qchem: "Q-Chem"; case .xtb: "xtb" }
     }
+    public var displayName: String { title }
     public var inputExtension: String {
-        switch self { case .gaussian: "gjf"; case .orca: "inp"; case .qchem: "in"; case .xtb: "xyz" }
+        switch self { case .gaussian: "com"; case .orca: "inp"; case .qchem: "in"; case .xtb: "xyz" }
     }
     public var outputExtension: String {
         switch self { case .gaussian: "log"; case .orca: "out"; case .qchem: "out"; case .xtb: "out" }
     }
 }
 
+/// xtb's Hamiltonians (one definition for the calculation setup, the xtb settings and the xtb runner).
 public enum XTBMethod: String, CaseIterable, Identifiable, Sendable, Codable {
-    case gfn2, gfn1, gfnff
+    case gfn2, gfn1, gfnff, gfn0
     public var id: String { rawValue }
-    public var title: String { switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfnff: "GFN-FF" } }
+    public var title: String { switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfnff: "GFN-FF"; case .gfn0: "GFN0-xTB" } }
+    /// Command-line flags selecting it.
+    public var flag: [String] {
+        switch self {
+        case .gfn2: return ["--gfn", "2"]; case .gfn1: return ["--gfn", "1"]; case .gfn0: return ["--gfn", "0"]
+        case .gfnff: return ["--gfnff"]
+        }
+    }
 }
 
 extension CalcSetup {
@@ -40,7 +51,7 @@ extension CalcSetup {
         return mt.isEmpty ? "VibeView calculation" : mt
     }
 
-    private func symbol(_ a: Atom) -> String { BuildElements.symbol(a.atomicNumber) }
+    private func symbol(_ a: Atom) -> String { Elements.symbol(a.atomicNumber) }
 
     private func coordLines(_ molecule: Molecule) -> [String] {
         molecule.atoms.map { a in
@@ -218,6 +229,7 @@ extension CalcSetup {
         switch xtbMethod {
         case .gfn2: a += ["--gfn", "2"]
         case .gfn1: a += ["--gfn", "1"]
+        case .gfn0: a += ["--gfn", "0"]
         case .gfnff: a.append("--gfnff")
         }
         if let s = solvation.solvent { a += ["--alpb", Self.solventKeyword(s, program: .xtb)] }

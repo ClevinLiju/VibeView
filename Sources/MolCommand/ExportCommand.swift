@@ -30,7 +30,7 @@ public enum ExportCommand: Equatable, Sendable {
             }
             return .csv(path: path, t)
         case "structure", "molecule", "coords":
-            guard !(path as NSString).pathExtension.isEmpty else { throw CommandError("give the file an extension (.xyz, .pdb, .sdf, .mol, .cml, .gjf…)") }
+            guard !(path as NSString).pathExtension.isEmpty else { throw CommandError("give the file an extension (.xyz, .pdb, .sdf, .mol, .cml, .com…)") }
             var all = false, sel = false
             for w in rest {
                 switch w.lowercased() {

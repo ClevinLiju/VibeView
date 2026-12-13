@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ObjectiveC
 import SceneKit
 import MolCore
 import MolBuild
@@ -22,6 +23,10 @@ enum WindowSnapshots {
         }
         if AppEnv.value("README_SHOTS") != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { _ = ReadmeShots.runIfRequested(dir: url) }
+            return
+        }
+        if let f = AppEnv.value("LEAKTEST") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { SelfTest.leakTest(file: URL(fileURLWithPath: f), dir: url) }
             return
         }
         if AppEnv.isSet("SELFTEST") {
@@ -319,12 +324,43 @@ enum WindowSnapshots {
 /// Scripted end-to-end exercise of the editor through the real renderer (clicks via `performClick`).
 @MainActor
 enum SelfTest {
+    /// VIBEVIEW_LEAKTEST=<file>: opens the file, shows an orbital, closes the window, and reports whether its editor
+    /// (with the wavefunction, grids and surfaces it holds) was freed. Written to `leaktest.txt` in the snapshot folder.
+    static func leakTest(file: URL, dir: URL) {
+        let before = Set(EditorRegistry.live.map(ObjectIdentifier.init))
+        DocumentOpener.open(file)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            guard let ed = EditorRegistry.live.first(where: { !before.contains(ObjectIdentifier($0)) }) else {
+                try? "FAIL the document did not open".write(to: dir.appendingPathComponent("leaktest.txt"), atomically: true, encoding: .utf8); return
+            }
+            if !AppEnv.isSet("LEAKTEST_PLAIN"), let homo = ed.result?.orbitals.filter({ $0.occupied }).map(\.index).max() {
+                ed.activeOrbitalIndex = homo; ed.keepOrbital(homo)
+            }
+            weak var weakEd = ed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                let doc = NSDocumentController.shared.documents.first { $0.windowControllers.contains { $0.window == weakEd?.viewport.renderer.view.window } }
+                doc?.close()
+                DispatchQueue.main.asyncAfter(deadline: .now() + (AppEnv.value("LEAKTEST_WAIT").flatMap(Double.init) ?? 5)) {
+                    let alive = weakEd != nil
+                    let text = "editor freed after close: \(!alive)\nlive editors: \(EditorRegistry.live.count)\n"
+                    try? text.write(to: dir.appendingPathComponent("leaktest.txt"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+
     static func run(dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log: [String] = []
         func say(_ s: String) { log.append(s) }
         guard let ed = EditorRegistry.live.last else { say("FAIL no editor"); write(log, dir); return }
         let r = ed.viewport.renderer
+        // Autosave of read-only documents (ReadOnlyAutosave): the document class, its type and what autosave would use.
+        for d in NSDocumentController.shared.documents {
+            let sel = #selector(getter: NSDocument.autosavingFileType)
+            let overrides = class_getMethodImplementation(type(of: d), sel) != class_getMethodImplementation(NSDocument.self, sel)
+            say("document \(String(describing: type(of: d))) type=\(d.fileType ?? "-") autosaving=\(d.autosavingFileType ?? "nil (off)") classOverrides=\(overrides)")
+        }
         if !ed.molecule.atoms.isEmpty {   // a document was opened: exercise the results side instead
             say("loaded \(ed.molecule.formula) steps=\(ed.result?.steps.count ?? 0) modes=\(ed.result?.normalModes.count ?? 0) orbitals=\(ed.result?.orbitals.count ?? 0) excited=\(ed.result?.excitedStates.count ?? 0) wavefunction=\(ed.wavefunction != nil)")
             if let homo = ed.result?.orbitals.filter({ $0.occupied && $0.spin != .beta }).map(\.index).max() { ed.activeOrbitalIndex = homo }
@@ -393,10 +429,10 @@ enum SelfTest {
         say("context menu: " + ViewportContextMenu.make(editor: ed).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : "(off)") }.joined(separator: ", "))
         // save + export
         do {
-            let gjf = dir.appendingPathComponent("selftest.gjf")
-            try IOBridge.write(ed.molecule, ext: "gjf").write(to: gjf)
-            let back = try IOBridge.read(url: gjf)
-            say("save/reload gjf: \(back.molecule.formula)")
+            let com = dir.appendingPathComponent("selftest.com")
+            try IOBridge.write(ed.molecule, ext: "com").write(to: com)
+            let back = try IOBridge.read(url: com)
+            say("save/reload com: \(back.molecule.formula)")
             var o = ImageExportOptions(); o.widthPoints = 640; o.heightPoints = 480
             try r.exportImage(to: dir.appendingPathComponent("selftest-export.png"), options: o)
             say("export image: ok")

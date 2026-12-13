@@ -118,7 +118,7 @@ extension CommandRegistry {
         })
 
         register(CommandDefinition(name: "convert", aliases: [], usage: "convert <file> <format|out.ext>",
-                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp, qcin) next to it, or to the file named.") { inv in
+                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, cif, vasp, com, inp, qcin) next to it, or to the file named.") { inv in
             let args = inv.arguments
             guard args.count == 2 else { throw CommandError("usage: convert <file> <format|out.ext>  e.g. convert opt.log xyz") }
             let src = inv.url(args[0])
@@ -130,7 +130,7 @@ extension CommandRegistry {
             } else {
                 let u = inv.url(target)
                 guard let f = FileConversion.format(named: u.pathExtension) else {
-                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp or qcin")
+                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, cif, vasp, com, inp or qcin")
                 }
                 format = f; dest = u
             }

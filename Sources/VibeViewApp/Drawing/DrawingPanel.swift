@@ -349,16 +349,6 @@ final class DrawingPanelModel: ObservableObject {
     deinit { wobbleTimer?.invalidate() }
 }
 
-extension EditorModel {
-    private static var drawingModels: [ObjectIdentifier: DrawingPanelModel] = [:]
-    /// The 2D panel's state for this window (kept so commands and agents can drive it).
-    var drawingModel: DrawingPanelModel {
-        if let m = Self.drawingModels[ObjectIdentifier(self)] { return m }
-        let m = DrawingPanelModel()
-        Self.drawingModels[ObjectIdentifier(self)] = m
-        return m
-    }
-}
 
 /// Edit mode: tool palette, drawing surface, the sketch's live SMILES and "Render 3D".
 private struct SketchEditor: View {

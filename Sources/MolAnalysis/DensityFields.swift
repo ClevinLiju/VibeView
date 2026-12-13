@@ -100,6 +100,9 @@ public enum RealSpaceAnalysis {
         let Minv = M.inverse.transpose
         var s = [Float](repeating: cap, count: n), sl = [Float](repeating: 0, count: n)
         func idx(_ i: Int, _ j: Int, _ k: Int) -> Int { (i * ny + j) * nz + k }
+        // Each slab writes its own points through raw pointers (array element writes from several threads race).
+        s.withUnsafeMutableBufferPointer { sbuf in sl.withUnsafeMutableBufferPointer { slbuf in
+        let sOut = sbuf.baseAddress!, slOut = slbuf.baseAddress!
         DispatchQueue.concurrentPerform(iterations: nx) { i in
             for j in 0..<ny { for k in 0..<nz {
                 let p = idx(i, j, k)
@@ -126,13 +129,14 @@ public enum RealSpaceAnalysis {
                 }
                 let Hs = 0.5 * (H + H.transpose)
                 let lam2 = middleEigenvalue(Hs)
-                sl[p] = Float((lam2 < 0 ? -1 : 1) * r)
+                slOut[p] = Float((lam2 < 0 ? -1 : 1) * r)
                 if r <= densityCutoff {
                     let g = (Double(gx[p]) * Double(gx[p]) + Double(gy[p]) * Double(gy[p]) + Double(gz[p]) * Double(gz[p])).squareRoot()
-                    s[p] = Float(min(Double(cap), g / (cs * pow(r, 4.0 / 3.0))))
+                    sOut[p] = Float(min(Double(cap), g / (cs * pow(r, 4.0 / 3.0))))
                 }
             } }
         }
+        } }
         return (f.spec.volumeGrid(values: s), f.spec.volumeGrid(values: sl))
     }
 

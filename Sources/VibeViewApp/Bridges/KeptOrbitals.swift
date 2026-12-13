@@ -106,7 +106,7 @@ extension EditorModel {
     func refreshKeptOrbitals() {
         let r = viewport.renderer
         let cache = OrbitalSurfaceCache.shared
-        let me = ObjectIdentifier(self)
+        let me = uid
         let gen = cache.nextGeneration("kept", me)
         let activeID = activeOrbitalIndex.map { mo -> String in
             let s = orbitalSource(mo); return KeptOrbital.surfaceID(index: mo, beta: s.beta, localized: s.localized)
@@ -135,7 +135,7 @@ extension EditorModel {
                 guard let p = pathOrbitals, let f = currentPathFrame, t < p.tracks.count else { continue }
                 mo = p.tracks[t].orbitalInFrame[f] + 1; beta = false
                 wf = p.frames[f].wavefunction
-                key = "\(me.hashValue)-path\(f)-\(mo)-\(quality.rawValue)"
+                key = "\(me)-path\(f)-\(mo)-\(quality.rawValue)"
                 grid = cache.grid(key)
             } else if let vols = result?.volumes, !vols.isEmpty, !k.localized, let g = vols["MO \(k.index)"] {
                 grid = g; key = "cube-\(k.index)"
@@ -143,7 +143,7 @@ extension EditorModel {
                 let loc = k.localized ? localizedOrbitals[k.beta] : nil
                 guard let w = loc?.wavefunction ?? (k.localized ? nil : wavefunction),
                       k.index >= 1, k.index <= w.alpha.orbitalCount else { continue }
-                key = "\(me.hashValue)-\(k.beta ? "b" : "a")\(k.localized ? "L" : "")\(k.index)-\(quality.rawValue)"
+                key = "\(me)-\(k.beta ? "b" : "a")\(k.localized ? "L" : "")\(k.index)-\(quality.rawValue)"
                 grid = cache.grid(key); wf = w
             }
             if r.isosurfaces[k.surfaceID] != nil, let s = cache.keptShown[me]?[k.surfaceID], s.key == key, s.sig == sig { continue }
@@ -164,11 +164,12 @@ extension EditorModel {
                 }
                 guard let g, !prog.isCancelled else { prog.step(); continue }
                 let iso = job.sig.look.enclosedFraction.flatMap { g.isovalueEnclosing(fraction: $0) } ?? job.sig.fixedIso
-                let lobes = MarchingCubes.orbitalLobes(grid: g, isovalue: iso)
+                let lobes = IsosurfaceSmoothing.smoothed(MarchingCubes.orbitalLobes(grid: g, isovalue: iso), iterations: 4)
                 prog.step()
                 await MainActor.run {
                     guard cache.generation("kept", me) == gen, self.keptOrbitals.contains(where: { $0.surfaceID == job.kept.surfaceID }) else { return }
                     var s = Isosurface(id: job.kept.surfaceID, meshes: lobes, colors: OrbitalLook.glassPair(job.kept.color))
+                    s.smoothingIterations = 0   // smoothed above, off the main thread
                     s.mode = job.sig.look.mode
                     s.opacity = s.mode.isSeeThrough ? 1 : 0.95
                     s.transparentOpacity = job.sig.look.seeThroughOpacity

@@ -1,131 +1,10 @@
 import Foundation
 import MolBuild
+import MolCompute
+import MolIO
 
-// Non-UI job machinery: executable discovery, per-program log scanning, and the Process runner.
+// Non-UI job machinery: per-program log scanning and the Process runner (programs are found by MolCompute's ProgramLocator).
 // Foundation + MolBuild only so it can be driven headless.
-
-// MARK: - Locator
-
-enum ProgramLocator {
-    static func settingKey(_ p: QCProgram) -> String {
-        switch p {
-        case .gaussian: AppSettings.gaussianPathKey
-        case .orca: AppSettings.orcaPathKey
-        case .qchem: AppSettings.qchemPathKey
-        case .xtb: AppSettings.xtbPathKey
-        }
-    }
-
-    static func savedPath(_ p: QCProgram) -> String? { UserDefaults.standard.string(forKey: settingKey(p)) }
-
-    /// Directories GUI apps do not get in their minimal PATH.
-    static let extraPathDirs = ["/opt/homebrew/bin", "/usr/local/bin"]
-
-    static func pathDirs(env: [String: String]) -> [String] {
-        let fromEnv = (env["PATH"] ?? "").split(separator: ":").map(String.init)
-        var seen = Set<String>(), out: [String] = []
-        for d in fromEnv + extraPathDirs where !d.isEmpty && seen.insert(d).inserted { out.append(d) }
-        return out
-    }
-
-    /// Directories like ~/Library/orca_6_1_1, newest name first, each contributing `<dir>/<exe>`.
-    private static func globDirs(in parent: String, prefix: String, exe: String) -> [String] {
-        let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: parent) else { return [] }
-        return names.filter { $0.lowercased().hasPrefix(prefix) }
-            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            .map { "\(parent)/\($0)/\(exe)" }
-    }
-
-    /// Every path that would be probed, in priority order (duplicates removed).
-    static func candidatePaths(_ p: QCProgram, settingsPath: String?, env: [String: String]) -> [String] {
-        var c: [String] = []
-        if let s = settingsPath?.trimmingCharacters(in: .whitespaces), !s.isEmpty { c.append((s as NSString).expandingTildeInPath) }
-        let home = NSHomeDirectory()
-        switch p {
-        case .gaussian:
-            if let d = env["GAUSS_EXEDIR"], !d.isEmpty { for part in d.split(separator: ":") { c += ["\(part)/g16", "\(part)/g09"] } }
-            if let r = env["g16root"], !r.isEmpty { c.append("\(r)/g16/g16") }
-            if let r = env["g09root"], !r.isEmpty { c.append("\(r)/g09/g09") }
-            for d in pathDirs(env: env) { c += ["\(d)/g16", "\(d)/g09"] }
-            c += ["/usr/local/g16/g16", "/opt/g16/g16", "/Applications/g16/g16"]
-        case .orca:
-            for d in pathDirs(env: env) { c.append("\(d)/orca") }
-            c += globDirs(in: "\(home)/Library", prefix: "orca", exe: "orca")
-            c += globDirs(in: "/Applications", prefix: "orca", exe: "orca")
-            c += globDirs(in: "/opt", prefix: "orca", exe: "orca")
-        case .qchem:
-            if let q = env["QC"], !q.isEmpty { c.append("\(q)/bin/qchem") }
-            for d in pathDirs(env: env) { c.append("\(d)/qchem") }
-            c += ["/opt/qchem/bin/qchem", "/usr/local/qchem/bin/qchem"]
-        case .xtb:
-            if let x = env["XTBHOME"], !x.isEmpty { c += ["\(x)/bin/xtb", "\(x)/xtb"] }
-            for d in pathDirs(env: env) { c.append("\(d)/xtb") }
-            c += ["/opt/homebrew/bin/xtb", "/usr/local/bin/xtb"]
-            for m in ["miniconda3", "miniforge3", "mambaforge", "anaconda3"] {
-                c.append("\(home)/\(m)/bin/xtb")
-                // Named conda environments, e.g. ~/miniconda3/envs/science/bin/xtb
-                let envs = "\(home)/\(m)/envs"
-                for e in ((try? FileManager.default.contentsOfDirectory(atPath: envs)) ?? []).sorted() { c.append("\(envs)/\(e)/bin/xtb") }
-            }
-        }
-        var seen = Set<String>()
-        return c.filter { seen.insert($0).inserted }
-    }
-
-    private static func isExecutableFile(_ path: String) -> Bool {
-        var isDir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue && FileManager.default.isExecutableFile(atPath: path)
-    }
-
-    static func locate(_ p: QCProgram, settingsPath: String? = nil, env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
-        let s = settingsPath ?? savedPath(p)
-        for c in candidatePaths(p, settingsPath: s, env: env) where isExecutableFile(c) { return URL(fileURLWithPath: c) }
-        return nil
-    }
-
-    /// Candidate paths with whether an executable exists there (for Preferences).
-    static func candidates(_ p: QCProgram, settingsPath: String? = nil,
-                           env: [String: String] = ProcessInfo.processInfo.environment) -> [(path: String, found: Bool)] {
-        candidatePaths(p, settingsPath: settingsPath ?? savedPath(p), env: env).map { ($0, isExecutableFile($0)) }
-    }
-
-    /// An MPI launcher ORCA needs for nprocs > 1.
-    static func mpirun(env: [String: String] = ProcessInfo.processInfo.environment, orca: URL? = nil) -> URL? {
-        var dirs = pathDirs(env: env)
-        if let o = orca { dirs.insert(o.deletingLastPathComponent().path, at: 0) }
-        for d in dirs where isExecutableFile("\(d)/mpirun") { return URL(fileURLWithPath: "\(d)/mpirun") }
-        return nil
-    }
-
-    static func notFoundMessage(_ p: QCProgram) -> String { "\(p.title) not found \u{2014} set its path in Settings" }
-
-    // MARK: Environments
-
-    /// Base environment for GUI-launched children: a usable PATH.
-    static func baseEnvironment(extraDirs: [String] = []) -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = (extraDirs + pathDirs(env: env) + ["/usr/bin", "/bin"]).joined(separator: ":")
-        return env
-    }
-
-    static func gaussianEnvironment(exe: URL, scratchSetting: String?, jobDirectory: URL) -> [String: String] {
-        var env = baseEnvironment()
-        let exeDir = exe.deletingLastPathComponent()
-        if (env["GAUSS_EXEDIR"] ?? "").isEmpty { env["GAUSS_EXEDIR"] = exeDir.path }
-        let name = exeDir.lastPathComponent
-        if name == "g16", (env["g16root"] ?? "").isEmpty { env["g16root"] = exeDir.deletingLastPathComponent().path }
-        if name == "g09", (env["g09root"] ?? "").isEmpty { env["g09root"] = exeDir.deletingLastPathComponent().path }
-        if let s = scratchSetting?.trimmingCharacters(in: .whitespaces), !s.isEmpty {
-            let p = (s as NSString).expandingTildeInPath
-            try? FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true)
-            env["GAUSS_SCRDIR"] = p
-        } else if (env["GAUSS_SCRDIR"] ?? "").isEmpty {
-            env["GAUSS_SCRDIR"] = jobDirectory.path
-        }
-        return env
-    }
-}
 
 // MARK: - Status
 
@@ -298,7 +177,9 @@ final class JobProcess: @unchecked Sendable {
     func cancel() {
         queue.async {
             self.cancelled = true
-            if self.process.isRunning { self.process.terminate() }
+            // The whole tree: ORCA runs its modules (and mpirun) and Gaussian its links as child processes, which a
+            // SIGTERM to the top process alone leaves running.
+            if self.process.isRunning { ProcessTree.terminate(root: self.process.processIdentifier) }
         }
     }
 

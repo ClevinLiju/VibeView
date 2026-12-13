@@ -1,41 +1,161 @@
 import Foundation
+import MolIO
 
+/// Finds the programs VibeView runs (Gaussian, ORCA, Q-Chem, xtb, and helpers such as formchk, orca_2mkl, mpirun) and
+/// the environment to start them in. One place for the app, the job queue and the runners: a path set in Settings ▸
+/// Programs comes first, then the program's own variables, PATH, Homebrew, conda/mamba environments and the usual
+/// install folders.
 public enum ProgramLocator {
-    /// `~/Library/Application Support/VibeView/`: where the installer puts helper programs such as xtb.
+    /// Where an older VibeView installer put the xtb it downloaded.
     public static var managedDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/VibeView")
     }
 
+    /// UserDefaults key of the path set in Settings ▸ Programs ("" = find it automatically).
+    public static func settingKey(_ p: QCProgram) -> String {
+        switch p {
+        case .gaussian: "vibeview.gaussianExecutablePath"
+        case .orca: "vibeview.orcaExecutablePath"
+        case .qchem: "vibeview.qchemExecutablePath"
+        case .xtb: "vibeview.xtbExecutablePath"
+        }
+    }
+
+    public static func savedPath(_ p: QCProgram) -> String? { UserDefaults.standard.string(forKey: settingKey(p)) }
+
+    static let extraPathDirs = ["/opt/homebrew/bin", "/usr/local/bin"]
+    static let condaRoots = ["miniconda3", "miniforge3", "mambaforge", "anaconda3", "micromamba"]
+
+    /// PATH (from `env`) plus Homebrew's folders, without duplicates.
+    public static func pathDirs(env: [String: String]) -> [String] {
+        let fromEnv = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        var seen = Set<String>(), out: [String] = []
+        for d in fromEnv + extraPathDirs where !d.isEmpty && seen.insert(d).inserted { out.append(d) }
+        return out
+    }
+
+    /// Folders searched for a helper program by name: PATH, conda/mamba environments, Homebrew, the managed xtb.
     public static func searchDirectories(for name: String = "") -> [String] {
         let fm = FileManager.default
         let home = NSHomeDirectory()
-        var dirs: [String] = (ProcessInfo.processInfo.environment["PATH"] ?? "")
-            .split(separator: ":").map(String.init)
-        for root in ["miniconda3", "miniforge3", "anaconda3", "mambaforge", "micromamba"] {
+        var dirs = pathDirs(env: ProcessInfo.processInfo.environment)
+        for root in condaRoots {
             let envs = "\(home)/\(root)/envs"
-            if let subs = try? fm.contentsOfDirectory(atPath: envs) {
-                dirs += subs.sorted().map { "\(envs)/\($0)/bin" }
-            }
+            if let subs = try? fm.contentsOfDirectory(atPath: envs) { dirs += subs.sorted().map { "\(envs)/\($0)/bin" } }
             dirs.append("\(home)/\(root)/bin")
         }
-        dirs += ["/opt/homebrew/bin", "/usr/local/bin"]
-        // Programs VibeView installed itself (scripts/install.sh puts xtb here when none was found).
-        dirs.append(ProgramLocator.managedDirectory.appendingPathComponent("xtb/bin").path)
+        dirs.append(managedDirectory.appendingPathComponent("xtb/bin").path)
         var seen = Set<String>()
         return dirs.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    /// A helper program by name (an absolute path is checked as given).
     public static func find(_ name: String, extraDirectories: [String] = []) -> URL? {
-        let fm = FileManager.default
-        if name.contains("/") { return fm.isExecutableFile(atPath: name) ? URL(fileURLWithPath: name) : nil }
+        if name.contains("/") { return isExecutableFile(name) ? URL(fileURLWithPath: name) : nil }
         for d in extraDirectories + searchDirectories(for: name) {
             let p = (d as NSString).appendingPathComponent(name)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: p, isDirectory: &isDir), !isDir.boolValue, fm.isExecutableFile(atPath: p) {
-                return URL(fileURLWithPath: p)
-            }
+            if isExecutableFile(p) { return URL(fileURLWithPath: p) }
         }
         return nil
+    }
+
+    private static func globDirs(in parent: String, prefix: String, exe: String) -> [String] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: parent) else { return [] }
+        return names.filter { $0.lowercased().hasPrefix(prefix) }
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+            .map { "\(parent)/\($0)/\(exe)" }
+    }
+
+    /// Where `p` is looked for, in order.
+    public static func candidatePaths(_ p: QCProgram, settingsPath: String?, env: [String: String]) -> [String] {
+        var c: [String] = []
+        if let s = settingsPath?.trimmingCharacters(in: .whitespaces), !s.isEmpty { c.append((s as NSString).expandingTildeInPath) }
+        let home = NSHomeDirectory()
+        switch p {
+        case .gaussian:
+            if let d = env["GAUSS_EXEDIR"], !d.isEmpty { for part in d.split(separator: ":") { c += ["\(part)/g16", "\(part)/g09"] } }
+            if let r = env["g16root"], !r.isEmpty { c.append("\(r)/g16/g16") }
+            if let r = env["g09root"], !r.isEmpty { c.append("\(r)/g09/g09") }
+            for d in pathDirs(env: env) { c += ["\(d)/g16", "\(d)/g09"] }
+            c += ["/usr/local/g16/g16", "/opt/g16/g16", "/Applications/g16/g16"]
+        case .orca:
+            for d in pathDirs(env: env) { c.append("\(d)/orca") }
+            c += globDirs(in: "\(home)/Library", prefix: "orca", exe: "orca")
+            c += globDirs(in: "/Applications", prefix: "orca", exe: "orca")
+            c += globDirs(in: "/opt", prefix: "orca", exe: "orca")
+        case .qchem:
+            if let q = env["QC"], !q.isEmpty { c.append("\(q)/bin/qchem") }
+            for d in pathDirs(env: env) { c.append("\(d)/qchem") }
+            c += ["/opt/qchem/bin/qchem", "/usr/local/qchem/bin/qchem"]
+        case .xtb:
+            if let x = env["VIBEVIEW_XTB"], !x.isEmpty { c.append(x) }
+            if let x = env["XTBHOME"], !x.isEmpty { c += ["\(x)/bin/xtb", "\(x)/xtb"] }
+            for d in pathDirs(env: env) { c.append("\(d)/xtb") }
+            for m in condaRoots {
+                c.append("\(home)/\(m)/bin/xtb")
+                // Named conda environments, e.g. ~/miniconda3/envs/science/bin/xtb
+                let envs = "\(home)/\(m)/envs"
+                for e in ((try? FileManager.default.contentsOfDirectory(atPath: envs)) ?? []).sorted() { c.append("\(envs)/\(e)/bin/xtb") }
+            }
+            c.append(managedDirectory.appendingPathComponent("xtb/bin/xtb").path)
+        }
+        var seen = Set<String>()
+        return c.filter { seen.insert($0).inserted }
+    }
+
+    static func isExecutableFile(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    /// The program's executable: the Settings path if it is one, else the first that exists.
+    public static func locate(_ p: QCProgram, settingsPath: String? = nil, env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        let s = settingsPath ?? savedPath(p)
+        for c in candidatePaths(p, settingsPath: s, env: env) where isExecutableFile(c) { return URL(fileURLWithPath: c) }
+        return nil
+    }
+
+    /// Every place looked at, and whether the program is there (Settings ▸ Programs shows this).
+    public static func candidates(_ p: QCProgram, settingsPath: String? = nil,
+                                  env: [String: String] = ProcessInfo.processInfo.environment) -> [(path: String, found: Bool)] {
+        candidatePaths(p, settingsPath: settingsPath ?? savedPath(p), env: env).map { ($0, isExecutableFile($0)) }
+    }
+
+    /// mpirun for parallel ORCA: next to ORCA first, then PATH.
+    public static func mpirun(env: [String: String] = ProcessInfo.processInfo.environment, orca: URL? = nil) -> URL? {
+        var dirs = pathDirs(env: env)
+        if let o = orca { dirs.insert(o.deletingLastPathComponent().path, at: 0) }
+        for d in dirs where isExecutableFile("\(d)/mpirun") { return URL(fileURLWithPath: "\(d)/mpirun") }
+        return nil
+    }
+
+    public static func notFoundMessage(_ p: QCProgram) -> String { "\(p.title) not found \u{2014} set its path in Settings" }
+
+    // MARK: Environments
+
+    /// Base environment for GUI-launched children: a usable PATH.
+    public static func baseEnvironment(extraDirs: [String] = []) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = (extraDirs + pathDirs(env: env) + ["/usr/bin", "/bin"]).joined(separator: ":")
+        return env
+    }
+
+    /// Gaussian's variables (GAUSS_EXEDIR, g16root/g09root, GAUSS_SCRDIR) filled in from the executable's location.
+    public static func gaussianEnvironment(exe: URL, scratchSetting: String?, jobDirectory: URL) -> [String: String] {
+        var env = baseEnvironment()
+        let exeDir = exe.deletingLastPathComponent()
+        if (env["GAUSS_EXEDIR"] ?? "").isEmpty { env["GAUSS_EXEDIR"] = exeDir.path }
+        let name = exeDir.lastPathComponent
+        if name == "g16", (env["g16root"] ?? "").isEmpty { env["g16root"] = exeDir.deletingLastPathComponent().path }
+        if name == "g09", (env["g09root"] ?? "").isEmpty { env["g09root"] = exeDir.deletingLastPathComponent().path }
+        if let s = scratchSetting?.trimmingCharacters(in: .whitespaces), !s.isEmpty {
+            let p = (s as NSString).expandingTildeInPath
+            try? FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true)
+            env["GAUSS_SCRDIR"] = p
+        } else if (env["GAUSS_SCRDIR"] ?? "").isEmpty {
+            env["GAUSS_SCRDIR"] = jobDirectory.path
+        }
+        return env
     }
 }
 
@@ -159,12 +279,12 @@ public enum ProgramRunner {
 }
 
 /// Child-process lookup for stopping a whole process tree.
-enum ProcessTree {
+public enum ProcessTree {
     /// Terminates `root` and everything it started. Each process is paused (SIGSTOP) as it is found, so
     /// nothing in the tree can start new children while it is being collected — otherwise a child forked
     /// at the moment of cancellation escapes as an orphan that keeps running and holds the output pipes.
     /// The tree then gets SIGTERM (with SIGCONT so it can act on it) and SIGKILL two seconds later.
-    static func terminate(root: pid_t) {
+    public static func terminate(root: pid_t) {
         var tree: [pid_t] = []
         var seen = Set<pid_t>()
         var frontier = [root]
@@ -181,10 +301,21 @@ enum ProcessTree {
                 frontier += children(of: p).filter { !seen.contains($0) }
             }
         }
+        // Start times identify the processes: a pid that exited and was reused by another program within the
+        // two seconds must not get the SIGKILL.
+        let started = tree.map(startTime)
         for pid in tree { Foundation.kill(pid, SIGTERM); Foundation.kill(pid, SIGCONT) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            for pid in tree where Foundation.kill(pid, 0) == 0 { Foundation.kill(pid, SIGKILL) }
+            for (pid, t) in zip(tree, started) where t != nil && startTime(pid) == t { Foundation.kill(pid, SIGKILL) }
         }
+    }
+
+    /// When the process started (seconds and microseconds packed), nil when it no longer exists.
+    static func startTime(_ pid: pid_t) -> UInt64? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return UInt64(info.pbi_start_tvsec) << 20 | UInt64(info.pbi_start_tvusec)
     }
 
     static func children(of pid: pid_t) -> [pid_t] {

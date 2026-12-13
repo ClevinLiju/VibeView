@@ -159,6 +159,7 @@ public struct GaussianLogOrbitals: Sendable {
         let alpha = try parseCoefficientBlock(lines, from: aStart + 1)
         let beta = try betaStart.map { try parseCoefficientBlock(lines, from: $0 + 1) }
         let nbf = alpha.rows
+        if let b = beta, b.rows != nbf { throw Fail(description: "the beta coefficients have \(b.rows) rows, the alpha ones \(nbf)") }
         var basis = build(pureD: pureD, pureF: pureF)
         if basis.functionCount != nbf {
             // Labels decide when the header was not found or disagrees.
@@ -169,11 +170,13 @@ public struct GaussianLogOrbitals: Sendable {
             basis = build(pureD: alt.0, pureF: alt.1)
         }
         if let n = nbfStated, n != nbf { throw Fail(description: "the log states \(n) basis functions but prints \(nbf) coefficient rows") }
+        // There are never more MOs than basis functions.
+        if alpha.maxIndex > nbf || (beta?.maxIndex ?? 0) > nbf { throw Fail(description: "MO numbers beyond the \(nbf) basis functions") }
 
         // All orbital energies ("Alpha  occ. eigenvalues --" …), so orbitals without printed coefficients (pop=regular)
         // still sit at the right level; their number is the MO count (less than nbf after linear-dependency removal).
         let eig = orbitalEnergies(lines, before: aStart)
-        let totalMOs = max(alpha.maxIndex, beta?.maxIndex ?? 0, eig.alpha.count, eig.beta.count)
+        let totalMOs = min(nbf, max(alpha.maxIndex, beta?.maxIndex ?? 0, eig.alpha.count, eig.beta.count))
         func set(_ b: CoefficientBlock, occupied: Int, energies: [Double]) -> MOCoefficients {
             let count = max(b.maxIndex, totalMOs)
             var c = [Double](repeating: 0, count: count * nbf)
@@ -255,7 +258,7 @@ public struct GaussianLogOrbitals: Sendable {
             let type = t[0].uppercased()
             // anything that is not a shell line ends the printout (no blank line / "****" before it)
             guard ["S", "P", "SP", "L", "D", "F", "G", "H", "I"].contains(type) else { break }
-            guard t.count >= 2, let np = Int(t[1]) else { throw Fail(description: "unreadable basis line \(i + 1): \(lines[i])") }
+            guard t.count >= 2, let np = Int(t[1]), np >= 1, np <= 1000 else { throw Fail(description: "unreadable basis line \(i + 1): \(lines[i])") }
             var s = RawShell(type: type, exponents: [], coefficients: [], sp: type == "SP" ? [] : nil)
             guard s.l >= 0 else { throw Fail(description: "shell type \(type) is not supported") }
             let scale = t.count >= 3 ? (parseFortranDouble(t[2]) ?? 1) : 1
@@ -309,6 +312,8 @@ public struct GaussianLogOrbitals: Sendable {
             // Header: only integers.
             guard !t.isEmpty, t.allSatisfy({ Int($0) != nil }) else { break }
             let idx = t.compactMap { Int($0) }.map { $0 - 1 }
+            // MO numbers start at 1; a damaged header ("0", "-1", a huge number) would index outside the block.
+            guard idx.allSatisfy({ $0 >= 0 && $0 < 1_000_000 }) else { throw Fail(description: "bad MO number in a coefficient header") }
             let n = idx.count
             i += 1
             // Optional symmetry / occupation line(s) until "Eigenvalues --".

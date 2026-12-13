@@ -35,7 +35,7 @@ public struct MolFormat: Sendable, Hashable {
     public var ext: String { extensions[0] }
 
     public static let all: [MolFormat] = [
-        MolFormat(name: "Gaussian Input", type: .gaussianInput, extensions: ["gjf", "com"], canWrite: true),
+        MolFormat(name: "Gaussian Input", type: .gaussianInput, extensions: ["com", "gjf"], canWrite: true),
         MolFormat(name: "Calculation Output", type: .gaussianOutput, extensions: ["log", "out"], canWrite: false),
         MolFormat(name: "Formatted Checkpoint", type: .formattedCheckpoint, extensions: ["fchk", "fch"], canWrite: false),
         MolFormat(name: "Cube", type: .cubeFile, extensions: ["cube", "cub"], canWrite: false),
@@ -65,6 +65,9 @@ public struct MoleculeDocument: FileDocument {
     public var wavefunction: Wavefunction?
     /// MD frames carried by the file (multi-frame GRO).
     public var trajectory: MDTrajectory?
+    /// The jobs of an opened Gaussian input: saving it again keeps their route, Link 0 lines, sections and further
+    /// (Link1) jobs and replaces only the structure.
+    public var gaussianJobs: [GaussianJob]?
 
     public init(molecule: Molecule = Molecule(title: "Untitled"), result: CalculationResult? = nil) {
         self.molecule = molecule
@@ -97,13 +100,21 @@ public struct MoleculeDocument: FileDocument {
         wavefunction = loaded.wavefunction
         trajectory = loaded.trajectory
         sourceFormat = fmt
+        if fmt?.type == .gaussianInput, let jobs = try? GaussianInputReader.parse(String(decoding: data, as: UTF8.self)), !jobs.isEmpty {
+            gaussianJobs = jobs
+        }
     }
 
     public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         // Never write structure text over a calculation log or other read-only source file.
         guard let fmt = MolFormat.all.first(where: { $0.type == configuration.contentType }), fmt.canWrite else {
             throw CocoaError(.fileWriteUnsupportedScheme, userInfo: [NSLocalizedDescriptionKey:
-                "This file type is read-only in VibeView. Use File ▸ Save As… or Duplicate to save the structure as .gjf, .xyz, .mol, .pdb or .cml."])
+                "This file type is read-only in VibeView. Use File ▸ Save As… or Duplicate to save the structure as .com (Gaussian), .xyz, .mol, .pdb or .cml."])
+        }
+        // An opened Gaussian input keeps its own setup; only the structure is new.
+        if fmt.type == .gaussianInput, var jobs = gaussianJobs, !jobs.isEmpty {
+            jobs[0] = jobs[0].replacingStructure(with: molecule)
+            return FileWrapper(regularFileWithContents: Data(GaussianInputWriter.write(jobs).utf8))
         }
         let data = try IOBridge.write(molecule, ext: fmt.ext)
         return FileWrapper(regularFileWithContents: data)

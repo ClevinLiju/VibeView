@@ -51,20 +51,20 @@ extension Checks {
         Check("build.catalog.tableIsConsistent") {
             try expect(Set(CalcCatalog.methods.map(\.id)).count == CalcCatalog.methods.count, "method ids unique")
             try expect(Set(CalcCatalog.bases.map(\.id)).count == CalcCatalog.bases.count, "basis ids unique")
-            for p in [MolBuild.QCProgram.gaussian, .orca, .qchem] {
+            for p in [QCProgram.gaussian, .orca, .qchem] {
                 let ms = CalcSetup.methods(for: p), bs = CalcSetup.bases(for: p)
                 try expect(ms.count >= 25 && bs.count >= 20, "\(p): \(ms.count) methods, \(bs.count) bases")
                 try expect(Set(ms).count == ms.count && Set(bs).count == bs.count, "\(p) duplicates")
                 try expect(ms.contains(CalcSetup.defaultMethod(for: p)) && bs.contains(CalcSetup.defaultBasis(for: p)), "\(p) defaults listed")
             }
-            try expect(CalcSetup.methods(for: .xtb) == ["GFN2-xTB", "GFN1-xTB", "GFN-FF"] && CalcSetup.bases(for: .xtb).isEmpty)
+            try expect(CalcSetup.methods(for: .xtb) == ["GFN2-xTB", "GFN1-xTB", "GFN-FF", "GFN0-xTB"] && CalcSetup.bases(for: .xtb).isEmpty)
             try expect(CalcCatalog.method(matching: "PBE1PBE")?.id == "PBE0" && CalcCatalog.method(matching: "m062x")?.id == "M06-2X")
             try expect(CalcCatalog.basis(matching: "Def2TZVP")?.id == "def2-TZVP" && CalcCatalog.basis(matching: "6-31G*")?.id == "6-31G(d)")
             for e in CalcCatalog.methods where e.kind.isBasisFree { try expect(e.dispersionChoices(for: .orca).isEmpty, "\(e.id) hides dispersion") }
         },
         Check("build.catalog.everyMethodWritesValidInput") {
             var n = 0
-            for p in [MolBuild.QCProgram.gaussian, .orca, .qchem] {
+            for p in [QCProgram.gaussian, .orca, .qchem] {
                 for e in CalcCatalog.methods(for: p) {
                     let k = e.keyword(for: p)!
                     for d in [nil] + e.dispersionChoices(for: p).map(Optional.some) {
@@ -100,7 +100,7 @@ extension Checks {
             try expect(n > 150, "\(n) combinations")
         },
         Check("build.catalog.everyBasisWritesValidInput") {
-            for p in [MolBuild.QCProgram.gaussian, .orca, .qchem] {
+            for p in [QCProgram.gaussian, .orca, .qchem] {
                 for b in CalcCatalog.bases(for: p) {
                     var s = CalcSetup(molecule: catWater(), program: p)
                     s.jobType = .energy; s.basis = b.keyword(for: p)!

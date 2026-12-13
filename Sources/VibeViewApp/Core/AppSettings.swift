@@ -1,12 +1,13 @@
 import Foundation
+import MolCompute
 
 // SHARED APP CORE (owned by Lead 4). UserDefaults keys used by Preferences (worker B) and
 // the job runner (worker C). Use with @AppStorage(AppSettings.gaussianPathKey).
 public enum AppSettings {
-    public static let gaussianPathKey = "vibeview.gaussianExecutablePath"   // full path to g16/g09, "" = auto-detect
-    public static let orcaPathKey = "vibeview.orcaExecutablePath"          // full path to the orca binary, "" = auto-detect
-    public static let qchemPathKey = "vibeview.qchemExecutablePath"        // full path to qchem, "" = auto-detect
-    public static let xtbPathKey = "vibeview.xtbExecutablePath"            // full path to xtb, "" = auto-detect
+    public static let gaussianPathKey = ProgramLocator.settingKey(.gaussian)   // full path to g16/g09, "" = auto-detect
+    public static let orcaPathKey = ProgramLocator.settingKey(.orca)          // full path to the orca binary, "" = auto-detect
+    public static let qchemPathKey = ProgramLocator.settingKey(.qchem)        // full path to qchem, "" = auto-detect
+    public static let xtbPathKey = ProgramLocator.settingKey(.xtb)            // full path to xtb, "" = auto-detect
     public static let lastProgramKey = "vibeview.calc.lastProgram"         // QCProgram raw value
     public static let lastMethodKey = "vibeview.calc.lastMethod"           // "<program>|<method>" is stored per program (see CalcSetupSheet)
     public static let scratchDirKey = "vibeview.scratchDirectory"           // GAUSS_SCRDIR override, "" = default

@@ -128,11 +128,12 @@ public struct AIMWavefunctionFile: Sendable {
             let rest = l[l.index(after: close)...]
             let parts = rest.components(separatedBy: "CHARGE")
             let xyz = tokens(parts[0]).compactMap { parseFortranDouble($0) }
-            guard xyz.count >= 3 else { throw err(.wfn, "bad nucleus coordinates", line: i) }
+            guard xyz.count >= 3, xyz.prefix(3).allSatisfy(\.isFinite) else { throw err(.wfn, "bad nucleus coordinates", line: i) }
             var charge = 0.0
             if parts.count > 1 { charge = parseFortranDouble(parts[1].replacingOccurrences(of: "=", with: " ").trimmingCharacters(in: .whitespaces)) ?? 0 }
             var z = IOElements.atomicNumber(label: name) ?? 0
-            if z == 0, charge > 0 { z = Int(charge.rounded()) }
+            if !charge.isFinite { charge = 0 }
+            if z == 0, charge > 0, charge < 200 { z = Int(charge.rounded()) }
             f.nuclei.append(Nucleus(name: name, atomicNumber: z, position: Vec3(xyz[0], xyz[1], xyz[2]), charge: charge))
         }
         var centers: [Int] = [], types: [Int] = [], exps: [Double] = []
@@ -335,7 +336,8 @@ public struct AIMWavefunctionFile: Sendable {
             m.atoms.append(a)
         }
         let zsum = nuclei.reduce(0.0) { $0 + $1.charge }
-        m.charge = netCharge ?? Int((zsum - electronCount).rounded())
+        let net = zsum - electronCount
+        m.charge = netCharge ?? (net.isFinite && abs(net) < 1e6 ? Int(net.rounded()) : 0)
         if let mult = multiplicity { m.multiplicity = max(1, mult) } else {
             let (na, nb) = electronCounts
             m.multiplicity = max(1, abs(na - nb) + 1)
@@ -348,7 +350,8 @@ public struct AIMWavefunctionFile: Sendable {
         if isUnrestricted {
             let a = mos.filter { $0.isBeta != true }.reduce(0.0) { $0 + $1.occupation }
             let b = mos.filter { $0.isBeta == true }.reduce(0.0) { $0 + $1.occupation }
-            return (Int(a.rounded()), Int(b.rounded()))
+            func count(_ x: Double) -> Int { x.isFinite && abs(x) < 1e7 ? Int(x.rounded()) : 0 }
+            return (count(a), count(b))
         }
         let doubly = mos.filter { $0.occupation > 1.5 }.count
         let singly = mos.filter { $0.occupation > 0.5 && $0.occupation <= 1.5 }.count

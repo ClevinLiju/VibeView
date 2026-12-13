@@ -228,9 +228,14 @@ public enum XTCFormat {
         let block = try r.bytes(nbytes)
         try r.skip((4 - nbytes % 4) % 4)
         guard decode else { return nil }
-        guard precision > 0, smallIdx >= firstIdx, smallIdx < magicInts.count else { throw MDFormatError.bad("bad XTC compression header") }
+        guard precision > 0, precision.isFinite, smallIdx >= firstIdx, smallIdx < magicInts.count else { throw MDFormatError.bad("bad XTC compression header") }
+        // Each compressed atom takes several bits: an atom count far beyond the block is a damaged header (it would
+        // only size a huge buffer).
+        guard natoms <= nbytes * 8 + 10 else { throw MDFormatError.bad("XTC atom count \(natoms) does not fit the \(nbytes)-byte frame") }
 
         let sizeInt = (0..<3).map { maxInt[$0] - minInt[$0] + 1 }
+        // Coordinate ranges must be positive (a zero or negative range breaks the integer unpacking).
+        guard sizeInt.allSatisfy({ $0 > 0 }) else { throw MDFormatError.bad("bad XTC coordinate range") }
         var bitSizeInt = [0, 0, 0]
         var bitSize = 0
         if sizeInt.contains(where: { $0 > 0xffffff }) {
@@ -421,7 +426,7 @@ public enum TRRFormat {
             for _ in 0..<13 { sz.append(try r.i32()) }      // ir e box vir pres top sym x v f natoms step nre
             let (boxSize, virSize, presSize, xSize, vSize, fSize, natoms) = (sz[2], sz[3], sz[4], sz[7], sz[8], sz[9], sz[10])
             try r.skip(sz[0] + sz[1] + sz[5] + sz[6])
-            guard natoms > 0 else { throw MDFormatError.bad("TRR frame with no atoms") }
+            guard natoms > 0, natoms < 500_000_000 else { throw MDFormatError.bad("TRR frame with no atoms") }
             let dbl = boxSize == 72 || (xSize > 0 && xSize == natoms * 24) || (vSize > 0 && vSize == natoms * 24)
             let time = dbl ? try r.f64() : Double(try r.f32())
             _ = dbl ? try r.f64() : Double(try r.f32())     // lambda
@@ -431,6 +436,7 @@ public enum TRRFormat {
             if traj == nil { traj = MDTrajectory(atomCount: natoms, stride: every) }
             guard natoms == traj!.atomCount else { throw MDFormatError.bad("atom count changes in frame \(k + 1)") }
             if xSize > 0 {
+                guard xSize == natoms * (dbl ? 24 : 12), xSize <= r.remaining else { throw MDFormatError.bad("TRR coordinate block doesn't match \(natoms) atoms in frame \(k + 1)") }
                 let keep = k % max(1, every) == 0
                 if keep { traj!.append(try vec(3 * natoms).map { $0 * 10 }, time: time, box: gmxBox(box)) } else { try r.skip(xSize) }
                 k += 1
@@ -491,6 +497,8 @@ public enum DCDFormat {
         guard try r.i32() == 4 else { throw MDFormatError.bad("bad DCD atom-count block") }
         let natoms = try r.i32()
         _ = try r.i32()
+        // A frame holds 12 bytes per atom: an atom count that can't fit is a damaged header.
+        guard natoms > 0, natoms <= data.count / 12 else { throw MDFormatError.bad("bad DCD atom count \(natoms)") }
         let fixed = ic[8]
         if fixed > 0 {
             let len = try r.i32(); try r.skip(len); _ = try r.i32()

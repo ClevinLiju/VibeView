@@ -156,7 +156,7 @@ let tools: [Tool] = [
          Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; \
          rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; label on|off [atoms|charges]; \
          measure <a> <b> [c] [d]; addh; xtb opt; orbital homo|lumo|<n>|off; orbital keep [<n>|off] (several orbitals at once); orbital look glass|solid|transparent; orbital iso 0.03|80%; orbital localised ibo|pm; orbital path [xtb|orca|gaussian] (reaction-path orbitals, runs a single point per frame); vibration <n>; export image <file.png>; undo; help. \
-         Call vibeview_help for the full list. By default the user allows View & Build only: save, export, convert, xtb, close, ls, \
+         Call vibeview_help for the full list. By default the user allows View & Build only: save, export, convert, xtb, orbital path, close, ls, \
          autoopt (except autoopt off) and draw <file> are refused unless they switch Settings ▸ AI Agents to Full control \
          (vibeview_status shows the mode).
          """,
@@ -204,7 +204,7 @@ let tools: [Tool] = [
         return out
     },
     Tool(name: "vibeview_get_structure",
-         description: "Get the window's current structure (or the browsed frame) as text: xyz (default), mol, sdf, pdb, cml, gjf (3D), or smiles, cdxml (ChemDraw 2D), mol2d (2D molfile).",
+         description: "Get the window's current structure (or the browsed frame) as text: xyz (default), mol, sdf, pdb, cml, com (Gaussian input, 3D), or smiles, cdxml (ChemDraw 2D), mol2d (2D molfile).",
          schema: obj(["format": ["type": "string", "default": "xyz"], "window": windowProp])) { a in
         let r = try AppBridge.call("structure", withWindow(a, ["format": a["format"] ?? "xyz"]))
         return [text(r["text"] as? String ?? "")]
@@ -213,7 +213,11 @@ let tools: [Tool] = [
          description: "Overlay structure files as layers on the window's structure, superpose them (Kabsch; atoms matched by order or by bonds, symmetry-aware) and report the RMSD of each.",
          schema: obj(["paths": ["type": "array", "items": ["type": "string"]],
                       "align_on": ["type": "string", "enum": ["heavy", "all"], "default": "heavy"], "window": windowProp], required: ["paths"])) { a in
-        let paths = (a["paths"] as? [String] ?? []).map { "\"\(($0 as NSString).expandingTildeInPath)\"" }
+        // Quoted for the command line, with backslashes and quotes in the path escaped.
+        let paths = (a["paths"] as? [String] ?? []).map { p -> String in
+            let full = (p as NSString).expandingTildeInPath
+            return "\"" + full.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
         guard !paths.isEmpty else { throw BridgeError(message: "give at least one path") }
         let mode = (a["align_on"] as? String) == "all" ? "all" : "heavy"
         let r = try AppBridge.call("run", withWindow(a, ["command": "layer add \(paths.joined(separator: " ")); layer align \(mode)"]))

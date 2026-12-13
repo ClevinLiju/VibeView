@@ -107,7 +107,7 @@ extension EditorModel {
     func refreshDensitySurface() {
         let r = viewport.renderer
         let cache = OrbitalSurfaceCache.shared
-        let gen = cache.nextGeneration("density", ObjectIdentifier(self))
+        let gen = cache.nextGeneration("density", uid)
         guard let view = densityView else {
             for a in activities where a.key == "density" { a.progress.cancel(); endActivity(a.progress) }
             r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2); densityInfo = ""; return
@@ -131,7 +131,7 @@ extension EditorModel {
         if view == .spin && !WavefunctionSurfaces.hasSpin(wf) {
             r.removeIsosurface(id: Self.densityID); densityInfo = "Closed shell: the spin density is zero everywhere."; return
         }
-        let base = "\(ObjectIdentifier(self).hashValue)-density-\(quality.rawValue)-"
+        let base = "\(uid)-density-\(quality.rawValue)-"
         densityInfo = "Computing \(view.title.lowercased())…"
         let a = analysis
         let prog = beginActivity("Computing the \(view.title.lowercased()) (\(quality.title.lowercased()) grid)…", key: "density")
@@ -218,9 +218,9 @@ extension EditorModel {
                 }
                 if a.printedFraction < 0.95 { extra += String(format: " (from the %.0f%% of the excitation the output prints)", a.printedFraction * 100) }
             }
-            let shown = surfaces, note = extra
+            let shown = surfaces.map { $0.presmoothed() }, note = extra   // smoothing here, not on the main thread
             await MainActor.run {
-                guard cache.generation("density", ObjectIdentifier(self)) == gen, !prog.isCancelled else { return }
+                guard cache.generation("density", self.uid) == gen, !prog.isCancelled else { return }
                 r.removeIsosurface(id: Self.densityID); r.removeIsosurface(id: Self.densityID2)
                 for var s in shown {
                     s.mode = look.mode

@@ -16,7 +16,7 @@ UI wording, and don't use "Gauss" or "GaussView" in identifiers or UI text.
 |---|---|---|
 | A Data | MolCore + MolIO: chemistry model, all file formats (Gaussian, ORCA, Q-Chem, xtb, XYZ, PDB, MOL/SDF, CML, cube, fchk/molden) | `Sources/MolCore`, `Sources/MolIO` |
 | B Visualization | MolRender: SceneKit scene, styles, AO/lighting, picking, labels, surfaces, animation, export | `Sources/MolRender` |
-| C App experience | MolBuild + VibeViewApp: builder tools, UI, calc setup for all programs, job runner, command palette, Quick Look, packaging | `Sources/MolBuild`, `Sources/VibeViewApp`, `scripts/`, `Extensions/` |
+| C App experience | MolBuild + VibeViewApp: builder tools, UI, calc setup UI for all programs (the model is in MolIO), job runner, command palette, Quick Look, packaging | `Sources/MolBuild`, `Sources/VibeViewApp`, `scripts/`, `Extensions/` |
 | D Analysis + Compute | MolAnalysis + MolCompute: orbitals/density/ESP surfaces, spectra, thermochem; xtb runner, PubChem import | `Sources/MolAnalysis`, `Sources/MolCompute` |
 
 Each team puts checks in `Sources/MolChecks/<Team>Checks.swift` and test files under
@@ -151,7 +151,7 @@ Units: Å for grids/meshes (MolCore convention), Hartree for energies unless a u
   `ElectrostaticPotential.mapOntoDensity(_ wf:, isovalue: 0.0004, grid:) -> IsoSurfaceMesh` (vertexScalars = ESP, vertexColors red(−)…white…blue(+));
   `ESPColorMap.colorize(_ mesh: inout IsoSurfaceMesh, range: ClosedRange<Double>?)`.
 - From cube files: `CubeSurfaces.lobes(_ cube: CubeFile, gridIndex: Int = 0, isovalue:)`, `CubeSurfaces.mapped(surface: VolumeGrid, isovalue:, property: VolumeGrid) -> IsoSurfaceMesh` (trilinear sampling, any grid shape), `VolumeGrid.sample(atAngstrom:)`.
-- Molden: use MolIO's `MoldenFile.parse(text).wavefunction` (primary; all analysis checks use it). `MoldenWavefunctionReader` is legacy, kept only for a cross-check; don't use it in new code.
+- Molden: use MolIO's `MoldenFile.parse(text).wavefunction` (the only Molden reader; the old MolAnalysis `MoldenWavefunctionReader` was removed).
 
 **Spectra / thermo / profiles (MolAnalysis)** — all return `Spectrum`
 - `SpectrumBuilder.ir(modes: [NormalMode], scale: 1.0, fwhm: 10, shape: .lorentzian, range: 0...4000, pointCount: 2000)`, `.raman(modes:, ..., excitationNM: nil)`,
@@ -188,7 +188,7 @@ Change log (Lead D): Package.swift — `MolCompute` now also depends on `MolBuil
   - `ElectrostaticPotential(wavefunction:)` / `(basis:densityMatrix:nuclearCharges:nuclearPositions:)`, `.evaluate(atBohr:)`, `.evaluate(atAngstrom: [SIMD3<Float>])`.
   - `CubeSurfaces.lobes(_:gridIndex:isovalue:)`, `.surface(_:gridIndex:isovalue:)`, `.mapped(surface:isovalue:property:colorRange:)`.
   - Spectra/thermo/profile and MolCompute signatures as posted; extras: `Thermochemistry.rotationalSymmetryNumber(pointGroup:)`, `ThermoResult.tsTerm`, `PubChemClient.parseSDF/embed2D`, `ProgramRunner.runStreaming(..., onOutput:)`, `XTBRunner.parse*` helpers. Types are `XTBTask` / `XTBMethod`.
-  - Cartesian d/f/g use per-component normalization (fchk convention). MolIO's `MoldenFile` and the local `MoldenWavefunctionReader` are cross-checked to give identical orbitals.
+  - Cartesian d/f/g use per-component normalization (fchk convention). MolIO's `MoldenFile` follows the same convention (orbital norms and overlaps are checked).
   - Round 2 additions (Lead D2): `MolecularQuadrature(wavefunction:radialPoints:thetaPoints:)` / `(nuclei:atomicNumbers:...)` (Becke atom-centred grid, Bohr; `points`, `weights`, `owner`, `integrate(_:)`, `integratePerAtom(_:)`). `OrbitalEvaluator.evaluate(_ field:, atBohr: [Vec3]) -> [Double]` (any `Field` at arbitrary points). `WavefunctionSurfaces.electronCount(_ wf, kind:)`, `.beckePopulations(_ wf, kind:)`, `.beckeCharges(_ wf)`. Use these for integrals: uniform cube grids under-count core density (water STO-3G 9.94 of 10 e at 0.08 Å).
   - `ThermoInput(orca: OrcaOutput)` (final geometry, vibrational frequencies, electronic energy). `Thermochemistry.calPerMolKToHartreePerK` is now public. Pass `quasiRRHO: QuasiRRHO()` to match ORCA's default entropy.
   - `ProgramRunner` never touches the main thread: it uses `terminationHandler` and background pipe readers, not `waitUntilExit`. Check helper: `computeRunAsync(timeout: 30)` in ComputeChecks.swift spins the main run loop and turns a hang into a FAIL.
@@ -198,20 +198,18 @@ Change log (Lead D): Package.swift — `MolCompute` now also depends on `MolBuil
 All value types / `enum` namespaces, `Sendable`, no process launching. Units: Å, Hartree, cm⁻¹, Debye unless noted.
 Every parser throws `MolIOError` (never traps) on malformed or truncated input; a cut log parses as far as its tables are complete.
 
-**Program-neutral jobs (for Lead C)** — `CalcSpec.swift`, `CalcJob.swift`
-- `CalcSpec(program: QCProgram /*.gaussian .orca .qchem .xtb*/, task: CalcTask, method:, basis:, molecule:, title:)` with
-  `dispersion: DispersionCorrection?` (`.d3zero .d3bj .d4`), `solvation: Solvation?` (`SolvationModel` `.pcm .cpcm .smd` / xtb `.alpb .gbsa`, solvent name),
-  `unrestricted: Bool?`, `excitedStates: ExcitedStatesSpec?` (`roots`, `triplets`, `tammDancoff`), `scan: ScanCoordinate?` (2/3/4 atoms, 0-based),
-  `frozenAtoms` (0-based), `computeFrequenciesAfterTS`, `tightOptimization`, `nprocs`, `memoryMB` (total), `extraKeywords`, `extraInput`, `checkpointName`.
-  `CalcTask`: `.energy .optimize .frequencies .optimizeAndFrequencies .transitionState .scan .irc .gradient`. `validationErrors() -> [String]` (empty = OK; show these in the UI).
-- `CalcInputWriter.write(_ spec) throws -> String` (input text only). Per program: `GaussianJob(spec:)`, `OrcaInput.write(_:)`
-  (! line, %pal/%maxcore per core, %tddft, CPCM(solvent) or %cpcm SMD, %geom Scan/Constraints, OptTS with `Calc_Hess true`), `QChemInput.write(_:)`
-  (multi-job "@@@" for opt+freq, $rem, $opt FIXED, $scan, $pcm/$solvent or $smx), `XTBInput.arguments(for:)` / `XTBInput.xcontrol(for:)`.
-- `CalcJobPlanner.plan(_ spec, baseName: "job") throws -> CalcJobPlan`: `files: [CalcJobFile]` (input first, plus xtb `xcontrol.inp`), `executableName`
-  ("orca" / "qchem" / "g16" / "xtb"; ORCA with nprocs > 1 must be launched by absolute path), `arguments`, `environment` (xtb OMP threads),
-  `captureStdout` (ORCA, xtb: save stdout as `outputFileName`), `outputFileName`, `companionFileNames`, `write(to: URL)`. Refuses invalid specs and unsafe base names.
-- `CalcJobResults.collect(_ plan, directory: URL) throws -> LoadedMolecularFile`: parses the log and merges companion files
-  (ORCA `.hess` modes, `.molden.input` wavefunction; Gaussian `.fchk`; xtb `xtbopt.xyz`/`xtbopt.log` frames, `g98.out` modes). Works on running/failed jobs too.
+**Calculation setup** — `CalcSetup.swift`, `CalcPrograms.swift`, `CalcCatalog.swift` (MolIO)
+- One model for every calculation the app writes or runs: `CalcSetup` (job type, method, basis, charge/multiplicity, solvation,
+  TD-DFT, IRC/TS options, scan coordinates, dispersion, ORCA auxiliary basis, xtb method, cores, total memory, checkpoint, extra
+  keywords, title) with `inputText(molecule:)` for Gaussian, ORCA, Q-Chem and xtb, `commandArguments(inputFileName:)` for xtb and
+  `validate(molecule:)`. `QCProgram` and `XTBMethod` are defined once, here.
+- The Calculation Setup sheet, the Job Queue, GOAT, xtb runs and orbital-path jobs use it; so do Convert To, `convert` and Save As
+  (`MolecularFileLoader.write(_:format:)` → `CalcSetup.forFile`, which applies what the app installed in
+  `CalcSetup.rememberedDefaults`: the sheet's last method/basis per program, cores and memory), so every way of writing an input
+  gives the same file. `GaussianInstallProfile.adapt(_:)` lowers memory and renames def2 bases for old Gaussian builds.
+- Programs are found by MolCompute's `ProgramLocator` (Settings path first, then the program's variables, PATH, Homebrew, conda).
+- The older program-neutral `CalcSpec` model, its writers and `CalcJobPlanner`/`CalcJobResults` were removed (the app never
+  used the planner; inputs written outside the sheet now match it).
 
 **Loading any file** — `FileLoader.swift`, `MoleculeFileFormat.swift`
 - `MolecularFileLoader.load(url:)` / `load(text:format:fileName:) -> LoadedMolecularFile` (`format`, `molecules` (frames, last = show), `result: CalculationResult?`,
@@ -232,7 +230,7 @@ Every parser throws `MolIOError` (never traps) on malformed or truncated input; 
   in the `BasisSet` convention above (Bohr, coefficients of normalized primitives, Cartesian/pure order as `BasisSet`, Cartesian g reordered, SP shells), plus `orbitals`,
   `normalModes`, `geometries`. Default renormalizes every contracted shell: measured on real ORCA 6.1.1 `orca_2mkl` files, the contracted d shells are not unit-normalized as
   written, and with renormalization C·S·Cᵀ = I to 1e-4 (checked). The ORCA |m| ≥ 3 pure f/g sign flip is implemented from documentation only (no real f/g fixture yet).
-  `MoldenWriter.write(...)` round-trips. Lead D can replace `MoldenWavefunctionReader` with `try MoldenFile.parse(text).wavefunction`.
+  `MoldenWriter.write(...)` round-trips.
 
 ## Coordinator: calculation info (round 2)
 - MolCore: `CalculationInfo` (method, methodFamily, exchange/correlation functional, exactExchange, reference,
@@ -332,7 +330,7 @@ All value types / `enum` namespaces / `actor`s, `Sendable`, never touch the main
 
 **Companion-file autoload (MolIO, `Companions.swift`) — for Lead C**
 - `MolecularFileLoader.loadWithCompanions(url:) throws -> (file: LoadedMolecularFile, companions: [CompanionFile])`.
-  `load(url:)` is unchanged (no companions). `LoadedMolecularFile.companions: [CompanionFile]` (also filled by `CalcJobResults.collect`).
+  `load(url:)` is unchanged (no companions). `LoadedMolecularFile.companions: [CompanionFile]` .
 - `CompanionFile` (`url`, `fileName`, `role: .wavefunction .hessian .gradient .trajectory .geometry .volume .log .binary`,
   `used: Bool`, `note: String` e.g. "6 normal modes", "skipped: modes already present", or the `formchk`/`orca_2mkl` hint for .chk/.gbw).
   Show the `used` ones in the UI ("Also loaded: job.molden.input, job.hess"); show `.binary` notes as a tip.

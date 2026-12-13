@@ -44,6 +44,9 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { UpdateChecker.checkAtLaunch() } }
             }
         }
+        // Inputs written outside the Calculation Setup sheet (Convert To, `convert`, Save As .com) use what was last
+        // chosen there, so every way of writing an input gives the same file.
+        CalcSetup.rememberedDefaults = { s in CalcSetupSheet.applyStored(&s, defaults: .standard) }
         Task { @MainActor in
             GalleryJobs.registerGallery()
             WindowSnapshots.scheduleIfRequested()
@@ -76,6 +79,10 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         sweep(0.1, elapsed: 0)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { QuitGuard.shouldTerminate() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -356,7 +363,7 @@ struct VibeViewCommands: Commands {
             Button("Remove Hydrogens") { editor?.removeHydrogens() }
                 .keyboardShortcut("h", modifiers: [.command, .option, .shift])
                 .disabled(!hasAtoms)
-            Button("Optimise with xtb") { editor?.optimizeWithXTB() }
+            Button(XTBAvailability.isInstalled ? "Optimise with xtb" : "Optimise with xtb (not installed)") { editor?.optimizeWithXTB() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(!hasAtoms)
                 .help(XTBAvailability.help("Optimise the structure with GFN2-xTB"))
@@ -396,7 +403,7 @@ struct VibeViewCommands: Commands {
             Button("Conformer Search (GOAT)…") { editor?.showConformerSearch() }
                 .disabled(!hasAtoms)
             Divider()
-            Button("Optimise with xtb") { editor?.optimizeWithXTB() }
+            Button(XTBAvailability.isInstalled ? "Optimise with xtb" : "Optimise with xtb (not installed)") { editor?.optimizeWithXTB() }
                 .disabled(!hasAtoms)
                 .help(XTBAvailability.help("Optimise the structure with GFN2-xTB"))
             Button("xtb Settings…") { editor?.showXTBSettings = true }

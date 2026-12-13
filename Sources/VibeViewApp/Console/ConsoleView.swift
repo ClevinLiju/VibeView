@@ -80,17 +80,6 @@ final class ConsoleModel: ObservableObject {
     }
 }
 
-extension EditorModel {
-    private static var consoles: [ObjectIdentifier: ConsoleModel] = [:]
-    /// The console of this window (created on first use).
-    var console: ConsoleModel {
-        if let c = Self.consoles[ObjectIdentifier(self)] { return c }
-        let c = ConsoleModel(editor: self)
-        Self.consoles[ObjectIdentifier(self)] = c
-        return c
-    }
-}
-
 /// Bottom console panel: coloured scrollback, completion strip and a prompt line.
 struct ConsoleView: View {
     @ObservedObject var console: ConsoleModel

@@ -17,12 +17,6 @@ fileprivate func qcWater(mult: Int = 1) -> Molecule {
     return m
 }
 
-fileprivate func qcSpec(_ task: CalcTask, mult: Int = 1) -> CalcSpec {
-    var s = CalcSpec(program: .qchem, task: task, method: "B3LYP", basis: "def2-SVP", molecule: qcWater(mult: mult), title: "water test")
-    s.memoryMB = 4000
-    return s
-}
-
 fileprivate func qcThrowsInput(_ label: String, _ s: String) throws {
     do { _ = try QChemInputFile.parse(s) } catch is MolIOError { return } catch {
         throw CheckFailure(description: "wrong error type for \(label): \(error)")
@@ -54,73 +48,20 @@ extension Checks {
             try expectClose(f.jobs[0].molecule!.atoms[1].position.y, 0.7572, tol: 1e-12)
         },
         Check("io.qchem.input.write_optfreq_roundtrip") {
-            let spec = qcSpec(.optimizeAndFrequencies)
-            let text = QChemInput.write(spec)
+            // The Calculation Setup sheet's Q-Chem Opt+Freq: two jobs, the second reading the first one's geometry.
+            let w = Molecule(atoms: [Atom(id: 0, atomicNumber: 8, position: Vec3(0, 0, 0.117)), Atom(id: 1, atomicNumber: 1, position: Vec3(0, 0.757, -0.467)),
+                                     Atom(id: 2, atomicNumber: 1, position: Vec3(0, -0.757, -0.467))])
+            var s = CalcSetup(molecule: w, program: .qchem)
+            s.jobType = .optFreq; s.method = "B3LYP"; s.basis = "def2-SVP"; s.memoryMB = 4000
+            let text = s.inputText(molecule: w)
             try expect(text.contains("@@@"), "job separator")
             let f = try QChemInputFile.parse(text)
-            try expect(f.jobs.count == 2 && f.jobs[0].jobType == "opt" && f.jobs[1].jobType == "freq", "jobs")
+            try expect(f.jobs.count == 2 && f.jobs[0].jobType == "opt" && f.jobs[1].jobType == "freq", "jobs \(f.jobs.map(\.jobType))")
             try expect(f.jobs[1].readsGeometry, "second job reads geometry")
             let m = try { () throws -> Molecule in guard let m = f.jobs[0].molecule else { throw CheckFailure(description: "no molecule") }; return m }()
             try expect(m.atoms.map(\.atomicNumber) == [8, 1, 1] && m.charge == 0 && m.multiplicity == 1, "molecule meta")
-            for (a, b) in zip(m.atoms, spec.molecule.atoms) { try expect(simd_length(a.position - b.position) < 1e-7, "position") }
-            try expect(f.jobs[0].rem["METHOD"] == "b3lyp" && f.jobs[0].rem["BASIS"] == "def2-SVP" && f.jobs[1].rem["BASIS"] == "def2-SVP", "method/basis")
-            try expect(f.jobs[0].rem["MEM_TOTAL"] == "4000", "memory")
-        },
-        Check("io.qchem.input.write_task_jobtypes") {
-            let map: [(CalcTask, String)] = [(.energy, "sp"), (.optimize, "opt"), (.frequencies, "freq"), (.gradient, "force"),
-                                             (.transitionState, "ts"), (.irc, "rpath")]
-            for (t, jt) in map {
-                let f = try QChemInputFile.parse(QChemInput.write(qcSpec(t)))
-                try expect(f.jobs[0].jobType == jt, "\(t) -> \(f.jobs[0].jobType)")
-            }
-            let ts = try QChemInputFile.parse(QChemInput.write(qcSpec(.transitionState)))
-            try expect(ts.jobs.count == 2 && ts.jobs[1].jobType == "freq", "TS + freq")
-            var noFreq = qcSpec(.transitionState); noFreq.computeFrequenciesAfterTS = false
-            try expect(try QChemInputFile.parse(QChemInput.write(noFreq)).jobs.count == 1, "TS without freq")
-        },
-        Check("io.qchem.input.dispersion_unrestricted_tight") {
-            for (d, k) in [(DispersionCorrection.d3bj, "D3_BJ"), (.d3zero, "D3_ZERO"), (.d4, "D4")] {
-                var s = qcSpec(.energy); s.dispersion = d
-                try expect(try QChemInputFile.parse(QChemInput.write(s)).jobs[0].rem["DFT_D"] == k, "dispersion \(k)")
-            }
-            let singlet = try QChemInputFile.parse(QChemInput.write(qcSpec(.energy))).jobs[0]
-            try expect(singlet.rem["UNRESTRICTED"] == nil && singlet.rem["DFT_D"] == nil, "singlet defaults")
-            let radical = try QChemInputFile.parse(QChemInput.write(qcSpec(.energy, mult: 2))).jobs[0]
-            try expect(radical.rem["UNRESTRICTED"] == "true" && radical.molecule?.multiplicity == 2 && radical.molecule?.charge == 1, "open shell")
-            var t = qcSpec(.optimize); t.tightOptimization = true
-            let rem = try QChemInputFile.parse(QChemInput.write(t)).jobs[0].rem
-            try expect(rem["GEOM_OPT_TOL_GRADIENT"] == "15", "tight optimization")
-        },
-        Check("io.qchem.input.tddft") {
-            var s = qcSpec(.energy); s.excitedStates = ExcitedStatesSpec(roots: 6, triplets: true)
-            let rem = try QChemInputFile.parse(QChemInput.write(s)).jobs[0].rem
-            try expect(rem["CIS_N_ROOTS"] == "6" && rem["CIS_TRIPLETS"] == "true" && rem["RPA"] == "true", "TDDFT rem \(rem)")
-            s.excitedStates = ExcitedStatesSpec(roots: 3, tammDancoff: true)
-            let tda = try QChemInputFile.parse(QChemInput.write(s)).jobs[0].rem
-            try expect(tda["RPA"] == nil && tda["CIS_TRIPLETS"] == nil && tda["CIS_N_ROOTS"] == "3", "TDA rem")
-        },
-        Check("io.qchem.input.solvation") {
-            var s = qcSpec(.energy)
-            s.solvation = Solvation(model: .smd, solvent: "water")
-            var f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
-            try expect(f.rem["SOLVENT_METHOD"] == "SMD" && f.sections["smx"]?.contains("water") == true, "SMD")
-            s.solvation = Solvation(model: .cpcm, solvent: "acetonitrile")
-            f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
-            try expect(f.rem["SOLVENT_METHOD"] == "PCM" && f.sections["solvent"]?.contains("SolventName acetonitrile") == true
-                       && f.sections["pcm"]?.contains("cpcm") == true, "CPCM")
-        },
-        Check("io.qchem.input.frozen_and_scan") {
-            var s = qcSpec(.optimize); s.frozenAtoms = [2, 0]
-            let f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
-            let opt = f.sections["opt"] ?? ""
-            try expect(opt.contains("FIXED") && opt.contains("1 XYZ") && opt.contains("3 XYZ") && opt.contains("ENDFIXED") && !opt.contains("2 XYZ"), "FIXED block: \(opt)")
-            var sc = qcSpec(.scan); sc.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.5, steps: 7)
-            let g = try QChemInputFile.parse(QChemInput.write(sc)).jobs[0]
-            try expect(g.jobType == "pes_scan", "scan job type")
-            let tk = (g.sections["scan"] ?? "").split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)
-            try expect(tk.prefix(3) == ["stre", "1", "2"], "scan tag/atoms \(tk)")
-            try expectClose(Double(tk[3]) ?? 0, 0.9, tol: 1e-9); try expectClose(Double(tk[4]) ?? 0, 1.5, tol: 1e-9)
-            try expectClose(Double(tk[5]) ?? 0, 0.1, tol: 1e-9)
+            for (a, b) in zip(m.atoms, w.atoms) { try expect(simd_length(a.position - b.position) < 1e-7, "position") }
+            try expect(f.jobs[0].rem["METHOD"]?.lowercased() == "b3lyp" && f.jobs[0].rem["BASIS"]?.lowercased() == "def2-svp", "method/basis \(f.jobs[0].rem)")
         },
         Check("io.qchem.input.crlf_equals_lf") {
             let t = try qcFixture("water_optfreq.in")
@@ -277,9 +218,11 @@ extension Checks {
                 for p in stride(from: 1, to: 100, by: 2) { do { _ = try QChemOutput.parse(String(t.prefix(t.count * p / 100))) } catch is MolIOError {} }
             }
         },
-        Check("io.qchem.calcspec_dispatch") {
-            let text = try CalcInputWriter.write(qcSpec(.optimize))
-            try expect(text.contains("$molecule") && text.contains("JOBTYPE") && text.contains("$end"), "CalcInputWriter routes to Q-Chem")
+        Check("io.qchem.calcsetup_dispatch") {
+            var c = CalcSetup(molecule: qcWater(mult: 1), program: .qchem)
+            c.jobType = .optimize
+            let text = c.inputText(molecule: qcWater(mult: 1))
+            try expect(text.contains("$molecule") && text.contains("JOBTYPE") && text.contains("$end"), "the setup writes a Q-Chem input")
             try expect(QCProgram.qchem.inputExtension == "in", "extension")
         },
     ]

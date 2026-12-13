@@ -44,9 +44,9 @@ struct MolSurfaceSettings: Equatable, Codable {
 @MainActor
 final class SurfaceJobs {
     static let shared = SurfaceJobs()
-    var generation: [ObjectIdentifier: Int] = [:]
-    func next(_ e: EditorModel) -> Int { let g = (generation[ObjectIdentifier(e)] ?? 0) + 1; generation[ObjectIdentifier(e)] = g; return g }
-    func isCurrent(_ e: EditorModel, _ g: Int) -> Bool { generation[ObjectIdentifier(e)] == g }
+    var generation: [Int: Int] = [:]
+    func next(_ e: EditorModel) -> Int { let g = (generation[e.uid] ?? 0) + 1; generation[e.uid] = g; return g }
+    func isCurrent(_ e: EditorModel, _ g: Int) -> Bool { generation[e.uid] == g }
 }
 
 final class CancelFlag: @unchecked Sendable {
@@ -109,7 +109,7 @@ extension EditorModel {
             let owner = res.nearestAtom.map { pick[Int($0)] }
             mesh.vertexColors = Self.vertexColours(s.colouring, owner: owner, atomColours: colours, vertices: mesh.vertices,
                                                    molecule: m, charges: charges)
-            let shown = mesh
+            let shown = IsosurfaceSmoothing.smoothed([mesh], iterations: 2)[0]   // here, not on the main thread
             await MainActor.run {
                 self.endActivity(prog)
                 guard jobs.isCurrent(self, gen), self.molSurface == s, !prog.isCancelled else { return }
@@ -117,7 +117,7 @@ extension EditorModel {
                 iso.mode = s.mode
                 iso.opacity = 1
                 iso.transparentOpacity = s.opacity
-                iso.smoothingIterations = 2
+                iso.smoothingIterations = 0   // smoothed above
                 self.viewport.renderer.setIsosurface(iso)
                 MoleculeRenderer.releaseFreedMemory()
                 self.molSurfaceInfo = String(format: "%@ · %.0f Å² · %.0f Å³", s.kind.title, res.area, res.volume)

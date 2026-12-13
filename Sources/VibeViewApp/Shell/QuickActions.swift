@@ -6,7 +6,7 @@ import MolCompute
 // Lead C: "Optimise with xtb" and "Open from PubChem…", built on Lead D's MolCompute.
 
 enum XTBAvailability {
-    static var executable: URL? { ProgramLocator.locate(.xtb) ?? XTBRunner.locate() }
+    static var executable: URL? { ProgramLocator.locate(.xtb) }
     static var isInstalled: Bool { executable != nil }
     /// Hover text for anything that needs xtb when it is missing.
     static let notInstalled = "xtb not installed — VibeView finds it once it is (conda or Homebrew), or set its location in Settings ▸ Programs"

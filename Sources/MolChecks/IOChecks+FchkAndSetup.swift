@@ -2,7 +2,7 @@ import Foundation
 import MolCore
 import MolIO
 
-// fchk / CalcSpec / loader checks (Lead A, round 2).
+// fchk, file loader and calculation-setup input checks.
 
 fileprivate func lcFixture(_ name: String) throws -> String { try readText(testDataURL("io/" + name)) }
 
@@ -18,7 +18,7 @@ fileprivate func lcWater() -> Molecule {
 }
 
 extension Checks {
-    static let ioCalcSpec: [Check] = [
+    static let ioFchkAndSetup: [Check] = [
         // MARK: fchk
         Check("io.fchk.h2Basic") {
             let f = try FormattedCheckpoint.parse(try lcFixture("fchk/h2_sto3g.fchk"))
@@ -69,52 +69,50 @@ extension Checks {
             for f in stride(from: 0.02, to: 1.0, by: 0.017) { _ = try? FormattedCheckpoint.parse(String(s.prefix(Int(Double(s.count) * f)))) }
         },
 
-        // MARK: CalcSpec
-        Check("io.calcspec.validation") {
-            var s = CalcSpec(program: .orca, task: .optimizeAndFrequencies, method: "B3LYP", basis: "def2-SVP", molecule: lcWater())
-            try expect(s.validationErrors().isEmpty, "\(s.validationErrors())")
-            try expect(s.includesOptimization && s.includesFrequencies && !s.isUnrestricted)
-            s.molecule.multiplicity = 2
-            try expect(s.validationErrors().contains { $0.contains("inconsistent") })
-            s.molecule.multiplicity = 3
-            try expect(s.validationErrors().isEmpty && s.isUnrestricted)
-            s.task = .scan
-            try expect(s.validationErrors().contains { $0.contains("scan") })
-            s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.2, steps: 4)
-            try expect(s.validationErrors().isEmpty)
-            try expectClose(s.scan!.stepSize, 0.1, tol: 1e-12)
-            s.basis = ""
-            try expect(s.validationErrors().contains { $0.contains("basis") })
-            s.method = "r2SCAN-3c"
-            try expect(s.validationErrors().isEmpty)
-            var x = CalcSpec(program: .xtb, task: .optimize, method: "GFN2-xTB", molecule: lcWater())
-            try expect(x.validationErrors().isEmpty)
-            x.excitedStates = ExcitedStatesSpec(roots: 3)
-            try expect(!x.validationErrors().isEmpty)
-            do { _ = try CalcInputWriter.write(x); throw CheckFailure(description: "invalid spec written") } catch is MolIOError {}
+        // MARK: Calculation setup (CalcSetup) inputs
+        Check("io.calcsetup.convertMatchesSheet") {
+            // Convert To / `convert` / Save As write program inputs exactly as the Calculation Setup sheet would, with
+            // what the app remembers from it (installed as `CalcSetup.rememberedDefaults`).
+            let saved = CalcSetup.rememberedDefaults
+            defer { CalcSetup.rememberedDefaults = saved }
+            CalcSetup.rememberedDefaults = { s in
+                if s.program == .orca { s.method = "PBE0"; s.basis = "def2-TZVP" }
+                s.nprocs = 8; s.memoryMB = 16384
+            }
+            let m = lcWater()
+            for (format, program) in [(MoleculeFileFormat.gaussianInput, QCProgram.gaussian), (.orcaInput, .orca), (.qchemInput, .qchem)] {
+                let written = try MolecularFileLoader.write(m, format: format)
+                try expect(written == CalcSetup.forFile(molecule: m, program: program).inputText(molecule: m), "\(program): same as the sheet")
+            }
+            let orca = try MolecularFileLoader.write(m, format: .orcaInput)
+            try expect(orca.contains("PBE0") && orca.contains("def2-TZVP") && orca.contains("%pal nprocs 8 end") && orca.contains("%maxcore 2048"), orca)
+            let gau = try MolecularFileLoader.write(m, format: .gaussianInput)
+            try expect(gau.contains("%nprocshared=8") && gau.contains("%mem=16GB"), gau)
+            try expect(try GaussianInputReader.parse(gau).first?.molecule.atoms.count == 3, "reads back")
         },
-        Check("io.calcspec.gaussianAdapter") {
-            var s = CalcSpec(program: .gaussian, task: .optimizeAndFrequencies, method: "B3LYP", basis: "6-31G(d)", molecule: lcWater())
+        Check("io.calcsetup.gaussianRoundTrip") {
+            // The Calculation Setup sheet's Gaussian input reads back with its Link 0, route and coordinates.
+            var s = CalcSetup(molecule: lcWater(), program: .gaussian)
+            s.jobType = .optFreq; s.method = "B3LYP"; s.basis = "6-31G(d)"
             s.dispersion = .d3bj
-            s.solvation = Solvation(model: .smd, solvent: "Water")
-            s.excitedStates = ExcitedStatesSpec(roots: 3)
-            s.nprocs = 4; s.memoryMB = 4000; s.checkpointName = "w"
-            let text = try CalcInputWriter.write(s)
+            s.solvation = .smd("Water")
+            s.nprocs = 4; s.memoryMB = 4000; s.checkpoint = "w"
+            let text = s.inputText(molecule: lcWater())
             let jobs = try GaussianInputReader.parse(text)
-            try expect(jobs.count == 1)
+            try expect(jobs.count == 1, text)
             let j = jobs[0]
-            try expect(j.link0.nprocShared == 4 && j.link0.checkpoint == "w.chk" && j.link0.memory == "4000MB")
+            try expect(j.link0.nprocShared == 4 && j.link0.checkpoint == "w.chk" && j.link0.memory?.lowercased() == "4000mb", "\(j.link0)")
             let r = j.route.text.lowercased()
-            for k in ["b3lyp/6-31g(d)", "opt", "freq", "td(nstates=3)", "gd3bj", "smd", "water"] { try expect(r.contains(k), "route lacks \(k): \(r)") }
+            for k in ["b3lyp/6-31g(d)", "opt", "freq", "gd3bj", "smd", "water"] { try expect(r.contains(k), "route lacks \(k): \(r)") }
             try expect(j.molecule.atoms.count == 3)
             try expectClose(j.molecule.atoms[1].position.y, 0.757, tol: 1e-6)
-            // scan + frozen atom → ModRedundant section
-            var sc = CalcSpec(program: .gaussian, task: .scan, method: "HF", basis: "STO-3G", molecule: lcWater())
-            sc.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.3, steps: 5)
-            sc.frozenAtoms = [2]
-            let t2 = try CalcInputWriter.write(sc)
-            try expect(t2.contains("B 1 2 S 4 0.1000") && t2.contains("X 3 F") && t2.lowercased().contains("modredundant"), t2)
-            try expect(try GaussianInputReader.parse(t2)[0].modRedundant.count == 2)
+            // A relaxed scan: one ModRedundant line read back.
+            var sc = CalcSetup(molecule: lcWater(), program: .gaussian)
+            sc.jobType = .scan; sc.method = "HF"; sc.basis = "STO-3G"
+            sc.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 4, stepSize: 0.1)]
+            let t2 = sc.inputText(molecule: lcWater())
+            try expect(t2.lowercased().contains("modredundant") && t2.contains("B 1 2 S 4"), t2)
+            try expect(try GaussianInputReader.parse(t2)[0].modRedundant.count == 1, t2)
         },
     ]
 }

@@ -161,3 +161,25 @@ public enum IsosurfaceSmoothing {
         return v
     }
 }
+
+public extension IsosurfaceSmoothing {
+    /// Taubin-smooths each mesh whose vertices are all finite (what the node builder would do), so callers can do it on
+    /// a background thread: on the main thread it costs about 0.1 s per 170,000 triangles.
+    static func smoothed(_ meshes: [IsoSurfaceMesh], iterations: Int) -> [IsoSurfaceMesh] {
+        guard iterations > 0 else { return meshes }
+        return meshes.map { m in
+            m.vertices.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite } ? taubin(m, iterations: iterations) : m
+        }
+    }
+}
+
+public extension Isosurface {
+    /// This surface with its meshes smoothed now and `smoothingIterations` set to 0, so building its node on the main
+    /// thread does no smoothing (and ray-traced exports, which trace these meshes, get the same shape as the view).
+    func presmoothed() -> Isosurface {
+        var s = self
+        s.meshes = IsosurfaceSmoothing.smoothed(meshes, iterations: smoothingIterations)
+        s.smoothingIterations = 0
+        return s
+    }
+}

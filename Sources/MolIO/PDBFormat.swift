@@ -198,7 +198,7 @@ public enum PDBFormat {
                       let row = Int(String(body[body.index(body.startIndex, offsetBy: 5)])), (1...3).contains(row) {
                 lastWasChains = false
                 let f = body.dropFirst(6).split(separator: " ").compactMap { Double($0) }
-                guard f.count >= 5 else { return }
+                guard f.count >= 5, f[0].isFinite, abs(f[0]) < 1e9 else { return }
                 let serial = Int(f[0])
                 if ops[serial] == nil { ops[serial] = []; opOrder.append(serial) }
                 if ops[serial]!.count == (row - 1) * 4 { ops[serial]! += Array(f[1...4]) }

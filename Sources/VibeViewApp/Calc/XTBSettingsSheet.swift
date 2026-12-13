@@ -1,3 +1,4 @@
+import MolIO
 import SwiftUI
 import AppKit
 import MolCore
@@ -242,7 +243,7 @@ struct XTBSettingsSheet: View {
     private var methodSection: some View {
         Section("Method") {
             Picker("GFN level", selection: $settings.method) {
-                ForEach(MolCompute.XTBMethod.allCases) { Text($0.title).tag($0) }
+                ForEach(XTBMethod.allCases) { Text($0.title).tag($0) }
             }
             Picker("Task", selection: $settings.task) {
                 ForEach(XTBTask.allCases, id: \.self) { Text($0.sheetTitle).tag($0) }

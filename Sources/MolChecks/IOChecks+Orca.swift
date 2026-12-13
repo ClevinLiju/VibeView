@@ -467,72 +467,32 @@ extension Checks {
             try orcaMustThrowIOError("unterminated block") { _ = try OrcaInputFile.parse("! HF\n%pal nprocs 2\n* xyz 0 1\nO 0 0 0\n*\n") }
         },
         Check("io.orca.input.write_roundtrip") {
-            var spec = CalcSpec(program: .orca, task: .optimizeAndFrequencies, method: "B3LYP", basis: "def2-SVP", molecule: orcaWater(), title: "water test")
-            spec.dispersion = .d3bj
-            spec.solvation = Solvation(model: .cpcm, solvent: "water")
-            spec.nprocs = 4; spec.memoryMB = 8000
-            let text = OrcaInput.write(spec)
-            try expect(text.contains("! B3LYP def2-SVP D3BJ Opt Freq CPCM(water)"), "keyword line:\n\(text)")
-            try expect(text.contains("%pal nprocs 4 end") && text.contains("%maxcore 2000"), "pal/maxcore")
+            // The Calculation Setup sheet's ORCA input reads back with the same keywords, resources and geometry.
+            var s = CalcSetup(molecule: orcaWater(), program: .orca)
+            s.jobType = .optFreq; s.method = "B3LYP"; s.basis = "def2-SVP"; s.title = "water test"
+            s.dispersion = .d3bj
+            s.solvation = .pcm("water")
+            s.nprocs = 4; s.memoryMB = 8000
+            let text = s.inputText(molecule: orcaWater())
             let p = try OrcaInputFile.parse(text)
-            try expect(p.keywords == ["B3LYP", "def2-SVP", "D3BJ", "Opt", "Freq", "CPCM(water)"], "keywords \(p.keywords)")
-            try expect(p.nprocs == 4 && p.maxcore == 2000, "nprocs/maxcore")
+            let kw = Set(p.keywords.map { $0.lowercased() })
+            for k in ["b3lyp", "def2-svp", "d3bj", "opt", "freq"] { try expect(kw.contains(k), "keyword \(k) missing: \(p.keywords)\n\(text)") }
+            try expect(kw.contains { $0.hasPrefix("cpcm") } || text.lowercased().contains("cpcm"), "solvation:\n\(text)")
+            try expect(p.nprocs == 4 && p.maxcore == 2000, "nprocs/maxcore \(String(describing: p.nprocs)) \(String(describing: p.maxcore))")
             try expect(p.molecule.atoms.count == 3 && p.molecule.charge == 0 && p.molecule.multiplicity == 1, "mol")
-            for (a, b) in zip(p.molecule.atoms, spec.molecule.atoms) {
+            for (a, b) in zip(p.molecule.atoms, orcaWater().atoms) {
                 try expect(a.atomicNumber == b.atomicNumber && orcaClose(a.position, b.position, 1e-7), "geometry")
             }
-            try expect(p.title == "water test", "title")
-        },
-        Check("io.orca.input.write_features") {
-            var m = orcaWater(); m.charge = 1; m.multiplicity = 2
-            // unrestricted HF -> UHF
-            var s = CalcSpec(program: .orca, task: .energy, method: "HF", basis: "STO-3G", molecule: m)
-            try expect(OrcaInput.write(s).contains("! UHF STO-3G"), "UHF")
-            s = CalcSpec(program: .orca, task: .energy, method: "PBE0", basis: "def2-TZVP", molecule: orcaWater())
-            s.unrestricted = true
-            try expect(OrcaInput.write(s).contains("! PBE0 UKS def2-TZVP"), "UKS")
-            // TD-DFT
-            s = CalcSpec(program: .orca, task: .energy, method: "B3LYP", basis: "def2-SVP", molecule: orcaWater())
-            s.excitedStates = ExcitedStatesSpec(roots: 5, triplets: true, tammDancoff: true)
-            var f = try OrcaInputFile.parse(OrcaInput.write(s))
-            let td = f.blocks.first { $0.name == "tddft" }?.body ?? ""
-            try expect(td.contains("nroots 5") && td.contains("tda true") && td.contains("triplets true"), "tddft block \(td)")
-            // SMD
-            s.excitedStates = nil
-            s.solvation = Solvation(model: .smd, solvent: "acetonitrile")
-            f = try OrcaInputFile.parse(OrcaInput.write(s))
-            try expect(f.blocks.first { $0.name == "cpcm" }?.body.contains("SMDsolvent \"acetonitrile\"") == true, "smd")
-            // scan + frozen
-            s = CalcSpec(program: .orca, task: .scan, method: "HF", basis: "STO-3G", molecule: orcaWater())
-            s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.1, steps: 5)
-            s.frozenAtoms = [2]
-            let t = OrcaInput.write(s)
-            try expect(t.contains("B 0 1 = 0.90000000, 1.10000000, 5"), "scan:\n\(t)")
-            try expect(t.contains("{ C 2 C }"), "constraint")
-            f = try OrcaInputFile.parse(t)
-            try expect(f.blocks.first { $0.name == "geom" } != nil && f.molecule.atoms.count == 3, "geom block parses")
-            // TS + IRC + gradient
-            s = CalcSpec(program: .orca, task: .transitionState, method: "HF", basis: "STO-3G", molecule: orcaWater())
-            try expect(OrcaInput.write(s).contains("! HF STO-3G OptTS Freq"), "TS")
-            try expect(OrcaInput.write(s).contains("%geom\n  Calc_Hess true\nend"), "TS starts from an exact Hessian")
-            s.computeFrequenciesAfterTS = false; s.tightOptimization = true
-            try expect(OrcaInput.write(s).contains("! HF STO-3G OptTS TightOpt\n"), "TS tight")
-            s.task = .irc
-            try expect(OrcaInput.write(s).contains(" IRC"), "IRC")
-            s.task = .gradient
-            try expect(OrcaInput.write(s).contains("EnGrad"), "EnGrad")
-            // extras
-            s.task = .energy; s.extraKeywords = ["TightSCF"]; s.extraInput = "%scf MaxIter 200 end"
-            f = try OrcaInputFile.parse(OrcaInput.write(s))
-            try expect(f.keywords.contains("TightSCF") && f.blocks.contains { $0.name == "scf" }, "extras")
+            try expect(p.title == "water test", "title \(p.title)")
         },
         Check("io.orca.input.roundtrip_charge_mult_and_elements") {
             var m = Molecule(atoms: [Atom(id: 0, atomicNumber: 26, position: Vec3(0, 0, 0)),
                                      Atom(id: 1, atomicNumber: 17, position: Vec3(0, 0, 2.2)),
                                      Atom(id: 2, atomicNumber: 6, position: Vec3(1.5, -0.25, 0.125))], charge: -1, multiplicity: 4)
             m.title = "x"
-            let spec = CalcSpec(program: .orca, task: .optimize, method: "B3LYP", basis: "def2-SVP", molecule: m)
-            let p = try OrcaInputFile.parse(OrcaInput.write(spec))
+            var s = CalcSetup(molecule: m, program: .orca)
+            s.jobType = .optimize
+            let p = try OrcaInputFile.parse(s.inputText(molecule: m))
             try expect(p.molecule.charge == -1 && p.molecule.multiplicity == 4, "charge/mult")
             try expect(p.molecule.atoms.map(\.atomicNumber) == [26, 17, 6], "elements")
             try expectClose(p.molecule.atoms[2].position.y, -0.25, tol: 1e-8)

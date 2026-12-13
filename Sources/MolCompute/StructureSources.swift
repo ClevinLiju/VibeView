@@ -154,7 +154,9 @@ public struct RCSBClient: Sendable {
                 "https://cdn.rcsb.org/images/structures/pdb/\(l)_model-1.jpeg"].compactMap(URL.init(string:))
     }
 
-    public static func entryPage(_ id: String) -> URL { URL(string: "https://www.rcsb.org/structure/\(id.uppercased())")! }
+    public static func entryPage(_ id: String) -> URL {
+        URL(string: "https://www.rcsb.org/structure/\(LookupHTTP.pathSegment(id.uppercased()))") ?? URL(string: "https://www.rcsb.org")!
+    }
 
     /// Search API request body for a full-text query.
     public static func searchBody(_ text: String, rows: Int) -> [String: Any] {
@@ -330,7 +332,8 @@ public struct ChEMBLClient: Sendable {
     public static func candidate(_ m: ChEMBLMolecule, matched: String, kind: LookupMatchKind) -> LookupCandidate {
         var c = LookupCandidate(cid: 0, title: (m.name?.capitalizedTitle).flatMap { $0.isEmpty ? nil : $0 } ?? m.id, formula: m.formula,
                                 molecularWeight: m.molecularWeight, canonicalSMILES: m.smiles, synonyms: Array(m.synonyms.prefix(5)),
-                                depictionURL: URL(string: "https://www.ebi.ac.uk/chembl/api/data/image/\(m.id).svg")!,
+                                depictionURL: URL(string: "https://www.ebi.ac.uk/chembl/api/data/image/\(LookupHTTP.pathSegment(m.id)).svg")
+                                    ?? URL(string: "https://www.ebi.ac.uk/chembl/")!,
                                 matchKind: kind, matchedQuery: matched, source: .chembl, identifier: m.id)
         c.chemblID = m.id
         c.thumbnailMIME = "image/svg+xml"

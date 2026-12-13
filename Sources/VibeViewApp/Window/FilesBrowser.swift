@@ -161,9 +161,8 @@ private struct FileRow: View {
     @ObservedObject var editor: EditorModel
     let url: URL
     let depth: Int
-    /// Detected once per row (an .out/.log is told apart by its first few KB).
+    /// What the file holds (an .out/.log is told apart by its first few KB), worked out in the background.
     @State private var format: MoleculeFileFormat?
-    @State private var detected = false
 
     var body: some View {
         let current = editor.fileURL?.standardizedFileURL == url.standardizedFileURL
@@ -180,10 +179,9 @@ private struct FileRow: View {
         }
         .buttonStyle(.plain)
         .help("\(kind.name): \(url.lastPathComponent)")
-        .onAppear {
-            guard !detected else { return }
-            detected = true
-            format = MoleculeFileFormat.detect(url: url)
+        .task(id: url) {
+            if let known = FileFormatCache.shared.cached(url) { format = known }
+            format = await FileFormatCache.shared.format(for: url)
         }
         .contextMenu {
             Button("Open") { DocumentOpener.open(url) }
@@ -208,7 +206,7 @@ private struct FileRow: View {
             FolderStore.shared.refresh()
             var msg = "Converted \(url.lastPathComponent) to \(out.url.lastPathComponent)"
             msg += ": \(out.frameCount) frame\(out.frameCount == 1 ? "" : "s"), \(out.atomCount) atoms"
-            if [.gaussianInput, .orcaInput, .qchemInput].contains(f) { msg += " (default B3LYP input; edit the method before running)" }
+            if [.gaussianInput, .orcaInput, .qchemInput].contains(f) { msg += " (with the Calculation Setup's last method, basis, cores and memory; check them before running)" }
             editor.statusMessage = msg
         } catch {
             let a = NSAlert()
@@ -260,5 +258,48 @@ struct FileKind {
         case .gro?: (symbol, colour, name) = ("scribble.variable", .teal, "GROMACS structure")
         case nil: (symbol, colour, name) = ("doc", .secondary, "File")
         }
+    }
+}
+
+/// File formats for the Files sidebar, detected off the main thread and remembered until the file changes. Telling an
+/// .out or .log apart reads its first 64 KB; on a network or cluster mount that is a round trip per file, and for a
+/// file that isn't on this Mac (iCloud Drive with "Optimize Mac Storage", other cloud folders) reading it would
+/// download it first. Such files are named by their extension instead.
+@MainActor
+final class FileFormatCache {
+    static let shared = FileFormatCache()
+    private struct Entry { var modified: Date?; var format: MoleculeFileFormat? }
+    private var entries: [URL: Entry] = [:]
+
+    /// What is known already (possibly from before the file last changed), for drawing the row at once.
+    func cached(_ url: URL) -> MoleculeFileFormat? { entries[url]?.format }
+
+    func format(for url: URL) async -> MoleculeFileFormat? {
+        let previous = entries[url]
+        let result: (modified: Date?, format: MoleculeFileFormat?) = await Task.detached(priority: .utility) {
+            let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
+                                             .fileSizeKey, .totalFileAllocatedSizeKey]
+            let v = try? url.resourceValues(forKeys: keys)
+            let modified = v?.contentModificationDate
+            if let p = previous, p.modified == modified { return (modified, p.format) }
+            return (modified, Self.isPlaceholder(v) ? Self.byName(url) : MoleculeFileFormat.detect(url: url))
+        }.value
+        if entries.count > 20_000 { entries.removeAll(keepingCapacity: true) }
+        entries[url] = Entry(modified: result.modified, format: result.format)
+        return result.format
+    }
+
+    /// Not on this Mac: an iCloud item that isn't downloaded, or any cloud placeholder (a size but no blocks).
+    nonisolated static func isPlaceholder(_ v: URLResourceValues?) -> Bool {
+        guard let v else { return false }
+        if v.isUbiquitousItem == true, v.ubiquitousItemDownloadingStatus == .notDownloaded { return true }
+        if let size = v.fileSize, size > 0, v.totalFileAllocatedSize == 0 { return true }
+        return false
+    }
+
+    /// The format from the file name alone.
+    nonisolated static func byName(_ url: URL) -> MoleculeFileFormat? {
+        if POSCARFormat.matchesFileName(url.lastPathComponent) { return .poscar }
+        return MoleculeFileFormat.format(forExtension: url.pathExtension)
     }
 }

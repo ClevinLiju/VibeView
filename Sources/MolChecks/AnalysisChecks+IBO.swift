@@ -107,6 +107,23 @@ extension Checks {
             try expectClose(q.reduce(0, +), 0, tol: 1e-6)
             try expect(q[1] < -0.1 && q[2] > 0, "O negative, H positive: \(q)")
         },
+        Check("analysis.ibo.spanGuard") {
+            // The core guess picks the full STO-3G for an all-electron file and the valence shells for xtb's; the span
+            // test (‖Qᵢ‖² = 1 for every occupied orbital) passes for both, so neither falls back by mistake.
+            let ae = try iboWF("io/orca/h2co_tddft.molden.input")
+            try expect(!IntrinsicOrbitals.isValenceOnly(ae), "all-electron")
+            guard case .success(let a) = IntrinsicOrbitals.iaos(ae) else { throw CheckFailure(description: "all-electron IAOs") }
+            try expect(a.count == 2 * 5 + 2, "full minimal basis: \(a.count)")
+            let xtb = try iboWF("analysis/h2co_xtb.molden")
+            guard case .success(let v) = IntrinsicOrbitals.iaos(xtb) else { throw CheckFailure(description: "xtb IAOs") }
+            try expect(v.count == 4 + 4 + 1 + 1, "valence minimal basis: \(v.count)")
+            for ia in [a, v] {
+                for i in 0..<ia.occupiedCount {
+                    let n = (0..<ia.count).reduce(0.0) { $0 + ia.occupied[$1 * ia.occupiedCount + i] * ia.occupied[$1 * ia.occupiedCount + i] }
+                    try expectClose(n, 1, tol: 1e-8)
+                }
+            }
+        },
         Check("analysis.ibo.openShellAndLimits") {
             let wf = try iboWF("analysis/oh_uhf_svp.molden")
             guard case .success(let a) = IntrinsicOrbitals.intrinsicBondOrbitals(wf, spin: .alpha),

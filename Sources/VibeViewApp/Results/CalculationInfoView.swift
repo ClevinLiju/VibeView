@@ -73,6 +73,7 @@ struct CalculationInfoRows {
     }
 
     static func duration(_ s: Double) -> String {
+        guard s.isFinite, s < 1e9 else { return "?" }
         if s < 60 { return String(format: "%.1f s", s) }
         let t = Int(s.rounded())
         let (h, m, sec) = (t / 3600, (t % 3600) / 60, t % 60)

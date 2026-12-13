@@ -22,7 +22,7 @@ struct JobRun: Identifiable, Equatable {
     var name: String
     /// The run directory (every file the program writes lands here).
     var directory: URL
-    /// The input file as written (Gaussian .gjf, ORCA .inp, Q-Chem .in, xtb .xyz).
+    /// The input file as written (Gaussian .com, ORCA .inp, Q-Chem .in, xtb .xyz).
     var inputURL: URL
     /// The main output file (Gaussian .log, ORCA/Q-Chem .out, xtb stdout).
     var outputURL: URL
@@ -233,6 +233,18 @@ final class JobQueue: ObservableObject {
     }
 
     // MARK: Actions
+
+    /// Jobs quitting would affect: running (or converting their orbitals) and waiting.
+    var activeCounts: (running: Int, queued: Int) {
+        (jobs.filter { $0.status == .running || $0.isPostProcessing }.count, jobs.filter { $0.status == .queued }.count)
+    }
+
+    /// Stops every running and queued job (whole process trees) and calls `done` once they have had time to exit:
+    /// `ProcessTree.terminate` sends SIGTERM at once and SIGKILL two seconds later.
+    func stopAll(then done: @escaping @MainActor () -> Void) {
+        for j in jobs where j.status.isActive { cancel(j.id) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) { MainActor.assumeIsolated { done() } }
+    }
 
     func cancel(_ id: UUID) {
         guard let i = index(id) else { return }
@@ -513,5 +525,42 @@ extension JobQueue {
             if let r = GaussianInputCheck.failureReason(output: text) { return r }
         }
         return nil
+    }
+}
+
+/// Asked when quitting with calculations in the Job Queue: stop them, keep the running ones going (they finish on their
+/// own and leave their results in the job folders; queued ones never start), or don't quit.
+@MainActor
+enum QuitGuard {
+    static func shouldTerminate() -> NSApplication.TerminateReply {
+        let q = JobQueue.shared
+        let (running, queued) = q.activeCounts
+        guard running + queued > 0 else { return .terminateNow }
+        let a = NSAlert()
+        var parts: [String] = []
+        if running > 0 { parts.append(running == 1 ? "1 calculation is running" : "\(running) calculations are running") }
+        if queued > 0 { parts.append(queued == 1 ? "1 is waiting in the queue" : "\(queued) are waiting in the queue") }
+        a.messageText = running > 0 ? "Stop the running calculations?" : "Quit with calculations waiting?"
+        a.informativeText = parts.joined(separator: " and ") + "."
+            + (running > 0 ? " A calculation you keep running finishes on its own and leaves its results in its job folder; waiting ones won't start."
+                           : " They won't start after VibeView quits.")
+        if running > 0 {
+            a.addButton(withTitle: "Stop Jobs and Quit")
+            a.addButton(withTitle: "Cancel")
+            a.addButton(withTitle: "Quit and Keep Running")
+        } else {
+            a.addButton(withTitle: "Quit")
+            a.addButton(withTitle: "Cancel")
+        }
+        switch a.runModal() {
+        case .alertFirstButtonReturn:
+            guard running > 0 else { return .terminateNow }
+            q.stopAll { NSApp.reply(toApplicationShouldTerminate: true) }
+            return .terminateLater
+        case .alertThirdButtonReturn:
+            return .terminateNow
+        default:
+            return .terminateCancel
+        }
     }
 }

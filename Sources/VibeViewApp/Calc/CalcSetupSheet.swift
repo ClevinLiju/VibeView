@@ -1,3 +1,4 @@
+import MolCompute
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
@@ -52,7 +53,7 @@ struct CalcSetupSheet: View {
     private static func basisKey(_ p: QCProgram) -> String { "vibeview.calc.basis.\(p.rawValue)" }
 
     /// Last used method/basis for the program, else the Preferences defaults (Gaussian), else the catalog defaults.
-    private static func applyStored(_ s: inout CalcSetup, defaults d: UserDefaults) {
+    static func applyStored(_ s: inout CalcSetup, defaults d: UserDefaults) {
         let p = s.program
         if let m = d.string(forKey: methodKey(p)), !m.isEmpty { s.method = m }
         else if p == .gaussian, let m = d.string(forKey: AppSettings.defaultMethodKey), !m.isEmpty { s.method = m }

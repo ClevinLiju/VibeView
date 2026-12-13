@@ -35,12 +35,14 @@ public enum IntrinsicOrbitals {
         case elementNotCovered(Int)
         case noOccupied
         case numerical
+        case notSpanned
         public var description: String {
             switch self {
             case .elementNotCovered(let z):
                 return "intrinsic orbitals need the \(minimalBasis) minimal basis, which VibeView carries for H–Kr (not \(Elements.symbol(z)))"
             case .noOccupied: return "no occupied orbitals"
             case .numerical: return "the intrinsic atomic orbitals could not be built (near-singular overlap)"
+            case .notSpanned: return "the minimal basis can't represent this file's occupied orbitals (unusual core or ECP setup)"
             }
         }
     }
@@ -94,12 +96,23 @@ public enum IntrinsicOrbitals {
 
     /// IAOs for the occupied orbitals of `spin` (beta falls back to alpha for restricted wavefunctions).
     public static func iaos(_ wf: Wavefunction, spin: WavefunctionSurfaces.Spin = .alpha) -> Result<IAOs, Failure> {
+        // The core guess (valence-only or all-electron) decides the minimal basis. If the IAOs it gives don't span the
+        // occupied orbitals, the guess was wrong for this file (ECPs on some atoms only, say): try the other one.
+        let guess = isValenceOnly(wf)
+        let first = iaos(wf, spin: spin, valenceOnly: guess)
+        if case .failure(.notSpanned) = first { return iaos(wf, spin: spin, valenceOnly: !guess) }
+        return first
+    }
+
+    /// IAOs from the minimal basis with or without core shells; `.notSpanned` when they can't represent every occupied
+    /// orbital (‖Qᵢ‖² = ⟨φᵢ|P_IAO|φᵢ⟩ below 1).
+    static func iaos(_ wf: Wavefunction, spin: WavefunctionSurfaces.Spin, valenceOnly: Bool) -> Result<IAOs, Failure> {
         let set = spin == .beta ? (wf.beta ?? wf.alpha) : wf.alpha
         let n1 = set.basisCount
         let nOcc = spin == .beta ? min(wf.betaElectrons, set.orbitalCount) : min(set.occupiedCount, set.orbitalCount)
         guard n1 > 0, nOcc > 0 else { return .failure(.noOccupied) }
         let minimal: AnalysisBasis
-        switch minimalBasisSet(wf, valenceOnly: isValenceOnly(wf)) { case .success(let b): minimal = b; case .failure(let f): return .failure(f) }
+        switch minimalBasisSet(wf, valenceOnly: valenceOnly) { case .success(let b): minimal = b; case .failure(let f): return .failure(f) }
         let big = AnalysisBasis(wf.basis)
         // One overlap over both bases gives S1, S2 and S12 as its blocks.
         let both = AnalysisBasis(shells: big.shells + minimal.shells)
@@ -126,6 +139,12 @@ public enum IntrinsicOrbitals {
         A.add(Cto * CttS12, scale: -1)
         guard let iao = A.orthonormalised(metric: S1) else { return .failure(.numerical) }
         let occ = iao.transposed() * (S1 * C)                            // nIAO × nOcc
+        guard n2 >= nOcc else { return .failure(.notSpanned) }
+        for i in 0..<nOcc {
+            var norm = 0.0
+            for k in 0..<n2 { let q = occ.v[k * nOcc + i]; norm += q * q }
+            if norm < 1 - 1e-6 { return .failure(.notSpanned) }
+        }
         let atoms = AOIntegrals.functionAtoms(minimal)
         return .success(IAOs(coefficients: iao.v, basisCount: n1, count: n2, atoms: atoms, occupied: occ.v, occupiedCount: nOcc))
     }

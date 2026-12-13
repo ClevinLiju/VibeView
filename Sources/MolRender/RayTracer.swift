@@ -140,7 +140,15 @@ public enum RayTracer {
     static func linear(_ c: SIMD3<Float>) -> SIMD3<Float> { SIMD3(linear(c.x), linear(c.y), linear(c.z)) }
 }
 
-private final class CancelBox: @unchecked Sendable { var value = false }
+/// A cancel flag shared by the render threads (locked: plain reads and writes from several threads race).
+private final class CancelBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return flag }
+        set { lock.lock(); flag = newValue; lock.unlock() }
+    }
+}
 
 /// xorshift64*: fast per-row random numbers in [0, 1).
 struct RNG {

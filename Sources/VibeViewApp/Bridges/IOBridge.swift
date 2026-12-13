@@ -230,9 +230,8 @@ public enum IOBridge {
         case .sdf?: text = MDLMolFormat.writeSDF([SDFRecord(molecule: m)])
         case .cml?: text = CMLFormat.write(m)
         case .gaussianInput?, nil:
-            var job = GaussianJob(molecule: m, route: GaussianRoute(parsing: "#p B3LYP/6-31G(d) Opt"), title: m.title.isEmpty ? "VibeView structure" : m.title)
-            job.chargeMultiplicities = [ChargeMultiplicity(charge: m.charge, multiplicity: m.multiplicity)]
-            text = job.inputText
+            // The same input the Calculation Setup sheet writes (its remembered method, basis, cores and memory).
+            text = try MolecularFileLoader.write(m, format: .gaussianInput)
         default: throw IOBridgeError.unsupported(ext)
         }
         return Data(text.utf8)

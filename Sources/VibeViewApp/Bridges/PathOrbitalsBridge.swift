@@ -78,7 +78,9 @@ extension EditorModel {
                 prog.step()
             }
             let tracked = failure == nil && !prog.isCancelled ? PathOrbitals.track(frames, isCancelled: { prog.isCancelled }) : nil
+            let failed = failure
             await MainActor.run {
+                let failure = failed
                 self.endActivity(prog)
                 guard !prog.isCancelled, self.result == source else { return }
                 guard let tracked else { then?(failure ?? "the orbitals could not be matched along the path"); return }
@@ -113,12 +115,13 @@ extension EditorModel {
         if settings.program == .gaussian { setup.checkpoint = "job" }
         let batch = PathJobBatch(count: sample.count)
         var ids: [UUID] = []
-        func fail(_ message: String) {
+        /// Stops the remaining jobs; `message` nil when the user cancelled (nothing to report).
+        func fail(_ message: String?) {
             guard !batch.done else { return }
             batch.done = true
             for id in ids { queue.cancel(id) }
             self.endActivity(prog)
-            then?(message)
+            if let message { then?(message) }
         }
         for (k, s) in sample.enumerated() {
             var mol = steps[s]
@@ -127,7 +130,7 @@ extension EditorModel {
                 let id = try queue.submit(setup: setup, molecule: mol, name: "\(name)-\(k + 1)", documentURL: fileURL, autoOpen: false,
                                           alwaysConvertOrbitals: true) { [weak self] r in
                     guard let self, !batch.done else { return }
-                    if prog.isCancelled { fail("cancelled"); return }
+                    if prog.isCancelled { fail(nil); return }
                     guard case .finished(normal: true) = r.status else {
                         fail("\(settings.program.title) did not finish normally at point \(s + 1) (see the Job Queue)"); return
                     }
@@ -150,6 +153,13 @@ extension EditorModel {
                 fail("could not queue point \(s + 1): \(error.localizedDescription)"); return
             }
         }
+        // Cancelling the activity stops the queued and running single points now, not when the current one ends.
+        Task { @MainActor in
+            while !batch.done {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if prog.isCancelled { fail(nil) }
+            }
+        }
     }
 
     /// Localises each point's wavefunction and matches them (in the background), then shows the result.
@@ -165,7 +175,9 @@ extension EditorModel {
                 if failure != nil || prog.isCancelled { break }
             }
             let tracked = failure == nil && !prog.isCancelled ? PathOrbitals.track(frames, isCancelled: { prog.isCancelled }) : nil
+            let failed = failure
             await MainActor.run {
+                let failure = failed
                 self.endActivity(prog)
                 guard !prog.isCancelled, self.result == source else { return }
                 guard let tracked else { then?(failure ?? "the orbitals could not be matched along the path"); return }

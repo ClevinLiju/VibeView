@@ -3,19 +3,6 @@ import MolCore
 import MolIO
 
 public enum XTBTask: String, Sendable, CaseIterable, Codable { case singlePoint, optimize, hessian }
-public enum XTBMethod: String, Sendable, CaseIterable, Codable, Identifiable {
-    case gfn2, gfn1, gfnff, gfn0
-    public var id: String { rawValue }
-    public var title: String {
-        switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfn0: "GFN0-xTB"; case .gfnff: "GFN-FF" }
-    }
-    public var flag: [String] {
-        switch self {
-        case .gfn2: return ["--gfn", "2"]; case .gfn1: return ["--gfn", "1"]; case .gfn0: return ["--gfn", "0"]
-        case .gfnff: return ["--gfnff"]
-        }
-    }
-}
 
 public struct XTBResult: Sendable {
     public var energy: Double            // Eh
@@ -58,9 +45,8 @@ public struct XTBRunner: Sendable {
             }
             return nil
         }
-        if let o = ProcessInfo.processInfo.environment["VIBEVIEW_XTB"], !o.isEmpty,
-           FileManager.default.isExecutableFile(atPath: o) { return URL(fileURLWithPath: o) }
-        return ProgramLocator.find("xtb")
+        // The Settings path, VIBEVIEW_XTB, XTBHOME, PATH, Homebrew and conda environments (ProgramLocator).
+        return ProgramLocator.locate(.xtb)
     }
 
     public func run(_ molecule: Molecule, task: XTBTask, method: XTBMethod = .gfn2, solvent: String? = nil,

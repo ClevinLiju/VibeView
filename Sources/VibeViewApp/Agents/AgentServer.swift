@@ -54,6 +54,9 @@ final class AgentServer: @unchecked Sendable {
     static let shared = AgentServer()
     private let lock = NSLock()
     private var listenFD: Int32 = -1
+    /// Bumped on every start: an accept thread left over from an earlier start (after stop/start) sees a different
+    /// value and exits instead of spinning on its closed socket.
+    private var generation = 0
     private(set) var isRunning = false
     private(set) var lastError: String?
 
@@ -85,7 +88,9 @@ final class AgentServer: @unchecked Sendable {
         listenFD = fd
         isRunning = true
         lastError = nil
-        let t = Thread { [weak self] in self?.acceptLoop(fd) }
+        generation += 1
+        let gen = generation
+        let t = Thread { [weak self] in self?.acceptLoop(fd, generation: gen) }
         t.name = "VibeView agent socket"
         t.start()
     }
@@ -100,12 +105,14 @@ final class AgentServer: @unchecked Sendable {
         unlink(AgentSettings.socketPath)
     }
 
-    private func acceptLoop(_ fd: Int32) {
+    private func acceptLoop(_ fd: Int32, generation gen: Int) {
         while true {
             let client = accept(fd, nil, nil)
+            lock.lock(); let current = isRunning && generation == gen; lock.unlock()
+            guard current else { if client >= 0 { close(client) }; return }
             if client < 0 {
-                lock.lock(); let running = isRunning; lock.unlock()
-                if !running { return }
+                // Interrupted, or out of descriptors for a moment: try again without spinning.
+                if errno != EINTR { usleep(100_000) }
                 continue
             }
             // Only the same user may talk to us (the socket is 0600 already; this double-checks).
@@ -124,6 +131,8 @@ final class AgentServer: @unchecked Sendable {
             let n = read(fd, &chunk, chunk.count)
             if n <= 0 { return }
             buffer.append(contentsOf: chunk[0..<n])
+            // Requests are small JSON lines: a client that sends this much without a newline is not speaking the protocol.
+            if buffer.count > 64 << 20, buffer.firstIndex(of: 0x0A) == nil { return }
             while let nl = buffer.firstIndex(of: 0x0A) {
                 let line = buffer[buffer.startIndex..<nl]
                 buffer.removeSubrange(buffer.startIndex...nl)
@@ -164,14 +173,31 @@ enum AgentHandler {
         } catch {
             body = ["id": id, "error": ["code": "internal", "message": "\(error)"]]
         }
-        return (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{\"error\":{\"code\":\"internal\",\"message\":\"encode\"}}".utf8)
+        return (try? JSONSerialization.data(withJSONObject: jsonSafe(body))) ?? Data("{\"error\":{\"code\":\"internal\",\"message\":\"encode\"}}".utf8)
     }
 
-    /// Open windows, front-most first.
+    /// JSON has no NaN or infinity (a calculation that blew up can print them): those become null instead of making
+    /// the whole reply fail to encode.
+    static func jsonSafe(_ v: Any) -> Any {
+        switch v {
+        case let d as Double: return d.isFinite ? d : NSNull()
+        case let f as Float: return f.isFinite ? Double(f) : NSNull()
+        case let a as [Any]: return a.map(jsonSafe)
+        case let o as [String: Any]: return o.mapValues(jsonSafe)
+        default: return v
+        }
+    }
+
+    /// Open windows in the order they were opened, so a window keeps its number while it stays open (numbering by focus
+    /// changed whenever the user clicked another window, or the app went to the background, between an agent's calls).
     static var editors: [EditorModel] {
-        let live = EditorRegistry.live.filter { $0.viewport.renderer.view.window?.isVisible == true }
-        let key = NSApp.keyWindow ?? NSApp.mainWindow
-        return live.sorted { a, _ in a.viewport.renderer.view.window == key }
+        EditorRegistry.live.filter { $0.viewport.renderer.view.window?.isVisible == true }.sorted { $0.uid < $1.uid }
+    }
+
+    /// The window calls without a `window` go to: the key (or main) window, else the most recently opened one.
+    static func frontEditor(_ eds: [EditorModel]) -> EditorModel? {
+        if let key = NSApp.keyWindow ?? NSApp.mainWindow, let e = eds.first(where: { $0.viewport.renderer.view.window == key }) { return e }
+        return eds.last
     }
 
     static func editor(_ params: [String: Any]) throws -> EditorModel {
@@ -180,7 +206,7 @@ enum AgentHandler {
             guard eds.indices.contains(w) else { throw AgentFailure(code: "no_window", message: "no window \(w); see vibeview_status") }
             return eds[w]
         }
-        guard let e = eds.first else {
+        guard let e = frontEditor(eds) else {
             NSDocumentController.shared.newDocument(nil)
             throw AgentFailure(code: "no_window", message: "no document window was open; a new one is opening, retry in a moment")
         }
@@ -194,7 +220,8 @@ enum AgentHandler {
         case "state":
             return ["app": AppInfo.name, "version": AppInfo.version,
                     "agent_permission": AgentSettings.fullControl ? "full control" : "view & build (no saving files, exports, calculations, auto-optimise, folder listings or closing windows)",
-                    "windows": editors.enumerated().map { summary($1, index: $0) }]
+                    "windows": { let eds = editors, front = frontEditor(eds)
+                        return eds.enumerated().map { k, e -> [String: Any] in var d = summary(e, index: k); d["front"] = e === front; return d } }()]
         case "commands":
             let r = CommandRegistryAccess.app
             return ["commands": r.commands.sorted { $0.name < $1.name }.map { ["name": $0.name, "usage": $0.usage, "summary": $0.summary] }]
@@ -238,7 +265,7 @@ enum AgentHandler {
             let view = r.view.bounds.size
             let w = min(max((p["width"] as? Int) ?? 1200, 64), 4096)
             let aspect = view.width > 0 && view.height > 0 ? Double(view.width / view.height) : 4.0 / 3
-            let h = (p["height"] as? Int) ?? max(64, Int(Double(w) / aspect))
+            let h = min(max((p["height"] as? Int) ?? Int(Double(w) / aspect), 64), 4096)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("vibeview-agent-\(UUID().uuidString).png")
             defer { try? FileManager.default.removeItem(at: url) }
             do { try r.exportImage(to: url, options: .pixels(width: w, height: h, dpi: 144)) }
@@ -270,7 +297,7 @@ enum AgentHandler {
             case "cdxml", "chemdraw": return ["format": "cdxml", "text": Depictor.depict(e.displayedMolecule).cdxml()]
             case "mol2d": return ["format": fmt, "text": Depictor.depict(e.displayedMolecule).molfile2D()]
             case "xyz", "mol", "sdf", "pdb", "cml", "gjf", "com": break
-            default: throw AgentFailure(code: "bad_format", message: "formats: xyz, mol, sdf, pdb, cml, gjf, smiles, cdxml, mol2d")
+            default: throw AgentFailure(code: "bad_format", message: "formats: xyz, mol, sdf, pdb, cml, com (Gaussian input; gjf also works), smiles, cdxml, mol2d")
             }
             do {
                 let text = String(decoding: try IOBridge.write(e.displayedMolecule, ext: fmt), as: UTF8.self)

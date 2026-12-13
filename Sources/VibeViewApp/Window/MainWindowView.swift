@@ -116,7 +116,10 @@ struct MainWindowView: View {
             if let u = fileURL {
                 if MDTrajectoryFormat.isTrajectory(u) { editor.openTrajectoryDocument(u) } else { editor.loadCompanions(for: u) }
             }
-            editor.onCommit = { m in document.molecule = m }
+            // Capture only the binding: `document.molecule` here would capture the whole view, editor included, and the
+            // editor would then hold itself through this closure (never freed after its window closes).
+            let doc = $document
+            editor.onCommit = { m in doc.wrappedValue.molecule = m }
             syncTheme()
         }
         .onChange(of: fileURL) { _, u in editor.fileURL = u }

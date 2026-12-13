@@ -63,7 +63,7 @@ public struct GaussianInstallProfile: Sendable, Equatable {
     /// Changes `spec` so that this build can run it: %mem lowered to what a 32-bit build can allocate; on builds
     /// before G09 rev. D.01, def2 basis names replaced by the older Ahlrichs names and EmpiricalDispersion dropped.
     /// Returns one note per change, and a note for what can't be adapted (the job would stop with a syntax error).
-    public func adapt(_ spec: inout CalcSpec) -> [String] {
+    public func adapt(_ spec: inout CalcSetup) -> [String] {
         guard spec.program == .gaussian else { return [] }
         var notes: [String] = []
         if let cap = maxMemoryMB, spec.memoryMB > cap {

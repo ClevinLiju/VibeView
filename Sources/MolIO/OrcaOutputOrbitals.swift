@@ -190,7 +190,7 @@ public struct OrcaOutputOrbitals: Sendable {
             let t = tokens(lines[i])
             if t.first?.lowercased() == "newgto", t.count >= 2 { el = t[1].lowercased(); printed.append((el!, [])); i += 1; continue }
             if t.first?.lowercased().hasPrefix("end") == true { el = nil; i += 1; continue }
-            if el != nil, t.count == 2, let np = Int(t[1]), let l = "spdfghi".firstIndex(of: Character(t[0].lowercased())) {
+            if el != nil, t.count == 2, let np = Int(t[1]), np >= 1, np <= 1000, let l = "spdfghi".firstIndex(of: Character(t[0].lowercased())) {
                 let lv = "spdfghi".distance(from: "spdfghi".startIndex, to: l)
                 var s = Shell(l: lv, exps: [], coefs: [])
                 for p in 0..<np {
@@ -239,6 +239,10 @@ public struct OrcaOutputOrbitals: Sendable {
             guard !t.isEmpty, t.allSatisfy({ Int($0) != nil }) else { break }
             let idx = t.compactMap { Int($0) }
             let n = idx.count
+            // ORCA numbers MOs from 0, and there are never more MOs than basis functions.
+            guard idx.allSatisfy({ $0 >= 0 && $0 < nbf }) else {
+                throw Fail(description: "orbital numbers \(idx.first ?? 0)–\(idx.last ?? 0) are outside the \(nbf) basis functions (line \(i + 1))")
+            }
             if let first = idx.first, first == 0, !sets[sets.count - 1].cols.isEmpty { sets.append(Set()) }
             guard i + 3 < lines.count,
                   let en = fixedDecimalValues(lines[i + 1], count: n) ?? GaussianLogOrbitals.rowValues(lines[i + 1], count: n),
@@ -322,7 +326,8 @@ public struct OrcaOutputOrbitals: Sendable {
         if sets.count == 1 {
             // Electrons from the occupation sum, so natural orbitals (CASSCF: 1.93, 1.80, …, 0.07) give the
             // closed-shell HOMO/LUMO; integer occupations (RHF, ROHF 2,2,1) give the same counts as before.
-            let total = Int(sets[0].occ.values.reduce(0, +).rounded())
+            let sum = sets[0].occ.values.reduce(0, +)
+            let total = sum.isFinite && sum >= 0 && sum < 1e7 ? Int(sum.rounded()) : 0
             if total > 0 {
                 a = MOCoefficients(energies: a.energies, coefficients: a.coefficients, basisCount: nbf, occupiedCount: (total + 1) / 2)
                 da = total / 2

@@ -17,7 +17,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
 
     public var fileExtensions: [String] {
         switch self {
-        case .gaussianInput: return ["gjf", "com", "gau"]
+        case .gaussianInput: return ["com", "gjf", "gau"]   // written as .com; .gjf and .gau are read too
         case .gaussianOutput: return ["log", "out"]
         case .formattedCheckpoint: return ["fchk", "fch"]
         case .cube: return ["cube", "cub"]

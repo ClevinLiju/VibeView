@@ -45,7 +45,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     func save(to url: URL, format: MoleculeFileFormat?) throws {
         let e = try ed
         let ext = format?.fileExtensions.first ?? url.pathExtension
-        guard !ext.isEmpty else { throw CommandError("give the file an extension (.xyz, .pdb, .mol, .sdf, .cml, .gjf)") }
+        guard !ext.isEmpty else { throw CommandError("give the file an extension (.xyz, .pdb, .mol, .sdf, .cml, .com)") }
         do { try IOBridge.write(e.molecule, ext: ext).write(to: url) }
         catch { throw CommandError("could not save \(url.lastPathComponent): \(error.localizedDescription)") }
     }

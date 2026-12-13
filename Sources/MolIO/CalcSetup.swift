@@ -157,6 +157,19 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         self.basis = Self.defaultBasis(for: program)
     }
 
+    /// What the app remembers from the Calculation Setup sheet (method and basis per program, cores, memory), installed
+    /// by the app at launch. Files written outside the sheet (Convert To, `convert`, Save As) use it, so every way of
+    /// writing an input gives the same file.
+    nonisolated(unsafe) public static var rememberedDefaults: ((inout CalcSetup) -> Void)? = nil
+
+    /// The setup for writing `molecule` as an input of `program` outside the sheet: the sheet's defaults and whatever
+    /// the user last chose there.
+    public static func forFile(molecule: Molecule, program: QCProgram) -> CalcSetup {
+        var s = CalcSetup(molecule: molecule, program: program)
+        rememberedDefaults?(&s)
+        return s
+    }
+
     /// Switch program, resetting method/basis/solvent model when the current ones do not exist for the new program.
     public mutating func setProgram(_ p: QCProgram) {
         guard p != program else { return }
@@ -339,11 +352,17 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         out.append("")
         out.append("\(charge) \(multiplicity)")
         for a in molecule.atoms {
-            let sym = BuildElements.symbol(a.atomicNumber)
+            let sym = Elements.symbol(a.atomicNumber)
             let pad = String(repeating: " ", count: max(0, 2 - sym.count))
             out.append(" \(sym)\(pad) " + Self.fixed(a.position.x, 8, 14) + " " + Self.fixed(a.position.y, 8, 14) + " " + Self.fixed(a.position.z, 8, 14))
         }
         out.append("")
+        // Geom=Connectivity (typed into the extra keywords) makes Gaussian read a bond list after the coordinates.
+        let route = GaussianRoute(parsing: routeLine())
+        if route.readsConnectivity {
+            out += GaussianInputWriter.connectivity(GaussianJob(route: route, molecule: molecule)).split(separator: "\n").map(String.init)
+            out.append("")
+        }
         let trailer = trailerLines()
         if !trailer.isEmpty { out += trailer; out.append("") }
         return out.joined(separator: "\n") + "\n"

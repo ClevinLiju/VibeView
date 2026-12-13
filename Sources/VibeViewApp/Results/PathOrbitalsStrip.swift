@@ -32,13 +32,13 @@ struct PathOrbitalsStrip: View {
                     .menuStyle(.borderlessButton).fixedSize().help("Every orbital along the path, with how much it changes")
             } else {
                 Menu(running ? "Following Orbitals…" : "Follow Orbitals Along the Path") {
-                    Button("With xtb (fast)") { run { editor.computePathOrbitals(then: $0) } }
+                    Button(XTBAvailability.isInstalled ? "With xtb (fast)" : "With xtb (not installed)") { run { editor.computePathOrbitals(then: $0) } }
                         .disabled(!XTBAvailability.isInstalled)
                         .help(XTBAvailability.help("A GFN2-xTB single point at each point (up to \(EditorModel.pathFrameLimit)): seconds for small molecules."))
-                    Button("With ORCA…") { jobSettings = editor.defaultPathJobSettings(.orca) }
+                    Button(JobQueue.shared.isAvailable(.orca) ? "With ORCA…" : "With ORCA (not installed)") { jobSettings = editor.defaultPathJobSettings(.orca) }
                         .disabled(!JobQueue.shared.isAvailable(.orca))
                         .help(JobQueue.shared.isAvailable(.orca) ? "A DFT single point with ORCA at each point, run in the Job Queue (orbitals converted with orca_2mkl)." : "ORCA not installed")
-                    Button("With Gaussian…") { jobSettings = editor.defaultPathJobSettings(.gaussian) }
+                    Button(JobQueue.shared.isAvailable(.gaussian) ? "With Gaussian…" : "With Gaussian (not installed)") { jobSettings = editor.defaultPathJobSettings(.gaussian) }
                         .disabled(!JobQueue.shared.isAvailable(.gaussian))
                         .help(JobQueue.shared.isAvailable(.gaussian) ? "A DFT single point with Gaussian at each point, run in the Job Queue (orbitals converted with formchk)." : "Gaussian not installed")
                 }

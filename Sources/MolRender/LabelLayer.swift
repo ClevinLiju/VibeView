@@ -93,6 +93,8 @@ final class LabelImageCache: @unchecked Sendable {
         NSGraphicsContext.restoreGraphicsState()
         let img = NSImage(cgImage: ctx.makeImage()!, size: NSSize(width: w, height: hgt))
         let out = (img, Double(w) / Double(hgt))
+        // Measurement labels change with every edit ("1.4321 Å"): bound the cache rather than keep every value drawn.
+        if cache.count >= 2000 { cache.removeAll(keepingCapacity: true) }
         cache[key] = out
         return out
     }

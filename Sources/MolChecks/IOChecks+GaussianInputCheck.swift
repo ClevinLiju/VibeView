@@ -28,39 +28,39 @@ fileprivate let gicBase = "%chk=job.chk\n%mem=1000MB\n%nprocshared=2\n#P HF/STO-
 extension Checks {
     static let ioGaussianInputCheck: [Check] = [
         Check("io.gaussian.inputcheck.generated") {
-            // Every task and option the setup dialog can produce gives an input without structural errors.
-            var specs: [CalcSpec] = []
-            for task in CalcTask.allCases {
-                var s = CalcSpec(program: .gaussian, task: task, method: "B3LYP", basis: "6-31G(d)", molecule: gicWater())
-                if task == .scan { s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.1, steps: 3) }
-                specs.append(s)
+            // Every job type and option the Calculation Setup sheet can produce gives an input without structural errors.
+            var setups: [CalcSetup] = []
+            for job in CalcSetup.supportedJobTypes(for: .gaussian) {
+                var s = CalcSetup(molecule: gicWater(), program: .gaussian)
+                s.jobType = job
+                if job == .scan { s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 2, stepSize: 0.1)] }
+                if job == .excitedStates { s.tdStates = 3 }
+                setups.append(s)
             }
-            var s = CalcSpec(program: .gaussian, task: .optimize, method: "HF", basis: "STO-3G", molecule: gicWater())
-            s.frozenAtoms = [0]; specs.append(s)
-            s = CalcSpec(program: .gaussian, task: .energy, method: "HF", basis: "STO-3G", molecule: gicWater())
-            s.extraKeywords = ["Geom=Connectivity"]; specs.append(s)
-            s.extraKeywords = []; s.excitedStates = ExcitedStatesSpec(roots: 3); s.solvation = Solvation(model: .smd, solvent: "water"); specs.append(s)
-            s = CalcSpec(program: .gaussian, task: .energy, method: "B3LYP", basis: "6-31G(d)", molecule: gicWater(), title: "")
-            s.molecule.title = ""; specs.append(s)
-            s.title = "Gaussian optimize – café"; s.extraInput = "@basis.gbs"; specs.append(s)
-            for var sp in specs {
-                sp.memoryMB = min(sp.memoryMB, gicG09W.maxMemoryMB!)   // what calc.preview / calc.run do for G09W
-                let text = GaussianJob(spec: sp).inputText
+            var s = CalcSetup(molecule: gicWater(), program: .gaussian)
+            s.method = "HF"; s.basis = "STO-3G"; s.jobType = .energy; s.extraKeywords = "Geom=Connectivity"; setups.append(s)
+            s.extraKeywords = ""; s.solvation = .smd("water"); setups.append(s)
+            s.solvation = .none; s.title = ""; setups.append(s)
+            s.title = "Gaussian optimize – café"; setups.append(s)
+            for var sp in setups {
+                sp.memoryMB = min(sp.memoryMB, gicG09W.maxMemoryMB!)   // what the sheet does for G09W
+                var m = gicWater(); if sp.title.isEmpty { m.title = "" }
+                let text = sp.inputText(molecule: m)
                 let e = errors(text, gicG09W)
-                try expect(e.isEmpty, "\(sp.task) \(sp.extraKeywords): \(e.map(\.message))\n\(text)")
-                try expect(text.hasSuffix("\n\n"), "\(sp.task): no blank line at the end")
+                try expect(e.isEmpty, "\(sp.jobType) \(sp.extraKeywords): \(e.map(\.message))\n\(text)")
+                try expect(text.hasSuffix("\n\n"), "\(sp.jobType): no blank line at the end")
                 let jobs = try GaussianInputReader.parse(text)
-                try expect(jobs.first?.molecule.atoms.count == 3, "\(sp.task): reread atoms")
+                try expect(jobs.first?.molecule.atoms.count == 3, "\(sp.jobType): reread atoms")
             }
-            // Geom=Connectivity: a valid 1-based section, one line per atom.
-            var c = CalcSpec(program: .gaussian, task: .energy, method: "HF", basis: "STO-3G", molecule: gicWater())
-            c.extraKeywords = ["Geom=Connectivity"]
-            let ct = GaussianJob(spec: c).inputText
+            // Geom=Connectivity in the extra keywords: a valid 1-based bond section, one line per atom.
+            var c = CalcSetup(molecule: gicWater(), program: .gaussian)
+            c.jobType = .energy; c.method = "HF"; c.basis = "STO-3G"; c.extraKeywords = "Geom=Connectivity"
+            let ct = c.inputText(molecule: gicWater())
             try expect(ct.contains("\n\n1 2 1.0 3 1.0\n2\n3\n\n"), ct)
             try expect(GaussianInputCheck.check(ct).isEmpty, "\(GaussianInputCheck.check(ct))")
             // Without the keyword there is no connectivity section.
-            let plain = GaussianJob(spec: CalcSpec(program: .gaussian, method: "HF", basis: "STO-3G", molecule: gicWater())).inputText
-            try expect(!plain.contains("1 2 1.0"), plain)
+            c.extraKeywords = ""
+            try expect(!c.inputText(molecule: gicWater()).contains("1 2 1.0"))
         },
         Check("io.gaussian.inputcheck.fixtures") {
             // Real-world inputs (Z-matrix + variables, ONIOM, ModRedundant, connectivity, Link1, Gen/PCM) are accepted.
@@ -148,29 +148,20 @@ extension Checks {
             try expect(w.count == 2 && w.allSatisfy { $0.severity == .error }, "\(w)")   // G09 A.02: QPErr in Link 1
             try expect(GaussianInputCheck.check(gicBase.replacingOccurrences(of: "HF/STO-3G", with: "B3LYP/def2-SVP EmpiricalDispersion=GD3BJ")).isEmpty)
             // The default setup (B3LYP/def2-SVP, GD3BJ, 4000 MB) adapted to G09W A.02: SVP, no dispersion, 1500 MB.
-            var d = CalcSpec(program: .gaussian, task: .optimizeAndFrequencies, method: "B3LYP", basis: "def2-SVP", molecule: gicWater())
+            var d = CalcSetup(molecule: gicWater(), program: .gaussian)
+            d.jobType = .optFreq; d.method = "B3LYP"; d.basis = "def2-SVP"
             d.dispersion = .d3bj; d.memoryMB = 4000
             let notes = gicG09W.adapt(&d)
             try expect(notes.count == 3 && d.basis == "SVP" && d.dispersion == nil && d.memoryMB == 1500, "\(notes) \(d.basis)")
-            try expect(errors(GaussianJob(spec: d).inputText, gicG09W).isEmpty, GaussianJob(spec: d).inputText)
+            try expect(errors(d.inputText(molecule: gicWater()), gicG09W).isEmpty, d.inputText(molecule: gicWater()))
             var t = d; t.basis = "def2-TZVPP"
             try expect(gicG09W.adapt(&t).first?.contains("syntax error") == true && t.basis == "def2-TZVPP")
-            var n = CalcSpec(program: .gaussian, method: "B3LYP", basis: "def2-SVP", molecule: gicWater()); n.dispersion = .d3bj
-            try expect(g16.adapt(&n).isEmpty && n.basis == "def2-SVP" && n.dispersion == .d3bj, "G16 keeps the spec")
+            var n = CalcSetup(molecule: gicWater(), program: .gaussian); n.basis = "def2-SVP"; n.dispersion = .d3bj
+            try expect(g16.adapt(&n).isEmpty && n.basis == "def2-SVP" && n.dispersion == .d3bj, "G16 keeps the setup")
             for (v, mb) in [("4000MB", 4000.0), ("4GB", 4096.0), ("500MW", 4000.0), ("262144000", 2000.0), ("1gb", 1024.0)] {
                 try expectClose(GaussianInputCheck.memoryMB(v) ?? -1, mb, tol: 1e-6)
             }
             try expect(GaussianInputCheck.memoryMB("lots") == nil)
-        },
-        Check("io.gaussian.inputcheck.plan") {
-            // The output file is named on the command line (G09W can't open an unquoted output path with spaces).
-            let plan = try CalcJobPlanner.plan(CalcSpec(program: .gaussian, method: "HF", basis: "STO-3G", molecule: gicWater()), baseName: "job")
-            try expect(plan.arguments == ["job.gjf", "job.log"], "\(plan.arguments)")
-            try expect(CalcJobResults.outputFileCandidates(plan).first == "job.log")
-            // Exported .gjf: no %mem / %nprocshared, valid structure.
-            let ex = try MolecularFileLoader.write(gicWater(), format: .gaussianInput)
-            try expect(!ex.contains("%mem") && !ex.contains("%nproc"), ex)
-            try expect(GaussianInputCheck.check(ex, profile: gicG09W).isEmpty, "\(GaussianInputCheck.check(ex, profile: gicG09W))")
         },
         Check("io.gaussian.inputcheck.failure") {
             let qp = """

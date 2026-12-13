@@ -73,13 +73,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Only the newest Mac (v*) and Windows (windows-v*) releases stay public; older ones become drafts,
+          # Only the newest Mac (v*) and Windows (windows-v*) releases (by version number, so a later hotfix of an
+          # older line can't push the newest aside) stay public; older ones become drafts,
           # which keeps their downloads and lets them be republished. The update checker skips drafts.
           list="$(gh release list --limit 300 --json tagName,isDraft,createdAt)"
           for prefix in 'v' 'windows-v'; do
             echo "$list" | jq -r --arg p "$prefix" '
               [ .[] | select(.isDraft | not) | select(.tagName | test("^" + $p + "[0-9]")) ]
-              | sort_by(.createdAt) | reverse | .[1:][] | .tagName' |
+              | sort_by(.tagName | sub("^" + $p; "") | split(".") | map(tonumber? // 0)) | reverse | .[1:][] | .tagName' |
             while read -r tag; do
               echo "Hiding $tag"
               gh release edit "$tag" --draft=true >/dev/null || echo "Could not hide $tag"

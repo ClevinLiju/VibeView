@@ -121,6 +121,19 @@ extension Checks {
                 try expect(IsosurfaceNodeBuilder.build(s).childNodes[0].geometry!.firstMaterial!.writesToDepthBuffer, "solid opaque")
             }
         },
+        Check("render.orbital.presmoothed") {
+            // Smoothing done where the meshes are made (off the main thread) is the same Taubin smoothing the node
+            // builder applies; the surface then asks for none at build time.
+            var a = orbSphere(level: 3, noise: 0.05); a.sign = .positive
+            var s = Isosurface(id: "p", meshes: [a])
+            s.smoothingIterations = 4
+            let pre = s.presmoothed()
+            try expect(pre.smoothingIterations == 0 && pre.meshes.count == 1, "no smoothing left for the build")
+            try expect(pre.meshes[0].vertices == IsosurfaceSmoothing.taubin(a, iterations: 4).vertices, "same smoothing")
+            try expect(pre.meshes[0].vertices != a.vertices, "actually smoothed")
+            var bad = a; bad.vertices[0].x = .nan
+            try expect(IsosurfaceSmoothing.smoothed([bad], iterations: 4)[0].vertices.count == bad.vertices.count, "non-finite mesh left alone")
+        },
         Check("render.orbital.glassOnDark") {
             try MainActor.assumeIsolated {
                 var a = orbSphere(level: 2, noise: 0.01); a.sign = .positive

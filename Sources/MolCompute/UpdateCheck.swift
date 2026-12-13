@@ -45,12 +45,13 @@ public enum UpdateCheck {
     }
 
     static func parse(object o: [String: Any]) -> ReleaseInfo? {
-        guard let tag = o["tag_name"] as? String, !tag.isEmpty,
-              let page = (o["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+        // Only web links are opened from the release (the Download button hands the URL to the browser).
+        func https(_ s: Any?) -> URL? { (s as? String).flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil } }
+        guard let tag = o["tag_name"] as? String, !tag.isEmpty, let page = https(o["html_url"]) else { return nil }
         if (o["draft"] as? Bool) == true || (o["prerelease"] as? Bool) == true { return nil }
         let assets = (o["assets"] as? [[String: Any]]) ?? []
         let dmg = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg") }
-        let dmgURL = (dmg?["browser_download_url"] as? String).flatMap(URL.init(string:))
+        let dmgURL = https(dmg?["browser_download_url"])
         var published: Date?
         if let p = o["published_at"] as? String { published = ISO8601DateFormatter().date(from: p) }
         let version = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag

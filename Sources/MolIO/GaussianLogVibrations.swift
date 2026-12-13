@@ -84,9 +84,11 @@ extension GaussianLogParser {
             // Rows by atom number: deMon leaves out atoms that don't move, which then get zero displacement.
             var byAtom: [Int: [Vec3]] = [:]
             var rows = 0, lastAtom = 0
+            // Atom numbers never exceed the atom count (a damaged number would size the table below).
+            let maxAtom = expectedAtoms > 0 ? expectedAtoms : 100_000
             while j < n {
                 let tk = glNumberTokens(lines[j])
-                guard tk.count == 2 + 3 * k, let ai = Int(tk[0]), Int(tk[1]) != nil, ai > lastAtom else { break }
+                guard tk.count == 2 + 3 * k, let ai = Int(tk[0]), Int(tk[1]) != nil, ai > lastAtom, ai <= maxAtom else { break }
                 var v: [Vec3] = []
                 for m in 0..<k {
                     guard let x = Double(tk[2 + 3 * m]), let y = Double(tk[3 + 3 * m]), let z = Double(tk[4 + 3 * m]) else {

@@ -93,17 +93,5 @@ extension Checks {
                 if cube.used { try expect(!f.volumes.isEmpty) }
             } else { try expect(false, "cube considered") }
         },
-        Check("io.companions.collectUsesMerge") {
-            let d = try tempDir("plan"); defer { try? FileManager.default.removeItem(at: d) }
-            let src = testDataURL("io/orca")
-            for (from, to) in [("water_optfreq.out", "job.out"), ("water_optfreq.molden.input", "job.molden.input"), ("water_optfreq_trj.xyz", "job_trj.xyz")] {
-                try FileManager.default.copyItem(at: src.appendingPathComponent(from), to: d.appendingPathComponent(to))
-            }
-            let m = try Molecule(smiles: "O")
-            let plan = try CalcJobPlanner.plan(CalcSpec(program: .orca, method: "B3LYP", basis: "def2-SVP", molecule: m), baseName: "job")
-            let r = try CalcJobResults.collect(plan, directory: d)
-            try expect(r.wavefunction != nil)
-            try expect(r.companions.contains { $0.fileName == "job.molden.input" && $0.used })
-        },
     ]
 }

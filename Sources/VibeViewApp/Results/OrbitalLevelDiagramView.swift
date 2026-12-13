@@ -156,7 +156,7 @@ struct OrbitalLevelDiagramView: View {
             let style = StrokeStyle(lineWidth: sel ? 3 : 1.6, lineCap: .round, dash: lv.isOccupied || sel ? [] : [4, 2.5])
             ctx.stroke(p, with: .color(color), style: style)
             if lv.isOccupied {
-                let electrons = h.spin == .restricted ? Int(lv.occupation.rounded()) : 1
+                let electrons = h.spin == .restricted && lv.occupation.isFinite ? Int(min(2, max(0, lv.occupation)).rounded()) : 1
                 let mid = h.rect.midX
                 for k in 0..<min(2, max(1, electrons)) {
                     let dx: CGFloat = electrons > 1 ? (k == 0 ? -4 : 4) : 0
