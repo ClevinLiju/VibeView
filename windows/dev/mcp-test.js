@@ -113,7 +113,7 @@ const save = (name, data) => fs.writeFileSync(path.join(outDir, name), data);
   r = await tool('vibeview_status', {});
   const level = /agent_permission\W+(\w+)/.exec(textOf(r))?.[1];
   if (level !== (expect === 'full' ? 'full' : 'view')) { check(`permission level is ${expect}`, false, level || 'not reported'); expect = null; }
-  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'convert C:\\Temp\\x.xyz pdb', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz', 'sav x.xyz', 'orbital path xtb', 'orb path', 'x\\;sav x.xyz']) {
+  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'convert C:\\Temp\\x.xyz pdb', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz', 'sav x.xyz', 'open \\\\192.0.2.1\\s\\x.xyz', 'layer add "//192.0.2.1/s/x.xyz"', 'orbital path xtb', 'orb path', 'x\\;sav x.xyz']) {
     r = await tool('vibeview_run_command', { command: cmd });
     if (expect === 'safe') check(`safe mode refuses: ${cmd}`, r.isError === true && /View & build/i.test(textOf(r)), textOf(r).slice(0, 80));
   }

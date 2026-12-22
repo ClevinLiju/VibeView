@@ -136,6 +136,20 @@ extension SelfTest {
         let nulSession = await call("session.load", ["path": .string(vv.path)])
         check("audit: NUL in a session's source file", nulSession["result"] != nil, err(nulSession))
 
+        // A session may not lead to another computer unless the user agrees (Windows would sign in there).
+        let net = dir.appendingPathComponent("net.vibeview")
+        try? #"{"format":"vibeview-session","version":1,"documents":[{"sourceFile":"\\\\192.0.2.1\\s\\x.xyz","molecule":null,"view":{"trajectoryFile":"//192.0.2.1/s/x.xtc"}}]}"#.write(to: net, atomically: true, encoding: .utf8)
+        let t0 = Date()
+        let asked = await call("session.load", ["path": .string(net.path)])
+        let skipped = await call("session.load", ["path": .string(net.path), "network": "skip"])
+        check("audit: network files in a session are asked about", asked["error"]?["code"]?.stringValue == "needs_approval"
+              && skipped["result"] != nil && Date().timeIntervalSince(t0) < 2, err(asked))
+        let atom = await call("doc.openText", ["text": "1\nx\nO 0 0 0\n", "format": "xyz"])["result"]?["docId"]?.stringValue ?? ""
+        let ext = await call("calc.run", ["docId": .string(atom), "spec": ["program": "orca", "method": "HF", "basis": "def2-SVP"],
+                                          "directory": .string(dir.appendingPathComponent("never").path), "inputText": "! ExtOpt\n%method ProgExt \"x.cmd\" end\n* xyz 0 1\nO 0 0 0\n*\n"])
+        check("audit: inputs that start programs are asked about", ext["error"]?["code"]?.stringValue == "needs_approval"
+              && !FileManager.default.fileExists(atPath: dir.appendingPathComponent("never").path), err(ext))
+
         // Two jobs started in the same second get a folder each.
         let old = CalcFolders.root
         CalcFolders.set(dir.path)

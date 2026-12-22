@@ -207,6 +207,11 @@ public struct OrcaInputFile: Sendable, Codable, Equatable {
                 case "xyzfile":
                     guard t.count >= 4 else { throw fail(i, "missing xyz file name") }
                     guard let base = baseDirectory else { throw MolIOError.unsupported("* xyzfile needs a base directory") }
+                    // Checked on the text: making a file URL already looks at the path, which contacts the other computer.
+                    let named = String(t[3])
+                    guard ReferencedPath.isTrusted(named, namedBy: base.path) else {
+                        throw MolIOError.unsupported("the input takes its coordinates from another computer (\(named)); open that file directly if you trust it")
+                    }
                     #if os(Windows)
                     // Windows inputs may name the geometry with an absolute drive / UNC path.
                     let name = String(t[3]), c = Array(name)

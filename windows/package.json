@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -20,9 +20,9 @@
   "allowScripts": { "electron@33.2.1": true, "esbuild@0.24.0": true },
   "dependencies": {},
   "devDependencies": {
-    "electron": "33.2.1",
+    "electron": "45.8.2",
     "electron-builder": "25.1.8",
-    "esbuild": "0.24.0",
+    "esbuild": "0.28.2",
     "three": "0.170.0"
   },
   "build": {
@@ -43,6 +43,8 @@
       "package.json"
     ],
     "extraResources": [
+      { "from": "../THIRD-PARTY-NOTICES.txt", "to": "THIRD-PARTY-NOTICES.txt" },
+      { "from": "../LICENSE", "to": "LICENSE.txt" },
       { "from": "engine", "to": "engine", "filter": ["**/*"] },
       { "from": "mcp", "to": "mcp", "filter": ["vibeview-mcp.js", "vibeview-mcp.cmd"] }
     ],

@@ -95,6 +95,17 @@ function safeModeRefusal(line) {
   return null;
 }
 
+/**
+ * A path on another computer in a command or parameter, or null. Opening one signs in there with the user's account, so
+ * an agent misled by a text it read could give a stranger the password hash. WSL folders are on this computer.
+ */
+function networkPath(text) {
+  for (const w of String(text).replace(/["']/g, '').split(/[\s;=]+/)) {
+    if (/^(?:[\\/]{2}|[\\/]\?\?[\\/])/.test(w) && !/^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(w)) return w;
+  }
+  return null;
+}
+
 class AgentBridge {
   /**
    * @param {object} o
@@ -243,6 +254,12 @@ class AgentBridge {
 
   async handle(method, p) {
     const permission = this.permission;
+    if (permission !== 'full') {
+      for (const t of [p.command, p.path, ...(Array.isArray(p.paths) ? p.paths : [])]) {
+        const far = typeof t === 'string' ? networkPath(t.trim()) : null;
+        if (far) throw fail('not_allowed', `${far} is on another computer, which agents can't open in View & build mode. The user can open it in VibeView.`);
+      }
+    }
     switch (method) {
       case 'ping': return { app: 'VibeView', version: require('../package.json').version, platform: 'windows', agent_permission: permission };
       case 'run': {

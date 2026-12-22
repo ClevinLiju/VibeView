@@ -579,7 +579,7 @@ function main() {
     });
     win.on('closed', () => { win = null; rendererReady = false; folderWatcher.set([]); agents.dropPending(); });
     if (cli.smoke) {
-      win.webContents.on('console-message', (_e, level, message) => process.stdout.write(`[console:${level}] ${message}\n`));
+      win.webContents.on('console-message', (e) => process.stdout.write(`[console:${e.level}] ${e.message}\n`));
       // VIBEVIEW_SMOKE_TIMEOUT=<s> for large files (default 90 s).
       setTimeout(() => { process.stdout.write('smoke-test: timed out\n'); app.exit(2); }, (Number(process.env.VIBEVIEW_SMOKE_TIMEOUT) || 90) * 1000);
     }

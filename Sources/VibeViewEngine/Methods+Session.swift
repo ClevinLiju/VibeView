@@ -1,5 +1,6 @@
 import Foundation
 import MolCore
+import MolIO
 
 /// `.vibeview` sessions. The top level matches the macOS app's `VibeViewSession` (format, version, appVersion,
 /// saved, molecule, sourceFile, renderOptions, monitors, …) so either app can open the other's files; the
@@ -75,12 +76,23 @@ extension Engine {
             }
             entries = [obj(["molecule": s["molecule"] ?? JSON.null, "sourceFile": s["sourceFile"] ?? JSON.null, "view": JSON.object(view)])]
         }
+        // Files on other computers (ReferencedPath): `network` "allow" follows them, "skip" leaves them out, else it is asked.
+        let network = p.optString("network")
+        func outside(_ j: JSON?) -> String? { j?.stringValue.flatMap { ReferencedPath.isTrusted($0, namedBy: path) ? nil : $0 } }
+        if network != "allow" {
+            let named = entries.flatMap { [outside($0["sourceFile"]), outside($0["view"]?["trajectoryFile"])].compactMap { $0 } }
+            if network != "skip", !named.isEmpty {
+                throw RPCError.needsApproval(Array(Set(named)).sorted().prefix(5).joined(separator: "\n"))
+            }
+        }
         var out: [JSON] = []
         for e in entries {
+            var view = e["view"] ?? JSON.null
+            if network != "allow", outside(view["trajectoryFile"]) != nil, case .object(var v) = view { v["trajectoryFile"] = nil; view = .object(v) }
             var saved: Molecule?
             if let mj = e["molecule"], !mj.isNull { saved = (try? mj.decode(Molecule.self)).flatMap(Engine.usable) }
             var doc: EngineDocument
-            if let src = e["sourceFile"]?.stringValue, !src.unicodeScalars.contains("\0"), FileManager.default.fileExists(atPath: src),
+            if let src = e["sourceFile"]?.stringValue, network == "allow" || outside(e["sourceFile"]) == nil, !src.unicodeScalars.contains("\0"), FileManager.default.fileExists(atPath: src),
                let d = try? await openDocument(url: URL(fileURLWithPath: src), companions: true) {
                 doc = d
                 if let m = saved, !m.atoms.isEmpty, m != d.molecule {
@@ -93,7 +105,7 @@ extension Engine {
                 doc = EngineDocument(id: id, molecule: m, title: e["title"]?.stringValue ?? (m.title.isEmpty ? "Session" : m.title))
                 await store.insert(doc)
             }
-            out.append(obj(["docId": doc.id, "summary": doc.summary(), "view": e["view"] ?? JSON.null]))
+            out.append(obj(["docId": doc.id, "summary": doc.summary(), "view": view]))
         }
         return ["session": s, "docs": .array(out)]
     }

@@ -33,6 +33,8 @@ struct RPCError: Error, CustomStringConvertible {
     static func parse(_ m: String) -> RPCError { RPCError(code: "parse_error", message: m) }
     static func io(_ m: String) -> RPCError { RPCError(code: "io_error", message: m) }
     static func notInstalled(_ m: String) -> RPCError { RPCError(code: "not_installed", message: m) }
+    /// Something only the user can agree to; the request is repeated with the answer.
+    static func needsApproval(_ m: String) -> RPCError { RPCError(code: "needs_approval", message: m) }
     static func internalError(_ m: String) -> RPCError { RPCError(code: "internal", message: m) }
     static let cancelled = RPCError(code: "cancelled", message: "the request was cancelled")
 

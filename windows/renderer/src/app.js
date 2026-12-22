@@ -386,7 +386,16 @@ export class App {
 
   async loadSession(path) {
     try {
-      const r = await request('session.load', { path });
+      const load = (network) => request('session.load', { path, ...(network ? { network } : {}) });
+      const r = await load().catch(async (e) => {
+        if (e.code !== 'needs_approval') throw e;
+        // Reaching another computer signs in there: only when the user knows it.
+        const c = await api.messageBox({ type: 'warning', title: 'Files on another computer', message: 'This session refers to files on another computer',
+          detail: `${e.message}\n\nOpening them connects to that computer with your Windows account. Connect only if you know it and trust whoever sent you the session.`,
+          buttons: ["Don't Connect", 'Connect', 'Cancel'], defaultId: 0, cancelId: 2 });
+        return c === 2 ? null : load(c === 1 ? 'allow' : 'skip');
+      });
+      if (!r) return null;
       const list = r.docs || [];
       let last = null; let ro = null;
       for (const e of list) {

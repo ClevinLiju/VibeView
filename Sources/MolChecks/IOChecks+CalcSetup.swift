@@ -19,6 +19,33 @@ fileprivate func lcWater() -> Molecule {
 
 extension Checks {
     static let ioCalcSetup: [Check] = [
+        Check("io.safety.referencedPaths") {
+            let local = ["C:\\a\\b.xyz", "c:/a", "b.xyz", "..\\b.xyz", "\\a\\b", "\\\\wsl.localhost\\Ubuntu\\a", "//wsl$/Ubuntu/a", "\\\\?\\C:\\a", ""]
+            for p in local { try expect(ReferencedPath.networkHost(p) == nil, "\(p) is local") }
+            let far = ["\\\\h\\s\\x", "//h/s/x", "/\\h/s", "\\\\?\\UNC\\h\\s", "//?/unc/h/s", "\\??\\UNC\\h\\s", " \\\\H\\s"]
+            for p in far { try expect(ReferencedPath.networkHost(p) == "h", "\(p) leads to h") }
+            for p in ["\\\\wsl.localhost.evil.org\\s", "\\\\wsl.localhost@80\\s", "\\\\.\\pipe\\x", "\\\\?\\GLOBALROOT\\x"] {
+                try expect(!ReferencedPath.isTrusted(p, namedBy: "C:\\a"), "\(p) must be asked about")
+            }
+            try expect(ReferencedPath.isTrusted("//h/s/x", namedBy: "\\\\H\\t\\y"), "same server")
+            try expect(!ReferencedPath.isTrusted("//h/s/x", namedBy: "\\\\other\\t\\y"), "another server")
+        },
+        Check("io.safety.orcaXyzfile") {
+            let t0 = Date()
+            do {
+                _ = try OrcaInputFile.parse("! HF\n* xyzfile 0 1 \\\\192.0.2.1\\s\\x.xyz\n", baseDirectory: FileManager.default.temporaryDirectory)
+                try expect(false, "should be refused")
+            } catch is MolIOError {}
+            try expect(Date().timeIntervalSince(t0) < 1, "the server was contacted")
+        },
+        Check("io.safety.inputPrograms") {
+            func f(_ t: String, _ p: QCProgram) -> [String] { InputPrograms.found(in: t, program: p) }
+            try expect(f("%chk=a\n#p opt\n external=\"x.bat\"\n\nt\n\n0 1\n", .gaussian) == ["External"], "External")
+            try expect(f("%Subst L302 C:\\x\n# hf\n\nt\n", .gaussian) == ["%Subst"], "Subst")
+            try expect(f("#p b3lyp/6-31g(d) opt\n\nexternal field study\n\n0 1\n", .gaussian).isEmpty, "a title is not a keyword")
+            try expect(f("! ExtOpt\n%method\n ProgExt \"x\"\nend\n", .orca) == ["ExtOpt", "ProgExt"], "ORCA")
+            try expect(f("! B3LYP def2-SVP Opt\n", .orca).isEmpty, "plain ORCA")
+        },
         Check("io.calcsetup.convertMatchesSheet") {
             // Convert To / `convert` / Save As write program inputs exactly as the Calculation Setup sheet would, with
             // what the app remembers from it (installed as `CalcSetup.rememberedDefaults`).

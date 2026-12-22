@@ -754,7 +754,14 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       // The input file is written exactly as shown (generated text with the iteration limits merged in, or the user's edits).
       const params = { ...source(), spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
         inputEdited: manual, orcaMolden: app.settings.orcaAutoMolden !== false };
-      const r = await request('calc.run', params);
+      const r = await request('calc.run', params).catch(async (e) => {
+        if (e.code !== 'needs_approval') throw e;
+        const c = await prompt.ask({ type: 'warning', title: 'This input starts other programs', message: `This input can start other programs (${e.message})`,
+          detail: 'They run on this computer with your permissions. Go on only if you wrote the input or trust whoever did.',
+          buttons: ['Run Anyway', 'Cancel'], defaultId: 1, cancelId: 1 });
+        return c === 0 ? request('calc.run', { ...params, allowPrograms: true }) : null;
+      });
+      if (!r) { errors.textContent = 'Run cancelled.'; return; }
       remember();
       const title = `${PROGRAM_TITLES[st.program]} ${TASKS.find((t) => t.value === spec.task)?.label.toLowerCase()}${manual ? ' (edited input)' : ''} · ${d ? d.name : spec.title}`;
       app.ensureJob(r.jobId, { title, directory: r.directory, docId: d ? d.docId : null, inputFile: r.inputFile, outputFile: r.outputFile, inputEdited: manual });

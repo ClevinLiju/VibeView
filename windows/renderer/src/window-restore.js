@@ -46,7 +46,7 @@ function scheduleSave(app) {
 
 /** Opens the documents of the restore file; true if any came back. */
 async function loadRestore(app, path) {
-  const r = await request('session.load', { path });
+  const r = await request('session.load', { path, network: 'allow' });   // our own file: documents the user had open
   const blank = app.active && !app.active.path && !app.active.dirty && !app.active.molecule.atoms.length ? app.active : null;
   let last = null; let active = null;
   for (const e of r.docs || []) {

@@ -112,7 +112,7 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `command.complete` | `{ docId, "line": str, "cursor": int }` | `{ "completions": [str], "replaceFrom": int }` |
 | `files.list` | `{ "folder": str }` | `{ "folder", "exists", "readable", "entries": [ { "name", "path", "isFolder", "format": str|null (by content for .out/.log/.inp), "formatName" } ], "writable": [ { "format", "name", "ext" } ] }` (Files browser) |
 | `files.convert` | `{ "path": str, "format": str (format id, extension or gaussian/orca/qchem) | "destination": str }` | `{ "path", "name", "format", "formatName", "frames", "atoms" }`: written next to the file (or to `destination`), never overwriting (`name_2.ext`). Ensembles keep every frame in XYZ/PDB/SDF; outputs give their final geometry with the job's charge and multiplicity. Outputs are no targets (`bad_request`); missing file → `not_found` |
-| `session.save` / `session.load` | `{ "path": str, "docs": [docId]... }` | session JSON (same schema as `.vibeview` on macOS) |
+| `session.save` / `session.load` | `{ "path": str, "docs": [docId]... }` | session JSON (same schema as `.vibeview` on macOS). `session.load` fails with `needs_approval` (message: the paths) when the session leads to files on another computer; repeat it with `"network": "allow"` or `"skip"` |
 
 `EditOp` (tagged by `"type"`):
 `addAtom {z, pos}`, `deleteAtoms {atoms}`, `setElement {atom, z}`, `addBond {a, b, order}`,
@@ -300,6 +300,8 @@ is either a clarification of something the table leaves open, or an additive fie
   is the text with the fixable problems repaired (missing title section, missing blank line after a section or at the end,
   %mem above the limit), null when nothing is fixable. Other programs return no issues.
   When `errors` isn't empty, `input` is "".
+- `calc.run` fails with `needs_approval` (message: the keywords) when the input can start other programs (`InputPrograms`); repeat it with
+  `"allowPrograms": true` once the user agreed.
 - `calc.run`/`xtb.run`: `directory` defaults to `<calculations folder>/<name>-<program>-<yyyyMMdd-HHmmss>`, the folder being
   `%USERPROFILE%/calcs/vibeview` unless `calc.setFolder {path}` named another (names use `_`, never spaces; xtb Settings > Output can name
   another folder: the renderer passes `<folder>\<name>-xtb-<stamp>`). `xtb.run` also takes `deleteLogs: bool` (default false):

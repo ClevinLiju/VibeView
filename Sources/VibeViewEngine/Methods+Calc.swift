@@ -468,6 +468,9 @@ extension Engine {
         } else if spec.program == .gaussian {
             inputIssues = GaussianInputCheck.check(plan0.inputText, profile: profile)
         }
+        // Asked before anything is written or started; the setup repeats the request with the user's answer.
+        let programs0 = InputPrograms.found(in: plan0.files.first?.contents ?? "", program: spec.program)
+        if !programs0.isEmpty, !p.bool("allowPrograms", default: false) { throw RPCError.needsApproval(programs0.joined(separator: ", ")) }
         if editedText != nil { warnings = [] }   // the edited text has its own %mem (checked below)
         warnings += repairs.map { "Fixed: " + $0 } + inputIssues.map(\.message)
         let plan = plan0

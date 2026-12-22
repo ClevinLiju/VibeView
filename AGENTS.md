@@ -128,7 +128,7 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
   the app.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
   files, start work or look around the disk: `save` (`write`), `export`, `convert`, `xtb`, `close`, `ls`, `autoopt`
-  (except `autoopt off`), `orbital path` (except `orbital path off`) and `draw [numbers|mono] <file>`; they fail with `not_allowed` and a note in the console.
+  (except `autoopt off`), `orbital path` (except `orbital path off`) and `draw [numbers|mono] <file>`, and any path on another computer (`\\server\…`, except WSL); they fail with `not_allowed` and a note in the console.
   **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`. The check runs in the
   main process before the request reaches the window, and again in the engine (`command.agentRefusal`, MolCommand
   AgentPolicy.swift), which knows every alias and unique prefix.

@@ -615,7 +615,7 @@ export async function openAbout(app) {
       h('div', {}, `Version ${info.version} for Windows`),
       h('div', {}, e ? `Engine ${e.version} · protocol ${e.protocol} · ${e.platform}` : 'Engine not connected'),
       h('pre.preview', {}, progs || '–'),
-      h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '6px' } }, 'An independent molecular builder and viewer for computational chemistry. MIT License.'))), { width: 520 });
+      h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '6px' } }, 'An independent molecular builder and viewer for computational chemistry. MIT License; the licences of the parts it includes are in resources\\THIRD-PARTY-NOTICES.txt in its program folder. For research and teaching, not for medical use.'))), { width: 520 });
 }
 
 // Help ▸ Keyboard Shortcuts: the full, grouped and searchable list lives in shortcuts.js.
