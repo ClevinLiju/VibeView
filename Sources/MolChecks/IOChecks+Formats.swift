@@ -816,7 +816,7 @@ extension Checks {
                 try expect(!f.displayName.lowercased().contains("gauss") || f == .gaussianInput || f == .gaussianOutput || f == .cube)
             }
             try expect(!MoleculeFileFormat.gaussianOutput.canWrite && MoleculeFileFormat.cube.canWrite && MoleculeFileFormat.gaussianInput.canWrite)
-            try expect(MoleculeFileFormat.gaussianInput.fileExtensions == ["gjf", "com", "gau"])
+            try expect(MoleculeFileFormat.gaussianInput.fileExtensions == ["gjf", "com", "gau"])   // .com is a program on Windows
             try expect(MoleculeFileFormat.formattedCheckpoint.fileExtensions == ["fchk", "fch"])
             try expect(MoleculeFileFormat.pdb.fileExtensions == ["pdb", "ent", "cif", "mmcif"] && MoleculeFileFormat.sdf.fileExtensions == ["sdf", "sd"])
             try expect(MoleculeFileFormat(rawValue: "xyz") == .xyz)

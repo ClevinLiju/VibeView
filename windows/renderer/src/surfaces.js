@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import * as API from './api.js';
 import { h, clear, select, toast } from './dom.js';
 import { element } from './elements.js';
+import { sliderValueField } from './slider-value.js';
 import { activeCharges, chargeSchemes, loadResult } from './charges.js';
 import { resultDefaults, SURFACE_KINDS, SURFACE_COLOURINGS, SURFACE_MODES } from './result-defaults.js';
 
@@ -119,6 +120,7 @@ export class SurfaceLayer {
     if (s.atoms) params.atoms = s.atoms;
     if (s.colouring === 'charge') {
       await loadResult(d);
+      if (gen !== d.molSurfaceGen || !d.molSurface) return;   // changed or hidden meanwhile
       const q = activeCharges(d);
       if (q.length === d.molecule.atoms.length) params.charges = q;
     }
@@ -238,8 +240,10 @@ export function buildSurfaceSection(app) {
   kind.title = KIND_HELP;
   const colour = select(SURFACE_COLOURINGS.map(([value, label]) => ({ value, label })), 'element', (v) => layer()?.show({ colouring: v }));
   const look = select(SURFACE_MODES.map(([value, label]) => ({ value, label })), 'solid', (v) => layer()?.restyle({ mode: v }));
-  const opacity = h('input', { type: 'range', min: 0.15, max: 0.9, step: 0.01, oninput: () => layer()?.restyle({ opacity: Number(opacity.value) }) });
-  const opacityRow = h('div.row', {}, h('label', { style: { width: '74px' } }, 'Opacity'), h('div.grow', {}, opacity));
+  const opacity = h('input', { type: 'range', min: 0.15, max: 0.9, step: 0.01, oninput: () => { opacityOut.show(Number(opacity.value)); layer()?.restyle({ opacity: Number(opacity.value) }); } });
+  const opacityOut = sliderValueField({ value: 0.55, min: 0.15, max: 0.9, digits: 0, scale: 100, suffix: '%', label: 'Surface opacity', width: 48,
+    commit: (v) => { opacity.value = v; layer()?.restyle({ opacity: v }); } });
+  const opacityRow = h('div.row', {}, h('label', { style: { width: '74px' } }, 'Opacity'), h('div.grow', {}, opacity), opacityOut);
   const probe = h('input', { type: 'number', min: 0, max: 5, step: 0.1, style: { width: '64px' }, dataset: { decimal: '1' },
     title: 'Radius of the solvent probe (water: 1.4 Å)',
     onchange: () => { const p = Number(probe.value); if (Number.isFinite(p) && p >= 0 && p <= 5) layer()?.show({ probe: p }); } });
@@ -273,6 +277,7 @@ export function buildSurfaceSection(app) {
     if (chargeOpt) chargeOpt.disabled = !hasCharges(d);
     opacityRow.hidden = s.mode !== 'transparent';
     if (document.activeElement !== opacity) opacity.value = s.opacity;
+    opacityOut.show(s.opacity);
     probeRow.hidden = s.kind === 'vdw';
     if (document.activeElement !== probe) probe.value = s.probe;
     clear(legendBox);

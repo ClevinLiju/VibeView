@@ -51,11 +51,13 @@ contextBridge.exposeInMainWorld('vibeview', {
   openTextFile: (p) => ipcRenderer.invoke('shell:openTextFile', p),
   xtbStatus: () => ipcRenderer.invoke('xtb:status'),
   installXtb: () => ipcRenderer.invoke('xtb:install'),
+  cancelXtbInstall: () => ipcRenderer.invoke('xtb:cancel'),   // installXtb() then resolves with {ok: false, cancelled: true}
   uninstallXtb: () => ipcRenderer.invoke('xtb:uninstall'),
   onXtbInstallProgress: (fn) => on('xtb-install-progress', fn),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   setTitle: (t) => ipcRenderer.invoke('window:setTitle', t),
+  /** Closes the window and quits; resolves false when the user chose to stay because calculations are running. */
   closeWindow: () => ipcRenderer.invoke('window:close'),
   // Title bar (titlebar.js): native submenus popped up from its text buttons; theme → caption buttons, acrylic tint.
   menuNames: () => ipcRenderer.invoke('menu:names'),
@@ -66,6 +68,7 @@ contextBridge.exposeInMainWorld('vibeview', {
   restoreClear: () => ipcRenderer.invoke('restore:clear'),
   crashCheck: () => ipcRenderer.invoke('crash:check'),   // main/crash-report.js: offer to report the last run's crash
   reportProblem: () => ipcRenderer.invoke('crash:reportProblem'),   // Help ▸ Report a Problem…
+  convertCom: (list) => ipcRenderer.invoke('file:convertCom', list),   // main/com-convert.js
   pathKinds: (list) => ipcRenderer.invoke('fs:kinds', list),   // drop-router.js: 'folder' | 'file' | 'missing'
   fileSize: (p) => ipcRenderer.invoke('fs:size', p),   // opening.js: big files open with the "Opening …" card
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },

@@ -47,7 +47,9 @@ extension OrcaOutput {
     /// ORCA numbers MOs from 0 ("7a" = alpha MO 7 = the 8th); amplitudes use the 1-based orbital list numbering.
     static func amplitudes(_ ts: [OrcaTransition], unrestricted: Bool) -> [ExcitationAmplitude]? {
         func mo(_ s: String) -> (Int, ExcitationAmplitude.Spin?)? {
-            guard let last = s.last, let n = Int(s.dropLast()) else { return Int(s).map { ($0 + 1, nil) } }
+            guard let last = s.last, let n = Int(s.dropLast()), n >= 0, n < 10_000_000 else {
+                return Int(s).flatMap { $0 >= 0 && $0 < 10_000_000 ? ($0 + 1, nil) : nil }
+            }
             let spin: ExcitationAmplitude.Spin? = unrestricted ? (last == "b" ? .beta : .alpha) : nil
             return (n + 1, spin)
         }
@@ -365,7 +367,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                     if s.fastHasPrefix("SPIN DOWN") { spin = .beta; k += 1; continue }
                     if s.fastHasPrefix("NO ") { k += 1; continue }
                     let t = tokens(L[k])
-                    if t.count >= 3, let idx = Int(t[0]), let occ = Double(t[1]), let e = Double(t[2]) {
+                    if t.count >= 3, let idx = Int(t[0]), idx >= 0, idx < 10_000_000, let occ = Double(t[1]), let e = Double(t[2]) {
                         rows.append(OrbitalInfo(index: idx + 1, energy: e, occupied: occ > 0.0, spin: spin))
                         sawRows = true; k += 1; continue
                     }

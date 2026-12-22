@@ -6,26 +6,6 @@ import MolCore
 // Per-program writers: `GaussianJob(spec:)`, `OrcaInput.write(_:)`, `QChemInput.write(_:)`,
 // `XTBInput.arguments(for:)` / `XTBInput.xcontrol(for:)`.
 
-public enum QCProgram: String, CaseIterable, Sendable, Codable {
-    case gaussian, orca, qchem, xtb
-    public var displayName: String {
-        switch self {
-        case .gaussian: return "Gaussian"
-        case .orca: return "ORCA"
-        case .qchem: return "Q-Chem"
-        case .xtb: return "xtb"
-        }
-    }
-    /// Default input-file extension.
-    public var inputExtension: String {
-        switch self {
-        case .gaussian: return "gjf"
-        case .orca: return "inp"
-        case .qchem: return "in"
-        case .xtb: return "xyz"
-        }
-    }
-}
 
 public enum CalcTask: String, CaseIterable, Sendable, Codable {
     case energy            // single point
@@ -47,7 +27,7 @@ public enum SolvationModel: String, CaseIterable, Sendable, Codable {
     case iefpcm
 }
 
-public struct Solvation: Sendable, Codable, Equatable {
+public struct SpecSolvation: Sendable, Codable, Equatable {
     public var model: SolvationModel
     public var solvent: String          // "water", "acetonitrile", ...
     public init(model: SolvationModel, solvent: String) { self.model = model; self.solvent = solvent }
@@ -58,7 +38,7 @@ public enum DispersionCorrection: String, CaseIterable, Sendable, Codable {
 }
 
 /// A relaxed-scan coordinate: 2 atoms = bond, 3 = angle, 4 = dihedral (0-based atom indices).
-public struct ScanCoordinate: Sendable, Codable, Equatable {
+public struct SpecScan: Sendable, Codable, Equatable {
     public var atoms: [Int]
     public var start: Double            // Å or degrees
     public var end: Double
@@ -86,11 +66,11 @@ public struct CalcSpec: Sendable, Codable, Equatable {
     /// "def2-SVP", "6-31G(d)", ...; empty for xtb / semiempirical.
     public var basis: String = ""
     public var dispersion: DispersionCorrection? = nil
-    public var solvation: Solvation? = nil
+    public var solvation: SpecSolvation? = nil
     /// nil = program default (restricted for singlets, unrestricted otherwise).
     public var unrestricted: Bool? = nil
     public var excitedStates: ExcitedStatesSpec? = nil
-    public var scan: ScanCoordinate? = nil
+    public var scan: SpecScan? = nil
     /// 0-based atom indices frozen during optimization.
     public var frozenAtoms: [Int] = []
     public var computeFrequenciesAfterTS: Bool = true
@@ -241,7 +221,7 @@ extension GaussianJob {
             let ids = s.atoms.map { String($0 + 1) }.joined(separator: " ")
             mod.append("\(tag) \(ids) S \(s.steps - 1) \(String(format: "%.4f", s.stepSize))")
         }
-        let title = spec.title.isEmpty ? (spec.molecule.title.isEmpty ? "MolScope job" : spec.molecule.title) : spec.title
+        let title = spec.title.isEmpty ? (spec.molecule.title.isEmpty ? "VibeView calculation" : spec.molecule.title) : spec.title
         let extra = spec.extraInput.trimmingCharacters(in: .whitespacesAndNewlines)
         self.init(link0: link0, route: route, title: title, molecule: spec.molecule,
                   modRedundant: mod, extraSections: extra.isEmpty ? [] : [extra])

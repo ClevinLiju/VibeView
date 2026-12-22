@@ -21,6 +21,11 @@ private final class MockContext: CommandContext {
     func addMeasurement(atoms: [Int]) { calls.append("measure:\(atoms)") }
     func rotate(axis: Axis, degrees: Double) { calls.append("turn:\(axis.rawValue):\(degrees)") }
     func showOrbital(_ w: OrbitalSelector) throws { calls.append("orb:\(w)") }
+    func setOrbitalLook(_ m: String) throws { calls.append("look:\(m)") }
+    func setLocalizedOrbitals(_ on: Bool, method: String?) throws { calls.append("loc:\(on):\(method ?? "-")") }
+    func followPathOrbitals(_ mode: String) throws -> String { calls.append("path:\(mode)"); return "ok" }
+    func setOrbitalIso(_ v: OrbitalIsoSetting) throws { calls.append("iso:\(v)") }
+    func keepOrbital(_ w: OrbitalSelector?) throws -> String { calls.append("keep:\(w.map { "\($0)" } ?? "shown")"); return "MO 5" }
     func showVibration(_ m: Int?) throws { calls.append("vib:\(m.map(String.init) ?? "off")") }
     func exportImage(to url: URL, width: Int?, height: Int?) throws { calls.append("img:\(url.lastPathComponent):\(width ?? 0)x\(height ?? 0)") }
     func undo() -> Bool { guard let m = undoStack.popLast() else { return false }; redoStack.append(molecule); molecule = m; return true }
@@ -172,6 +177,16 @@ extension Checks {
             for bad in ["", "0", "5-3", "Xx", "within", "within 2 of", "( C", "C |", "fragment", "fragment 0"] {
                 do { _ = try AtomSpec.parse(bad); try expect(false, "'\(bad)' should fail") } catch is CommandError {}
             }
+            // A huge range is refused at once instead of being written out (it used to take minutes and gigabytes).
+            let t0 = Date()
+            do { _ = try AtomSpec.parse("1-99999999"); try expect(false, "huge range") } catch is CommandError {}
+            try expect(Date().timeIntervalSince(t0) < 1, "huge range is slow")
+            // Thousands of nested or chained operators are refused (they overflowed the stack).
+            for deep in [String(repeating: "( ", count: 50_000) + "C", String(repeating: "not ", count: 50_000) + "C",
+                         String(repeating: "within 1 of ", count: 20_000) + "C", "C" + String(repeating: " or C", count: 50_000)] {
+                do { _ = try AtomSpec.parse(deep); try expect(false, "deep specification") } catch is CommandError {}
+            }
+            _ = try AtomSpec.parse("C" + String(repeating: " or C", count: 300)).evaluateChecked(in: water(), selection: [])
             do { _ = try AtomSpec.parse("9").evaluateChecked(in: water(), selection: []); try expect(false, "range") } catch is CommandError {}
             do { _ = try AtomSpec.parse("fragment 3").evaluateChecked(in: water(), selection: []); try expect(false, "frag") } catch is CommandError {}
         },
@@ -314,10 +329,32 @@ extension Checks {
         },
         Check("command.orbital.parse") {
             try expect(OrbitalSelector.parse("homo") == .homo(0))
+            try expect(OrbitalSelector.parse("off") == .off && OrbitalSelector.parse("Hide") == .off)
             try expect(OrbitalSelector.parse("HOMO-2") == .homo(-2))
             try expect(OrbitalSelector.parse("lumo+1") == .lumo(1))
             try expect(OrbitalSelector.parse("12") == .index(12))
             try expect(OrbitalSelector.parse("homo2") == nil)
+        },
+        Check("command.orbital.lookIsoKeep") {
+            try expect(OrbitalIsoSetting.parse("80%") == .enclosed(0.8) && OrbitalIsoSetting.parse("90 %") == .enclosed(0.9))
+            try expect(OrbitalIsoSetting.parse("0,03") == .value(0.03) && OrbitalIsoSetting.parse("0.05") == .value(0.05))
+            try expect(OrbitalIsoSetting.parse("5%") == nil && OrbitalIsoSetting.parse("2") == nil && OrbitalIsoSetting.parse("x") == nil)
+            let ctx = MockContext(water())
+            let r = ex(ctx, "orbital look glass; orbital iso 80 %; orbital iso 0.04; orbital keep; orbital keep homo-1; mo keep off")
+            try expect(r.allSatisfy(\.success), "\(r.map(\.text))")
+            try expect(ctx.calls == ["look:glass", "iso:enclosed(0.8)", "iso:value(0.04)", "keep:shown", "keep:homo(-1)", "keep:off"], "\(ctx.calls)")
+            try expect(r[3].text == "kept MO 5" && r[5].text == "kept orbitals removed", r[5].text)
+            try expect(!ex(ctx, "orbital look cube")[0].success && !ex(ctx, "orbital iso")[0].success && !ex(ctx, "orbital keep q")[0].success)
+            let cwd = URL(fileURLWithPath: NSTemporaryDirectory())
+            try expect(CommandCompleter.candidates(for: "orbital look g", cwd: cwd) == ["glass"])
+            try expect(CommandCompleter.candidates(for: "orbital k", cwd: cwd) == ["keep"])
+            try expect(CommandCompleter.candidates(for: "orbital localised o", cwd: cwd) == ["off", "on"])
+            ctx.calls = []
+            try expect(ex(ctx, "orbital localised pm; orbital localised; orbital ibo; orbital canonical; orbital localised x").map(\.success) == [true, true, true, true, false])
+            try expect(ctx.calls == ["loc:true:pm", "loc:true:-", "loc:true:ibo", "loc:false:-"], "\(ctx.calls)")
+            ctx.calls = []
+            try expect(ex(ctx, "orbital path; orbital path off; orbital path orca; orbital path g16; orbital path x").map(\.success) == [true, true, true, true, false])
+            try expect(ctx.calls == ["path:on", "path:off", "path:orca", "path:gaussian"], "\(ctx.calls)")
         },
         Check("command.history.basics") {
             var h = CommandHistory(maxCount: 3)
@@ -397,10 +434,10 @@ extension Checks {
             }
             let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
                            "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
-                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz"]
+                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca"]
             for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
             let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
-                           "select all; measure distance 1 2", "name", "smiles 'CCO' new"]
+                           "select all; measure distance 1 2", "name", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
             for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
         },
     ]

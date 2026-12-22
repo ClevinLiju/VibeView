@@ -63,6 +63,31 @@ public struct GaussianInstallProfile: Sendable, Equatable {
     /// Changes `spec` so that this build can run it: %mem lowered to what a 32-bit build can allocate; on builds
     /// before G09 rev. D.01, def2 basis names replaced by the older Ahlrichs names and EmpiricalDispersion dropped.
     /// Returns one note per change, and a note for what can't be adapted (the job would stop with a syntax error).
+    public func adapt(_ spec: inout CalcSetup) -> [String] {
+        guard spec.program == .gaussian else { return [] }
+        var notes: [String] = []
+        if let cap = maxMemoryMB, spec.memoryMB > cap {
+            notes.append("Memory lowered from \(spec.memoryMB) MB to \(cap) MB: \(name) can't allocate more (it stops right after Link 1).")
+            spec.memoryMB = cap
+        }
+        guard !hasDef2AndGD3 else { return notes }
+        let key = spec.basis.lowercased().replacingOccurrences(of: "-", with: "")
+        if key.hasPrefix("def2") {
+            if let alt = Self.olderBasisNames[key] {
+                notes.append("\(spec.basis) replaced by \(alt.note): \(name) builds before rev. D.01 don't know the def2 names.")
+                spec.basis = alt.name
+            } else {
+                notes.append("\(name) builds before rev. D.01 don't know \(spec.basis): the job will stop with a syntax error. Use def2-SVP, def2-TZVP, def2-QZVP or a Pople basis.")
+            }
+        }
+        if let d = spec.dispersion, d != .d4 {
+            notes.append("Dispersion correction (\(d == .d3bj ? "GD3BJ" : "GD3")) left out: \(name) builds before rev. D.01 have no EmpiricalDispersion keyword. wB97X-D and B97-D include dispersion.")
+            spec.dispersion = nil
+        }
+        return notes
+    }
+
+    /// The same for a `CalcSpec` (the job queue's model).
     public func adapt(_ spec: inout CalcSpec) -> [String] {
         guard spec.program == .gaussian else { return [] }
         var notes: [String] = []

@@ -24,6 +24,11 @@ public enum AgentCommandPolicy {
                 // As the command reads it: numbers and mono are flags, the first other word is the file (or a mode or SMILES).
                 if let file = c.arguments.first(where: { $0 != "numbers" && $0 != "mono" }),
                    drawingExtensions.contains((file as NSString).pathExtension.lowercased()) { reason = "writes files" }
+            case "orbital":
+                // 'orbital path' runs xtb, ORCA or Gaussian at every frame.
+                if c.arguments.first?.lowercased() == "path", c.arguments.dropFirst().first?.lowercased() != "off" {
+                    reason = "starts calculations"
+                }
             case "autoopt":
                 // Turning it off is fine. On runs ORCA (SURFF) after every edit; uff/surff changes the saved force field.
                 if !(c.arguments.count == 1 && ["off", "0", "false"].contains(c.arguments[0].lowercased())) {

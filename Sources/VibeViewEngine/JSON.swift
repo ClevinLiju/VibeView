@@ -18,9 +18,10 @@ enum JSON: Sendable, Equatable {
     var isNull: Bool { if case .null = self { return true }; return false }
     var stringValue: String? { if case .string(let s) = self { return s }; return nil }
     var doubleValue: Double? {
+        // Finite numbers only: "nan" and 1e999 are no usable parameter anywhere.
         switch self {
-        case .number(let d): return d
-        case .string(let s): return Double(s)
+        case .number(let d): return d.isFinite ? d : nil
+        case .string(let s): return Double(s).flatMap { $0.isFinite ? $0 : nil }
         default: return nil
         }
     }
@@ -180,6 +181,8 @@ extension JSON {
     static func encode<T: Encodable>(_ value: T) throws -> JSON {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
+        // A file can bring a NaN (a charge printed as "nan"); without this the whole session could not be saved.
+        enc.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         return try parse(data: enc.encode(value))
     }
 
@@ -187,6 +190,7 @@ extension JSON {
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
+        dec.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         return try dec.decode(T.self, from: Data(serialized().utf8))
     }
 }

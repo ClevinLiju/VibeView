@@ -486,8 +486,9 @@ export function openSketchEditor(app, opts = {}) {
   async function cleanUp() {
     if (model.isEmpty) return;
     try {
-      const r = await request('structure.fromSketch', { ...model.payload(), layout: true });
-      if (!r.points) return;
+      const sent = JSON.stringify(model.payload());
+      const r = await request('structure.fromSketch', { ...JSON.parse(sent), layout: true });
+      if (!r.points || JSON.stringify(model.payload()) !== sent) return;   // drawn on meanwhile: other atoms
       model.snapshot();
       r.points.forEach((p, i) => { if (model.atoms[i]) model.atoms[i].p = [p[0], p[1]]; });
       changed({ refit: true });

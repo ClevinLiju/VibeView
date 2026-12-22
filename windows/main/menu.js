@@ -3,7 +3,7 @@ const { Menu, shell } = require('electron');
 const path = require('path');
 
 /** Application menu. Items send command ids to the renderer, which owns all app state. */
-function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportProblem, checkUpdates }) {
+function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, reportProblem, checkUpdates }) {
   const c = (label, cmd, accelerator, extra = {}) => ({ label, accelerator, click: () => send(cmd), ...extra });
   const recentItems = recent.length
     ? [...recent.map((p, i) => ({ label: `${i < 9 ? '&' + (i + 1) + ' ' : ''}${path.basename(p).replace(/&/g, '&&')}`, sublabel: p, toolTip: p, click: () => openPath(p) })),
@@ -28,9 +28,10 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, reportPro
         c('&Export…', 'file.export', 'Ctrl+Shift+E'),
         c('Export &Image…', 'file.exportImage', 'Ctrl+E'),
         c('Export &Animation (GIF)…', 'file.exportAnimation'),
+        c('Con&vert Gaussian .com to .gjf…', 'file.convertCom'),
         { type: 'separator' },
         c('&Close Document', 'file.close', 'Ctrl+W'),
-        c('E&xit', 'app.quit-request', 'Alt+F4'),
+        { label: 'E&xit', accelerator: 'Alt+F4', click: () => quit() },
       ],
     },
     {

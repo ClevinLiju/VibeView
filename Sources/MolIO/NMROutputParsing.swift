@@ -56,7 +56,7 @@ public enum NMROutputParser {
     static func gaussianShieldingLine(_ l: Substring) -> NMRNucleusShielding? {
         guard let r = l.fastRange(of: "Isotropic =") else { return nil }
         let head = tokens(l[..<r.lowerBound])
-        guard head.count >= 2, let idx = Int(head[0]), let z = Elements.atomicNumber(symbol: String(head[1])) else { return nil }
+        guard head.count >= 2, let idx = Int(head[0]), idx >= 1, idx <= 10_000_000, let z = Elements.atomicNumber(symbol: String(head[1])) else { return nil }
         let rest = l[r.upperBound...]
         var iso: Double?
         var aniso: Double?
@@ -91,7 +91,7 @@ public enum NMROutputParser {
         }
         var out: [NMRCoupling] = []
         for (r, row) in values {
-            for (c, v) in row where c < r { out.append(NMRCoupling(a: c - 1, b: r - 1, j: v)) }
+            for (c, v) in row where c < r && c >= 1 { out.append(NMRCoupling(a: c - 1, b: r - 1, j: v)) }
         }
         out.sort { ($0.a, $0.b) < ($1.a, $1.b) }
         return (out, k)
@@ -122,7 +122,7 @@ public enum NMROutputParser {
                 var sh: [NMRNucleusShielding] = []
                 while k < lines.count {
                     let tk = tokens(lines[k])
-                    guard tk.count >= 3, let idx = Int(tk[0]), let z = Elements.atomicNumber(symbol: String(tk[1])),
+                    guard tk.count >= 3, let idx = Int(tk[0]), idx >= 0, idx < 10_000_000, let z = Elements.atomicNumber(symbol: String(tk[1])),
                           let iso = parseFortranDouble(tk[2]) else { break }
                     sh.append(NMRNucleusShielding(atomIndex: idx, element: z, isotropic: iso,
                                                   anisotropy: tk.count > 3 ? parseFortranDouble(tk[3]) : nil))

@@ -44,6 +44,15 @@ extension Checks {
             let t = OrbitalLevelDiagram(orbitals: infos)
             try expect(t.columns.first?.homo?.orbitalIndices == [1] && t.columns.first?.lumo?.orbitalIndices == [2])
         },
+        Check("analysis.levels.dosOddInput") {
+            // An unreadable orbital energy, a width of zero or beyond any scale, and an empty range used to trap in Int(…).
+            for (e, w, r) in [([-0.5, .nan], 0.3, -20.0...5.0), ([-0.5], 1e300, -20...5), ([-0.5], 0.0, -20...5), ([-0.5], 0.3, 1...1), ([-0.5, .infinity], 0.3, -20...5)] {
+                let s = DensityOfStates.compute(energies: e, fwhmEV: w, rangeEV: r, pointCount: 50)
+                try expect(s.points.count == 50, "\(e) \(w) \(r)")
+            }
+            let s = DensityOfStates.compute(energies: [.nan, -0.4], fwhmEV: 0.3, rangeEV: -20...5, pointCount: 500)
+            try expect((s.points.map(\.y).max() ?? 0) > 1, "the readable level is still drawn")
+        },
         Check("analysis.levels.dos") {
             let s = DensityOfStates.compute(energies: [-0.5, -0.3, 0.1].map { $0 / PhysConst.hartreeToEV * 10 }, fwhmEV: 0.4,
                                             rangeEV: -12...6, pointCount: 3000)

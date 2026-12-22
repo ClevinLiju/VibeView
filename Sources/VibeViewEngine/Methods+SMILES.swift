@@ -65,7 +65,7 @@ extension Engine {
             guard let id = docId else { throw RPCError.badRequest("layer needs docId") }
             _ = try await store.get(id)
             let l = EngineLayer(id: await layers.newId(), name: name.isEmpty ? "SMILES" : name, source: m, molecule: m)
-            await layers.append(id, [l])
+            try await addLayers(id, [l])
             out["layer"] = l.json
         default:
             throw RPCError.badRequest("target must be none, replace, new or layer")
@@ -108,7 +108,9 @@ extension Engine {
             guard z >= 0, z < Elements.all.count else { throw RPCError.badRequest("invalid atomic number \(z)") }
             s.molecule.atoms.append(Atom(id: i, atomicNumber: z, position: .zero))
             s.points.append(Vec2(ap.optDouble("x") ?? 0, ap.optDouble("y") ?? 0))
-            s.charges.append(ap.optInt("charge") ?? 0)
+            let q = ap.optInt("charge") ?? 0
+            guard abs(q) <= 20 else { throw RPCError.badRequest("charge \(q) is out of range") }
+            s.charges.append(q)
         }
         let n = atoms.count
         var seen = Set<Int>()

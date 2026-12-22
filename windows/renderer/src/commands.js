@@ -1,4 +1,5 @@
 // Command catalog (menu, palette, toolbar) and the dispatcher.
+import { openComConvert } from './com-convert.js';
 import { api, request } from './api.js';
 import { openPalette } from './palette.js';
 import { openPeriodicTable } from './sidebar.js';
@@ -35,6 +36,7 @@ export const CATALOG = [
   { id: 'file.export', title: 'Export… (structure formats, image, animation, data)', category: 'File', key: 'Ctrl+Shift+E', keywords: 'xyz sdf pdb mol cml molden cube gjf inp csv jpeg' },
   { id: 'file.exportAnimation', title: 'Export animation (GIF / video)…', category: 'File', keywords: 'gif webm mp4 movie trajectory vibration spin' },
   { id: 'file.exportConsoleHelp', title: 'Export from the console (export image|gif|mp4|csv|structure)…', category: 'File', keywords: 'command line tiff dpi transparent publication 4k' },
+  { id: 'file.convertCom', title: 'Convert Gaussian .com to .gjf…', category: 'File', keywords: 'gaussian input rename com gjf drop' },
   { id: 'file.close', title: 'Close document', category: 'File', key: 'Ctrl+W' },
   { id: 'edit.undo', title: 'Undo', category: 'Edit', key: 'Ctrl+Z' },
   { id: 'edit.redo', title: 'Redo', category: 'Edit', key: 'Ctrl+Y' },
@@ -152,6 +154,7 @@ export function installCommands(app) {
     'file.export': (arg) => openExport(app, arg?.tab || 'structure', arg || {}),
     'file.exportAnimation': (arg) => openExport(app, 'animation', arg || {}),
     'file.exportConsoleHelp': () => { if (!app.settings.panels.console) togglePanel('console'); app.consoleRun?.('help export'); },
+    'file.convertCom': () => openComConvert(app),   // com-convert.js
     'file.close': () => app.closeDoc(),
     'app.quit-request': () => app.quitRequest(),
     // The 2D editor (sketch-editor.js) takes undo/redo while it is open.
@@ -245,7 +248,7 @@ export function installCommands(app) {
   api.onMenu((cmd, arg) => app.command(cmd, arg));
   // Keys that are not menu accelerators.
   window.addEventListener('keydown', (e) => {
-    if (isEditable(e.target)) return;
+    if (isEditable(e.target) || document.querySelector('.modal-backdrop')) return;   // not behind a dialog
     if (e.key === 'Delete' && !e.ctrlKey && document.activeElement === document.body) { app.deleteSelection(); }
     if (e.key === 'Escape' && document.activeElement === document.body) { app.viewportKey(e); }
   });

@@ -108,7 +108,7 @@ public enum GaussianInputWriter {
         return out
     }
 
-    private static func connectivity(_ job: GaussianJob) -> String {
+    static func connectivity(_ job: GaussianJob) -> String {
         // Input numbering = Z-matrix row numbering (dummies included) or atom order.
         var rowOfAtom: [Int] = []
         var total = job.molecule.atoms.count

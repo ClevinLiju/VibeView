@@ -20,7 +20,7 @@ enum CalcFolders {
     nonisolated(unsafe) private static var custom: URL?
 
     static var defaultRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("calcs", isDirectory: true)
+        UserFolders.home.appendingPathComponent("calcs", isDirectory: true)
             .appendingPathComponent("vibeview", isDirectory: true)
     }
     static var root: URL {
@@ -102,6 +102,7 @@ extension Engine {
         let steps = max(1, min(p.optInt("steps") ?? 8, 200))
         let tol = p.optDouble("tolerance") ?? 5e-3
         let frozen = Set(try p.optInts("frozen") ?? [])
+        try checkAtoms(Array(frozen), in: m, name: "frozen")
         guard m.atoms.count > 1, m.atoms.count <= CommandRegistry.autoOptimizeAtomLimit else {
             return obj(["moved": false, "converged": true, "energy": JSON.null, "rmsGradient": JSON.null, "summary": JSON.null])
         }
@@ -169,16 +170,19 @@ extension Engine {
     func autooptApply(_ p: Params) async throws -> JSON {
         let id = try p.docId()
         guard let arr = p["positions"]?.arrayValue else { throw RPCError.badRequest("give 'positions'") }
-        let cur = try await store.get(id).molecule
-        guard let from = AutoOptimizeRuns.shared.get(id), from == cur, arr.count == cur.atoms.count else { return obj(["applied": false]) }
+        let count = try await store.get(id).molecule.atoms.count
+        guard let from = AutoOptimizeRuns.shared.get(id), arr.count == count else { return obj(["applied": false]) }
         var pos: [Vec3] = []
         for (i, pj) in arr.enumerated() { pos.append(try JSONShapes.vec3(pj, name: "positions[\(i)]")) }
         AutoOptimizeRuns.shared.set(id, nil)
         let positions = pos
-        let d = try await store.mutate(id) { doc -> EngineDocument in
+        // Compared inside the commit: an xtb job may change the document in between.
+        let done = try await store.mutate(id) { doc -> EngineDocument? in
+            guard doc.molecule == from else { return nil }
             doc.model.performCoalescing("Auto-Optimise") { $0.positions = positions }
             return doc
         }
+        guard let d = done else { return obj(["applied": false]) }
         return obj(["applied": true, "summary": d.summary(), "molecule": JSONShapes.molecule(d.molecule)])
     }
 }

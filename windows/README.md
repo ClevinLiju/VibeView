@@ -81,8 +81,10 @@ main/            Electron main process
                  user reviews in the browser (nothing is sent automatically)
   preload.js     the narrow window.vibeview bridge (contextIsolation on, nodeIntegration off, sandbox on)
   xtb-install.js Calculate > Install xtb…: downloads the official xtb Windows build (SHA-256 checked) to %APPDATA%\VibeView\xtb
+  atomic-write.js  writes a file next to its target and renames it, so a crash never leaves half a file
+  com-convert.js File > Convert Gaussian .com to .gjf…: checks and copies (dev/com-convert-test.js); dialog in src/com-convert.js
 renderer/
-  index.html, styles.css
+  index.html, styles.css, orbitals.css
   src/main.js        entry point and the smoke test
   src/app.js         documents, edits (all via edit.apply), tools, selection, picking, jobs
   src/viewport.js    three.js scene: instanced spheres/cylinders, bond orders, picking, labels,
@@ -104,6 +106,11 @@ renderer/
   src/clipboard.js   Cut/Copy/Paste of atom fragments (molfile + SMILES text, fragment JSON in an HTML flavour),
                      Paste Replacing Atom (Ctrl+Shift+V / right-click ▸ Replace with Copied Fragment)
   src/results.js     Summary, Orbitals, Vibrations + IR/Raman, UV-Vis, Trajectory tabs
+  src/orbitals.js    kept orbitals and their colours, the orbital named on the view, localised orbitals (IBO, Pipek–Mezey)
+  src/orbital-look.js  orbital surfaces: glass, solid, transparent, wireframe, points; isovalue or % of the density
+  src/orbital-path.js  Follow Orbitals Along the Path (engine Methods+OrbitalPath: xtb, ORCA or Gaussian at each point)
+  src/aromatic-rings.js  aromatic bonds drawn as rings
+  src/slider-value.js  the typed value beside a slider
   src/chart.js       canvas spectra, profiles and orbital level diagrams (no chart library)
   src/export.js      File > Export: structure formats (doc.exportAs), PNG/JPEG, GIF/WebM/MP4 animations, CSV tables
   src/raytrace.js    ray-traced image export: the three.js scene as spheres/cylinders/triangles for render.rayTrace
@@ -145,7 +152,7 @@ scripts/build.js     esbuild bundling
 
 `package.json` holds the electron-builder config: `appId` `io.github.vibeview.windows`, per-user NSIS
 installer with desktop and Start-menu shortcuts, a portable zip, file associations for
-`.xyz .pdb .mol .sdf .cml .gjf .com .log .out .fchk .cube .molden .vibeview`, and `engine/**` copied to
+`.xyz .pdb .mol .sdf .cml .gjf .log .out .fchk .cube .molden .vibeview`, and `engine/**` copied to
 `resources/engine/`.
 
 electron-builder needs `winCodeSign-2.6.0` (rcedit). Its archive contains macOS symlinks that 7-Zip can't create

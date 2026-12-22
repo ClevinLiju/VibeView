@@ -170,6 +170,7 @@ export class InteractionLayer {
     this.cap = Math.max(16, need * 2);
     this.dash = new THREE.InstancedBufferAttribute(new Float32Array(this.cap), 1);
     this.dash.setUsage(THREE.DynamicDrawUsage);
+    this.geo.dispose();   // frees the old dashCount buffer; the rest is uploaded again
     this.geo.setAttribute('dashCount', this.dash);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, this.cap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

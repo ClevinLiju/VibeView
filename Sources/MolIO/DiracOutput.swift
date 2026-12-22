@@ -164,7 +164,8 @@ public struct DiracOutput: Sendable {
                     guard tk.count >= 2, tk.count % 2 == 0, parseFortranDouble(tk[0]) != nil else { break }
                     var k = 0
                     while k + 1 < tk.count {
-                        if let e = parseFortranDouble(tk[k]), let deg = Int(tk[k + 1]), !skip {
+                        // the degeneracy sizes the loop below: a damaged number would fill memory
+                        if let e = parseFortranDouble(tk[k]), let deg = Int(tk[k + 1]), deg <= 1000, !skip {
                             for _ in 0..<max(1, deg / 2) { set.append((e, occupied)) }
                         }
                         k += 2

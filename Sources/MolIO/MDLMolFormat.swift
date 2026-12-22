@@ -312,6 +312,12 @@ public enum MDLMolFormat {
     private static func molBlock(_ m: Molecule) -> String {
         var out = m.title.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ") + "\n"
         out += "  MolScope\n\n"
+        // V2000 has 3-column counts and atom numbers and 10-column coordinates: anything larger needs V3000.
+        let wide = { (v: Double) in v >= 99999.99995 || v <= -9999.99995 }
+        if m.atoms.count > 999 || m.bonds.count > 999
+            || m.atoms.contains(where: { wide($0.position.x) || wide($0.position.y) || wide($0.position.z) }) {
+            return out + v3000Table(m)
+        }
         out += padL(String(m.atoms.count), 3) + padL(String(m.bonds.count), 3) + "  0  0  0  0  0  0  0  0999 V2000\n"
         for a in m.atoms {
             let sym = IOElements.symbol(a.atomicNumber)
@@ -343,6 +349,31 @@ public enum MDLMolFormat {
         }
         out += "M  END\n"
         return out
+    }
+
+    /// V3000 counts line and connection table, with the same charge and radical placement as the V2000 writer.
+    private static func v3000Table(_ m: Molecule) -> String {
+        var out = "  0  0  0     0  0            999 V3000\n"
+        out += "M  V30 BEGIN CTAB\nM  V30 COUNTS \(m.atoms.count) \(m.bonds.count) 0 0 0\nM  V30 BEGIN ATOM\n"
+        let charged = m.charge == 0 ? nil : (m.atoms.firstIndex { $0.atomicNumber == (m.charge > 0 ? 7 : 8) } ?? 0)
+        for (i, a) in m.atoms.enumerated() {
+            out += "M  V30 \(i + 1) \(IOElements.symbol(a.atomicNumber)) "
+            out += String(format: "%.4f %.4f %.4f", a.position.x, a.position.y, a.position.z) + " 0"
+            if i == charged { out += " CHG=\(m.charge)" }
+            if i < m.multiplicity - 1 { out += " RAD=2" }
+            out += "\n"
+        }
+        out += "M  V30 END ATOM\n"
+        if !m.bonds.isEmpty {
+            out += "M  V30 BEGIN BOND\n"
+            for (k, b) in m.bonds.enumerated() {
+                let t: Int
+                switch b.order { case .single: t = 1; case .double: t = 2; case .triple: t = 3; case .aromatic: t = 4 }
+                out += "M  V30 \(k + 1) \(t) \(b.a + 1) \(b.b + 1)\n"
+            }
+            out += "M  V30 END BOND\n"
+        }
+        return out + "M  V30 END CTAB\nM  END\n"
     }
 
     /// A single MOL block ending with `M  END`.

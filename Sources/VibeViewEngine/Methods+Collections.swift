@@ -39,10 +39,17 @@ final class CollectionState: @unchecked Sendable {
     private let lock = NSLock()
     private var svgs: [Int: (svg: String?, width: Double, height: Double, message: String?)] = [:]
     private var targets: [SubstructureQuery.Target?]?
+    private var bondLength = 0.0
 
     init(id: String, path: String, collection: MoleculeCollection) {
         self.id = id; self.path = path; self.collection = collection
         search = MoleculeCollection.parallelMap(collection.entries.count) { collection.entries[$0].searchText }
+    }
+
+    /// Drops drawings made with another bond length.
+    func useBondLength(_ b: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if b != bondLength { bondLength = b; svgs = [:] }
     }
 
     func cachedSVG(_ k: Int) -> (svg: String?, width: Double, height: Double, message: String?)? {
@@ -131,7 +138,10 @@ extension Engine {
         let s = try CollectionRegistry.shared.get(try p.string("collectionId"))
         let all = s.collection.entries
         var idx = try p.optInts("indices") ?? []
-        if idx.isEmpty, let off = p.optInt("offset") { idx = Array(max(0, off)..<min(all.count, max(0, off) + min(2000, p.optInt("limit") ?? 200))) }
+        if idx.isEmpty, let off = p.optInt("offset") {
+            let first = min(max(0, off), all.count)
+            idx = Array(first..<min(all.count, first + max(0, min(2000, p.optInt("limit") ?? 200))))
+        }
         let rows: [JSON] = idx.filter { all.indices.contains($0) }.prefix(5000).map { Engine.collectionRow(all[$0]) }
         return ["rows": .array(rows)]
     }
@@ -143,6 +153,7 @@ extension Engine {
         let input = AsyncCapture(Unchecked((s, idx, bond)))
         return try await Offload.run(input) { box, cancelled -> JSON? in
             let (s, idx, bond) = box.value.value
+            s.useBondLength(bond)
             let missing = idx.filter { s.cachedSVG($0) == nil }
             _ = MoleculeCollection.parallelMap(missing.count) { j -> Int in
                 if cancelled() { return 0 }

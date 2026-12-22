@@ -11,18 +11,30 @@ final class OutputWriter: @unchecked Sendable {
     private let lock = NSLock()
     /// Replaced by `--selftest` to capture messages in process.
     private var sink: ((String) -> Void)?
+    /// Set by the stdio server: called when stdout can't be written any more (the front end is gone).
+    private var onBroken: (@Sendable () -> Void)?
 
     func setSink(_ s: ((String) -> Void)?) { lock.lock(); sink = s; lock.unlock() }
+    func setBrokenHandler(_ f: @escaping @Sendable () -> Void) { lock.lock(); onBroken = f; lock.unlock() }
+
+    /// An empty line, which readers skip: tells whether anyone still reads stdout.
+    func probe() { writeOut(Data("\n".utf8)) }
+
+    private func writeOut(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        do { try FileHandle.standardOutput.write(contentsOf: data) } catch {
+            Log.error("stdout write failed: \(error)")
+            onBroken?()
+        }
+    }
 
     func send(_ message: JSON) {
         let line = message.serialized()
         lock.lock()
-        defer { lock.unlock() }
-        if let sink { sink(line); return }
-        let data = Data((line + "\n").utf8)
-        do { try FileHandle.standardOutput.write(contentsOf: data) } catch {
-            Log.error("stdout write failed: \(error)")
-        }
+        if let sink { defer { lock.unlock() }; sink(line); return }
+        lock.unlock()
+        writeOut(Data((line + "\n").utf8))
     }
 }
 
@@ -164,13 +176,19 @@ final class Engine: @unchecked Sendable {
             let gate = ResponseGate()
             do {
                 // RequestProgress.requestId: long methods report `request.progress` under this id (RequestProgress.swift).
+                try Task.checkCancellation()   // cancelled while it waited for its turn
                 let r = try await RequestProgress.$requestId.withValue(id) {
                     try await ResponseGate.$current.withValue(gate) { try await dispatch(method, params) }
                 }
-                if Task.isCancelled { throw RPCError.cancelled }
+                // Cancelled at the last moment, with the work done: what changed the engine's state is reported (the
+                // front end would otherwise show something else than the engine holds); a new document is dropped.
+                if Task.isCancelled, !Engine.reportsAfterCancel(method) {
+                    if Engine.openingMethods.contains(method) { await discardDocuments(of: r) }
+                    throw RPCError.cancelled
+                }
                 response = ["id": .number(Double(id)), "result": r]
             } catch {
-                let e = Task.isCancelled ? RPCError.cancelled : RPCError.from(error)
+                let e = Task.isCancelled && (error is CancellationError || !Engine.reportsAfterCancel(method)) ? RPCError.cancelled : RPCError.from(error)
                 if e.code == "internal" { Log.error("\(method) failed: \(error)") }
                 response = ["id": .number(Double(id)), "error": e.json]
             }
@@ -179,8 +197,28 @@ final class Engine: @unchecked Sendable {
         }
     }
 
+    /// Methods whose result is sent even when the request was cancelled after its work was done.
+    static func reportsAfterCancel(_ method: String) -> Bool {
+        if DocumentQueue.orderedMethods.contains(method) { return true }
+        if method.hasPrefix("layer.") || method.hasPrefix("fragments.") { return true }
+        return ["calc.run", "xtb.run", "md.load", "md.close", "session.save", "files.convert", "collection.open", "collection.close",
+                "drawing.export", "command.writeExport"].contains(method)
+    }
+
+    static let openingMethods: Set<String> = ["doc.new", "doc.open", "doc.openText", "session.load", "collection.entry", "calc.parseGeometry"]
+
+    /// Closes the documents a cancelled request had just opened: nobody would ever learn their ids.
+    private func discardDocuments(of result: JSON) async {
+        let docs = [result] + (result["docs"]?.arrayValue ?? [])
+        for id in Set(docs.compactMap { ($0["docId"] ?? $0["summary"]?["docId"])?.stringValue }) {
+            try? await store.remove(id)
+            await releaseDocument(id)
+        }
+    }
+
     /// Method table. Every method lives in a `Methods+*.swift` extension.
     func dispatch(_ method: String, _ p: Params) async throws -> JSON {
+        try p.checkPaths()
         switch method {
         case "engine.info": return engineInfo()
         case "engine.ping": return ["pong": true]
@@ -255,6 +293,10 @@ final class Engine: @unchecked Sendable {
         case "analysis.orbitals": return try await analysisOrbitals(p)
         case "analysis.orbitalSurface": return try await analysisOrbitalSurface(p)
         case "analysis.localizedOrbitals": return try await analysisLocalizedOrbitals(p)   // Methods+Localization.swift
+        case "analysis.orbitalMakeup": return try await analysisOrbitalMakeup(p)           // Methods+OrbitalMakeup.swift
+        case "analysis.pathOrbitals": return try await analysisPathOrbitals(p)             // Methods+OrbitalPath.swift
+        case "analysis.pathOrbitalSettings": return try await analysisPathOrbitalSettings(p)
+        case "analysis.clearPathOrbitals": return try await analysisClearPathOrbitals(p)
         case "analysis.densitySurface": return try await analysisDensitySurface(p)
         case "analysis.excitedStates": return try await analysisExcitedStates(p)     // Methods+Density.swift
         case "analysis.excitedDensity": return try await analysisExcitedDensity(p)
@@ -276,6 +318,7 @@ final class Engine: @unchecked Sendable {
         case "command.agentRefusal": return try commandAgentRefusal(p)
         case "calc.programs": return programs.json()
         case "calc.setProgramPath": return try calcSetProgramPath(p)
+        case "calc.setDefaults": return try calcSetDefaults(p)         // CalcDefaults.swift
         case "calc.preview": return try await calcPreview(p)
         case "calc.checkInput": return try await calcCheckInput(p)
         case "calc.parseGeometry": return try await calcParseGeometry(p)   // Methods+Calc.swift
@@ -345,16 +388,27 @@ enum StdioServer {
     /// requests have answered (running jobs are cancelled).
     static func run(waitForJobs: Bool = false) async {
         let engine = Engine()
-        let (stream, cont) = AsyncStream<String>.makeStream()
-        let reader = Thread {
-            while let line = readLine(strippingNewline: true) { cont.yield(line) }
-            cont.finish()
-        }
-        reader.stackSize = 1 << 20
-        reader.start()
+        CalcDefaults.install(engine.programs)
+        // The front end died: exiting closes the job objects, which ends the programs it had started.
+        OutputWriter.shared.setBrokenHandler { exit(1) }
         Log.info("vibeview-engine \(engineVersion) ready (protocol \(protocolVersion), \(platformName))")
-        for await line in stream { engine.handleLine(line) }
+        // Lines are handled on the reading thread, so `cancel` gets through even when long requests occupy every
+        // thread of the concurrency pool.
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let reader = Thread {
+                while let line = readLine(strippingNewline: true) { engine.handleLine(line) }
+                c.resume()
+            }
+            reader.stackSize = 16 << 20
+            reader.start()
+        }
         Log.info("stdin closed; finishing in-flight requests")
+        // Requests still running after 5 s: check now and then that someone is waiting for them.
+        let watch = Thread {
+            Thread.sleep(forTimeInterval: 5)
+            while true { OutputWriter.shared.probe(); Thread.sleep(forTimeInterval: 2) }
+        }
+        watch.start()
         await engine.tracker.waitAll()
         if waitForJobs { await engine.jobs.waitAll() } else { await engine.jobs.cancelAll() }
     }

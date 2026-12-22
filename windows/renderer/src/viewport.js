@@ -14,8 +14,10 @@ import { InteractionLayer } from './interactions.js';
 import { ResidueFocus } from './residue-focus.js';
 import { cellCorners } from './unit-cell.js'; // periodic cell box in fit()
 import { applyImpostors, aoToggle } from './impostors.js'; // GPU sphere impostors for big structures
+import { aromaticRings, aromaticBondLines, drawsCircles, ringCircle, bondKey, CIRCLE_PIECES } from './aromatic-rings.js';
 import { LookEffects } from './look-effects.js'; // fog, shadows, depth blur, outline (Display ▸ Effects)
 import { LOOK_DEFAULTS, aoMapping, lookOf } from './look-settings.js';
+import { surfaceMaterial, tintSurface } from './orbital-look.js'; // orbital and density lobes
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -108,7 +110,7 @@ export const DEFAULT_OPTIONS = {
   glycanSymbols: true, // cartoon: sugars as 3D-SNFG symbols (glycan-layer.js; macOS RenderOptions.glycanSymbols)
   atomScale: 0.25, bondRadius: 0.12, tubeRadius: 0.18, wireWidth: 1.5,
   showBondOrders: true, showHydrogens: true, splitBondColors: true,
-  aromaticStyle: 'kekule', // kekule | dashed (macOS RenderOptions.aromaticStyle)
+  aromaticStyle: 'kekule', // kekule | dashed | circle | circleDashed (macOS RenderOptions.aromaticStyle)
   colorScheme: 'element', // element | charge | uniform
   chargeRange: 0, // colour by charge: |q| drawn fully red / blue; 0 = the largest |q| of the structure (charges.js)
   uniformColor: '#9aa0a8',
@@ -281,6 +283,7 @@ function maxMatching(n, adj) {
   return match;
 }
 
+const circle = { c: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0], r: 0 }; // updateMatrices scratch (ring circles)
 const kekuleCache = new WeakMap();
 /**
  * Port of MolCore Molecule.kekuleDisplayOrders(): bond orders for display with every aromatic (1.5) bond shown
@@ -893,6 +896,7 @@ export class Viewport {
     this.scene.background = null;
     this.container.style.background = '#' + bg.getHexString(THREE.SRGBColorSpace);
     const dark = isDarkBackground(bg); // macOS compares sRGB components
+    for (const o of this.surfaces.children) if (o.userData.look) tintSurface(o.material, o.userData.look, o.userData.sign, dark);   // glass rims
     // Text drawn over the scene by CSS (empty-view hint) follows the scene, not the interface theme.
     if (this.container.parentElement) this.container.parentElement.dataset.scene = dark ? 'dark' : 'light';
     const name = this.options.material;
@@ -920,16 +924,20 @@ export class Viewport {
   }
 
   // ---------- molecule ----------
-  setMolecule(mol, { fit = false, keepSelection = false } = {}) {
+  /** atomView: {hidden: Set, colors: Map} of the document (console `hide`, `color`), used and changed in place. */
+  setMolecule(mol, { fit = false, keepSelection = false, atomView = null } = {}) {
+    const shown = this.molecule;
     this.molecule = mol;
     this.positions = (mol?.atoms || []).map((a) => v3(a.pos));
     this.positionsVersion++;
-    if (!keepSelection) { this.selection = new Set(); this.hidden.clear(); this.colorOverrides.clear(); }
+    if (atomView) { this.hidden = atomView.hidden; this.colorOverrides = atomView.colors; }
+    else if (!keepSelection) { this.hidden = new Set(); this.colorOverrides = new Map(); }
+    if (!keepSelection) this.selection = new Set();
     else this.selection = new Set([...this.selection].filter((i) => i < this.positions.length));
     this.hover = null;
     this.measurements = this.measurements.filter((m) => m.atoms.every((i) => i < this.positions.length));
     this.vibration = null;
-    this.residueFocus.moleculeChanged(mol);
+    if (atomView && mol !== shown) this.residueFocus.moleculeChanged();   // an edit or another document
     this.rebuild();
     if (fit) this.fit();
   }
@@ -981,7 +989,7 @@ export class Viewport {
     const custom = (a) => (Array.isArray(a.color) ? new THREE.Color().setRGB(a.color[0], a.color[1], a.color[2], THREE.SRGBColorSpace) : null);
     if (o.colorScheme === 'uniform') return atoms.map((a) => custom(a) || new THREE.Color(o.uniformColor));
     if (o.colorScheme === 'charge') {
-      const range = o.chargeRange > 0 ? o.chargeRange : Math.max(1e-9, ...atoms.map((a) => Math.abs(a.charge || 0)));
+      const range = o.chargeRange > 0 ? o.chargeRange : atoms.reduce((m, a) => Math.max(m, Math.abs(a.charge || 0)), 1e-9);
       const neg = new THREE.Color(0.84, 0.1, 0.11), pos = new THREE.Color(0.13, 0.3, 0.86), white = new THREE.Color(1, 1, 1);
       return atoms.map((a) => { const t = Math.max(-1, Math.min(1, (a.charge || 0) / range)); return white.clone().lerp(t < 0 ? neg : pos, Math.abs(t)); });
     }
@@ -1055,6 +1063,10 @@ export class Viewport {
     const aromatic = o.aromaticStyle || 'kekule';
     const kek = orders && aromatic === 'kekule' && mol.bonds.some((b) => b.order === 1.5) ? kekuleDisplayOrders(mol) : null;
     const MULTI = 0.5;
+    // Ring and Ring + dashes: a circle inside each aromatic ring (macOS draws them in ball and stick and cartoon).
+    const rings = orders && drawsCircles(aromatic) && o.style !== 'wireframe' ? aromaticRings(mol) : [];
+    const circled = new Set();
+    for (const r of rings) r.forEach((a, i) => circled.add(bondKey(a, r[(i + 1) % r.length])));
     const weakFlags = this.interactions.weakBonds();
     mol.bonds.forEach((b, bi) => {
       if (!this.atomVisible(b.a) || !this.atomVisible(b.b)) return;
@@ -1063,7 +1075,7 @@ export class Viewport {
       if (!orders || ord === 1 || ord == null) lines = [[0, false]];
       else if (ord === 2) lines = [[-1, false], [1, false]];
       else if (ord === 3) lines = [[-1.3, false], [0, false], [1.3, false]];
-      else if (ord === 1.5) lines = [[-1, false], [1, true]];
+      else if (ord === 1.5) lines = aromaticBondLines(aromatic, circled.has(bondKey(b.a, b.b)));
       else lines = [[0, false]];
       // Contacts in the bond list (H bonded twice, over-long bonds) are thin dashed lines, never full bonds.
       const weak = weakFlags?.[bi] === 1;
@@ -1083,6 +1095,12 @@ export class Viewport {
         }
       }
     });
+    // Ring circles as short pieces of the bond mesh (pipe radius 0.45 bond radii), so they follow playback and
+    // vibrations and appear in assembly copies and ray-traced pictures like the bonds.
+    for (const ring of rings) {
+      if (!ring.every((i) => this.atomVisible(i))) continue;
+      for (let k = 0; k < CIRCLE_PIECES; k++) segs.push({ ring, k, off: 0, color: null, thin: 0.45 });
+    }
   }
 
   orderOf(a, b) { return this.bondOrders?.get(Math.min(a, b) * 1e6 + Math.max(a, b)); }
@@ -1143,7 +1161,14 @@ export class Viewport {
       const pA = sA, pB = sB, d = sE, mid = tmpP, dir = sF;
       for (let k = 0; k < segs.length; k++) {
         const s = segs[k];
-        pA.copy(P[s.a]); pB.copy(P[s.b]);
+        if (s.ring) {
+          // the k-th piece of a ring circle (pieces of one ring are consecutive)
+          if (s.k === 0) ringCircle(P, s.ring, circle);
+          const { c, u, v, r } = circle;
+          const t0 = (s.k / CIRCLE_PIECES) * 2 * Math.PI, t1 = ((s.k + 1) / CIRCLE_PIECES) * 2 * Math.PI;
+          pA.set(c[0] + r * (Math.cos(t0) * u[0] + Math.sin(t0) * v[0]), c[1] + r * (Math.cos(t0) * u[1] + Math.sin(t0) * v[1]), c[2] + r * (Math.cos(t0) * u[2] + Math.sin(t0) * v[2]));
+          pB.set(c[0] + r * (Math.cos(t1) * u[0] + Math.sin(t1) * v[0]), c[1] + r * (Math.cos(t1) * u[1] + Math.sin(t1) * v[1]), c[2] + r * (Math.cos(t1) * u[2] + Math.sin(t1) * v[2]));
+        } else { pA.copy(P[s.a]); pB.copy(P[s.b]); }
         if (s.off) {
           const j = s.bond * 3;
           if (stamp[s.bond] !== st) { this.bondPlaneDirInto(s.a, s.b, dir); dirs[j] = dir.x; dirs[j + 1] = dir.y; dirs[j + 2] = dir.z; stamp[s.bond] = st; }
@@ -1151,10 +1176,10 @@ export class Viewport {
           pA.x += dirs[j] * f; pA.y += dirs[j + 1] * f; pA.z += dirs[j + 2] * f;
           pB.x += dirs[j] * f; pB.y += dirs[j + 1] * f; pB.z += dirs[j + 2] * f;
         }
-        // Segment from A + (B-A) f0 to A + (B-A) f1.
+        // Segment from A + (B-A) f0 to A + (B-A) f1 (a circle piece is the whole of A-B, a little longer to close the joints).
         d.subVectors(pB, pA);
-        mid.copy(pA).addScaledVector(d, (s.f0 + s.f1) / 2);
-        d.multiplyScalar(s.f1 - s.f0);
+        mid.copy(pA).addScaledVector(d, s.ring ? 0.5 : (s.f0 + s.f1) / 2);
+        d.multiplyScalar(s.ring ? 1.08 : s.f1 - s.f0);
         const len = d.length();
         if (len > 1e-9) d.divideScalar(len); else d.copy(UP);
         tmpQ.setFromUnitVectors(UP, d);
@@ -1288,13 +1313,23 @@ export class Viewport {
   setPendingPicks(list) { this.pendingPicks = list; this.updateHighlights(); }
 
   // ---------- surfaces ----------
-  clearSurfaces() {
-    for (const c of [...this.surfaces.children]) { this.surfaces.remove(c); c.geometry?.dispose(); c.material?.dispose(); }
+  /** Removes the surfaces: those without an id (an orbital, a density, a molecular surface) or the ones of `id`; '*': all. */
+  clearSurfaces(id = null) {
+    for (const c of [...this.surfaces.children]) {
+      if (id !== '*' && (c.userData.id ?? null) !== id) continue;
+      this.surfaces.remove(c); c.geometry?.dispose(); c.material?.dispose();
+    }
     this.dirty = true;
   }
-  /** meshes: protocol Mesh objects. look: {positive, negative, opacity, mode: solid|transparent|wireframe|points} */
-  addSurfaces(meshes, look, tag = 'surface') {
+  /** Ids of the surfaces kept beside the current one (orbitals.js). */
+  keptSurfaceIds() { return new Set(this.surfaces.children.map((c) => c.userData.id).filter((id) => id != null)); }
+  /**
+   * meshes: protocol Mesh objects. look: {positive, negative, opacity, mode: solid|transparent|glass|wireframe|points}
+   * (materials: orbital-look.js). `id`: a surface that stays when the current one is replaced (kept orbitals).
+   */
+  addSurfaces(meshes, look, tag = 'surface', id = null) {
     const dec = (b64, Type) => { const bin = atob(b64); const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return new Type(buf.buffer); };
+    const dark = isDarkBackground(this.backgroundColor());
     for (const m of meshes) {
       if (!m.positionsB64 || !m.vertexCount) continue;
       const g = new THREE.BufferGeometry();
@@ -1304,34 +1339,23 @@ export class Viewport {
       if (!m.normalsB64) g.computeVertexNormals();
       let vc = false;
       if (m.colorsB64) { g.setAttribute('color', new THREE.BufferAttribute(dec(m.colorsB64, Float32Array), 4)); vc = true; }
-      const color = new THREE.Color(m.sign < 0 ? look.negative : look.positive);
-      const mode = look.mode || 'transparent';
-      let obj;
-      if (mode === 'points') {
-        obj = new THREE.Points(g, new THREE.PointsMaterial({ color: vc ? 0xffffff : color, vertexColors: vc, size: 2, sizeAttenuation: false }));
-      } else {
-        // Solid lobes are drawn at 95 % (macOS AnalysisBridge: atoms inside show a little; look.solidOpacity overrides).
-        // macOS e01dc4b/6e7f9f9: nearly opaque solid lobes (>= 90 %) still write depth, so the front lobe always hides
-        // the one behind whatever order they are drawn in; clearly see-through ones (transparent mode) don't.
-        const opacity = mode === 'solid' ? Math.max(0.05, Math.min(1, look.solidOpacity ?? 0.95)) : (look.opacity ?? 0.6);
-        const mat = new THREE.MeshStandardMaterial({
-          color: vc ? 0xffffff : color, vertexColors: vc, roughness: 0.35, metalness: 0, side: THREE.DoubleSide,
-          transparent: opacity < 1, opacity, depthWrite: mode === 'solid' ? opacity >= 0.9 : opacity >= 1, wireframe: mode === 'wireframe', envMapIntensity: 0.6,
-        });
-        obj = new THREE.Mesh(g, mat);
-        obj.renderOrder = opacity < 1 ? 3 : 0;
-      }
-      obj.userData = { tag, sign: m.sign };
+      const mat = surfaceMaterial(look, m.sign, { vertexColors: vc, dark });
+      const obj = mat.isPointsMaterial ? new THREE.Points(g, mat) : new THREE.Mesh(g, mat);
+      if (mat.transparent) obj.renderOrder = 3;
+      obj.userData = { tag, sign: m.sign, id, look };
       this.surfaces.add(obj);
     }
     if (this.surfaces.children.length) this.ensureVisible();
     this.dirty = true;
   }
-  restyleSurfaces(look) {
-    // Cheap path for colour/opacity changes; mode changes need addSurfaces again.
+  /** Cheap path for colour and opacity changes; mode changes need addSurfaces again. */
+  restyleSurfaces(look, id = null) {
+    const dark = isDarkBackground(this.backgroundColor());
     for (const o of this.surfaces.children) {
+      if ((o.userData.id ?? null) !== id) continue;
       const mat = o.material;
-      if (!mat.vertexColors) mat.color.set(o.userData.sign < 0 ? look.negative : look.positive);
+      o.userData.look = look;
+      tintSurface(mat, look, o.userData.sign, dark);
       if (!o.isPoints && look.mode !== 'solid') { mat.opacity = look.opacity; mat.transparent = look.opacity < 1; mat.depthWrite = look.opacity >= 1; }
     }
     this.dirty = true;
@@ -1359,7 +1383,12 @@ export class Viewport {
     if (this.molecule) this.setDisplayedPositions(this.molecule.atoms.map((a) => a.pos));
   }
   showArrows(displacements, scale = 1.6, base = null) {
-    if (this.arrows) { this.overlayGroup.remove(this.arrows); this.arrows = null; }
+    if (this.arrows) {
+      this.overlayGroup.remove(this.arrows);
+      for (const m of this.arrows.children) m.dispose();   // instance buffers; both share one material
+      this.arrows.children[0]?.material.dispose();
+      this.arrows = null;
+    }
     if (!displacements || !this.molecule) { this.updateHighlights(); return; }
     let maxLen = 0; for (const d of displacements) maxLen = Math.max(maxLen, Math.hypot(...d));
     const k = maxLen > 1e-9 ? scale / maxLen : 0;

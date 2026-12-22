@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 // Platform helpers for program discovery, environments and command-line previews.
 // macOS/Linux behaviour is unchanged; the Windows branches follow Windows conventions
@@ -129,6 +132,18 @@ extension ProgramLocator {
 
     /// First executable named `name` in `directories` only (no PATH, no defaults).
     public static func find(_ name: String, inDirectories directories: [String]) -> URL? {
+        #if os(Windows)
+        // Looking for a program that isn't installed tries a dozen names in some sixty folders: names are worked out
+        // once, missing folders skipped, and only a file's attributes are read.
+        let files = candidateFileNames(name)
+        for d in directories where !d.isEmpty && (attributes(d).map { $0 & 0x10 != 0 } ?? false) {   // FILE_ATTRIBUTE_DIRECTORY
+            for file in files {
+                let p = (d as NSString).appendingPathComponent(file)
+                if let a = attributes(p), a & 0x10 == 0, isExecutable(atPath: p) { return URL(fileURLWithPath: p) }
+            }
+        }
+        return nil
+        #else
         for d in directories where !d.isEmpty {
             for file in candidateFileNames(name) {
                 let p = (d as NSString).appendingPathComponent(file)
@@ -136,7 +151,18 @@ extension ProgramLocator {
             }
         }
         return nil
+        #endif
     }
+
+    #if os(Windows)
+    /// File attributes of a path, nil when nothing is there.
+    public static func attributes(_ path: String) -> UInt32? {
+        var p = path.replacingOccurrences(of: "/", with: "\\")
+        if p.hasPrefix("\\"), p.dropFirst(2).first == ":" { p.removeFirst() }   // Foundation's "/C:/…"
+        let a = p.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        return a == DWORD.max ? nil : UInt32(a)
+    }
+    #endif
 
     /// An MPI launcher for parallel ORCA: `mpiexec.exe` (MS-MPI: `MSMPI_BIN`, `C:\Program Files\Microsoft MPI\Bin`,
     /// PATH) on Windows, `mpirun` (next to ORCA, then PATH) elsewhere. Directories next to `orca` are searched first.

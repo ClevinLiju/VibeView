@@ -2,7 +2,7 @@ import Foundation
 import MolCore
 import MolIO
 import MolCompute
-import enum MolBuild.XTBInputPreview   // MolBuild also has a QCProgram; import only this
+import enum MolBuild.XTBInputPreview
 import enum MolBuild.GeometryPreflight
 
 // MARK: - Program discovery
@@ -13,8 +13,13 @@ final class ProgramPaths: @unchecked Sendable {
     private let lock = NSLock()
     private var overrides: [QCProgram: String] = [:]
 
+    /// Results of `locate` for a few seconds: a search through PATH and the usual folders takes a while when the program
+    /// isn't there, and the setup dialog's preview and every saved Gaussian input ask for it.
+    private var found: [QCProgram: (at: Date, url: URL?)] = [:]
+    private static let keep: TimeInterval = 10
+
     func set(_ p: QCProgram, path: String?) {
-        lock.lock(); overrides[p] = path; lock.unlock()
+        lock.lock(); overrides[p] = path; found = [:]; lock.unlock()
     }
 
     private func override(_ p: QCProgram) -> String? { lock.lock(); defer { lock.unlock() }; return overrides[p] }
@@ -47,6 +52,9 @@ final class ProgramPaths: @unchecked Sendable {
 
     static func isRunnable(_ path: String) -> Bool {
         var isDir: ObjCBool = false
+        #if os(Windows)
+        guard ProgramLocator.attributes(path) != nil else { return false }
+        #endif
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else { return false }
         #if os(Windows)
         return ["exe", "bat", "cmd", "com"].contains((path as NSString).pathExtension.lowercased())
@@ -74,6 +82,18 @@ final class ProgramPaths: @unchecked Sendable {
     }
 
     func locate(_ p: QCProgram) -> URL? {
+        lock.lock()
+        let known = found[p], setting = overrides[p]
+        lock.unlock()
+        if let k = known, abs(k.at.timeIntervalSinceNow) < Self.keep, k.url.map({ Self.isRunnable($0.path) }) ?? true { return k.url }
+        let u = search(p)
+        lock.lock()
+        if overrides[p] == setting { found[p] = (Date(), u) }   // else the path was changed during the search
+        lock.unlock()
+        return u
+    }
+
+    private func search(_ p: QCProgram) -> URL? {
         if let o = override(p), Self.isRunnable(o) { return URL(fileURLWithPath: o) }
         let env = ProcessInfo.processInfo.environment
         for key in ["VIBEVIEW_" + Self.envName(p), "MOLSCOPE_" + Self.envName(p)] {
@@ -83,8 +103,7 @@ final class ProgramPaths: @unchecked Sendable {
         for name in Self.executableNames(p) {
             if let u = ProgramLocator.find(name) { return u }
             #if os(Windows)
-            for ext in ["exe", "bat", "cmd"] { if let u = ProgramLocator.find(name + "." + ext) { return u } }
-            for d in Self.windowsSearchDirectories(p) {
+            for d in Self.windowsSearchDirectories(p) where ProgramLocator.attributes(d) != nil {
                 for ext in ["exe", "bat", "cmd"] {
                     let path = (d as NSString).appendingPathComponent(name + "." + ext)
                     if Self.isRunnable(path) { return URL(fileURLWithPath: path) }
@@ -145,6 +164,7 @@ final class ProgramPaths: @unchecked Sendable {
 
     func json() -> JSON {
         var o: [String: JSON] = [:]
+        lock.lock(); found = [:]; lock.unlock()   // the user may just have installed one
         for p in QCProgram.allCases { o[p.rawValue] = locate(p).map { .string(Self.nativePath($0)) } ?? .null }
         o["formchk"] = Formchk.locate(self).map { .string(Self.nativePath($0)) } ?? .null
         return .object(o)
@@ -192,7 +212,10 @@ actor JobRegistry {
     }
 
     func cancel(kind: String, docId: String) {
-        for (_, j) in jobs where j.kind == kind && j.docId == docId { j.task?.cancel() }
+        for (id, j) in jobs where j.kind == kind && j.docId == docId {
+            jobs[id]?.cancelRequested = true
+            j.task?.cancel()
+        }
     }
 
     func cancelAll() async {
@@ -245,7 +268,7 @@ extension Engine {
         if let sol = s.optObject("solvation") {
             let mn = try sol.string("model")
             guard let model = SolvationModel(rawValue: mn) else { throw RPCError.badRequest("unknown solvation model '\(mn)'") }
-            spec.solvation = Solvation(model: model, solvent: sol.optString("solvent") ?? "water")
+            spec.solvation = SpecSolvation(model: model, solvent: sol.optString("solvent") ?? "water")
         }
         spec.unrestricted = s.optBool("unrestricted")
         if let es = s.optObject("excitedStates") {
@@ -254,7 +277,7 @@ extension Engine {
         }
         if let sc = s.optObject("scan") {
             let atoms = try sc.ints("atoms")
-            spec.scan = ScanCoordinate(atoms: atoms, start: try sc.double("start"), end: try sc.double("end"), steps: try sc.int("steps"))
+            spec.scan = SpecScan(atoms: atoms, start: try sc.double("start"), end: try sc.double("end"), steps: try sc.int("steps"))
         }
         spec.frozenAtoms = try s.optInts("frozenAtoms") ?? []
         spec.tightOptimization = s.bool("tightOptimization", default: false)
@@ -371,9 +394,14 @@ extension Engine {
         let root = CalcFolders.root
         let prefix = (name.map { CalcFolders.safeName($0) + "-" } ?? "") + program
         var dir = root.appendingPathComponent("\(prefix)-\(stamp)", isDirectory: true)
+        // Created here: two jobs started in the same second would otherwise both find the name free and share the folder.
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var k = 2
-        while FileManager.default.fileExists(atPath: dir.path) {
-            dir = root.appendingPathComponent("\(prefix)-\(stamp)_\(k)", isDirectory: true); k += 1
+        while k < 10_000 {
+            do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false); break } catch {
+                guard FileManager.default.fileExists(atPath: dir.path) else { break }   // not writable: reported when the input is written
+                dir = root.appendingPathComponent("\(prefix)-\(stamp)_\(k)", isDirectory: true); k += 1
+            }
         }
         return dir
     }
@@ -493,7 +521,7 @@ extension Engine {
             var exitCode = -1
             var errorText: String? = nil
             do { exitCode = Int(try await handle.value.exitCode) } catch { errorText = RPCError.from(error).message }
-            let cancelled = Task.isCancelled
+            var cancelled = Task.isCancelled
             if cancelled { errorText = "cancelled" }
             // The program's stderr, kept with the job files (job.files role "error").
             let errText = stderrLines.text()
@@ -556,6 +584,8 @@ extension Engine {
             } catch {
                 if errorText == nil { errorText = "could not read results: \(RPCError.from(error).message)" }
             }
+            // Cancelled while formchk or orca_2mkl ran.
+            if !cancelled, Task.isCancelled { cancelled = true; errorText = "cancelled" }
             let ok = !cancelled && exitCode == 0 && normal && errorText == nil
             // Gaussian's own reason ("End of file in ZSymb", "stopped right after Link 1", …) instead of "no atoms".
             if !ok, !cancelled, spec.program == .gaussian,
@@ -625,11 +655,22 @@ extension Engine {
                 if settings.task != .singlePoint {
                     // Adopt the optimized coordinates (one undo step) when the topology is unchanged.
                     let newPositions = r.molecule.atoms.map(\.position)
-                    _ = try? await self.store.mutate(docId) { doc in
-                        guard doc.molecule.atoms.count == newPositions.count else { return }
+                    // In turn with the edits of the document, so none that is being computed is overwritten or overwrites this.
+                    let ticket = self.docQueue.ticket(docId)
+                    await self.docQueue.wait(docId, ticket)
+                    let applied = (try? await self.store.mutate(docId) { doc -> Bool in
+                        guard doc.molecule.atoms.count == newPositions.count, doc.molecule.bonds == mol.bonds,
+                              zip(doc.molecule.atoms, mol.atoms).allSatisfy({ $0.atomicNumber == $1.atomicNumber }) else { return false }
                         var m = doc.molecule
                         for i in m.atoms.indices { m.atoms[i].position = newPositions[i] }
                         doc.model.perform("xtb Optimization") { $0 = m }
+                        return true
+                    }) ?? false
+                    self.docQueue.done(docId)
+                    payload["applied"] = .bool(applied)
+                    if !applied {
+                        self.notify("job.log", obj(["jobId": jobId, "stream": "stderr", "file": JSON.null,
+                            "line": "VibeView: atoms or bonds changed while xtb ran, so the optimised geometry was not applied (it is in the job folder)."]))
                     }
                 }
                 let ok = r.exitCode == 0 && r.converged != false

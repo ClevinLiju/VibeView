@@ -73,7 +73,7 @@ an app started this way listens straight away.)
 | `vibeview_compare_structures` | Adds files as layers, aligns them (`heavy`/`all`) and reports each RMSD. |
 
 Every tool takes an optional `window`: on Windows this is a document tab, an index from `vibeview_status`
-(0 = the active document, then the other tabs). Whatever an agent runs is echoed in the console as `agent › …` and in
+(in opening order; `active` marks the one shown, which is used when `window` is left out). Whatever an agent runs is echoed in the console as `agent › …` and in
 the status bar as `Agent: …`, so the user can see what happened.
 
 ### Command reference (most useful)
@@ -106,7 +106,10 @@ shift dx dy dz [all]    move the selection (or everything) by Å;  shift rotate 
 shift origin|principal  centre the structure / align its principal axes;  select grow|fragment;  tool select|place|link|gauge|delete
 label(s) on|off [atoms|charges]   measure 1 2 [3] [4] | measure distance|angle|dihedral <atoms>   addh   clean   xtb opt
 autoopt [on|off] [uff|surff]   relax while editing: SURFF with ORCA 7 (Settings ▸ Auto-Optimise), else UFF; up to 500 atoms
-orbital homo|lumo|<n>   vibration <n>            symmetry [show|hide]
+orbital homo|lumo|homo-1|<n>|off   show an orbital, or hide it;  orbital keep [homo|<n>|off]   keep several on the view, each in its own colour
+orbital localised [ibo|pm|off]   localised orbitals;  orbital look glass|solid|transparent|wireframe|points;  orbital iso 0.05 | 80%
+orbital path [xtb|orca|gaussian|off]   follow the orbitals along an IRC or scan
+vibration <n>            symmetry [show|hide]
 nmr [H|C|N|F|P|Si] [labels|off]   chemical shifts from the computed shieldings; labels writes δ on the atoms
 coords [xyz|zmatrix|table]   show the Coordinates tab: the structure as XYZ text (copy, edit, Apply) or as a Z-matrix
 export image fig.png [width 2000] [transparent]  help [command]
@@ -125,7 +128,7 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
   the app.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
   files, start work or look around the disk: `save` (`write`), `export`, `convert`, `xtb`, `close`, `ls`, `autoopt`
-  (except `autoopt off`) and `draw [numbers|mono] <file>`; they fail with `not_allowed` and a note in the console.
+  (except `autoopt off`), `orbital path` (except `orbital path off`) and `draw [numbers|mono] <file>`; they fail with `not_allowed` and a note in the console.
   **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`. The check runs in the
   main process before the request reaches the window, and again in the engine (`command.agentRefusal`, MolCommand
   AgentPolicy.swift), which knows every alias and unique prefix.
@@ -157,7 +160,7 @@ The code is in `windows/main/agent-server.js` (pipe, token, permission check), `
 |---|---|
 | `VIBEVIEW_AGENTS=1` | Turns the agent pipe on regardless of the setting. |
 | `VIBEVIEW_AGENT_PERMISSION=safe\|full` | Overrides the permission level. |
-| `VIBEVIEW_PIPE=name` | Overrides the pipe name. Set the same variable for `vibeview-mcp`. |
+| `VIBEVIEW_PIPE=name` | Overrides the pipe name. Set the same variable for `vibeview-mcp`. The token file is then `agent-token-<name>` instead of `agent-token`. |
 | `VIBEVIEW_APP=path` | The program `vibeview-mcp` starts when the app isn't running. |
 | `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stdout. |

@@ -79,7 +79,6 @@ input.vv-switch[type="checkbox"]:disabled { opacity: 0.45; }
 .ins-keep { font-size: 12px; text-decoration: none; margin-left: auto; }
 .ins-keep:hover { text-decoration: underline; }
 #inspector .rs-inspector .ins-row select.ins-pop { width: auto; max-width: 150px; min-height: 24px; padding: 2px 22px 2px 7px; }
-#inspector .rs-inspector input.ins-title { width: 100%; margin: 0 0 6px; min-height: 28px; }
 #inspector .rs-inspector input.ins-num { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
 .ins-xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 4px; }
 .ins-xyz-field { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--text-3); }

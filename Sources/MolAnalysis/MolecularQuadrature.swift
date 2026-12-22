@@ -20,7 +20,10 @@ public struct MolecularQuadrature: Sendable {
     public let nuclei: [Vec3]
 
     /// - Parameters: nuclei in Bohr; atomic numbers set the radial scale (half the Bragg–Slater-like radius).
-    public init(nuclei: [Vec3], atomicNumbers: [Int], radialPoints: Int = 100, thetaPoints: Int = 26) {
+    ///   The partition costs O(points × atoms²), so the radial shells are built in parallel; `progress` gets one unit
+    ///   per shell (`shellCount` in all) and `isCancelled` stops early (the grid is then incomplete: check it).
+    public init(nuclei: [Vec3], atomicNumbers: [Int], radialPoints: Int = 100, thetaPoints: Int = 26,
+                progress: GridProgress? = nil, isCancelled: (@Sendable () -> Bool)? = nil) {
         self.nuclei = nuclei
         let nAtoms = nuclei.count
         guard nAtoms > 0 else { return }
@@ -63,51 +66,70 @@ public struct MolecularQuadrature: Sendable {
             for _ in 0..<3 { f = 1.5 * f - 0.5 * f * f * f }
             return 0.5 * (1 - f)
         }
-        // The partition costs nAtoms² per point: each atom's points are worked out on its own core, then joined in
-        // atom order (the same points and weights as one pass).
+        // One block per (atom, radial node), built concurrently and joined in order (same points as a serial loop).
+        let blocks = nAtoms * nr
+        var outP = [[Vec3]](repeating: [], count: blocks)
+        var outW = [[Double]](repeating: [], count: blocks)
         let nuc = nuclei
-        var perAtom = [(points: [Vec3], weights: [Double])](repeating: ([], []), count: nAtoms)
-        let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: nAtoms) { a in
-            var pts: [Vec3] = [], ws: [Double] = []
-            pts.reserveCapacity(nr * ang.count); ws.reserveCapacity(nr * ang.count)
-            var dist = [Double](repeating: 0, count: nAtoms)
-            var cell = [Double](repeating: 0, count: nAtoms)
-            let R = scale[a]
-            for rn in rNodes {
+        outP.withUnsafeMutableBufferPointer { bp in outW.withUnsafeMutableBufferPointer { bw in
+            let pp = bp.baseAddress!, pw = bw.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: blocks) { blk in
+                defer { progress?.step() }
+                if isCancelled?() == true { return }
+                let a = blk / nr, rn = rNodes[blk % nr]
+                let R = scale[a]
                 let r = rn.r * R, wr = rn.w * R * r * r
+                var dist = [Double](repeating: 0, count: nAtoms)
+                var ps: [Vec3] = [], ws: [Double] = []
+                ps.reserveCapacity(ang.count); ws.reserveCapacity(ang.count)
                 for (dir, wa) in ang {
                     let p = nuc[a] + r * dir
                     var w = wr * wa
                     if nAtoms > 1 {
                         for b in 0..<nAtoms { dist[b] = simd_length(p - nuc[b]) }
-                        // Cell functions stop as soon as a factor is exactly 0 (most atoms are far from the point).
-                        var total = 0.0
-                        for i in 0..<nAtoms {
+                        func s(_ i: Int, _ j: Int) -> Double {
+                            var mu = (dist[i] - dist[j]) * invR[i * nAtoms + j]
+                            mu += adj[i * nAtoms + j] * (1 - mu * mu)
+                            return step(mu)
+                        }
+                        func cellValue(_ i: Int) -> Double {
                             var prod = 1.0
                             for j in 0..<nAtoms where j != i {
-                                var mu = (dist[i] - dist[j]) * invR[i * nAtoms + j]
-                                let aij = adj[i * nAtoms + j]
-                                mu += aij * (1 - mu * mu)
-                                prod *= step(mu)
+                                prod *= s(i, j)
                                 if prod == 0 { break }
                             }
-                            cell[i] = prod; total += prod
+                            return prod
                         }
-                        w *= total > 0 ? cell[a] / total : 0
+                        // The owner's cell first. Every other cell P_i is at most its factor s(i, a), so cells whose
+                        // bound is below 1e-14 · P_a change the weight only at round-off and are skipped (screening:
+                        // most atoms are far from most points).
+                        let pa = cellValue(a)
+                        if pa == 0 { continue }
+                        var total = pa
+                        let cut = pa * 1e-14
+                        for i in 0..<nAtoms where i != a {
+                            if s(i, a) < cut { continue }
+                            total += cellValue(i)
+                        }
+                        w *= pa / total
                     }
                     if w == 0 { continue }
-                    pts.append(p); ws.append(w)
+                    ps.append(p); ws.append(w)
                 }
+                pp[blk] = ps   // each block writes only its own slot
+                pw[blk] = ws
             }
-            lock.lock(); perAtom[a] = (pts, ws); lock.unlock()
-        }
-        points.reserveCapacity(perAtom.reduce(0) { $0 + $1.points.count })
-        for (a, part) in perAtom.enumerated() {
-            points += part.points; weights += part.weights
-            owner += Array(repeating: a, count: part.points.count)
+        } }
+        let total = outP.reduce(0) { $0 + $1.count }
+        points.reserveCapacity(total); weights.reserveCapacity(total); owner.reserveCapacity(total)
+        for blk in 0..<blocks {
+            points += outP[blk]; weights += outW[blk]
+            owner += [Int](repeating: blk / nr, count: outP[blk].count)
         }
     }
+
+    /// Progress units `init(…progress:)` reports: one per radial shell of every atom.
+    public static func shellCount(atoms: Int, radialPoints: Int) -> Int { atoms * radialPoints }
 
     public init(wavefunction wf: Wavefunction, radialPoints: Int = 100, thetaPoints: Int = 26) {
         self.init(nuclei: wf.nuclearPositions, atomicNumbers: wf.atomicNumbers, radialPoints: radialPoints, thetaPoints: thetaPoints)
@@ -148,8 +170,15 @@ public struct MolecularQuadrature: Sendable {
 }
 
 extension OrbitalEvaluator {
-    /// Evaluates `field` at arbitrary points (Bohr), in parallel chunks.
-    public func evaluate(_ field: Field, atBohr points: [Vec3]) -> [Double] {
+    static let pointChunk = 256
+    /// Progress units `evaluate(_:atBohr:progress:)` reports for `points` points.
+    public static func chunkCount(_ points: Int) -> Int { (points + pointChunk - 1) / pointChunk }
+
+    /// Evaluates `field` at arbitrary points (Bohr), in parallel chunks. `progress` gets one unit per chunk of 256
+    /// points (call `begin`/`stage` with `chunkCount(points.count)` first); once `isCancelled` is true the remaining
+    /// chunks are skipped and their values left at zero.
+    public func evaluate(_ field: Field, atBohr points: [Vec3], progress: GridProgress? = nil,
+                         isCancelled: (@Sendable () -> Bool)? = nil) -> [Double] {
         let nbf = functionCount, total = points.count
         guard total > 0 else { return [] }
         var cmat: [Double] = [], weights: [Double] = [], ncol = 0
@@ -168,11 +197,13 @@ extension OrbitalEvaluator {
         }
         var out = [Double](repeating: 0, count: total)
         guard ncol > 0 else { return out }
-        let chunk = 256
+        let chunk = Self.pointChunk
         let nChunks = (total + chunk - 1) / chunk
         out.withUnsafeMutableBufferPointer { ob in
             let optr = ob.baseAddress!
             DispatchQueue.concurrentPerform(iterations: nChunks) { c in
+                defer { progress?.step() }
+                if isCancelled?() == true { return }
                 let lo = c * chunk, n = min(chunk, total - lo)
                 var xs = [Double](repeating: 0, count: n), ys = xs, zs = xs
                 for k in 0..<n { let p = points[lo + k]; xs[k] = p.x; ys[k] = p.y; zs[k] = p.z }
@@ -182,7 +213,30 @@ extension OrbitalEvaluator {
                 b.withUnsafeMutableBufferPointer { bb in scratch.withUnsafeMutableBufferPointer { sb in
                     basisValues(xs, ys, zs, n: n, out: bb.baseAddress!, scratch: sb.baseAddress!)
                 } }
-                PortableLA.gemm(m: n, n: ncol, k: nbf, b, cmat, &prod)
+                // Only functions of shells that reach this chunk are non-zero here: multiply just those (a chunk is one
+                // radial shell of one atom, so with many atoms most of the basis drops out).
+                var active: [Int] = []
+                if mode != 2 {
+                    for (si, sh) in shells.enumerated() {
+                        var near = false
+                        for k in 0..<n {
+                            let x = xs[k] - sh.center.x, y = ys[k] - sh.center.y, z = zs[k] - sh.center.z
+                            if x * x + y * y + z * z < sh.cutoff2 { near = true; break }
+                        }
+                        if near { active.append(contentsOf: offsets[si]..<(offsets[si] + sh.functionCount)) }
+                    }
+                }
+                if mode != 2, active.count < nbf * 3 / 4 {
+                    let na = active.count
+                    if na > 0 {
+                        var bc = [Double](repeating: 0, count: n * na), cc = [Double](repeating: 0, count: na * ncol)
+                        for k in 0..<n { for (t, mu) in active.enumerated() { bc[k * na + t] = b[k * nbf + mu] } }
+                        for (t, mu) in active.enumerated() { for j in 0..<ncol { cc[t * ncol + j] = cmat[mu * ncol + j] } }
+                        PortableLA.gemm(m: n, n: ncol, k: na, bc, cc, &prod)
+                    }
+                } else {
+                    PortableLA.gemm(m: n, n: ncol, k: nbf, b, cmat, &prod)
+                }
                 for k in 0..<n {
                     var s = 0.0
                     switch mode {

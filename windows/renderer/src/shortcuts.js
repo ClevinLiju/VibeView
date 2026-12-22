@@ -66,7 +66,7 @@ export const SHORTCUT_SECTIONS = [
     e('F', 'Fit to view'),
     e('Arrow keys', 'Rotate (Shift: larger steps)'),
     e('+ / −', 'Zoom in, out'),
-    e('Escape', 'Back to the Select tool, then clear the selection'),
+    e('Escape', 'Back to the Select tool, hide the shown orbital, then clear the selection'),
     e('Enter', 'Finish a gauge measurement'),
     e('Left drag', 'Rotate (Alt: roll)'),
     e('Right or middle drag', 'Pan (Ctrl+right drag: zoom)'),

@@ -82,7 +82,7 @@ export function buildToolCards(app) {
   };
   const selectionVia = async (method, extra = {}) => {
     const d = doc(); if (!d || !d.selection.size) return;
-    try { const r = await request(method, { docId: d.docId, atoms: [...d.selection], ...extra }); app.setSelection(r.atoms || []); }
+    try { const r = await request(method, { docId: d.docId, atoms: [...d.selection], ...extra }); if (app.active === d) app.setSelection(r.atoms || []); }
     catch (e) { app.error?.('Selection failed', e); }
   };
   const fragBtn = btn('Fragment', 'Extend the selection to the whole molecules it touches', () => selectionVia('selection.fragments'));
@@ -94,7 +94,7 @@ export function buildToolCards(app) {
     const d = doc(); if (!d || !spec.value.trim()) return;
     try {
       const r = await request('selection.parse', { docId: d.docId, spec: spec.value, selection: [...d.selection] });
-      specErr.hidden = true; app.setSelection(r.atoms || []);
+      specErr.hidden = true; if (app.active === d) app.setSelection(r.atoms || []);
     } catch (e) { specErr.textContent = e.message || String(e); specErr.hidden = false; }   // selection left alone
   }
   const selCount = h('div.tc-caption');
@@ -288,7 +288,7 @@ function installToolConsole(app) {
       if (!d) { print('No document.', 'error'); return true; }
       if (!d.selection.size) { print('Nothing selected.', 'error'); return true; }
       const method = words[1].toLowerCase() === 'grow' ? 'selection.grow' : 'selection.fragments';
-      try { const r = await request(method, { docId: d.docId, atoms: [...d.selection] }); app.setSelection(r.atoms || []); print(`${r.atoms.length} atoms selected`, 'success'); }
+      try { const r = await request(method, { docId: d.docId, atoms: [...d.selection] }); if (app.active === d) app.setSelection(r.atoms || []); print(`${r.atoms.length} atoms selected`, 'success'); }
       catch (e) { print(e.message, 'error'); }
       return true;
     }

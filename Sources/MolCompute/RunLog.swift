@@ -30,12 +30,14 @@ final class LineSplitter: @unchecked Sendable {
         lock.lock()
         pending.append(d)
         var lines: [String] = []
-        while let nl = pending.firstIndex(of: 0x0A) {
-            var lineData = pending[pending.startIndex..<nl]
+        var start = pending.startIndex
+        while let nl = pending[start...].firstIndex(of: 0x0A) {
+            var lineData = pending[start..<nl]
             if lineData.last == 0x0D { lineData = lineData.dropLast() }
             lines.append(String(decoding: lineData, as: UTF8.self))
-            pending = Data(pending[pending.index(after: nl)...])
+            start = pending.index(after: nl)
         }
+        if start > pending.startIndex { pending = Data(pending[start...]) }
         lock.unlock()
         for l in lines { emit(l) }
     }

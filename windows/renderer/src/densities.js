@@ -20,6 +20,8 @@
 import { h, clear } from './dom.js';
 import { request, requestWithProgress, api } from './api.js';
 import { resultDefaults } from './result-defaults.js';
+import { surfaceLook } from './orbital-look.js';
+import { sliderValueField } from './slider-value.js';
 
 /** Colours as on macOS: spin blue α excess / orange β excess; excitations green where density arrives, blue where it leaves. */
 const COLORS = {
@@ -61,16 +63,21 @@ function defaultIsovalue(app, view) {
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && (a.state ?? null) === (b.state ?? null);
 const isExcited = (view) => view?.state != null;
 
-function lookFor(app, s) {
-  const look = app.settings.orbitalLook;
-  return { ...look[s.occupied === false ? 'virtual' : 'occupied'], opacity: look.opacity, mode: look.mode, ...(s.colors || {}) };
-}
-
 /** Re-adds the document's surfaces in the current look (after a look change or when its density changed). */
 function redraw(app, d) {
   if (app.active !== d) return;
   app.viewport.clearSurfaces();
-  for (const s of d.surfaces) { if (s.density) s.look = lookFor(app, s); app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
+  for (const s of d.surfaces) { if (s.density) s.look = surfaceLook(app, s); app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
+}
+
+/** Runs `fn(d)` for every document that is closed (its running computations can stop). */
+export function whenClosed(app, fn) {
+  let open = new Set(app.docs || []);
+  app.on('docs', (docs) => {
+    const now = new Set(docs);
+    for (const d of open) if (!now.has(d)) fn(d);
+    open = now;
+  });
 }
 
 const pending = new WeakMap(); // doc -> {seq, token}
@@ -104,7 +111,8 @@ export async function showDensity(app, d, view, { isovalue } = {}) {
   const mine = { seq: ++seqCounter, token: null };
   pending.set(d, mine);
   const title = densityTitle(view);
-  d.density = { view, isovalue: iso, info: `Computing ${title.toLowerCase()}…`, busy: true };
+  const drawn = prev?.busy ? prev.drawn : prev?.failed ? null : prev;   // the picture still on the view
+  d.density = { view, isovalue: iso, info: `Computing ${title.toLowerCase()}…`, busy: true, drawn };
   app.emit('density-changed', d);
   const look = app.settings.orbitalLook;
   const quality = look.quality || 'normal';
@@ -118,7 +126,7 @@ export async function showDensity(app, d, view, { isovalue } = {}) {
   } catch (e) {
     if (pending.get(d) !== mine) return null;
     pending.delete(d);
-    if (e.code === 'cancelled') { d.density = null; app.emit('density-changed', d); return null; }
+    if (e.code === 'cancelled') { d.density = d.surfaces.some((s) => s.density) ? drawn : null; app.emit('density-changed', d); return null; }
     // As on macOS: the picture goes and the reason takes its place.
     if (d.surfaces.some((s) => s.density)) { d.surfaces = d.surfaces.filter((s) => !s.density); redraw(app, d); }
     d.density = { view, isovalue: iso, info: e.message, failed: true };
@@ -138,7 +146,7 @@ export async function showDensity(app, d, view, { isovalue } = {}) {
   } else {
     entries = [{ meshes: res.meshes, tag: `density:${view.kind}`, density: true, occupied: true, colors: COLORS[view.kind === 'esp' ? 'total' : view.kind] || COLORS.total }];
   }
-  for (const s of entries) s.look = lookFor(app, s);
+  for (const s of entries) s.look = surfaceLook(app, s);
   d.surfaces = entries; // replaces an orbital or an older density
   delete d.cache.hiddenSurfaces;
   redraw(app, d);
@@ -167,15 +175,17 @@ function isovalueRow(app, d) {
   const lo = lin ? lin[0] : 0.0002, hi = lin ? lin[1] : 0.1;
   const toPos = lin ? (v) => (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) : (v) => Math.log(Math.max(v, lo) / lo) / Math.log(hi / lo);
   const fromPos = lin ? (t) => lo + t * (hi - lo) : (t) => lo * Math.pow(hi / lo, t);
-  const digits = lin ? 2 : 4;
   const cur = d.density?.isovalue || 0.02;
-  const val = h('span.dens-iso-val', {}, cur.toFixed(digits));
+  const apply = (v) => { if (d.density) showDensity(app, d, d.density.view, { isovalue: v }); };
+  // Typed values reach further than the slider: small densities need isovalues below its end.
+  const val = sliderValueField({ value: cur, min: lin ? lo : 0.00001, max: lin ? hi : 1, digits: lin ? 3 : (v) => (v < 0.001 ? 5 : 4),
+    label: kind === 'nci' ? 'Reduced gradient' : 'Isovalue', width: 62, commit: (v) => { range.value = toPos(v); apply(v); } });
   const title = kind === 'nci' ? 'Reduced density gradient s: larger values draw bigger interaction surfaces'
     : kind === 'elf' ? 'ELF value (0–1): higher values keep only the most localised pairs (bonds, lone pairs, cores)'
       : 'Isovalue (a.u.): smaller values draw a bigger, softer surface';
   const range = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: toPos(cur), title });
-  range.addEventListener('input', () => { val.textContent = fromPos(Number(range.value)).toFixed(digits); });
-  range.addEventListener('change', () => { if (d.density) showDensity(app, d, d.density.view, { isovalue: Number(fromPos(Number(range.value)).toPrecision(3)) }); });
+  range.addEventListener('input', () => { val.show(fromPos(Number(range.value))); });
+  range.addEventListener('change', () => apply(Number(fromPos(Number(range.value)).toPrecision(3))));
   return h('div.row.dens-iso', {}, h('label', { style: { width: '64px', flex: 'none' } }, kind === 'nci' ? 's' : 'Isovalue'), h('div.grow', {}, range), val);
 }
 
@@ -276,6 +286,7 @@ export function buildExcitedPanel(app, d) {
 
 /** Console `density …` / `excited …` (view change `density`) and look changes made elsewhere. Call once. */
 export function installDensityCommands(app) {
+  whenClosed(app, (d) => cancelDensity(app, d));
   app.on('density-command', (v) => {
     const d = app.active;
     if (!d || !v) return;

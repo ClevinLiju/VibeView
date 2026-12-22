@@ -9,7 +9,39 @@ import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
 import { colorMenuItems } from './atom-colors.js';
 import { ActivityCenter } from './activity.js';
+import { hideShownOrbital, orbitalsView, restoreOrbitals } from './orbitals.js';
+import { ORBITAL_LOOK_FACTORY } from './result-defaults.js';
 import { openInEngine } from './opening.js';
+
+/** File types Save writes back in place. */
+const SAVE_IN_PLACE = /\.(xyz|pdb|ent|mol|sdf|sd|cml|gjf|com|gau|vasp|poscar|gro)$/i;
+/**
+ * Whether Save may write over the file the document was opened from. Calculation outputs, whatever their extension,
+ * files with several geometries (Save writes only the structure shown), ORCA and Q-Chem inputs (their keywords and
+ * blocks are not kept) and types VibeView can't write go through Save As instead (macOS ReadOnlyAutosave.swift).
+ */
+export function savesInPlace(d) {
+  if (!d.path) return false;
+  if (d.savedPath && d.savedPath.toLowerCase() === d.path.toLowerCase()) return true;   // written by VibeView before
+  const s = d.summary || {};
+  if (s.hasResult || s.hasWavefunction || (s.volumeNames || []).length) return false;
+  if ((s.frameCount || 1) > 1 && s.format !== 'gaussianInput') return false;   // Link1 steps are kept by the engine
+  if (['orcaInput', 'qchemInput', 'cube', 'molden', 'crystalCIF'].includes(s.format)) return false;
+  return SAVE_IN_PLACE.test(d.path);
+}
+
+/**
+ * Where each atom of `before` is in `after` when atoms were added or removed (null: gone). Atoms that stay keep their
+ * coordinates, so they are matched by position; when most moved as well, the numbering is taken as unchanged.
+ */
+function atomMap(before, after) {
+  if (before.atoms.length === after.atoms.length) return (i) => (i < after.atoms.length ? i : null);
+  const same = (i) => (before.atoms[i]?.z === after.atoms[i]?.z && i < after.atoms.length ? i : null);
+  const at = new Map(after.atoms.map((a, i) => [a.pos.join(), i]));
+  const to = before.atoms.map((a) => at.get(a.pos.join()) ?? null);
+  const kept = to.reduce((n, i) => n + (i != null ? 1 : 0), 0);
+  return kept * 2 < Math.min(before.atoms.length, after.atoms.length) && kept < after.atoms.length ? same : (i) => to[i] ?? null;
+}
 
 const BOND_NAMES = { 1: 'single', 1.5: 'aromatic', 2: 'double', 3: 'triple' };
 
@@ -25,7 +57,7 @@ export class App {
     this.listeners = {};
     this.settings = {
       view: { ...DEFAULT_OPTIONS },
-      orbitalLook: { occupied: { positive: '#d8343a', negative: '#2f66d6' }, virtual: { positive: '#3aa860', negative: '#e3b52a' }, mode: 'transparent', opacity: 0.62, quality: 'normal', isovalue: 0.03 }, // result-defaults.js ORBITAL_LOOK_FACTORY
+      orbitalLook: structuredClone(ORBITAL_LOOK_FACTORY), // result-defaults.js ORBITAL_LOOK_FACTORY
       panels: { library: true, inspector: true, results: true, console: false },
       uiTheme: 'system',
       recentElements: [6, 1, 7, 8],
@@ -63,6 +95,14 @@ export class App {
       for (const k of ['offerCrashReports', 'checkForUpdates']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
       // Settings ▸ General ▸ Start (window-restore.js): 'empty' unless 'reopen' was chosen.
       if (saved.startWith === 'reopen' || saved.startWith === 'empty') this.settings.startWith = saved.startWith;
+      // Dialogs' own settings, each merged with its defaults where it is used. What isn't copied here is forgotten at the
+      // next start, and gone from settings.json with the next save.
+      for (const k of ['calcDefaults', 'autoOptimise', 'xtb', 'xtbOutput', 'export', 'exportAnim', 'exportStructure', 'toolCards']) {
+        if (saved[k] && typeof saved[k] === 'object' && !Array.isArray(saved[k])) this.settings[k] = { ...saved[k] };
+      }
+      if (this.settings.xtb) Object.assign(this.settings.xtb, { charge: null, uhf: null });   // those belonged to one molecule
+      for (const k of ['calcFolder', 'lookupSource']) if (typeof saved[k] === 'string') this.settings[k] = saved[k];
+      if (typeof saved.orcaAutoMolden === 'boolean') this.settings.orcaAutoMolden = saved.orcaAutoMolden;
       // Save dialog (save-dialog.js): Windows dialogs instead, the last folder per kind, recent folders.
       if (typeof saved.nativeSaveDialogs === 'boolean') this.settings.nativeSaveDialogs = saved.nativeSaveDialogs;
       if (saved.saveFolders && typeof saved.saveFolders === 'object') this.settings.saveFolders = Object.fromEntries(Object.entries(saved.saveFolders).filter(([, v]) => typeof v === 'string'));
@@ -97,6 +137,15 @@ export class App {
     return programs;
   }
 
+  /**
+   * What the Calculation Setup last ran or saved ({programs: {gaussian: {method, basis}, …}, nprocs, memoryMB}) → engine:
+   * Save As, Convert To and the console's `convert` and `save` write their inputs with it. Kept in memory there too.
+   */
+  async sendCalcDefaults() {
+    const d = this.settings.calcDefaults;
+    if (d && typeof d === 'object') await request('calc.setDefaults', { programs: d.programs || {}, nprocs: d.nprocs || 0, memoryMB: d.memoryMB || 0 }).catch(() => {});
+  }
+
   /** Mirrors the viewport selection into the engine (the console's `sel`), debounced. */
   syncSelectionSoon() {
     clearTimeout(this._selT);
@@ -114,6 +163,7 @@ export class App {
     this._selKey = null; // a restarted engine has no selection
     if (this.settings.programPaths && Object.keys(this.settings.programPaths).length) await this.sendProgramPaths();
     if (this.settings.calcFolder) await request('calc.setFolder', { path: this.settings.calcFolder }).catch(() => {});   // Settings ▸ Calculations
+    await this.sendCalcDefaults();
     try { this.engineInfo = await engine.info(); } catch (e) { this.engineInfo = null; }
     try { this.fragments = (await engine.fragments()).fragments || []; } catch { this.fragments = []; }
     this.emit('engine-info', this.engineInfo);
@@ -128,14 +178,18 @@ export class App {
 
   async onEngineRestarted() {
     // The engine lost its documents: reopen files from disk, recreate unsaved ones from the last molecule we have.
+    // Its jobs are gone too, and will never report back.
+    for (const j of this.jobs.values()) if (!j.done) { j.done = true; j.ok = false; j.error = 'the engine stopped'; this.emit('job', j); }
+    this.busyJob = null; this.setBusy(null);
+    for (const d of this.docs) d.docId = null;   // an old id could name another document of the new engine
     await this.loadEngineInfo();
-    for (const d of this.docs) {
+    for (const d of [...this.docs]) {
       try {
         let s;
         if (d.path && !d.dirty) s = await engine.open(d.path);
         else { s = await engine.newDoc(); if (d.molecule?.atoms.length) s = (await engine.edit(s.docId, { type: 'replaceMolecule', molecule: d.molecule })).summary; }
         d.docId = s.docId; d.summary = s; d.cache = {};
-      } catch (e) { toast(`Could not restore ${d.name}: ${e.message}`, { kind: 'error' }); }
+      } catch (e) { d.docId = `lost-${++this._lost || (this._lost = 1)}`; toast(`Could not restore ${d.name}: ${e.message}`, { kind: 'error' }); }
     }
     if (this.active) this.activate(this.active, { fit: false });
   }
@@ -209,12 +263,13 @@ export class App {
     const vp = this.viewport;
     // Per-document camera: remember the outgoing document's view and restore the incoming one's.
     if (this.active && this.docs.includes(this.active) && this.active.molecule?.atoms.length) this.active.camera = vp.getCameraState();
+    if (!d.atomView) d.atomView = { hidden: new Set(), colors: new Map() };   // console `hide` and `color`: per document
     const restoreCamera = !fit && !orient && d.camera ? d.camera : null;
     this.active = d;
     vp.stopVibration();
     vp.showArrows(null);
     vp.clearSurfaces();
-    vp.setMolecule(d.molecule, { fit: (fit && !orient) || (!orient && !restoreCamera && !d.camera) });
+    vp.setMolecule(d.molecule, { fit: (fit && !orient) || (!orient && !restoreCamera && !d.camera), atomView: d.atomView });
     if (orient) vp.orientToPrincipalAxes();
     else if (restoreCamera) vp.setCameraState(restoreCamera);
     vp.setSelection(d.selection);
@@ -230,11 +285,12 @@ export class App {
   }
 
   async closeDoc(d = this.active, { force = false, silent = false } = {}) {
-    if (!d) return true;
+    if (!d || !this.docs.includes(d)) return true;
     if (d.dirty && !force) {
-      const r = await api.messageBox({ type: 'question', message: `Save changes to ${d.name}?`, detail: 'Your changes will be lost if you don\'t save them.', buttons: ['Save', 'Don\'t Save', 'Cancel'], defaultId: 0, cancelId: 2 });
-      if (r === 2) return false;
-      if (r === 0 && !(await this.save(d))) return false;
+      if (d.closing) return false;   // already being asked about
+      d.closing = true;
+      try { if (!(await this.confirmClose(d))) return false; } finally { d.closing = false; }
+      if (!this.docs.includes(d)) return true;
     }
     this.docs = this.docs.filter((x) => x !== d);
     engine.close(d.docId).catch(() => {});
@@ -247,12 +303,34 @@ export class App {
     return true;
   }
 
+  /** Asks about unsaved changes; false when the document stays open. */
+  async confirmClose(d) {
+    const r = await api.messageBox({ type: 'question', message: `Save changes to ${d.name}?`, detail: 'Your changes will be lost if you don\'t save them.', buttons: ['Save', 'Don\'t Save', 'Cancel'], defaultId: 0, cancelId: 2 });
+    if (r === 2) return false;
+    return r !== 0 || this.save(d);
+  }
+
   async quitRequest() {
+    if (this._quitting) return;   // the close button again while a question is open
+    this._quitting = true;
+    try { await this.quitNow(); } finally { this._quitting = false; }
+  }
+
+  async quitNow() {
+    // Nothing is closed until every question is answered: Cancel at any of them leaves all documents as they are.
+    // (Running jobs are asked about by the main process.)
+    const discarded = new Set();
     for (const d of [...this.docs]) {
-      if (d.dirty) { this.activate(d); if (!(await this.closeDoc(d))) return; }
+      if (!d.dirty) continue;
+      this.activate(d);
+      if (!(await this.confirmClose(d))) return;
+      if (d.dirty) discarded.add(d);   // Don't Save
     }
-    try { await this.beforeQuit?.(); } catch { /* keep quitting */ }   // window-restore.js: documents for the next start
-    api.closeWindow();
+    const docs = this.docs;
+    this.docs = docs.filter((d) => !discarded.has(d));
+    try { await this.beforeQuit?.(); } catch { /* keep quitting */ } finally { this.docs = docs; }   // window-restore.js: documents for the next start
+    // False: the user stays (a job was started meanwhile). The crash-recovery copy starts again.
+    if ((await api.closeWindow()) === false) this.emit('docs', this.docs, this.active);
   }
 
   updateTitle() {
@@ -265,8 +343,7 @@ export class App {
   async save(d = this.active, { as = false } = {}) {
     if (!d) return false;
     let path = d.path;
-    const writable = !path || /\.(log|out|fchk|fch|cube|cub|molden|hess|cif|mmcif|wfn|wfx)$/i.test(path);
-    if (as || writable) {
+    if (as || !savesInPlace(d)) {
       const base = (d.path ? d.path.replace(/\.[^.\\/]+$/, '') : (d.summary.title || 'molecule')) + (d.molecule.cell ? '.cif' : '.xyz'); // crystals: P1 CIF (unit-cell.js)
       path = await saveFileDialog({
         title: 'Save As', defaultPath: base, kind: 'document',
@@ -282,7 +359,7 @@ export class App {
     try {
       if (/\.vibeview$/i.test(path)) return this.saveSession(path);
       const r = await engine.save(d.docId, path, null);
-      d.path = r.path || path; d.name = d.path.split(/[\\/]/).pop(); d.dirty = false;
+      d.path = r.path || path; d.name = d.path.split(/[\\/]/).pop(); d.dirty = false; d.savedPath = d.path;
       api.addRecentFile(d.path);
       this.updateTitle(); this.emit('docs', this.docs, this.active);
       this.status(`Saved ${d.name}`);
@@ -298,7 +375,7 @@ export class App {
       const { colorScheme, uniformColor, background, ...renderOptions } = this.settings.view;
       renderOptions.outlineColor = sessionOutlineColor(renderOptions.outlineColor); // macOS RGBA or null (look-settings.js)
       for (const d of this.docs) {
-        views[d.docId] = { renderOptions, monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })), frameIndex: d.frame, ...mdView(d) };   // mdView: md.js
+        views[d.docId] = { renderOptions, monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })), frameIndex: d.frame, ...mdView(d), ...orbitalsView(d) };   // md.js, orbitals.js
       }
       await request('session.save', { path, docs: this.docs.map((d) => d.docId), views });
       api.addRecentFile(path);
@@ -318,6 +395,7 @@ export class App {
         const m = await engine.molecule(sum.docId);
         last = this.makeDoc(sum, m, sum.path);
         restoreMD(this, last, e.view);   // MD trajectory (md.js)
+        restoreOrbitals(this, last, e.view);   // orbitals.js
         const mons = Array.isArray(e.view?.monitors) ? e.view.monitors : [];
         for (const mon of mons) {
           const atoms = Array.isArray(mon) ? mon : mon?.atoms;
@@ -356,17 +434,22 @@ export class App {
   }
 
   applyMolecule(d, molecule, summary, { keepSelection = false, fit = false } = {}) {
+    const to = atomMap(d.molecule, molecule), remap = (set) => new Set([...set].map(to).filter((i) => i != null));
+    if (d.atomView) {
+      d.atomView = { hidden: remap(d.atomView.hidden), colors: new Map([...d.atomView.colors].map(([i, c]) => [to(i), c]).filter(([i]) => i != null)) };
+    }
     d.molecule = molecule;
     if (summary) d.summary = summary;
     d.cache = {};
     d.frame = null;
     if (!keepSelection) d.selection = new Set();
-    else d.selection = new Set([...d.selection].filter((i) => i < molecule.atoms.length));
-    d.measurements = d.measurements.filter((m) => m.atoms.every((i) => i < molecule.atoms.length));
+    else d.selection = remap(d.selection);
+    for (const m of d.measurements) m.atoms = m.atoms.map(to);
+    d.measurements = d.measurements.filter((m) => m.atoms.every((i) => i != null));
     this.recomputeMeasurements(d);
     if (d === this.active) {
       const hadAtoms = this.viewport.positions.length > 0;
-      this.viewport.setMolecule(molecule, { fit: fit || (!hadAtoms && molecule.atoms.length > 0), keepSelection: true });
+      this.viewport.setMolecule(molecule, { fit: fit || (!hadAtoms && molecule.atoms.length > 0), keepSelection: true, atomView: d.atomView });
       this.viewport.setSelection(d.selection);
       this.viewport.setMeasurements(d.measurements);
       this.emit('molecule', molecule);
@@ -559,6 +642,9 @@ export class App {
     const el = vp.renderer.domElement;
     const tip = $('#tooltip');
     let drag = null;
+    // A drag belongs to the structure it started on: another tab, an edit or undo meanwhile ends it.
+    const stale = (dr) => ['moveSel', 'rotateSel', 'box'].includes(dr.mode) && (this.active !== dr.doc || dr.doc?.molecule !== dr.molecule);
+    const drop = () => { drag = null; vp.boxRect = null; vp.dirty = true; };
     const pos = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     // Hover picking runs at most once per animation frame (pointermove can fire several times per frame).
@@ -572,13 +658,14 @@ export class App {
       vp.beginDrag(); // a press stops an orbit/pan glide where it is
       const p = pos(e);
       const pick = vp.pick(p.x, p.y);
-      drag = { x0: p.x, y0: p.y, x: p.x, y: p.y, button: e.button, pick, moved: false, mode: null, e };
+      drag = { x0: p.x, y0: p.y, x: p.x, y: p.y, button: e.button, pick, moved: false, mode: null, e, doc: this.active, molecule: this.active?.molecule };
       el.setPointerCapture(e.pointerId);
       tip.hidden = true;
     });
     el.addEventListener('pointermove', (e) => {
       const p = pos(e);
       if (!drag) { hoverSoon(p.x, p.y); return; }
+      if (stale(drag)) { drop(); return; }
       const dx = p.x - drag.x, dy = p.y - drag.y;
       if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > 4) {
         drag.moved = true;
@@ -623,6 +710,7 @@ export class App {
     const end = async (e) => {
       if (!drag) return;
       const dr = drag; drag = null;
+      if (stale(dr)) { drop(); return; }
       try { el.releasePointerCapture(e.pointerId); } catch { /* released */ }
       const p = pos(e);
       if (dr.mode === 'rotate' || dr.mode === 'pan') vp.endDrag(); // light inertia after a flick
@@ -645,7 +733,12 @@ export class App {
       }
     };
     el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    // Cancelled by the system (touch, pen, a window switch): nothing is clicked or moved.
+    el.addEventListener('pointercancel', () => {
+      const dr = drag; if (!dr) return;
+      drop(); vp.endDrag();
+      if ((dr.mode === 'moveSel' || dr.mode === 'rotateSel') && !stale(dr)) vp.setDisplayedPositions(dr.base);
+    });
     el.addEventListener('pointerleave', () => { if (!drag) { vp.setHover(null); tip.hidden = true; } });
     // Wheel zoom eases toward its goal (Viewport.zoomBy). A notched wheel sends deltaY ±100 per notch (~12 %);
     // precision touchpads send many small pixel deltas; line/page modes are converted to pixels; a touchpad
@@ -698,6 +791,7 @@ export class App {
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape' && this.modify?.active) { this.modify.cancel(); return; }
     if (e.key === 'Enter' && this.modify?.active && !this.modify.picking) { this.modify.commit(); return; }
+    if (e.key === 'Escape' && !this.pending.length && this.tool === 'select' && hideShownOrbital(this)) return;   // orbitals.js
     if (e.key === 'Escape') { this.pending = []; vp.setPendingPicks([]); if (this.tool !== 'select') this.setTool('select'); else this.selectNone(); return; }
     if (e.key === 'Enter' && this.tool === 'gauge') { this.finishGauge(); return; }
     if (e.key === 'f' || e.key === 'F') { vp.fit(); return; }
@@ -762,6 +856,8 @@ export class App {
       j.lines.push(params);
       if (j.lines.length > 20000) j.lines.splice(0, j.lines.length - 20000);
       this.emit('job-log', j, params);
+    } else if (name === 'job.started' && params.title) {   // started inside another request (orbital-path.js)
+      this.ensureJob(params.jobId, { title: params.title, directory: params.directory }); this.emit('jobs');
     } else if (name === 'job.finished') {
       const j = this.ensureJob(params.jobId);
       j.done = true; j.ok = params.ok; j.exitCode = params.exitCode; j.error = params.error;
@@ -782,12 +878,13 @@ export class App {
     const j = this.ensureJob(jobId, extra);
     this.emit('jobs');
     if (j.done) { if (this.busyJob === jobId || !this.busyJob) this.setBusy(null); return j; }
-    this.busyJob = jobId;
+    this.busyJob = jobId; this.busyJobLabel = label;
     this.setBusy(label);
     return j;
   }
   async onJobFinished(j, p) {
     if (!this.busyJob || this.busyJob === j.jobId || ![...this.jobs.values()].some((x) => !x.done)) { this.busyJob = null; this.setBusy(null); }
+    if (p.cancelled) { this.status(`${j.title} cancelled`); return; }
     if (!p.ok) { toast(`${j.title} failed${p.error ? ': ' + p.error : ''}`, { kind: 'error', timeout: 0, action: { label: 'Show log', run: () => this.command('calc.jobs', j.jobId) } }); return; }
     if (p.docId) {
       let d = this.docs.find((x) => x.docId === p.docId);
@@ -826,9 +923,10 @@ export class App {
     } catch (e) { this.error(`Could not read ${fileName || 'the text'}`, e); }
   }
 
-  /** ViewChange from console commands. */
-  applyViewChange(v) {
-    const vp = this.viewport; const d = this.active;
+  /** ViewChange from a console command run on `d`. Nothing is drawn if another document is active by now. */
+  applyViewChange(v, d = this.active) {
+    const vp = this.viewport;
+    if (d !== this.active) { if (v.close && d) this.closeDoc(d); return; }
     const styleMap = { ball: 'ballAndStick', stick: 'tube', spacefill: 'spaceFilling', wire: 'wireframe', cartoon: 'cartoon', ballAndStick: 'ballAndStick', tube: 'tube', spaceFilling: 'spaceFilling', wireframe: 'wireframe' };
     const hex = (c) => '#' + c.slice(0, 3).map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0')).join('');
     const patch = {};
@@ -864,9 +962,7 @@ export class App {
     }
     if (v.view) vp.viewAlong(v.view);
     else if (v.fit) vp.fit();
-    if (v.orbital && v.orbital.index != null) { this.pendingOrbital = v.orbital; this.emit('results-tab', 'orbitals'); this.emit('show-orbital', v.orbital); }
-    // Console `orbital localised [on|off]` / `orbital canonical`: the Orbitals tab switches (results.js).
-    if (v.orbital && typeof v.orbital.localized === 'boolean' && d) { d.cache.localized = v.orbital.localized; this.emit('results-tab', 'orbitals'); this.emit('orbitals-localized', v.orbital.localized); }
+    if (v.orbitalActions?.length && d) this.emit('orbital-actions', v.orbitalActions, d); // console `orbital …` (orbitals.js)
     if (v.vibration) { this.emit('results-tab', 'vibrations'); this.emit('show-mode', v.vibration.mode); }
     if (v.exportImage?.token) {
       // Console `export image|gif|mp4|csv` (export.js runConsoleExport; the engine writes the bytes).
@@ -889,7 +985,11 @@ export class App {
     this.emit('ui-theme', dark);
   }
 
-  setBusy(msg, onCancel) { this.busy = msg; this.emit('busy', msg, onCancel); }
+  setBusy(msg, onCancel) {
+    // Something else finished while a job runs: its pill comes back.
+    if (!msg && this.busyJob && this.jobs.get(this.busyJob)?.done === false) { msg = this.busyJobLabel; onCancel = undefined; }
+    this.busy = msg; this.emit('busy', msg, onCancel);
+  }
   status(msg) { this.emit('status', msg); }
   error(title, e) {
     console.error(title, e);
@@ -907,18 +1007,19 @@ export function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '
 export function showContextMenu(x, y, items) {
   document.querySelector('.ctxmenu')?.remove();
   const menu = h('div.ctxmenu', { role: 'menu' });
+  const done = () => { menu.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', onKey, true); };
+  const close = (e) => { if (!menu.contains(e.target)) done(); };
+  const onKey = (e) => { if (e.key === 'Escape' || !menu.isConnected) done(); };
   for (const it of items) {
     if (it.sep) menu.append(h('div.sep'));
     else if (it.header) menu.append(h('div.ctx-header', {}, it.label));
-    else if (it.el) menu.append(it.el(() => menu.remove())); // custom row (atom colour swatches)
-    else menu.append(h('button', { role: 'menuitem', onclick: () => { menu.remove(); it.run(); } }, h('span.check', {}, it.checked ? '✓' : ''), it.label));
+    else if (it.el) menu.append(it.el(() => done())); // custom row (atom colour swatches)
+    else menu.append(h('button', { role: 'menuitem', onclick: () => { done(); it.run(); } }, h('span.check', {}, it.checked ? '✓' : ''), it.label));
   }
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.min(x, window.innerWidth - r.width - 4) + 'px';
   menu.style.top = Math.min(y, window.innerHeight - r.height - 4) + 'px';
-  const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
-  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
-  const onKey = (e) => { if (e.key === 'Escape') { menu.remove(); document.removeEventListener('keydown', onKey, true); } };
+  setTimeout(() => menu.isConnected && document.addEventListener('mousedown', close, true), 0);
   document.addEventListener('keydown', onKey, true);
 }

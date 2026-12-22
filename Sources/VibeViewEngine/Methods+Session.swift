@@ -5,6 +5,10 @@ import MolCore
 /// saved, molecule, sourceFile, renderOptions, monitors, …) so either app can open the other's files; the
 /// Windows engine adds `documents` (one entry per saved document) and keeps each document's front-end `view` state.
 extension Engine {
+    /// View state of the first document that also stands at the top level, under the macOS app's names.
+    static let sessionViewKeys = ["camera", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex",
+                                  "trajectoryFile", "mdFrame", "keptOrbitals", "localizedOrbitals", "localizationMethod"]
+
     func sessionSave(_ p: Params) async throws -> JSON {
         let path = try p.string("path")
         var ids: [String] = []
@@ -32,7 +36,7 @@ extension Engine {
             "renderOptions": fv?["renderOptions"] ?? [:], "monitors": fv?["monitors"] ?? [],
             "documents": .array(docs),
         ]
-        for k in ["camera", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex", "trajectoryFile", "mdFrame"] {   // + MD (macOS 7638c55)
+        for k in Engine.sessionViewKeys {
             if let v = fv?[k] { session[k] = v }
         }
         let json = JSON.object(session)
@@ -40,6 +44,18 @@ extension Engine {
             throw RPCError.io("could not write \(path): \(error.localizedDescription)")
         }
         return ["path": .string(path), "session": json]
+    }
+
+    /// A molecule from a session file, made safe to work with: bonds between atoms it has, known elements. Nil when a
+    /// coordinate is missing or absurd.
+    static func usable(_ m0: Molecule) -> Molecule? {
+        var m = m0
+        guard m.atoms.allSatisfy({ a in (0..<3).allSatisfy { abs(a.position[$0]) <= DocumentStore.coordinateLimit } }) else { return nil }
+        for i in m.atoms.indices where !(0...118).contains(m.atoms[i].atomicNumber) { m.atoms[i].atomicNumber = 0 }
+        m.bonds = m.bonds.map { Bond($0.a, $0.b, order: $0.order) }   // a < b
+        m.renumberAtomIDs()
+        m.normalizeBonds()
+        return m
     }
 
     func sessionLoad(_ p: Params) async throws -> JSON {
@@ -54,7 +70,7 @@ extension Engine {
         if entries.isEmpty {
             // macOS session: one structure plus its view state at the top level.
             var view: [String: JSON] = [:]
-            for k in ["renderOptions", "camera", "monitors", "orbitalLook", "activeOrbitalIndex", "activeModeIndex", "orbitalIsovalue", "frameIndex", "trajectoryFile", "mdFrame"] {
+            for k in ["renderOptions", "monitors"] + Engine.sessionViewKeys {
                 if let v = s[k] { view[k] = v }
             }
             entries = [obj(["molecule": s["molecule"] ?? JSON.null, "sourceFile": s["sourceFile"] ?? JSON.null, "view": JSON.object(view)])]
@@ -62,9 +78,9 @@ extension Engine {
         var out: [JSON] = []
         for e in entries {
             var saved: Molecule?
-            if let mj = e["molecule"], !mj.isNull { saved = try? mj.decode(Molecule.self) }
+            if let mj = e["molecule"], !mj.isNull { saved = (try? mj.decode(Molecule.self)).flatMap(Engine.usable) }
             var doc: EngineDocument
-            if let src = e["sourceFile"]?.stringValue, FileManager.default.fileExists(atPath: src),
+            if let src = e["sourceFile"]?.stringValue, !src.unicodeScalars.contains("\0"), FileManager.default.fileExists(atPath: src),
                let d = try? await openDocument(url: URL(fileURLWithPath: src), companions: true) {
                 doc = d
                 if let m = saved, !m.atoms.isEmpty, m != d.molecule {

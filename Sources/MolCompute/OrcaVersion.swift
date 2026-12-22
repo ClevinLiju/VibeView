@@ -49,6 +49,7 @@ public enum OrcaVersion {
             version = parse(r.stdout) ?? parse(r.stderr)
         }
         version = version ?? fromFolderName(orca)
+        if Task.isCancelled { return version }   // the program was stopped, not asked: nothing to remember
         cache.store(path, modified: modified, version: version)
         return version
     }

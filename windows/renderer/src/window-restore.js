@@ -11,6 +11,7 @@
 import { api, engine, request } from './api.js';
 import { h, modal, toast } from './dom.js';
 import { mdView, restoreMD } from './md.js';
+import { orbitalsView, restoreOrbitals } from './orbitals.js';
 
 const SAVE_DELAY_MS = 3000;
 
@@ -31,6 +32,7 @@ async function saveNow(app, { force = false } = {}) {
       renderOptions, frameIndex: d.frame, camera: d.camera || null, dirty: !!d.dirty, name: d.name, active: d === app.active,
       monitors: d.measurements.map((m) => ({ atoms: m.atoms, kind: m.kind })),
       ...mdView(d),   // MD trajectory and frame (md.js)
+      ...orbitalsView(d),   // kept orbitals and localisation (orbitals.js)
     };
   }
   try { await request('session.save', { path: info.path, docs: docs.map((d) => d.docId), views }); } catch { /* engine busy or restarting */ }
@@ -56,6 +58,7 @@ async function loadRestore(app, path) {
     if (!sum.path && typeof v.name === 'string' && v.name) d.name = v.name;
     d.dirty = !!v.dirty;
     restoreMD(app, d, v);   // md.js
+    restoreOrbitals(app, d, v);
     if (v.camera && Array.isArray(v.camera.target) && Array.isArray(v.camera.orientation) && Number.isFinite(v.camera.distance)) d.camera = v.camera;
     for (const mon of Array.isArray(v.monitors) ? v.monitors : []) {
       const atoms = Array.isArray(mon) ? mon : mon?.atoms;

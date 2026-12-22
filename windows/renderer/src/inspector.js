@@ -49,13 +49,8 @@ export function buildInspector(app) {
   const tail = h('div.ins-tail');
   const selSection = h('div.section.ins-selection', {}, head, body, colorRow, tail);
 
-  // Molecule (nothing selected)
-  const titleIn = h('input.ins-title', { type: 'text', placeholder: 'Title', spellcheck: false, title: 'Title of the structure (written to XYZ comment lines, inputs and exports)' });
-  titleIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') titleIn.blur(); if (e.key === 'Escape') { titleIn.value = app.active?.molecule.title || ''; titleIn.blur(); } });
-  titleIn.addEventListener('change', () => {
-    const d = app.active; if (!d || titleIn.value === (d.molecule.title || '')) return;
-    app.edit({ type: 'setTitle', title: titleIn.value }, { keepSelection: true });
-  });
+  // Molecule (nothing selected). No title field (macOS 0.7.4): the window already names the file; the title still comes
+  // from the file or a name lookup and is written to files and job inputs.
   const setCharge = (patch) => {
     const m = app.active?.molecule; if (!m) return;
     app.edit({ type: 'setCharge', charge: m.charge, multiplicity: m.multiplicity, ...patch }, { keepSelection: true });
@@ -66,9 +61,7 @@ export function buildInspector(app) {
   const renderMolecule = (d) => {
     head.textContent = 'Molecule';
     const m = d?.molecule;
-    if (document.activeElement !== titleIn) titleIn.value = m?.title || '';
-    titleIn.disabled = !d;
-    const rows = [titleIn];
+    const rows = [];
     if (m?.atoms.length) {
       rows.push(infoRow('Formula', hillFormula(m)),
         infoRow('Mass', `${massOf(m).toFixed(2)} g/mol`),

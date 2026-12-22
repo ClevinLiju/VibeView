@@ -165,7 +165,9 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
                 continue
             }
 
-            // Array body.
+            // Array body. Each value takes at least two bytes: a larger declared length is a damaged header (it sizes
+            // the array reserved below).
+            guard count <= text.utf8.count else { throw fail(i + 1, "array '\(name)' declares \(count) values, more than the file holds") }
             i += 1
             switch typ {
             case "I":
@@ -238,8 +240,8 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
                               position: Vec3(coords[3 * a], coords[3 * a + 1], coords[3 * a + 2]) * bohrToAngstrom))
         }
         molecule = Molecule(atoms: atoms, bonds: [], charge: int("Charge") ?? 0, multiplicity: int("Multiplicity") ?? 1, title: title)
-        alphaElectrons = int("Number of alpha electrons") ?? 0
-        betaElectrons = int("Number of beta electrons") ?? 0
+        alphaElectrons = max(0, int("Number of alpha electrons") ?? 0)
+        betaElectrons = max(0, int("Number of beta electrons") ?? 0)
         totalEnergy = real("Total Energy")
         scfEnergy = real("SCF Energy")
         if let m = reals("Mulliken Charges") {
@@ -277,8 +279,9 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
         let cc = try need("Contraction coefficients")
         let nShell = types.count
         guard prims.count == nShell, map.count == nShell else { throw Self.fail(nil, "shell array lengths disagree") }
-        let totalPrims = prims.reduce(0, +)
-        guard prims.allSatisfy({ $0 >= 1 }), totalPrims == exps.count, totalPrims == cc.count else {
+        // Range check before adding up: two huge counts would overflow the sum.
+        let totalPrims = prims.allSatisfy({ $0 >= 1 && $0 <= exps.count }) ? prims.reduce(0, +) : -1
+        guard totalPrims == exps.count, totalPrims == cc.count else {
             throw Self.fail(nil, "primitive counts disagree with exponent/coefficient arrays")
         }
         let hasSP = types.contains(-1)
@@ -296,7 +299,7 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
         var off = 0
         for s in 0..<nShell {
             let t = types[s]
-            guard abs(t) <= 9 else { throw Self.fail(nil, "unsupported shell type \(t)") }
+            guard t >= -9, t <= 9 else { throw Self.fail(nil, "unsupported shell type \(t)") }
             let a = map[s]
             guard a >= 1, a <= nAtoms else { throw Self.fail(nil, "shell \(s + 1) refers to atom \(a), outside 1...\(nAtoms)") }
             let np = prims[s]
@@ -328,7 +331,7 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
             var e = reals(energyName) ?? Array(repeating: 0, count: nmo)
             if e.count != nmo { throw Self.fail(nil, "'\(energyName)' length differs from the number of orbitals") }
             if reals(energyName) == nil { e = Array(repeating: 0, count: nmo) }
-            return MOCoefficients(energies: e, coefficients: c, basisCount: nbf, occupiedCount: occ)
+            return MOCoefficients(energies: e, coefficients: c, basisCount: nbf, occupiedCount: min(occ, nmo))
         }
         guard let alpha = try moSet("Alpha MO coefficients", "Alpha Orbital Energies", occ: alphaElectrons) else {
             throw Self.fail(nil, "basis present but 'Alpha MO coefficients' missing")

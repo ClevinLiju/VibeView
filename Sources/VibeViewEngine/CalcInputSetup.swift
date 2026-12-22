@@ -71,7 +71,7 @@ struct CalcInputSetup: Equatable {
     static func gaussian(_ j: GaussianJob) -> CalcInputSetup {
         var r = CalcInputSetup()
         r.nprocs = j.link0.nprocShared
-        r.memoryMB = j.link0.memory.flatMap { GaussianInputCheck.memoryMB($0) }.map { Int($0.rounded()) }
+        r.memoryMB = j.link0.memory.flatMap { GaussianInputCheck.memoryMB($0) }.flatMap { $0 > 0 && $0 < 1e9 ? Int($0.rounded()) : nil }
         let mu = j.route.method.uppercased()
         if mu.hasPrefix("U"), mu != "UFF" { r.unrestricted = true }
         for t in j.route.jobTypes {
@@ -121,7 +121,10 @@ struct CalcInputSetup: Equatable {
     static func orca(_ o: OrcaInputFile) -> CalcInputSetup {
         var r = CalcInputSetup()
         r.nprocs = o.nprocs
-        if let mc = o.maxcore { r.memoryMB = mc * max(1, o.nprocs ?? 1) }
+        if let mc = o.maxcore { 
+            let (mb, overflow) = mc.multipliedReportingOverflow(by: max(1, o.nprocs ?? 1))
+            if !overflow { r.memoryMB = mb }
+        }
         let taskWords: Set<String> = ["opt", "copt", "zopt", "looseopt", "normalopt", "tightopt", "verytightopt", "optts", "freq",
                                       "numfreq", "anfreq", "irc", "engrad", "sp"]
         let lower = Set(o.keywords.map { $0.lowercased() })

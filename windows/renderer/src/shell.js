@@ -46,6 +46,10 @@ export function buildStatusBar(app) {
   buildActivityView(app, bar, sel); // long computations: progress, elapsed time, Cancel (activity.js)
   let msgTimer;
   app.on('status', (t) => { msg.textContent = t || ''; clearTimeout(msgTimer); if (t) msgTimer = setTimeout(() => { msg.textContent = hintFor(app); }, 6000); });
+  // A new job or computation: what a cancelled or failed one left there goes.
+  const clearOld = () => { if (/\b(cancelled|failed|stopped)\b/i.test(msg.textContent)) { clearTimeout(msgTimer); msg.textContent = hintFor(app); } };
+  app.on('busy', (m) => { if (m) clearOld(); });
+  app.on('activity-started', clearOld);
   const renderEngine = () => {
     const s = app.engineStatus || {};
     const mock = s.mock;
@@ -123,8 +127,11 @@ export function installDragDrop(app) {
   let depth = 0;
   window.addEventListener('dragenter', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { depth++; hint.hidden = false; } });
   window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) hint.hidden = true; });
-  window.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  // Text dragged into a text field is the field's own.
+  const intoField = (e) => ![...(e.dataTransfer?.types || [])].includes('Files') && !!e.target.closest?.('input, textarea, [contenteditable="true"]');
+  window.addEventListener('dragover', (e) => { if (intoField(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
   window.addEventListener('drop', async (e) => {
+    if (intoField(e)) { depth = 0; hint.hidden = true; return; }
     e.preventDefault(); depth = 0; hint.hidden = true;
     if (e.vibeviewLayerDrop) return; // Shift+drop / drop on the layers panel: added as layers (layers.js)
     if (e.vibeviewFilesDrop) return; // dropped on the Files sidebar: added there (files-browser.js)

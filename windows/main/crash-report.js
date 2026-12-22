@@ -21,6 +21,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { atomicWrite } = require('./atomic-write');
 
 const REPOSITORY = 'ClevinLiju/VibeView';
 const MAX_URL = 7500;   // browsers and GitHub reject very long links (same limit as macOS)
@@ -46,6 +47,9 @@ function scrub(text, { home = os.homedir(), user = safeUser(), host = safeHost()
     homes.add(h.replace(/\\/g, '\\\\'));   // JSON-escaped
   }
   for (const h of [...homes].sort((a, b) => b.length - a.length)) t = t.replace(new RegExp(escapeRe(h), 'gi'), '~');
+  // Any other spelling of a profile folder: the short name in %TEMP% (C:\Users\JANEDO~1), %20 in file URLs, other users,
+  // user names too short to replace everywhere.
+  t = t.replace(/[a-z]:[\\/]{1,2}users[\\/]{1,2}(?!(?:public|default|all users)\b)[^\\/:*?"<>|\s]+/gi, '~');
   if (user && user.length > 2) t = t.replace(new RegExp(escapeRe(user), 'gi'), 'USER');
   if (host && host.length > 2) t = t.replace(new RegExp(escapeRe(host), 'gi'), 'COMPUTER');
   return t;
@@ -62,8 +66,10 @@ function windowsVersion() {
 
 /** GitHub "new issue" link; "+" and "&" in the values survive (encodeURIComponent). */
 function newIssueURL({ repository = REPOSITORY, title = '', body = '', labels = [] } = {}) {
-  const q = [`title=${encodeURIComponent(title)}`, `body=${encodeURIComponent(body)}`];
-  if (labels.length) q.push(`labels=${encodeURIComponent(labels.join(','))}`);
+  // toWellFormed: text cut in the middle of an emoji or rare character makes encodeURIComponent throw.
+  const enc = (s) => encodeURIComponent(String(s).toWellFormed());
+  const q = [`title=${enc(title)}`, `body=${enc(body)}`];
+  if (labels.length) q.push(`labels=${enc(labels.join(','))}`);
   return `https://github.com/${repository}/issues/new?${q.join('&')}`;
 }
 
@@ -85,7 +91,7 @@ function describeEvent(e) {
     case 'engine': return `${when}engine exited unexpectedly: code ${fmtCode(e.exitCode)}${e.signal ? ` signal ${e.signal}` : ''}`;
     case 'renderer': return `${when}renderer process gone: ${e.reason || '?'} (exit code ${fmtCode(e.exitCode)})`;
     case 'child': return `${when}${e.type || 'child'} process gone${e.name ? ` (${e.name})` : ''}: ${e.reason || '?'} (exit code ${fmtCode(e.exitCode)})`;
-    case 'exception': return `${when}uncaught exception in the main process: ${String(e.message || '').split('\n')[0]}`;
+    case 'exception': return `${when}uncaught exception in the main process: ${String(e.message || '').split('\n')[0].slice(0, 300)}`;
     default: return `${when}${e.kind || 'event'}`;
   }
 }
@@ -205,7 +211,7 @@ class CrashReporting {
       let s = {};
       try { s = JSON.parse(fs.readFileSync(this.o.settingsPath, 'utf8')); } catch { s = {}; }
       s.offerCrashReports = !!on;
-      fs.writeFileSync(this.o.settingsPath, JSON.stringify(s, null, 1));
+      atomicWrite(this.o.settingsPath, JSON.stringify(s, null, 1));
     } catch { /* read-only */ }
   }
 

@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const outDir = path.resolve(process.argv[2] || '.scratch/agent');
-const expect = process.argv.includes('--expect') ? process.argv[process.argv.indexOf('--expect') + 1] : 'safe';
+let expect = process.argv.includes('--expect') ? process.argv[process.argv.indexOf('--expect') + 1] : 'safe';
 const withSmiles = process.argv.includes('--smiles');
 const testData = path.resolve(__dirname, '..', '..', 'Sources', 'MolChecks', 'TestData', 'io');
 fs.mkdirSync(outDir, { recursive: true });
@@ -109,9 +109,13 @@ const save = (name, data) => fs.writeFileSync(path.join(outDir, name), data);
   check('compare_structures', !r.isError, textOf(r).replace(/\n/g, ' | ').slice(0, 220));
 
   // Permission level.
-  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'convert C:\\Temp\\x.xyz pdb', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz']) {
+  // The refused commands below write files and start jobs when they are allowed: never send them to an app that would run them.
+  r = await tool('vibeview_status', {});
+  const level = /agent_permission\W+(\w+)/.exec(textOf(r))?.[1];
+  if (level !== (expect === 'full' ? 'full' : 'view')) { check(`permission level is ${expect}`, false, level || 'not reported'); expect = null; }
+  if (expect === 'safe') for (const cmd of ['save C:\\Temp\\x.xyz', 'export image C:\\Temp\\x.png', 'xtb opt', 'close', 'convert C:\\Temp\\x.xyz pdb', 'draw C:\\Temp\\x.svg', 'info; "write" x.xyz', 'WRITE x.xyz', 'sav x.xyz', 'orbital path xtb', 'orb path', 'x\\;sav x.xyz']) {
     r = await tool('vibeview_run_command', { command: cmd });
-    if (expect === 'safe') check(`safe mode refuses: ${cmd}`, r.isError === true && /View & build/.test(textOf(r)), textOf(r).slice(0, 80));
+    if (expect === 'safe') check(`safe mode refuses: ${cmd}`, r.isError === true && /View & build/i.test(textOf(r)), textOf(r).slice(0, 80));
   }
   if (expect === 'full') {
     const target = path.join(outDir, 'full-control-save.xyz');
@@ -121,7 +125,12 @@ const save = (name, data) => fs.writeFileSync(path.join(outDir, name), data);
     check('full control allows: save', !r.isError && fs.existsSync(target), textOf(r).slice(0, 100));
   }
   r = await tool('vibeview_run_command', { command: 'draw' });
-  check('safe mode allows: draw', !/View & build/.test(textOf(r)), textOf(r).slice(0, 80));
+  check('safe mode allows: draw', !/View & build/i.test(textOf(r)), textOf(r).slice(0, 80));
+
+  r = await tool('vibeview_screenshot', { width: 1e9 });
+  check('screenshot width is limited', !r.isError && (r.content || []).some((c) => c.type === 'image'), textOf(r).slice(0, 80));
+  r = await tool('vibeview_get_structure', { window: 99 });
+  check('unknown window is an error', r.isError === true, textOf(r));
 
   r = await tool('vibeview_help');
   check('help', !r.isError && /layer/.test(textOf(r)), `${textOf(r).split('\n').length} lines`);

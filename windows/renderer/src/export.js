@@ -370,10 +370,14 @@ export async function renderAnimation(app, d, opts, hooks = {}) {
   // Save the view state that frame rendering changes.
   const saved = {
     molecule: vp.molecule, positions: vp.positions.map((p) => [p.x, p.y, p.z]), vibration: vp.vibration, camera: vp.getCameraState(),
-    selection: vp.selection, arrows: vp.arrows, hover: vp.hover, values: vp.measurements.map((m) => m.value),
+    selection: vp.selection, arrows: vp.arrows, hover: vp.hover, values: vp.measurements.map((m) => [m, m.value]),
   };
+  // The frames are drawn with the document's own view: another tab, or an edit, ends the export.
+  let expected = vp.molecule;
+  const intact = () => app.active === d && vp.molecule === expected;
   const fg = vp.foreground();
   if (d.cache.traj?.playing) d.cache.traj.playing = false; // the Trajectory tab's player would move atoms meanwhile
+  d.md?.pause?.();
   vp.vibration = null;
   vp.hover = null;
   vp.selection = new Set();
@@ -387,10 +391,10 @@ export async function renderAnimation(app, d, opts, hooks = {}) {
   const work = document.createElement('canvas');
   const showFrame = (fr) => {
     if (fr.molecule && opts.bonds && opts.source === 'trajectory' && fr.molecule !== vp.molecule) {
-      vp.setMolecule(fr.molecule, { keepSelection: true }); changedMolecule = true;
+      vp.setMolecule(fr.molecule, { keepSelection: true }); expected = fr.molecule; changedMolecule = true;
       vp.selection = new Set();
     }
-    if (fr.positions && !vp.setDisplayedPositions(fr.positions)) { vp.setMolecule(fr.molecule, { keepSelection: true }); vp.selection = new Set(); changedMolecule = true; }
+    if (fr.positions && !vp.setDisplayedPositions(fr.positions)) { vp.setMolecule(fr.molecule, { keepSelection: true }); expected = fr.molecule; vp.selection = new Set(); changedMolecule = true; }
     if (fr.rotate) {
       const ax = opts.spinAxis === 'x' ? [1, 0, 0] : [0, 1, 0];
       // Rotate about the screen axis: right-multiplying turns the camera around the molecule.
@@ -401,6 +405,7 @@ export async function renderAnimation(app, d, opts, hooks = {}) {
     if (vp.measurements.length) { const P = vp.positions; for (const m of vp.measurements) { const v = measure(P, m); if (v != null) m.value = v; } vp.updateHighlights(); }
   };
   const capture = async (fr) => {
+    if (!intact()) throw new Error('the structure or the tab changed during the export');
     showFrame(fr);
     // hold: the export-sized render targets stay allocated from frame to frame (endExportHold in finally).
     const url = vp.exportPNG(W, H, { transparent: false, hold: true });
@@ -482,11 +487,15 @@ export async function renderAnimation(app, d, opts, hooks = {}) {
     return { bytes, frames: frames.length, width: W, height: H, mime };
   } finally {
     vp.endExportHold?.();
-    // Restore the interactive view.
+    for (const [m, v] of saved.values) m.value = v;
+    if (intact()) restoreView();
+    else if (app.active === d) vp.setCameraState(saved.camera);   // edited meanwhile: the new structure stays
+    else d.camera = saved.camera;   // another document is shown: it is left alone
+  }
+  function restoreView() {
     if (changedMolecule) vp.setMolecule(saved.molecule, { keepSelection: true });
     vp.setDisplayedPositions(saved.positions);
     vp.setCameraState(saved.camera);
-    vp.measurements.forEach((m, i) => { if (i < saved.values.length) m.value = saved.values[i]; });
     vp.selection = saved.selection;
     vp.hover = saved.hover;
     if (vp.arrows && vp.arrows !== saved.arrows) vp.showArrows(null);

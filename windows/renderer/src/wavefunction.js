@@ -6,7 +6,8 @@
 // ("Mulliken (wavefunction)", "Löwdin (wavefunction)", "Becke") and colours the atoms (charges.js).
 // Console: `wfn [charges mulliken|lowdin|becke]` arrives as the view change `wfn`; `name` as `identify` (naming.js).
 import { h, clear, toast } from './dom.js';
-import { requestWithProgress, copyText } from './api.js';
+import { requestWithProgress, copyText, api } from './api.js';
+import { whenClosed } from './densities.js';
 import { showCharges } from './charges.js';
 import { identifyActive } from './naming.js';
 
@@ -20,7 +21,7 @@ export function analyseWavefunction(app, d) {
   if (st.result) return Promise.resolve(st.result);
   if (st.running) return st.running;
   st.error = null;
-  st.running = requestWithProgress('analysis.wavefunction', { docId: d.docId }, { label: 'Analysing the wavefunction…', app })
+  st.running = requestWithProgress('analysis.wavefunction', { docId: d.docId }, { label: 'Analysing the wavefunction…', app, onToken: (t) => { st.token = t; } })
     .then((r) => { st.result = r; return r; })
     .catch((e) => { if (e.code !== 'cancelled') st.error = e.message; return null; })
     .finally(() => { st.running = null; app.emit('wfn-analysis', d); });
@@ -180,6 +181,7 @@ export function buildWavefunctionPane(app, d) {
 
 /** Console `wfn …` (view change `wfn`) and `name` (view change `identify`). Call once. */
 export function installWavefunction(app) {
+  whenClosed(app, (d) => { const st = d.cache?.wfn; if (st?.running && st.token != null) api.cancel(st.token); });
   app.on('wfn-command', async (v) => {
     const d = app.active;
     if (!d || !v) return;

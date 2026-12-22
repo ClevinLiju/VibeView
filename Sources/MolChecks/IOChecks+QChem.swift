@@ -101,10 +101,10 @@ extension Checks {
         },
         Check("io.qchem.input.solvation") {
             var s = qcSpec(.energy)
-            s.solvation = Solvation(model: .smd, solvent: "water")
+            s.solvation = SpecSolvation(model: .smd, solvent: "water")
             var f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
             try expect(f.rem["SOLVENT_METHOD"] == "SMD" && f.sections["smx"]?.contains("water") == true, "SMD")
-            s.solvation = Solvation(model: .cpcm, solvent: "acetonitrile")
+            s.solvation = SpecSolvation(model: .cpcm, solvent: "acetonitrile")
             f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
             try expect(f.rem["SOLVENT_METHOD"] == "PCM" && f.sections["solvent"]?.contains("SolventName acetonitrile") == true
                        && f.sections["pcm"]?.contains("cpcm") == true, "CPCM")
@@ -114,7 +114,7 @@ extension Checks {
             let f = try QChemInputFile.parse(QChemInput.write(s)).jobs[0]
             let opt = f.sections["opt"] ?? ""
             try expect(opt.contains("FIXED") && opt.contains("1 XYZ") && opt.contains("3 XYZ") && opt.contains("ENDFIXED") && !opt.contains("2 XYZ"), "FIXED block: \(opt)")
-            var sc = qcSpec(.scan); sc.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.5, steps: 7)
+            var sc = qcSpec(.scan); sc.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.5, steps: 7)
             let g = try QChemInputFile.parse(QChemInput.write(sc)).jobs[0]
             try expect(g.jobType == "pes_scan", "scan job type")
             let tk = (g.sections["scan"] ?? "").split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)

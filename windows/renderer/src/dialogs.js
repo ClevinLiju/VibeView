@@ -36,7 +36,9 @@ export function openLookup(app, initialQuery = '') {
   const status = h('div.lookup-status');
   const note = h('div.lookup-note');
   const footerText = h('span.grow.lookup-foot');
-  let candidates = []; let chosen = 0; let token = null; let seq = 0; let timer;
+  let candidates = []; let chosen = 0; let token = null; let seq = 0; let timer; let closed = false;
+  let shownFor = null;   // the source and query whose matches are listed
+  const queryKey = () => source + '\n' + input.value.trim();
   const btnOpen = h('button.btn.primary', { disabled: true, onclick: () => use('open') }, 'Open as new document');
   const btnInsert = h('button.btn', { disabled: true, onclick: () => use('insert') }, 'Insert into current');
   const btnSketch = h('button.btn', { disabled: true, onclick: () => use('replace') }, 'Replace current');
@@ -44,7 +46,7 @@ export function openLookup(app, initialQuery = '') {
   const m = modal('Look Up Structure', h('div', {}, sourceSel, input, note, status, results), {
     width: 720,
     footer: [footerText, btnSketch, btnInsert, btnOpen],
-    onClose: () => { if (token != null) api.cancel(token); },
+    onClose: () => { closed = true; clearTimeout(timer); if (token != null) api.cancel(token); },
   });
 
   function setSource(v) {
@@ -98,26 +100,34 @@ export function openLookup(app, initialQuery = '') {
   };
   const search = async () => {
     const q = input.value.trim();
-    if (!q || source === 'scifinder') { candidates = []; render(); status.textContent = ''; return; }
     if (token != null) api.cancel(token);
-    const my = ++seq;
+    const my = ++seq;   // also for a cleared field: a search still under way must not fill it again
+    if (!q || source === 'scifinder') { candidates = []; shownFor = null; render(); status.textContent = ''; return; }
+    const key = queryKey();
     status.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>Searching ' + escapeHTML(LOOKUP_SOURCES.find((s) => s.id === source).name) + '…';
     try {
       const r = await request('lookup.suggest', { query: q, limit: 8, source }, { cancellable: true, onToken: (t) => { token = t; } });
       if (my !== seq) return;
-      candidates = r.candidates || []; chosen = 0;
+      candidates = r.candidates || []; chosen = 0; shownFor = key;
       const n = candidates.length;
       const kinds = [...new Set(candidates.map((c) => c.sourceName))];
       let s = r.error ? (r.errorCode === 'offline' ? 'You appear to be offline.' : r.errorCode === 'timeout' ? 'The database did not answer in time. Try again, or pick another source.' : r.error)
         : n ? `${n} match${n > 1 ? 'es' : ''}${source === 'auto' && kinds.length ? ' · ' + kinds.join(', ') : ''}` : 'No matches';
+      // macOS: a mistyped name lists the nearest ones and says which.
+      if (candidates[0]?.matchKind === 'spellingSuggestion') s = `Showing results for “${candidates[0].matchedQuery}”. ${s}`;
       if (r.notice) s += ' · ' + r.notice;
       status.textContent = s;
       render();
-    } catch (e) { if (my === seq && e.code !== 'cancelled') status.textContent = e.code === 'offline' ? 'You appear to be offline.' : e.message; }
+    } catch (e) {
+      if (my !== seq || e.code === 'cancelled') return;
+      candidates = []; shownFor = null; render();
+      status.textContent = e.code === 'offline' ? 'You appear to be offline.' : e.message;
+    }
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 450); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { clearTimeout(timer); if (candidates.length) use('open'); else search(); }
+    // Enter opens only what was found for the text now in the field; otherwise it searches.
+    if (e.key === 'Enter') { clearTimeout(timer); if (candidates.length && shownFor === queryKey()) use('open'); else search(); }
     if (e.key === 'ArrowDown' && candidates.length) { e.preventDefault(); chosen = Math.min(candidates.length - 1, chosen + 1); render(); }
     if (e.key === 'ArrowUp' && candidates.length) { e.preventDefault(); chosen = Math.max(0, chosen - 1); render(); }
   });
@@ -135,6 +145,7 @@ export function openLookup(app, initialQuery = '') {
         // Download the entry (.pdb, or .cif for large structures) and open it as a file: cartoon, chains, assemblies.
         status.textContent = `Downloading ${c.identifier} from the RCSB PDB…`;
         const f = await request('lookup.download', { id: c.id });
+        if (closed) return;   // Esc or ✕ while downloading: cancelled
         m.close();
         await app.openPath(f.path);
         return;
@@ -142,6 +153,7 @@ export function openLookup(app, initialQuery = '') {
       status.textContent = c.source === 'pdb' ? `Downloading ${c.identifier}…` : 'Downloading the 3D structure…';
       const mol = await request('lookup.structure', { id: c.id, title: c.title });
       if (!mol.title) mol.title = c.title || '';
+      if (closed) return;
       m.close();
       if (how === 'open') {
         await app.newDocument();
@@ -291,6 +303,7 @@ export function openXTBSettings(app) {
   }
   const runBtn = h('button.btn.primary', { onclick: () => { app.settings.xtb = { ...s }; app.saveSettingsSoon(); dlg.close(); runXTB(app, s); } }, 'Run xtb');
   const found = app.engineInfo?.programs?.xtb;
+  if (!found) runBtn.title = 'xtb not installed';
   const dlg = modal('xtb Settings', h('div', {},
     field('Method', method), field('Task', task),
     h('div.grid2', {}, field('Optimisation level', opt), field('Max cycles', cycles), field('Solvation', model), field('Solvent', solvent),
@@ -321,6 +334,7 @@ export function openInstallXtb(app) {
   const bar = h('progress', { max: 1, style: { width: '100%', display: 'none' } });
   const msg = h('div', { style: { fontSize: '12px', color: 'var(--text-2)', minHeight: '1.4em', marginTop: '4px', whiteSpace: 'pre-wrap' } });
   const installBtn = h('button.btn.primary', { onclick: () => go() }, 'Download and install');
+  const cancelBtn = h('button.btn', { hidden: true, onclick: () => { cancelBtn.disabled = true; api.cancelXtbInstall?.(); } }, 'Cancel installation');
   let st = null; let busy = false;
   const removeBtn = h('button.btn', { hidden: true, onclick: async () => {
     const c = await api.messageBox({ type: 'question', message: 'Remove the xtb that VibeView installed?', detail: st?.folder || '', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
@@ -346,10 +360,11 @@ export function openInstallXtb(app) {
   });
   async function go() {
     if (busy) return;
-    busy = true; installBtn.disabled = true; removeBtn.disabled = true; bar.style.display = ''; msg.style.color = '';
+    busy = true; cancelBtn.hidden = !api.cancelXtbInstall; cancelBtn.disabled = false; installBtn.disabled = true; removeBtn.disabled = true; bar.style.display = ''; msg.style.color = '';
     try {
       const r = await api.installXtb();
       bar.style.display = 'none';
+      if (r?.cancelled) { msg.textContent = 'Installation cancelled.'; return; }
       if (!r?.ok) { msg.textContent = `Not installed: ${r?.error || 'unknown error'}`; msg.style.color = 'var(--err)'; return; }
       msg.textContent = `Installed xtb ${r.version} in ${r.folder}.`;
       const programs = await refreshPrograms(app);
@@ -360,10 +375,10 @@ export function openInstallXtb(app) {
       }
     } catch (e) {
       msg.textContent = `Not installed: ${e.message}`; msg.style.color = 'var(--err)';
-    } finally { busy = false; installBtn.disabled = false; removeBtn.disabled = false; }
+    } finally { busy = false; cancelBtn.hidden = true; installBtn.disabled = false; removeBtn.disabled = false; }
   }
   const dlg = modal('Install xtb', h('div', {}, info, bar, msg), { width: 580, onClose: () => off(),
-    footer: [removeBtn, h('span.grow'), h('button.btn', { onclick: () => dlg.close() }, 'Close'), installBtn] });
+    footer: [removeBtn, h('span.grow'), cancelBtn, h('button.btn', { onclick: () => dlg.close() }, 'Close'), installBtn] });
   show();
   return { dialog: dlg, install: go };
 }
@@ -457,7 +472,10 @@ export function openJobLog(app, focusJob, opts = {}) {
   async function loadFile() {
     const f = currentFile();
     if (!f) { fileText = null; return; }
-    try { fileText = await request('job.readFile', { jobId: current, directory: files?.directory, name: f.name }); } catch (e) { fileText = { name: f.name, text: `(${e.message})`, truncated: false, size: 0 }; }
+    const job = current, want = view;
+    let read;
+    try { read = await request('job.readFile', { jobId: job, directory: files?.directory, name: f.name }); } catch (e) { read = { name: f.name, text: `(${e.message})`, truncated: false, size: 0 }; }
+    if (current === job && view === want) fileText = read;
   }
   const searchIn = h('input', { type: 'search', placeholder: 'Find in log', style: { width: '180px' } });
   const follow = h('input', { type: 'checkbox', checked: true });
@@ -480,7 +498,9 @@ export function openJobLog(app, focusJob, opts = {}) {
     clearTimeout(pollT);
     if (!j) { pre.textContent = ''; info.textContent = ''; return; }
     const q = searchIn.value.trim().toLowerCase();
-    const mark = (t) => t.replace(new RegExp(escapeHTML(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (x) => `<mark>${x}</mark>`);
+    // Split the raw line, then escape each piece: replacing in escaped text would also match inside "&lt;".
+    const found = q ? new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi') : null;
+    const mark = (line) => line.split(found).map((p, i) => (i % 2 ? `<mark>${escapeHTML(p)}</mark>` : escapeHTML(p))).join('');
     let html = '';
     let hits = 0;
     streamSel.hidden = view !== 'log';
@@ -491,7 +511,7 @@ export function openJobLog(app, focusJob, opts = {}) {
       const lines = j.lines.filter((l) => want === 'all' || l.stream === want);
       for (const l of lines.slice(-8000)) {
         let t = escapeHTML(l.line);
-        if (q && l.line.toLowerCase().includes(q)) { hits++; t = mark(t); }
+        if (q && l.line.toLowerCase().includes(q)) { hits++; t = mark(l.line); }
         html += l.stream === 'stderr' ? `<span class="stderr">${t}</span>\n` : `${t}\n`;
       }
     } else {
@@ -503,7 +523,7 @@ export function openJobLog(app, focusJob, opts = {}) {
       const w = String(lines.length).length;
       lines.forEach((line, i) => {
         let t = escapeHTML(line);
-        if (q && line.toLowerCase().includes(q)) { hits++; t = mark(t); }
+        if (q && line.toLowerCase().includes(q)) { hits++; t = mark(line); }
         html += `<span class="ln" style="color:var(--text-3);user-select:none">${String(i + 1).padStart(w)}</span>  ${t}\n`;
       });
       if (fileText?.truncated) html = `<span class="stderr">… only the last ${fmtSize(text.length)} of ${fmtSize(fileText.size)} are shown</span>\n` + html;

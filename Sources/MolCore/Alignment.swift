@@ -82,7 +82,11 @@ public enum MoleculeAlignment {
             if sm.count == sr.count {
                 var maps: [[Int: Int]] = []
                 GraphMatcher(moving, sm, reference, sr).enumerate(limit: maxMappings) { maps.append($0) }
-                for map in maps {
+                // Each map is one fit; a large molecule with many equivalent groups has thousands. The first ones are as
+                // good as any, so the search ends after 3 s once something fits.
+                let start = Date()
+                for (k, map) in maps.enumerated() {
+                    if k > 0, best != nil, Date().timeIntervalSince(start) > 3 { break }
                     if heavyFirst {
                         if let full = addHydrogens(moving, reference, map) { consider(full, .connectivity) }
                     } else {
@@ -127,23 +131,36 @@ public enum MoleculeAlignment {
         let pre = fit(moving, reference, heavy, method: .connectivity)
         let am = moving.adjacency(), ar = reference.adjacency()
         func parent(_ adj: [[Int]], _ mol: Molecule, _ h: Int) -> Int? { adj[h].first { mol.atoms[$0].atomicNumber != 1 } }
-        var pairs: [(Double, Int, Int)] = []
-        pairs.reserveCapacity(hM.count * hR.count)
-        for h in hM {
-            let p = pre.apply(moving.atoms[h].position)
-            let pm = parent(am, moving, h).flatMap { heavy[$0] }
-            for r in hR {
-                var d = simd_distance(p, reference.atoms[r].position)
-                if let pm, pm != parent(ar, reference, r) { d += 0.75 }   // other heavy atom: allowed, but less likely
-                pairs.append((d, h, r))
-            }
-        }
-        pairs.sort { $0.0 < $1.0 }
+        let parentR = Dictionary(uniqueKeysWithValues: hR.map { ($0, parent(ar, reference, $0) ?? -1) })
         var out = heavy
         var usedM = Set<Int>(), usedR = Set<Int>()
-        for (_, h, r) in pairs where !usedM.contains(h) && !usedR.contains(r) {
-            out[h] = r; usedM.insert(h); usedR.insert(r)
-            if usedM.count == hM.count { break }
+        /// Pairs hydrogens closest first; `candidates` gives the reference hydrogens to try for one.
+        func pair(_ hs: [Int], _ candidates: (_ mappedParent: Int?) -> [Int]) {
+            var pairs: [(Double, Int, Int)] = []
+            for h in hs {
+                let p = pre.apply(moving.atoms[h].position)
+                let pm = parent(am, moving, h).flatMap { heavy[$0] }
+                for r in candidates(pm) {
+                    var d = simd_distance(p, reference.atoms[r].position)
+                    if let pm, pm != parentR[r] { d += 0.75 }   // other heavy atom: allowed, but less likely
+                    pairs.append((d, h, r))
+                }
+            }
+            pairs.sort { $0.0 < $1.0 }
+            for (_, h, r) in pairs where !usedM.contains(h) && !usedR.contains(r) {
+                out[h] = r; usedM.insert(h); usedR.insert(r)
+                if usedM.count == hM.count { break }
+            }
+        }
+        if hM.count > 1500 {
+            // Every pair would be gigabytes for a protein: first those on matched heavy atoms, then what is left.
+            let byParent = Dictionary(grouping: hR) { parentR[$0]! }
+            pair(hM) { $0.flatMap { byParent[$0] } ?? [] }
+            let restM = hM.filter { !usedM.contains($0) }, restR = hR.filter { !usedR.contains($0) }
+            guard restM.count <= 1500 else { return nil }
+            pair(restM) { _ in restR }
+        } else {
+            pair(hM) { _ in hR }
         }
         return out
     }
@@ -186,34 +203,44 @@ struct GraphMatcher {
         var rToM: [Int: Int] = [:]
         var usedM = Set<Int>()
         var count = 0
-        let deadline = Date().addingTimeInterval(1.5)
-        func step(_ k: Int) {
-            if count >= limit || (count > 0 && Date() > deadline) { return }
-            if k == order.count {
-                count += 1
-                var out: [Int: Int] = [:]
-                for (rr, mm) in rToM { out[mm] = rr }
-                found(out); return
-            }
+        // At most 1.5 s once there is a mapping, 5 s to find the first: boxes of many identical molecules have
+        // factorially many partial mappings, and none may work out.
+        let start = Date()
+        var ticks = 0
+        /// Atoms of `m` that can stand for the k-th reference atom, given what is mapped so far.
+        func candidates(_ k: Int) -> [Int] {
             let ri = order[k]
             let z = r.atoms[ri].atomicNumber, d = degR[ri]!
             let mappedNbrs = adjR[ri].compactMap { rToM[$0] }
-            let candidates: [Int]
-            if let first = mappedNbrs.first { candidates = Array(adjM[first]) } else { candidates = ma }
-            for mi in candidates where !usedM.contains(mi) && m.atoms[mi].atomicNumber == z && degM[mi] == d {
-                // every mapped neighbour of ri must be a neighbour of mi, and vice versa
-                var ok = mappedNbrs.allSatisfy { adjM[mi].contains($0) }
-                if ok {
-                    let mappedCount = adjM[mi].filter { usedM.contains($0) }.count
-                    ok = mappedCount == mappedNbrs.count
-                }
-                guard ok else { continue }
-                rToM[ri] = mi; usedM.insert(mi)
-                step(k + 1)
-                rToM[ri] = nil; usedM.remove(mi)
-                if count >= limit { return }
+            let pool = mappedNbrs.first.map { Array(adjM[$0]) } ?? ma
+            return pool.filter { mi in
+                guard !usedM.contains(mi), m.atoms[mi].atomicNumber == z, degM[mi] == d,
+                      // every mapped neighbour of ri must be a neighbour of mi, and vice versa
+                      mappedNbrs.allSatisfy({ adjM[mi].contains($0) }) else { return false }
+                return adjM[mi].filter { usedM.contains($0) }.count == mappedNbrs.count
             }
         }
-        step(0)
+        guard !order.isEmpty else { found([:]); return }
+        // An explicit stack: one level per atom would overflow a thread's stack on a protein.
+        var levels: [(candidates: [Int], next: Int, placed: Int?)] = [(candidates(0), 0, nil)]
+        while !levels.isEmpty {
+            let k = levels.count - 1
+            if let mi = levels[k].placed { rToM[order[k]] = nil; usedM.remove(mi); levels[k].placed = nil }
+            ticks += 1
+            if count >= limit || (ticks & 63 == 0 && Date().timeIntervalSince(start) > (count > 0 ? 1.5 : 5)) { return }
+            guard levels[k].next < levels[k].candidates.count else { levels.removeLast(); continue }
+            let mi = levels[k].candidates[levels[k].next]
+            levels[k].next += 1
+            levels[k].placed = mi
+            rToM[order[k]] = mi; usedM.insert(mi)
+            if k + 1 == order.count {
+                count += 1
+                var out: [Int: Int] = [:]
+                for (rr, mm) in rToM { out[mm] = rr }
+                found(out)
+            } else {
+                levels.append((candidates(k + 1), 0, nil))
+            }
+        }
     }
 }

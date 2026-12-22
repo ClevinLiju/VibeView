@@ -47,6 +47,7 @@ public struct OrcaHessian: Sendable, Codable, Equatable {
                 let head = tokens(lines[k])
                 guard !head.isEmpty, head.allSatisfy({ Int($0) != nil }), Int(head[0]) == c0 else { throw fail("bad column header in \(what): '\(lines[k])'") }
                 let nc = head.count
+                guard nc <= cols - c0 else { throw fail("too many columns in \(what): '\(lines[k])'") }
                 guard k + rows < lines.count else { throw fail("truncated \(what)") }
                 for r in 0..<rows {
                     let t = tokens(lines[k + 1 + r])
@@ -66,7 +67,7 @@ public struct OrcaHessian: Sendable, Codable, Equatable {
         }
         // atoms
         guard let ab = try body("$atoms"), let nAtoms = ab.first.flatMap({ Int($0) }), nAtoms > 0 else { throw fail("missing $atoms") }
-        guard ab.count == nAtoms + 1 else { throw fail("$atoms has \(ab.count - 1) rows, expected \(nAtoms)") }
+        guard ab.count - 1 == nAtoms else { throw fail("$atoms has \(ab.count - 1) rows, expected \(nAtoms)") }
         var atoms: [Atom] = []
         var masses: [Double] = []
         for k in 0..<nAtoms {
@@ -77,7 +78,7 @@ public struct OrcaHessian: Sendable, Codable, Equatable {
             masses.append(ms)
         }
         let n3 = 3 * nAtoms
-        guard let hb = try body("$hessian"), let hn = hb.first.flatMap({ Int($0) }), hn == n3 else { throw fail("missing or inconsistent $hessian") }
+        guard let hb = try body("$hessian"), let hn = hb.first.flatMap({ Int($0) }), hn == n3, hb.count > n3 else { throw fail("missing or inconsistent $hessian") }
         let hess = try matrixColumns(Array(hb.dropFirst()), rows: n3, cols: n3, "$hessian")
         guard let fb = try body("$vibrational_frequencies"), fb.first.flatMap({ Int($0) }) == n3, fb.count == n3 + 1 else {
             throw fail("missing or truncated $vibrational_frequencies")

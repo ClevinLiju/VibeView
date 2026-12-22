@@ -14,6 +14,7 @@ import { installResidueFocus, smokeFocus } from './residue-focus.js';
 import { installViewRefit } from './view-refit.js';
 import { smokeCalcDialog } from './calc-setup.js';
 import { smokeLookup } from './dialogs.js';
+import { smokeComConvert } from './com-convert.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
 import { smokeGauge } from './gauge-slider.js';
 import { buildModify, smokeModify } from './modify.js';
@@ -24,6 +25,7 @@ import { buildLayers, smokeLayer } from './layers.js';
 import { buildFilesBrowser, smokeFiles } from './files-browser.js';
 import { applySidebarTint } from './sidebar-tint.js';
 import { buildClipboard, smokeClipboard } from './clipboard.js';
+import { installAutoOptimise } from './auto-optimise.js';
 import { installAgent, smokeAgent } from './agent.js';
 import { installSMILESView, smokeSMILES } from './smiles-build.js';
 import { smokeSketch } from './sketch-editor.js';
@@ -89,6 +91,7 @@ async function start() {
   installCartoon(app);
   installViewRefit(app); // refit after a side panel opens or closes (view-refit.js)
   installResidueFocus(app); // residue names, click-to-focus, `focus` console command (after buildLayers: chains consoleIntercept)
+  installAutoOptimise(app); // Build ▸ Auto-Optimise While Editing, console `autoopt` (auto-optimise.js)
   installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
   installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
   installCharges(app); // atomic charge schemes, View ▸ Charges, console `charges` (charges.js)
@@ -172,7 +175,7 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
       for (const line of consoleLine.split(';;')) await app.consoleRun(line);
     }
     await wait(orbital ? 4000 : 1500);
-    if (dialog) { const r = await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
+    if (dialog) { const r = dialog.startsWith('com:') ? await smokeComConvert(app, dialog.slice(4), log) : await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
     if (zmatrix) { const r = await smokeZMatrix(app, zmatrix, log); ok = ok && r.ok; message += `zmatrix ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); }
     if (build) { const r = await smokeBuild(app, build, log); ok = ok && r.ok; message += `build ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); }
     if (measure?.startsWith('gauge')) { const r = await smokeGauge(app, measure, log, smokeMeasure); ok = ok && r.ok; message += `gauge ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // gauge-slider.js

@@ -7,7 +7,8 @@
 //
 // Only the current user can drive the app: each request carries a random token that the app writes to
 // %APPDATA%\VibeView\agent-token (a folder only this user can read) every time the pipe opens; requests without it
-// are refused. Nothing listens on the network.
+// are refused. Nothing listens on the network. With VIBEVIEW_PIPE (tests) the file is agent-token-<pipe name>, so a
+// test run doesn't lock the user's own VibeView out.
 //
 // Wire format: one JSON object per line. Request {"id": 1, "method": "run", "params": {...}, "token": "…"};
 // reply {"id": 1, "result": {...}} or {"id": 1, "error": {"code": "...", "message": "..."}}.
@@ -25,12 +26,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { atomicWrite } = require('./atomic-write');
 
 const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close', 'ls', 'dir']);
 const AUTOOPT_NAMES = new Set(['autoopt', 'autooptimise', 'autooptimize']);
+const ORBITAL_NAMES = new Set(['orbital', 'mo']);
 const AUTOOPT_OFF = new Set(['off', '0', 'false']);
 const DRAW_FILE_EXT = /\.(svg|png|pdf|cdxml|mol)$/i;
 const REQUEST_TIMEOUT_MS = 120_000;
+const MAX_REQUEST_CHARS = 8 * 1024 * 1024;   // requests are small JSON lines; more than this without a line break isn't one
 
 function userName() {
   let n = '';
@@ -43,6 +47,27 @@ function pipePath() {
   const p = process.env.VIBEVIEW_PIPE;
   if (p) return p.startsWith('\\\\') ? p : `\\\\.\\pipe\\${p}`;
   return process.platform === 'win32' ? `\\\\.\\pipe\\vibeview-agent-${userName()}` : path.join(os.tmpdir(), `vibeview-agent-${userName()}.sock`);
+}
+
+/** Name of the token file in %APPDATA%\VibeView (must match vibeview-mcp.js). */
+function tokenFileName() {
+  const p = process.env.VIBEVIEW_PIPE;
+  return p ? `agent-token-${p.replace(/[^A-Za-z0-9._-]+/g, '_')}` : 'agent-token';
+}
+
+/** The commands of a line as the window runs them (renderer agent.js splitCommands: at ';' and line breaks outside
+ *  quotes, where a backslash escapes only inside quotes). */
+function splitCommands(line) {
+  const parts = []; let cur = ''; let q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '\\' && i + 1 < line.length) { cur += c + line[++i]; continue; } if (c === q) q = null; cur += c; continue; }
+    if (c === '"' || c === '\'') { q = c; cur += c; continue; }
+    if (c === ';' || c === '\n') { if (cur.trim()) parts.push(cur.trim()); cur = ''; continue; }
+    cur += c;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
 }
 
 /**
@@ -58,6 +83,8 @@ function safeModeRefusal(line) {
     const args = words.slice(1).map((w) => w.toLowerCase());
     const blocked = BLOCKED_IN_SAFE_MODE.has(name)
       || (name === 'draw' && args.some((w) => DRAW_FILE_EXT.test(w)))
+      // `orbital path` runs xtb, ORCA or Gaussian at every point.
+      || (ORBITAL_NAMES.has(name) && args[0] === 'path' && args[1] !== 'off')
       // Auto-optimise starts ORCA (SURFF) or keeps changing the structure: only `autoopt off` is allowed.
       || (AUTOOPT_NAMES.has(name) && !(args.length === 1 && AUTOOPT_OFF.has(args[0])));
     if (blocked) {
@@ -88,8 +115,9 @@ class AgentBridge {
     this.token = null;
     this.pending = new Map(); // reqId -> {resolve, timer}
     this.nextReq = 1;
+    this.sockets = new Set();
     this.settingsPath = path.join(o.userDir, 'agents.json');
-    this.tokenPath = path.join(o.userDir, 'agent-token');
+    this.tokenPath = path.join(o.userDir, tokenFileName());
     this.settings = this.readSettings();
     this.installIPC(o.ipcMain);
   }
@@ -101,7 +129,7 @@ class AgentBridge {
   }
 
   writeSettings() {
-    try { fs.mkdirSync(this.o.userDir, { recursive: true }); fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 1)); } catch { /* ignore */ }
+    try { fs.mkdirSync(this.o.userDir, { recursive: true }); atomicWrite(this.settingsPath, JSON.stringify(this.settings, null, 1)); } catch { /* ignore */ }
   }
 
   /** The setting, or VIBEVIEW_AGENTS=1 (development, tests). */
@@ -135,19 +163,25 @@ class AgentBridge {
 
   start() {
     if (this.server) return;
-    this.token = crypto.randomBytes(24).toString('hex');
-    try {
-      fs.mkdirSync(this.o.userDir, { recursive: true });
-      fs.writeFileSync(this.tokenPath, this.token, { mode: 0o600 });
-    } catch (e) { this.lastError = `could not write ${this.tokenPath}: ${e.message}`; return; }
     const server = net.createServer((sock) => this.serve(sock));
-    server.on('error', (e) => {
-      this.lastError = e.code === 'EADDRINUSE' ? `${pipePath()} is in use (another VibeView is listening)` : e.message;
-      this.running = false; this.server = null;
+    const giveUp = (message) => {
       try { server.close(); } catch { /* ignore */ }
+      if (this.server !== server) return;   // stopped meanwhile
+      this.lastError = message; this.running = false; this.server = null; this.token = null;
       this.notify();
+    };
+    server.on('error', (e) => giveUp(e.code === 'EADDRINUSE' ? `${pipePath()} is in use (another VibeView is listening)` : e.message));
+    server.listen(pipePath(), () => {
+      if (this.server !== server) return;
+      // Only once the pipe is ours: writing it earlier replaced the token of the VibeView that already listens.
+      const token = crypto.randomBytes(24).toString('hex');
+      try {
+        fs.mkdirSync(this.o.userDir, { recursive: true });
+        fs.writeFileSync(this.tokenPath, token, { mode: 0o600 });
+      } catch (e) { giveUp(`could not write ${this.tokenPath}: ${e.message}`); return; }
+      this.token = token;
+      this.running = true; this.lastError = null; this.notify();
     });
-    server.listen(pipePath(), () => { this.running = true; this.lastError = null; this.notify(); });
     this.server = server;
   }
 
@@ -155,6 +189,9 @@ class AgentBridge {
     if (!this.server) { this.running = false; return; }
     try { this.server.close(); } catch { /* ignore */ }
     this.server = null; this.running = false;
+    // Clients still connected keep the pipe name in use, and turning agents on again would fail.
+    for (const s of this.sockets) s.destroy();
+    this.sockets.clear();
     try { if (fs.readFileSync(this.tokenPath, 'utf8') === this.token) fs.unlinkSync(this.tokenPath); } catch { /* ignore */ }
     this.token = null;
     this.notify();
@@ -166,19 +203,21 @@ class AgentBridge {
   }
 
   serve(sock) {
+    this.sockets.add(sock);
+    sock.on('close', () => this.sockets.delete(sock));
     sock.setEncoding('utf8');
     let buf = '';
     let chain = Promise.resolve();
     sock.on('data', (chunk) => {
       buf += chunk;
-      if (buf.length > 8 * 1024 * 1024) { sock.destroy(); return; }
+      if (buf.length > MAX_REQUEST_CHARS) { sock.destroy(); return; }
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
         // One request at a time per connection, answered in order.
-        chain = chain.then(() => this.reply(line)).then((out) => { if (!sock.destroyed) sock.write(JSON.stringify(out) + '\n'); });
+        chain = chain.then(() => this.reply(line)).then((out) => { if (sock.writable) sock.write(JSON.stringify(out) + '\n'); }).catch(() => { sock.destroy(); });
       }
     });
     sock.on('error', () => { /* client went away */ });
@@ -211,7 +250,17 @@ class AgentBridge {
         if (!line.trim()) throw fail('bad_request', 'give a command, e.g. "layer list"');
         if (permission !== 'full') {
           let refusal = safeModeRefusal(line);
-          if (!refusal && this.o.engineRefusal) refusal = await this.o.engineRefusal(line).catch(() => null);
+          // The engine's parser and the window split a line slightly differently (a backslash before ';'), so it
+          // checks the whole line and every command the window would run.
+          if (this.o.engineRefusal) {
+            for (const l of new Set([line, ...splitCommands(line)])) {
+              if (refusal) break;
+              try { refusal = await this.o.engineRefusal(l); } catch (e) {
+                // Not checked means not allowed.
+                throw fail('unavailable', `the command could not be checked (${e.message}); try again`);
+              }
+            }
+          }
           if (refusal) {
             // Shown in the console and the status bar, like every agent action.
             this.toRenderer('refused', { command: line, message: refusal, window: p.window }, permission).catch(() => {});
@@ -222,7 +271,7 @@ class AgentBridge {
       }
       case 'open': {
         if (typeof p.path !== 'string' || !p.path.trim()) throw fail('bad_request', 'give a path');
-        let fp = p.path.trim().replace(/^~(?=$|[\\/])/, os.homedir()).replace(/^%USERPROFILE%/i, os.homedir());
+        let fp = p.path.trim().replace(/^~(?=$|[\\/])/, () => os.homedir()).replace(/^%USERPROFILE%/i, () => os.homedir());
         if (!path.isAbsolute(fp)) throw fail('bad_request', `give an absolute path (got ${p.path})`);
         fp = path.resolve(fp);
         let st = null;
@@ -236,7 +285,9 @@ class AgentBridge {
         if (!paths.length) throw fail('bad_request', 'give at least one path');
         const out = [];
         for (const raw of paths) {
-          const fp = path.resolve(raw.trim().replace(/^~(?=$|[\\/])/, os.homedir()));
+          let fp = raw.trim().replace(/^~(?=$|[\\/])/, () => os.homedir());
+          if (!path.isAbsolute(fp)) throw fail('bad_request', `give absolute paths (got ${raw})`);
+          fp = path.resolve(fp);
           try { if (!fs.statSync(fp).isFile()) throw new Error(); } catch { throw fail('not_found', `no such file: ${fp}`); }
           out.push(fp);
         }
@@ -260,6 +311,12 @@ class AgentBridge {
       this.pending.set(reqId, { resolve, reject, timer });
       w.webContents.send('agent-request', { reqId, method, params, permission });
     });
+  }
+
+  /** The window's page is gone (crashed, reloading, closed): nobody will answer what it was asked. */
+  dropPending(message = 'the VibeView window closed before it answered') {
+    for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(fail('no_window', message)); }
+    this.pending.clear();
   }
 
   installIPC(ipcMain) {

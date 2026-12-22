@@ -73,8 +73,8 @@ public struct CubeFile: Sendable, Codable, Equatable {
             guard let nv = Int(t3[4]), nv >= 0 else { throw fail(3, "bad nval field") }
             nvals = max(nv, 1)
         }
+        guard nAtomsRaw > -10_000_000, nAtomsRaw < 10_000_000 else { throw fail(3, "unreasonable atom count") }
         let nAtoms = abs(nAtomsRaw)
-        guard nAtoms < 10_000_000 else { throw fail(3, "unreasonable atom count") }
 
         // axes
         var counts = [Int](), axes = [Vec3](), axisInAngstrom = [Bool]()
@@ -95,7 +95,7 @@ public struct CubeFile: Sendable, Codable, Equatable {
         let posScale = headerInAngstrom ? 1.0 : bohrToAngstrom
         // atoms
         var atoms = [Atom](), charges = [Double]()
-        atoms.reserveCapacity(nAtoms)
+        atoms.reserveCapacity(min(nAtoms, cur.bytes.count / 10))
         for i in 0..<nAtoms {
             guard let l = cur.nextLine() else { throw fail(7 + i, "truncated atom block") }
             let t = tokens(l)

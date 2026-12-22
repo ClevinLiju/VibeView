@@ -168,7 +168,7 @@ public struct MoldenFile: Sendable {
                         guard let v = parseFortranDouble(val) else { throw fail(ln, "bad orbital energy") }
                         cur?.ene = v
                     case "occup":
-                        guard let v = parseFortranDouble(val) else { throw fail(ln, "bad occupation") }
+                        guard let v = parseFortranDouble(val), v.isFinite else { throw fail(ln, "bad occupation") }
                         cur?.occ = v
                     case "spin": cur?.spin = val.lowercased().hasPrefix("b") ? "beta" : "alpha"
                     default: break
@@ -222,8 +222,12 @@ public struct MoldenFile: Sendable {
             var alpha = build(aMOs)
             let nA: Int, nB: Int
             if hasBeta {
-                nA = Int(aMOs.reduce(0) { $0 + $1.occ }.rounded())
-                nB = Int(bMOs.reduce(0) { $0 + $1.occ }.rounded())
+                func electrons(_ mos: [RawMO]) -> Int {
+                    let s = mos.reduce(0) { $0 + $1.occ }
+                    return s.isFinite && s >= 0 && s < 1e7 ? Int(s.rounded()) : 0
+                }
+                nA = electrons(aMOs)
+                nB = electrons(bMOs)
             } else if aMOs.contains(where: { abs($0.occ - $0.occ.rounded()) > 0.02 }) {
                 // Natural orbitals (fractional occupations): electrons from the occupation sum.
                 let total = Int(aMOs.reduce(0) { $0 + $1.occ }.rounded())

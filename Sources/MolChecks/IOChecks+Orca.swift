@@ -469,7 +469,7 @@ extension Checks {
         Check("io.orca.input.write_roundtrip") {
             var spec = CalcSpec(program: .orca, task: .optimizeAndFrequencies, method: "B3LYP", basis: "def2-SVP", molecule: orcaWater(), title: "water test")
             spec.dispersion = .d3bj
-            spec.solvation = Solvation(model: .cpcm, solvent: "water")
+            spec.solvation = SpecSolvation(model: .cpcm, solvent: "water")
             spec.nprocs = 4; spec.memoryMB = 8000
             let text = OrcaInput.write(spec)
             try expect(text.contains("! B3LYP def2-SVP D3BJ Opt Freq CPCM(water)"), "keyword line:\n\(text)")
@@ -499,12 +499,12 @@ extension Checks {
             try expect(td.contains("nroots 5") && td.contains("tda true") && td.contains("triplets true"), "tddft block \(td)")
             // SMD
             s.excitedStates = nil
-            s.solvation = Solvation(model: .smd, solvent: "acetonitrile")
+            s.solvation = SpecSolvation(model: .smd, solvent: "acetonitrile")
             f = try OrcaInputFile.parse(OrcaInput.write(s))
             try expect(f.blocks.first { $0.name == "cpcm" }?.body.contains("SMDsolvent \"acetonitrile\"") == true, "smd")
             // scan + frozen
             s = CalcSpec(program: .orca, task: .scan, method: "HF", basis: "STO-3G", molecule: orcaWater())
-            s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.1, steps: 5)
+            s.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.1, steps: 5)
             s.frozenAtoms = [2]
             let t = OrcaInput.write(s)
             try expect(t.contains("B 0 1 = 0.90000000, 1.10000000, 5"), "scan:\n\(t)")

@@ -9,11 +9,18 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 // Methods that can legitimately run long. They are cancellable instead of timing out quickly.
 const LONG_METHODS = new Set([
   'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.excitedDensity', 'analysis.volumeSurface', 'analysis.wavefunction',
+  'analysis.localizedOrbitals', 'analysis.orbitalMakeup', 'analysis.molecularSurface', 'session.save', 'doc.save', 'doc.export', 'doc.exportAs', 'files.convert',
+  'collection.open', 'md.load', 'energy.read', 'doc.openText',
   'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
 // Ray-traced exports at print size and high sample counts can take longer (cancellable from the status bar).
-const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000], ['autoopt.surff', 2 * 60 * 60_000]]);
+const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000], ['autoopt.surff', 2 * 60 * 60_000],
+  ['analysis.pathOrbitals', 7 * 24 * 60 * 60_000]]);   // one single point per frame, possibly DFT; cancellable
+
+const MAX_LOG_BYTES = 20 * 1024 * 1024;   // one run's log; older lines are dropped beyond this
+const STABLE_MS = 60_000;                  // an engine that ran this long doesn't count towards "keeps crashing"
+const STOP_GRACE_MS = 3000;                // time to cancel jobs and exit by itself before it is killed
 
 function newestExe(root) {
   // ..\.build-*\{debug,release}\vibeview-engine.exe (also x86_64-unknown-windows-msvc subfolders).
@@ -71,12 +78,13 @@ class EngineClient extends EventEmitter {
     this.proc = null;
     this.nextId = 1;
     this.pending = new Map();
-    this.buffer = '';
+    this.startedAt = 0;
     this.restarts = 0;
     this.stopping = false;
     this.info = null;
     this.target = null;
     this.logStream = null;
+    this.logBytes = 0;
     this.openLog();
   }
 
@@ -86,6 +94,7 @@ class EngineClient extends EventEmitter {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       this.logPath = path.join(this.opts.logDir, `engine-${stamp}.log`);
       this.logStream = fs.createWriteStream(this.logPath, { flags: 'a' });
+      this.logStream.on('error', () => { this.logStream = null; });   // disk full, folder gone: run without a log
       // Keep the 10 newest logs.
       const old = fs.readdirSync(this.opts.logDir).filter((f) => f.startsWith('engine-')).sort();
       for (const f of old.slice(0, Math.max(0, old.length - 10))) {
@@ -95,7 +104,16 @@ class EngineClient extends EventEmitter {
   }
 
   log(line) {
-    if (this.logStream) this.logStream.write(`[${new Date().toISOString()}] ${line}\n`);
+    if (!this.logStream) return;
+    const text = `[${new Date().toISOString()}] ${line}\n`;
+    this.logBytes += text.length;
+    if (this.logBytes > MAX_LOG_BYTES) {
+      // Start the file over (the stream appends, so it continues at the new end).
+      try { fs.truncateSync(this.logPath, 0); } catch { /* keep writing */ }
+      this.logBytes = text.length;
+      this.logStream.write('(older lines dropped)\n');
+    }
+    this.logStream.write(text);
   }
 
   start() {
@@ -116,61 +134,85 @@ class EngineClient extends EventEmitter {
       return false;
     }
     this.proc = proc;
-    this.buffer = '';
-    proc.stdout.setEncoding('utf8');
-    proc.stdout.on('data', (chunk) => this.onData(chunk));
+    this.startedAt = Date.now();
+    // Pieces of the line being received. Joined once, at its line break: a surface or an open result can be one line of
+    // 100 MB, and searching the growing text again for every piece took minutes. Per process, so what a crashed
+    // engine left half-written never runs into its successor's first line.
+    let parts = [];
+    proc.stdout.on('data', (chunk) => {
+      let from = 0; let nl;
+      while ((nl = chunk.indexOf(10, from)) >= 0) {
+        parts.push(chunk.subarray(from, nl));
+        const line = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+        parts = []; from = nl + 1;
+        this.onLine(line);
+      }
+      if (from < chunk.length) parts.push(chunk.subarray(from));
+    });
     proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (chunk) => { for (const l of chunk.split(/\r?\n/)) if (l) this.log(`stderr: ${l}`); });
-    proc.on('error', (e) => { this.log(`spawn error: ${e.message}`); });
+    proc.on('error', (e) => {
+      this.log(`spawn error: ${e.message}`);
+      // The program could not be started (missing, blocked): there will be no 'exit', so nothing would ever answer.
+      if (proc.pid == null && proc === this.proc) {
+        this.proc = null;
+        this.rejectAll('The engine could not be started.');
+        if (!this.stopping) this.emit('status', { state: 'failed', message: `The engine could not be started: ${e.message}` });
+      }
+    });
     proc.on('exit', (code, signal) => this.onExit(proc, code, signal));
     proc.stdin.on('error', (e) => this.log(`stdin error: ${e.message}`));
     this.emit('status', { state: 'running', mock: !!this.target.mock, path: this.target.command });
     return true;
   }
 
-  onData(chunk) {
-    this.buffer += chunk;
-    let nl;
-    while ((nl = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, nl).trim();
-      this.buffer = this.buffer.slice(nl + 1);
-      if (!line) continue;
-      let msg;
-      try { msg = JSON.parse(line); } catch {
-        this.log(`unparseable stdout: ${line.slice(0, 500)}`);
-        continue;
-      }
-      if (msg.event) {
-        if (msg.event === 'engine.log') this.log(`engine.log ${msg.params?.level}: ${msg.params?.text}`);
-        this.emit('event', msg.event, msg.params || {});
-      } else if (msg.id != null && this.pending.has(msg.id)) {
-        const p = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        clearTimeout(p.timer);
-        if (msg.error) p.reject(Object.assign(new Error(msg.error.message || msg.error.code), { code: msg.error.code || 'internal' }));
-        else p.resolve(msg.result ?? {});
-      }
+  /** One line from the engine (bytes, without the line break). */
+  onLine(bytes) {
+    let msg;
+    try {
+      const line = bytes.toString('utf8').trim();   // throws beyond V8's longest string (about 512 MB)
+      if (!line) return;
+      msg = JSON.parse(line);
+    } catch (e) {
+      this.log(`unreadable stdout line (${bytes.length} bytes, ${e.message}): ${bytes.toString('utf8', 0, 500)}`);
+      return;
     }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.event) {
+      if (msg.event === 'engine.log') this.log(`engine.log ${msg.params?.level}: ${msg.params?.text}`);
+      this.emit('event', msg.event, msg.params || {});
+    } else if (msg.id != null && this.pending.has(msg.id)) {
+      const p = this.pending.get(msg.id);
+      this.pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.error) p.reject(Object.assign(new Error(msg.error.message || msg.error.code), { code: msg.error.code || 'internal' }));
+      else p.resolve(msg.result ?? {});
+    }
+  }
+
+  rejectAll(message) {
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(Object.assign(new Error(message), { code: 'internal' }));
+    }
+    this.pending.clear();
   }
 
   onExit(proc, code, signal) {
     if (proc !== this.proc) return;
     this.log(`engine exited code=${code} signal=${signal}`);
     this.proc = null;
-    for (const [, p] of this.pending) {
-      clearTimeout(p.timer);
-      p.reject(Object.assign(new Error('The engine stopped while handling this request.'), { code: 'internal' }));
-    }
-    this.pending.clear();
+    this.rejectAll('The engine stopped while handling this request.');
     if (this.stopping) return;
     this.emit('crashed', { code, signal, logPath: this.logPath });   // crash-report.js keeps it for the next start
+    if (Date.now() - this.startedAt > STABLE_MS) this.restarts = 0;   // a crash now and then is not a crash loop
     this.restarts += 1;
     if (this.restarts > 5) {
       this.emit('status', { state: 'failed', message: `The engine keeps crashing (exit code ${code}). See the log: ${this.logPath}` });
       return;
     }
     this.emit('status', { state: 'restarting', message: `The engine stopped unexpectedly (exit code ${code}) and was restarted. Open documents must be reopened.` });
-    setTimeout(() => { if (!this.stopping) { this.start(); this.emit('restarted'); } }, 500 * this.restarts);
+    setTimeout(() => { if (!this.stopping && this.start()) this.emit('restarted'); }, 500 * this.restarts);
   }
 
   request(method, params = {}, { timeoutMs } = {}) {
@@ -205,14 +247,23 @@ class EngineClient extends EventEmitter {
     try { this.proc.stdin.write(JSON.stringify(obj) + '\n'); } catch (e) { this.log(`write failed: ${e.message}`); }
   }
 
+  /**
+   * Stops the engine and, with it, every job: requests are cancelled and its input closed, which makes it cancel its
+   * jobs and exit; if it is still there after a few seconds it is killed (its job objects then take ORCA, Gaussian and
+   * xtb down too). Resolves once the process is gone.
+   */
   stop() {
+    if (this.stopped) return this.stopped;
     this.stopping = true;
-    if (this.proc) {
-      try { this.proc.stdin.end(); } catch { /* closed */ }
-      const p = this.proc;
-      setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, 1500);
-    }
-    if (this.logStream) this.logStream.end();
+    const p = this.proc;
+    this.stopped = (!p || p.exitCode !== null ? Promise.resolve() : new Promise((resolve) => {
+      const kill = setTimeout(() => { this.log('engine did not exit in time; killing it'); try { p.kill(); } catch { /* gone */ } }, STOP_GRACE_MS);
+      const giveUp = setTimeout(resolve, STOP_GRACE_MS + 2000);
+      p.once('exit', () => { clearTimeout(kill); clearTimeout(giveUp); resolve(); });
+      for (const id of [...this.pending.keys()]) this.cancel(id);
+      try { p.stdin.end(); } catch { /* closed */ }
+    })).then(() => { const s = this.logStream; this.logStream = null; s?.end(); });
+    return this.stopped;
   }
 }
 

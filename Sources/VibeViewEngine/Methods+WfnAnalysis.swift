@@ -149,9 +149,8 @@ extension Engine {
             report = try await withProgress { prog in
                 try await Offload.run(AsyncCapture((wf, numerical, charge, prog))) { input, cancelled -> WfnReport? in
                     let (wf, numerical, charge, prog) = input.value
-                    prog.begin(numerical ? 5 : 4)
                     guard let a = WavefunctionAnalysis.compute(wf, options: .init(molecularCharge: charge, numericalIntegration: numerical),
-                                                               progress: { _ in prog.step() },
+                                                               bar: prog,
                                                                isCancelled: { cancelled() || prog.isCancelled }) else { return nil }
                     return WfnReport.make(a)
                 }

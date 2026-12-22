@@ -99,7 +99,11 @@ export function gaugeSliderLine(app, m, input) {
     // Change the structure itself (not a vibration or a trajectory frame), like Modify Bond / Angle / Dihedral.
     if (vp.vibration) vp.stopVibration();
     if (d.frame != null) vp.setDisplayedPositions(d.molecule.atoms.map((a) => a.pos));
-    live = { m, docId: d.docId, moving, start: m.value, value: m.value, want: null, inflight: null };
+    const s = live = { m, docId: d.docId, moving, start: m.value, value: m.value, want: null, inflight: null };
+    // Released: 'change' commits, but it isn't sent when the slider is back at its start or was removed (another tab).
+    s.release = () => setTimeout(() => finish(s), 0);
+    window.addEventListener('pointerup', s.release);
+    window.addEventListener('pointercancel', s.release);
     return live;
   };
   const preview = (s) => {
@@ -123,8 +127,11 @@ export function gaugeSliderLine(app, m, input) {
     show(s.value);
     preview(s);
   });
-  slider.addEventListener('change', async () => {
-    const s = live; if (!s || s.m !== m) return;
+  async function finish(s) {
+    if (s.finished) return;
+    s.finished = true;
+    window.removeEventListener('pointerup', s.release);
+    window.removeEventListener('pointercancel', s.release);
     const v = clampValue(m.kind, Number(slider.value));
     s.want = null;
     if (s.inflight) await s.inflight;
@@ -134,7 +141,8 @@ export function gaugeSliderLine(app, m, input) {
     const unit = m.kind === 'distance' ? ' Å' : '°';
     await app.edit({ type: 'modifyGeometry', atoms: m.atoms, value: v, moving: s.moving }, { keepSelection: true, message: `${m.kind[0].toUpperCase() + m.kind.slice(1)} set to ${v.toFixed(digits(m))}${unit}` });
     app.emit('measurements', app.active?.measurements || []);
-  });
+  }
+  slider.addEventListener('change', () => { if (live?.m === m) finish(live); });
   // Arrow keys step the slider (each step is one undo step); keep them away from the viewer's shortcuts.
   slider.addEventListener('keydown', (e) => e.stopPropagation());
   return h('div.mp-slide', {}, slider, lockIcon, moveSel);

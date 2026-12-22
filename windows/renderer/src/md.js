@@ -27,6 +27,7 @@
 // (result-defaults.js).
 import { h, clear, segmented, decodeF32 } from './dom.js';
 import { api, request, requestWithProgress } from './api.js';
+import { sliderValueField } from './slider-value.js';
 import { XYChart } from './chart.js';
 import { ICONS } from './icons.js';
 import { resultDefaults, setResultDefault, MD_MAX_RATE } from './result-defaults.js';
@@ -293,6 +294,7 @@ class MDController {
     const k = this.current;
     try {
       const m = await request('md.frameMolecule', { docId: this.d.docId, frame: k, whole: this.whole, align: this.align });
+      if (this.app.active !== this.d) return;   // another tab meanwhile
       this.shown = false;
       await this.app.edit({ type: 'replaceMolecule', molecule: m }, { keepSelection: true, message: `Frame ${k + 1} is now the structure` });
       this.emit();
@@ -324,6 +326,7 @@ export async function loadTrajectory(app, d, path, { quiet = false, frame } = {}
     return null;
   }
   if (!info.loaded) return null;   // a single-frame GRO
+  if (!app.docs.includes(d)) { request('md.close', { docId: d.docId }).catch(() => {}); return null; }   // closed while reading
   d.md?.dispose({ restore: false });
   const c = new MDController(app, d, info);
   d.md = c;
@@ -423,7 +426,7 @@ export function buildMDTab(app, d, body) {
   const loop = h('input', { type: 'checkbox', checked: c.loop, onchange: () => { c.loop = loop.checked; } });
   const smooth = h('input', { type: 'checkbox', checked: c.smooth, onchange: () => { c.smooth = smooth.checked; c.render(true); } });
   // Speed slider, 1–240 frames/s on a log scale (macOS a2142de, ee0434b); Max and V-Sync next to it.
-  const speedOut = h('span', { style: { fontVariantNumeric: 'tabular-nums', fontSize: '12px', color: 'var(--text-2)', minWidth: '50px' } });
+  const speedOut = sliderValueField({ value: c.fps, min: 1, max: MD_MAX_RATE, digits: 0, suffix: 'fps', label: 'Playback speed', width: 58, commit: (v) => c.setSpeed(Math.round(v)) });
   const toSlider = (v) => Math.log(Math.max(1, v)) / Math.log(MD_MAX_RATE);
   const speed = h('input', { type: 'range', min: 0, max: 1, step: 'any', value: toSlider(c.fps), style: { width: '100px' },
     oninput: () => c.setSpeed(Math.round(MD_MAX_RATE ** Number(speed.value))) });
@@ -502,8 +505,8 @@ export function buildMDTab(app, d, body) {
     if (near != null && series.frames[near] === k) readout.append(h('div', {}, `${st.measure === 'rmsd' ? 'RMSD' : 'Rg'} ${series.y[near].toFixed(2)} Å`));
     if (c.whole !== lastWhole) { lastWhole = c.whole; loadSeries(); }
     whole.checked = c.whole; align.checked = c.align;
-    speedOut.textContent = c.speedLabel;
-    speed.style.opacity = c.maxSpeed ? '0.4' : '';
+    speedOut.show(c.fps);
+    speed.style.opacity = speedOut.style.opacity = c.maxSpeed ? '0.4' : '';
     maxSpeed.checked = c.maxSpeed; vsync.checked = c.vsync;
     if (document.activeElement !== speed) speed.value = toSlider(c.fps);
     if (c.playing && c.stats.rate) readout.append(h('div', {}, `playing at ${c.stats.rate} frames/s${c.vsync ? ' (V-Sync)' : ''}`));

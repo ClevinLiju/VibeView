@@ -1,5 +1,6 @@
 import Foundation
 import MolCore
+import MolSIMD
 
 /// Crystallographic cell from a CRYST1 record (lengths in Angstrom, angles in degrees).
 /// (Named PDBUnitCell to avoid clashing with MolRender.UnitCell.)
@@ -198,7 +199,7 @@ public enum PDBFormat {
                       let row = Int(String(body[body.index(body.startIndex, offsetBy: 5)])), (1...3).contains(row) {
                 lastWasChains = false
                 let f = body.dropFirst(6).split(separator: " ").compactMap { Double($0) }
-                guard f.count >= 5 else { return }
+                guard f.count >= 5, f[0].isFinite, abs(f[0]) < 1e9 else { return }
                 let serial = Int(f[0])
                 if ops[serial] == nil { ops[serial] = []; opOrder.append(serial) }
                 if ops[serial]!.count == (row - 1) * 4 { ops[serial]! += Array(f[1...4]) }
@@ -368,6 +369,16 @@ public enum PDBFormat {
         }
     }
 
+    /// An 8-column coordinate: 3 decimals, fewer when the number needs the room (below -999.999 or above 9999.999),
+    /// since a wider field would shift every following column.
+    private static func coordinate(_ v: Double) -> String {
+        for decimals in [3, 2, 1, 0] {
+            let s = String(format: "%8.*f", Int32(decimals), v)
+            if s.utf8.count <= 8 { return s }
+        }
+        return String(format: "%8.1e", v)
+    }
+
     private static func atomLines(_ m: Molecule, _ recs: [PDBAtomRecord], into out: inout String) {
         for (i, a) in m.atoms.enumerated() {
             let r = recs[i]
@@ -381,7 +392,8 @@ public enum PDBFormat {
             line += padR(String(r.altLoc.prefix(1)), 1) + padL(String(r.resName.prefix(3)), 3) + " "
             line += padR(String(r.chainID.prefix(1)), 1) + padL(String(r.resSeq % 10000), 4)
             line += padR(String(r.iCode.prefix(1)), 1) + "   "
-            line += String(format: "%8.3f%8.3f%8.3f%6.2f%6.2f", a.position.x, a.position.y, a.position.z, r.occupancy, r.tempFactor)
+            line += coordinate(a.position.x) + coordinate(a.position.y) + coordinate(a.position.z)
+            line += String(format: "%6.2f%6.2f", r.occupancy, r.tempFactor)
             line += String(repeating: " ", count: 10) + padL(sym.uppercased(), 2)
             if r.formalCharge != 0 { line += "\(min(abs(r.formalCharge), 9))" + (r.formalCharge > 0 ? "+" : "-") }
             out += line + "\n"
@@ -412,11 +424,22 @@ public enum PDBFormat {
             + " " + padR(c.spaceGroup, 11) + padL("1", 4) + "\n"
     }
 
+    /// The molecule's cell for a CRYST1 line. CRYST1 holds lengths and angles only, for a cell at the origin with a along x
+    /// and b in the xy plane; a cell lying otherwise would not fit the coordinates, so it is left out.
+    private static func standardCell(_ m: Molecule) -> PDBUnitCell? {
+        guard let c = m.cell, c.volume > 1e-6 else { return nil }
+        let l = c.lengths, g = c.angles
+        let s = UnitCell(a: l.x, b: l.y, c: l.z, alpha: g.x, beta: g.y, gamma: g.z)
+        guard simd_length(c.origin) < 1e-3, simd_length(c.a - s.a) < 1e-3, simd_length(c.b - s.b) < 1e-3, simd_length(c.c - s.c) < 1e-3,
+              max(l.x, l.y, l.z) < 99999 else { return nil }
+        return PDBUnitCell(a: l.x, b: l.y, c: l.z, alpha: g.x, beta: g.y, gamma: g.z)
+    }
+
     public static func write(_ molecule: Molecule, records: [PDBAtomRecord]? = nil, cell: PDBUnitCell? = nil) -> String {
         let recs = (records?.count == molecule.atoms.count ? records : nil) ?? defaultRecords(molecule)
         var out = ""
         if !molecule.title.isEmpty { out += "TITLE     " + String(clean(molecule.title).prefix(70)) + "\n" }
-        if let c = cell { out += crystLine(c) }
+        if let c = cell ?? standardCell(molecule) { out += crystLine(c) }
         atomLines(molecule, recs, into: &out)
         out += "TER\n"
         conectLines(molecule, recs, into: &out)
@@ -427,6 +450,8 @@ public enum PDBFormat {
     public static func write(models: [Molecule]) -> String {
         var out = ""
         if let t = models.first?.title, !t.isEmpty { out += "TITLE     " + String(clean(t).prefix(70)) + "\n" }
+        // One CRYST1 stands for every model: only when they share the cell.
+        if let f = models.first, models.allSatisfy({ $0.cell == f.cell }), let c = standardCell(f) { out += crystLine(c) }
         for (i, m) in models.enumerated() {
             out += "MODEL     " + padL(String(i + 1), 4) + "\n"
             atomLines(m, defaultRecords(m), into: &out)

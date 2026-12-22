@@ -3,6 +3,9 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, 
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
+const { spawn } = require('child_process');
+const { atomicWrite } = require('./atomic-write');
+const { convertCom } = require('./com-convert');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
 const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
@@ -85,7 +88,7 @@ function main() {
     try { return JSON.parse(fs.readFileSync(recentPath, 'utf8')).filter((p) => typeof p === 'string'); } catch { return []; }
   }
   function writeRecent(list) {
-    try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(recentPath, JSON.stringify(list.slice(0, 15), null, 1)); } catch { /* ignore */ }
+    try { fs.mkdirSync(userDir, { recursive: true }); atomicWrite(recentPath, JSON.stringify(list.slice(0, 15), null, 1)); } catch { /* ignore */ }
   }
   function addRecent(p) {
     if (cli.smoke) return;
@@ -96,7 +99,7 @@ function main() {
   }
   function refreshMenu() {
     Menu.setApplicationMenu(buildMenu({ send: sendMenu, recent: readRecent(), openPath, clearRecent: () => { writeRecent([]); try { app.clearRecentDocuments(); } catch { } refreshMenu(); }, logDir, dev: cli.dev,
-      reportProblem: () => crash?.reportProblem(win), checkUpdates: () => updates?.check({ manual: true, win }) }));
+      quit: () => requestQuit(), reportProblem: () => crash?.reportProblem(win), checkUpdates: () => updates?.check({ manual: true, win }) }));
   }
   function sendMenu(cmd, arg) {
     if (win) win.webContents.send('menu', cmd, arg);
@@ -136,13 +139,15 @@ function main() {
     if (typeof method !== 'string' || !/^[a-zA-Z]+(\.[a-zA-Z]+)*$/.test(method) || (params != null && typeof params !== 'object')) {
       return { ok: false, error: { code: 'bad_request', message: 'invalid engine request' } };
     }
-    if (token != null) tokens.set(token, engine.peekNextId());
+    const id = engine.peekNextId();
+    if (token != null) tokens.set(token, id);
     try {
       return { ok: true, result: await engine.request(method, params || {}) };
     } catch (e) {
       return { ok: false, error: { code: e.code || 'internal', message: e.message } };
     } finally {
-      if (token != null) tokens.delete(token);
+      // After a page reload the token numbers start over: the entry may belong to a newer request by now.
+      if (token != null && tokens.get(token) === id) tokens.delete(token);
     }
   });
   ipcMain.handle('engine:cancel', (_e, token) => { const id = tokens.get(token); if (id != null) engine.cancel(id); });
@@ -220,7 +225,8 @@ function main() {
     return p;
   });
   ipcMain.handle('savefs:choose', async (_e, p) => {
-    if (!isPlainPath(p) || BLOCKED_EXT.test(p)) throw new Error('That file name can’t be used.');
+    // Windows drops dots and spaces at the end of a name: "x.bat." would be written as x.bat.
+    if (!isPlainPath(p) || BLOCKED_EXT.test(p) || /[. ]$/.test(p)) throw new Error('That file name can’t be used.');
     const abs = path.resolve(p);
     try { if (!fs.statSync(path.dirname(abs)).isDirectory()) throw new Error(); } catch { throw new Error('The folder doesn’t exist.'); }
     let isDir = false;
@@ -241,12 +247,14 @@ function main() {
   // Writes go only to paths the user picked in a Save dialog, or (console `export image …`) to a .png.
   ipcMain.handle('file:writeBase64', async (_e, p, b64) => {
     if (!isAbsPath(p) || typeof b64 !== 'string' || !(userChosen.has(norm(p)) || /\.png$/i.test(p))) throw new Error('write refused: path was not chosen in a Save dialog');
-    fs.writeFileSync(p, Buffer.from(b64, 'base64')); return true;
+    atomicWrite(p, Buffer.from(b64, 'base64')); return true;
   });
   ipcMain.handle('file:writeText', async (_e, p, text) => {
     if (!isAbsPath(p) || typeof text !== 'string' || !userChosen.has(norm(p))) throw new Error('write refused: path was not chosen in a Save dialog');
-    fs.writeFileSync(p, text, 'utf8'); return true;
+    atomicWrite(p, text); return true;
   });
+  // .com → .gjf copies beside the originals (com-convert.js): only ever creates new .gjf files.
+  ipcMain.handle('file:convertCom', (_e, list) => (Array.isArray(list) ? list.filter(isAbsPath).slice(0, 500).map(convertCom) : []));
   // Copy / paste of fragments (renderer clipboard.js): plain text + an HTML flavour carrying the fragment JSON;
   // edit roles (copy/cut/paste) for text fields, since the Edit menu items route through the renderer.
   ipcMain.handle('clipboard:write', (_e, d = {}) => { const { clipboard } = require('electron'); clipboard.write({ text: String(d.text || ''), ...(d.html ? { html: String(d.html) } : {}) }); return true; });
@@ -265,24 +273,36 @@ function main() {
   // Opens a job's text file with its default program, but only text-like job files (never executables or scripts).
   ipcMain.handle('shell:openTextFile', (_e, p) => {
     const ok = isAbsPath(p) && /\.(log|out|inp|in|gjf|com|xyz|txt|err|hess|engrad|molden|input)$/i.test(p);
-    try { if (ok && fs.statSync(p).isFile()) return shell.openPath(p); } catch { /* missing */ }
+    try {
+      if (ok && fs.statSync(p).isFile()) {
+        if (!/\.com$/i.test(p)) return shell.openPath(p);
+        // A Gaussian input can be called .com, which Windows would run as a program.
+        const notepad = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'notepad.exe'), [p], { detached: true, stdio: 'ignore' });
+        notepad.on('error', () => { /* not available */ });
+        notepad.unref();
+        return '';
+      }
+    } catch { /* missing */ }
     return 'not a job text file';
   });
   // ----- xtb that VibeView installs itself (Calculate > Install xtb…) into %APPDATA%\VibeView\xtb, where the engine
   // looks for it (MolCompute ProgramLocator.managedDirectory). See xtb-install.js. -----
   let xtbBusy = null;
+  let xtbAbort = null;
   ipcMain.handle('xtb:status', () => xtbInstall.status(app.getPath('appData')));
   ipcMain.handle('xtb:install', () => {
     if (xtbBusy) return xtbBusy;
     const send = (p) => { if (win) win.webContents.send('xtb-install-progress', p); };
-    xtbBusy = xtbInstall.install({ net, appDataDir: app.getPath('appData'), onProgress: send })
-      .then((r) => ({ ok: true, ...r }), (e) => ({ ok: false, error: e.message }))
+    xtbAbort = new AbortController();
+    xtbBusy = xtbInstall.install({ net, appDataDir: app.getPath('appData'), onProgress: send, signal: xtbAbort.signal })
+      .then((r) => ({ ok: true, ...r }), (e) => ({ ok: false, error: e.message, cancelled: xtbAbort.signal.aborted }))
       .finally(() => { xtbBusy = null; });
     return xtbBusy;
   });
+  ipcMain.handle('xtb:cancel', () => { if (xtbBusy) xtbAbort.abort(); });
   ipcMain.handle('xtb:uninstall', () => { if (xtbBusy) throw new Error('an xtb install is running'); return xtbInstall.uninstall(app.getPath('appData')); });
   ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
-  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object' || smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
+  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object' || smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); atomicWrite(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   // ----- window chrome (renderer titlebar.js): the title bar is ours, the native menus pop up from its text buttons -----
   ipcMain.handle('window:theme', (_e, { dark, source } = {}) => {
     if (['system', 'light', 'dark'].includes(source) && nativeTheme.themeSource !== source) nativeTheme.themeSource = source;   // acrylic tint follows it
@@ -309,15 +329,25 @@ function main() {
   // marker file left while the app runs means, if it is still there at the next start, that the last run crashed. -----
   const restorePath = path.join(userDir, 'restore.vibeview');
   const runningMarker = path.join(userDir, 'running.marker');
+  // The last run did not close its documents (restore them?) / and that was a crash (report it?). Windows shutting down
+  // or signing out ends the app without the save prompts: only the first.
   let crashedLastRun = false;
+  let unexpectedQuit = false;
+  let marked = false;
+  const setMarker = (text = String(process.pid)) => {
+    if (cli.smoke) return;
+    try { fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(runningMarker, text); marked = true; } catch { /* read-only profile */ }
+  };
   if (!cli.smoke) {
-    try { crashedLastRun = fs.existsSync(runningMarker); fs.mkdirSync(userDir, { recursive: true }); fs.writeFileSync(runningMarker, String(process.pid)); } catch { /* read-only profile */ }
+    try { unexpectedQuit = fs.readFileSync(runningMarker, 'utf8') !== 'session-end'; crashedLastRun = true; } catch { /* clean exit */ }
+    setMarker();
   }
-  const markCleanExit = () => { if (!cli.smoke) { try { fs.unlinkSync(runningMarker); } catch { /* gone */ } } };
+  // Once per run: a VibeView started while this one is still ending has its own marker by then.
+  const markCleanExit = () => { if (marked) { marked = false; try { fs.unlinkSync(runningMarker); } catch { /* gone */ } } };
   // ----- crash reporting (crash-report.js, macOS 7432581): an unexpected quit or a crashed process is offered for a
   // GitHub issue at the next start; Help ▸ Report a Problem… any time. -----
   if (!cli.smoke) CrashReporting.startDumps(crashReporter);
-  crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
+  crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun: unexpectedQuit, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
   crash.watch({ app, engine });
   // Update check (update-check.js, macOS 45c7706): daily at launch, Help ▸ Check for Updates…
   updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged });
@@ -339,7 +369,12 @@ function main() {
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
   const agents = new AgentBridge({ userDir, getWindow: () => win,
     // MolCommand AgentPolicy over the engine's command registry (aliases and prefixes); null when allowed.
-    engineRefusal: async (line) => (await engine.request('command.agentRefusal', { line }))?.refusal || null,
+    engineRefusal: async (line) => {
+      try { return (await engine.request('command.agentRefusal', { line }))?.refusal || null; } catch (e) {
+        if (engine.target?.mock && e.code === 'bad_request') return null;   // the mock engine has no such method
+        throw e;
+      }
+    },
     isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
   ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors, createdAt: windowCreatedAt }));
   // The renderer has painted the window chrome (title bar, sidebars, status bar): show the window now, so it never
@@ -354,6 +389,7 @@ function main() {
   });
   ipcMain.on('renderer:ready', () => {
     rendererReady = true;
+    crashedLastRun = false;   // answered (window-restore.js)
     updates?.scheduleAtLaunch(() => win);
     const files = pendingOpen.splice(0);
     if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null, saveDialog: process.env.VIBEVIEW_SMOKE_SAVE || null });
@@ -391,9 +427,88 @@ function main() {
       .filter((a) => { try { const st = fs.statSync(a); return st.isFile() || st.isDirectory(); } catch { return false; } });   // folders: Files sidebar
     for (const f of files) openPath(f);
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    else if (app.isReady()) { setMarker(); createWindow(); agents.sync(); }   // was finishing jobs in the background
   });
 
+  // ----- quitting ----- (macOS 9f6ec27 QuitGuard) With calculations running, the user chooses: stop them, let them
+  // finish (VibeView stays without a window until they have, because the engine that runs them ends with it), or stay.
+  const ACTIVE_JOB = new Set(['running', 'postprocessing', 'queued']);
+  const startedJobs = new Set();   // from the job events, for when the engine doesn't answer
+  engine.on('event', (name, p) => {
+    if (name === 'job.started' && p?.jobId) startedJobs.add(p.jobId);
+    else if (name === 'job.finished') { startedJobs.delete(p?.jobId); if (background) setTimeout(quitWhenJobsEnd, 1000); }
+  });
+  engine.on('crashed', () => { startedJobs.clear(); if (background) app.quit(); });
+  let background = false;
+  let quitAnswer = null;   // {action: 'stop' | 'keep', jobs: ids it was given for}
+  let asking = false;
+
+  /** Jobs that quitting would affect: [{id, queued}]. */
+  async function activeJobs() {
+    try {
+      const r = await engine.request('jobs.list', {}, { timeoutMs: 5000 });
+      return (r.jobs || []).filter((j) => ACTIVE_JOB.has(j.status)).map((j) => ({ id: j.jobId, queued: j.status === 'queued' }));
+    } catch { return engine.proc ? [...startedJobs].map((id) => ({ id, queued: false })) : []; }
+  }
+
+  /** 'stop' (also when there is nothing to stop), 'keep', or null: don't quit. */
+  async function confirmQuit() {
+    const jobs = await activeJobs();
+    if (!jobs.length) return 'stop';
+    if (quitAnswer && jobs.every((j) => quitAnswer.jobs.includes(j.id))) return quitAnswer.action;
+    const queued = jobs.filter((j) => j.queued).length; const running = jobs.length - queued;
+    const parts = [];
+    if (running) parts.push(running === 1 ? '1 calculation is running' : `${running} calculations are running`);
+    if (queued) parts.push(queued === 1 ? '1 is waiting' : `${queued} are waiting`);
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', title: 'VibeView', message: running ? 'Stop the running calculations?' : 'Quit with calculations waiting?',
+      detail: `${parts.join(' and ')}. If you keep them, VibeView closes its window and quits once they have finished; the results are in their job folders.`,
+      buttons: ['Stop Jobs and Quit', 'Quit When Finished', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
+    });
+    if (r.response === 2) return null;
+    quitAnswer = { action: r.response === 1 ? 'keep' : 'stop', jobs: jobs.map((j) => j.id) };
+    return quitAnswer.action;
+  }
+
+  /** The close button, Alt+F4 and File ▸ Exit: running jobs first, then the renderer's save prompts (window:close). */
+  async function requestQuit() {
+    if (!win || asking) return;
+    asking = true;
+    try {
+      quitAnswer = null;
+      const action = await confirmQuit();
+      if (!action || !win) return;
+      if (rendererReady && !win.__unresponsive) { win.webContents.send('menu', 'app.quit-request'); return; }
+      // No page to ask about unsaved changes: still starting, crashed or hanging.
+      if (win.__unresponsive) {
+        const r = await dialog.showMessageBox(win, {
+          type: 'warning', title: 'VibeView', message: 'VibeView isn’t responding', detail: 'Unsaved changes may be lost if you close it now.',
+          buttons: ['Wait', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true,
+        });
+        if (r.response === 0 || !win) return;
+      }
+      closeNow(action, { keepMarker: crashedLastRun || win.__unresponsive || win.__crashed });   // the next start offers the documents
+    } finally { asking = false; }
+  }
+
+  function closeNow(action, { keepMarker = false } = {}) {
+    if (!win) return;
+    background = action === 'keep';
+    if (keepMarker) {
+      if (!unexpectedQuit && !win.__crashed && !win.__unresponsive) setMarker('session-end');   // nothing new to report
+      marked = false;
+    }
+    win.__allowClose = true;
+    win.close();
+  }
+
+  async function quitWhenJobsEnd() {
+    if (background && !(await activeJobs()).length && background) app.quit();
+  }
+  setInterval(quitWhenJobsEnd, 30_000);   // in case a job ends without an event
+
   function createWindow() {
+    background = false; quitAnswer = null; rendererReady = false;
     const dark = windowTheme.dark ?? nativeTheme.shouldUseDarkColors;
     win = new BrowserWindow({
       width: cli.width, height: cli.height, minWidth: 900, minHeight: 600,
@@ -423,16 +538,46 @@ function main() {
       // A hidden window does not composite WebGL, so show it without focus, far off-screen (VIBEVIEW_SMOKE_GLASS=1: on screen, with the material).
       win.webContents.once('did-finish-load', () => { if (!smokeGlass) win.setPosition(-cli.width - 4000, 0); win.showInactive(); });
     }
-    win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+    win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     win.on('close', (e) => {
       if (win.__allowClose || cli.smoke) return;
       e.preventDefault();
-      win.webContents.send('menu', 'app.quit-request');
+      requestQuit();
+    });
+    // Windows is shutting down or the user signs out: no crash to report, but the documents can be restored.
+    win.on('session-end', () => { setMarker('session-end'); marked = false; });
+    const w = win;
+    win.on('unresponsive', () => { w.__unresponsive = true; });
+    win.on('responsive', () => { w.__unresponsive = false; });
+    win.webContents.on('render-process-gone', async (_e, d) => {
+      if (d?.reason === 'clean-exit') return;
+      rendererReady = false; w.__crashed = true; w.__unresponsive = false;
+      for (const id of tokens.values()) engine.cancel(id);
+      tokens.clear();
+      agents.dropPending('the VibeView window crashed');
+      if (cli.smoke) { process.stdout.write(`smoke-test: the renderer crashed (${d?.reason})\n`); app.exit(3); return; }
+      const r = await dialog.showMessageBox(w, {
+        type: 'error', title: 'VibeView', message: 'The VibeView window crashed',
+        detail: 'Reload it to go on; documents from before the crash are offered back.', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (w.isDestroyed()) return;
+      if (r.response === 1) { requestQuit(); return; }
+      crashedLastRun = true;   // window-restore.js asks
+      w.__crashed = false;
+      // The crashed page's documents: the reloaded one opens its own.
+      if (!(await activeJobs()).length) {
+        try { for (const doc of (await engine.request('doc.list')).docs || []) engine.request('doc.close', { docId: doc.docId }).catch(() => {}); } catch { /* engine gone */ }
+      }
+      if (!w.isDestroyed()) w.webContents.reload();
     });
     ipcMain.removeHandler('window:close');
-    ipcMain.handle('window:close', () => { win.__allowClose = true; win.close(); });
-    win.on('closed', () => { win = null; });
+    ipcMain.handle('window:close', async () => {
+      const action = await confirmQuit();   // answered in requestQuit, unless a job was started since
+      if (action) closeNow(action);
+      return !!action;
+    });
+    win.on('closed', () => { win = null; rendererReady = false; folderWatcher.set([]); agents.dropPending(); });
     if (cli.smoke) {
       win.webContents.on('console-message', (_e, level, message) => process.stdout.write(`[console:${level}] ${message}\n`));
       // VIBEVIEW_SMOKE_TIMEOUT=<s> for large files (default 90 s).
@@ -449,6 +594,20 @@ function main() {
     createWindow();
     agents.sync();
   });
-  app.on('window-all-closed', () => { engine.stop(); app.quit(); });
-  app.on('before-quit', () => { engine.stop(); agents.stop(); folderWatcher.stop(); markCleanExit(); });
+  app.on('quit', () => agents.stop());   // also after app.exit() (smoke runs): removes the token file
+  app.on('window-all-closed', () => {
+    if (!background) { app.quit(); return; }
+    agents.stop();   // an agent that needs the window starts VibeView again (second-instance)
+    markCleanExit();
+    quitWhenJobsEnd();
+  });
+  // will-quit, not before-quit: a quit that ends at a "save changes?" must leave the engine running.
+  let stopped = false;
+  app.on('will-quit', (e) => {
+    if (stopped) return;
+    e.preventDefault();   // until the engine and the programs it runs are gone
+    agents.stop(); folderWatcher.stop(); xtbAbort?.abort(); markCleanExit();
+    app.releaseSingleInstanceLock();   // VibeView started again right now opens normally
+    engine.stop().finally(() => { stopped = true; app.quit(); });
+  });
 }

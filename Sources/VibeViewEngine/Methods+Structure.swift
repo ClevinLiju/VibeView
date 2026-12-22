@@ -208,9 +208,12 @@ enum SecondaryStructure {
 
     // MARK: Residues from PDB records
 
+    /// `Int64(_:)` traps on NaN and beyond ±9.2e18; coordinates come from files.
+    @inline(__always) static func gridInt(_ v: Double) -> Int64 { v.isNaN ? 0 : Int64(max(-1e15, min(1e15, v))) }
+
     static func posKey(_ v: Vec3) -> Int64 {
-        let x = Int64((v.x * 1000).rounded()) & 0x1FFFFF, y = Int64((v.y * 1000).rounded()) & 0x1FFFFF
-        let z = Int64((v.z * 1000).rounded()) & 0x1FFFFF
+        let x = gridInt((v.x * 1000).rounded()) & 0x1FFFFF, y = gridInt((v.y * 1000).rounded()) & 0x1FFFFF
+        let z = gridInt((v.z * 1000).rounded()) & 0x1FFFFF
         return (x << 42) | (y << 21) | z
     }
 
@@ -416,15 +419,15 @@ enum SecondaryStructure {
         // Grid on CA positions (cell 9 Å, the DSSP H-bond cutoff).
         let cell = 9.0
         func key(_ v: Vec3) -> Int64 {
-            let x = Int64((v.x / cell).rounded(.down)) & 0x1FFFFF, y = Int64((v.y / cell).rounded(.down)) & 0x1FFFFF
-            let z = Int64((v.z / cell).rounded(.down)) & 0x1FFFFF
+            let x = gridInt((v.x / cell).rounded(.down)) & 0x1FFFFF, y = gridInt((v.y / cell).rounded(.down)) & 0x1FFFFF
+            let z = gridInt((v.z / cell).rounded(.down)) & 0x1FFFFF
             return (x << 42) | (y << 21) | z
         }
         var grid: [Int64: [Int]] = [:]
         for r in 0..<R { grid[key(ca[r]), default: []].append(r) }
         func near(_ r: Int, _ cutoff: Double, _ body: (Int) -> Void) {
             let c = ca[r]
-            let bx = Int64((c.x / cell).rounded(.down)), by = Int64((c.y / cell).rounded(.down)), bz = Int64((c.z / cell).rounded(.down))
+            let bx = gridInt((c.x / cell).rounded(.down)), by = gridInt((c.y / cell).rounded(.down)), bz = gridInt((c.z / cell).rounded(.down))
             let c2 = cutoff * cutoff
             for dx in -1...1 { for dy in -1...1 { for dz in -1...1 {
                 let k = (((bx + Int64(dx)) & 0x1FFFFF) << 42) | (((by + Int64(dy)) & 0x1FFFFF) << 21) | ((bz + Int64(dz)) & 0x1FFFFF)

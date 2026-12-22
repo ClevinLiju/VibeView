@@ -19,7 +19,7 @@ public struct LoadedMolecularFile: Sendable {
     public var sdfProperties: [[SDFProperty]] = []
     /// Gaussian/ORCA/Q-Chem input: the program-neutral job when it could be recovered (best effort).
     public var program: QCProgram?
-    /// Sibling files considered by `MolecularFileLoader.loadWithCompanions(url:)` / `CalcJobResults.collect`
+    /// Sibling files considered by `MolecularFileLoader.loadWithCompanions(url:)`
     /// (`used` marks the ones merged). Empty for a plain `load`.
     public var companions: [CompanionFile] = []
 
@@ -159,8 +159,8 @@ public enum MolecularFileLoader {
         }
     }
 
-    /// Serialize a molecule. Program inputs use a single-point HF/STO-3G-free default: callers wanting a
-    /// real job should build a `CalcSpec` and use `CalcInputWriter`.
+    /// Serialize a molecule. Program inputs are written exactly as the Calculation Setup sheet would write them with its
+    /// remembered settings (`CalcSetup.forFile`); callers wanting a particular job build a `CalcSetup` themselves.
     public static func write(_ molecule: Molecule, format: MoleculeFileFormat) throws -> String {
         switch format {
         case .xyz: return XYZFormat.write(molecule)
@@ -172,16 +172,11 @@ public enum MolecularFileLoader {
         case .crystalCIF: return CrystalCIFFormat.write(molecule)
         case .gro: return GROFormat.write(molecule)
         case .gaussianInput:
-            // No %mem / %nprocshared: Gaussian's defaults run everywhere, while a fixed %mem=2000MB stops a 32-bit
-            // Gaussian 09W right after Link 1.
-            var job = GaussianJob(spec: CalcSpec(program: .gaussian, method: "B3LYP", basis: "6-31G(d)", molecule: molecule))
-            job.link0.memory = nil
-            job.link0.nprocShared = nil
-            return job.inputText
+            return CalcSetup.forFile(molecule: molecule, program: .gaussian).inputText(molecule: molecule)
         case .orcaInput:
-            return OrcaInput.write(CalcSpec(program: .orca, method: "B3LYP", basis: "def2-SVP", molecule: molecule))
+            return CalcSetup.forFile(molecule: molecule, program: .orca).inputText(molecule: molecule)
         case .qchemInput:
-            return QChemInput.write(CalcSpec(program: .qchem, method: "B3LYP", basis: "def2-SVP", molecule: molecule))
+            return CalcSetup.forFile(molecule: molecule, program: .qchem).inputText(molecule: molecule)
         default:
             throw MolIOError.unsupported("writing \(format.displayName)")
         }

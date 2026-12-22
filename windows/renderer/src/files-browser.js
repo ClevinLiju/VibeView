@@ -134,13 +134,19 @@ export function buildFilesBrowser(app) {
     try { localStorage.setItem(LIST_CACHE, JSON.stringify(listCache)); } catch { /* storage full: no cache */ }
   };
 
+  // The engine answers requests concurrently: only the newest listing of a folder counts.
+  const listSeq = new Map();
   async function list(folder) {
+    const k = key(folder), my = (listSeq.get(k) || 0) + 1;
+    listSeq.set(k, my);
     try {
       const r = await request('files.list', { folder });
+      if (listSeq.get(k) !== my) return;
       listings.set(key(folder), { exists: r.exists, entries: r.entries || [] });
       keepListing(folder, listings.get(key(folder)));
       if (Array.isArray(r.writable) && r.writable.length) writable = r.writable;
     } catch (e) {
+      if (listSeq.get(k) !== my) return;
       listings.set(key(folder), { exists: false, entries: [], error: e.message });
     }
   }
@@ -193,7 +199,7 @@ export function buildFilesBrowser(app) {
     try {
       const r = await request('files.convert', { path: e.path, format: target.format });
       let msg = `Converted ${e.name} to ${r.name}: ${r.frames} frame${r.frames === 1 ? '' : 's'}, ${r.atoms} atoms`;
-      if (['gaussianInput', 'orcaInput', 'qchemInput'].includes(r.format)) msg += ' (default B3LYP input; edit the method before running)';
+      if (['gaussianInput', 'orcaInput', 'qchemInput'].includes(r.format)) msg += ' (method and basis as last used in Calculation Setup; check them before running)';
       app.status(msg);
       const dir = e.path.replace(/[\\/][^\\/]*$/, '');
       await reload(dir);

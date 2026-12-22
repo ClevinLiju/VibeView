@@ -3,7 +3,7 @@ const s = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 export const ICONS = {
   select: s('<path d="M5 3l13 8-6 1.5L9 19z"/>'),
-  place: s('<circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
+  place: s('<path d="M4 20l1.2-4.6L16.6 4a2.1 2.1 0 0 1 3 0l.4.4a2.1 2.1 0 0 1 0 3L8.6 18.8z"/><path d="M14.5 6.1l3.4 3.4M5.2 15.4l3.4 3.4"/>'),   // Sketch: a pencil
   link: s('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="7" r="3"/><path d="M8.3 15.2l7.4-6.4"/>'),
   gauge: s('<path d="M3 17l7-10 7 10"/><path d="M6.5 12.5a5 5 0 0 1 7 0"/><circle cx="3" cy="17" r="1.3"/><circle cx="17" cy="17" r="1.3"/>'),
   delete: s('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>'),

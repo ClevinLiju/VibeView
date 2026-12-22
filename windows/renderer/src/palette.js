@@ -27,9 +27,10 @@ function highlight(text, marks) {
   return out;
 }
 
+let closePalette = null;
 export async function openPalette(app, catalog) {
-  document.querySelector('.palette')?.remove();
   const recent = await api.recentFiles().catch(() => []);
+  closePalette?.();   // Ctrl+K again (also twice in a row while the recent files were read)
   const items = [
     ...catalog.map((c) => ({ cat: c.category, label: c.title, kbd: c.key, run: () => app.command(c.id), keywords: c.keywords || '' })),
     ...ELEMENTS.slice(1).map((e) => ({ cat: 'Element', label: `${e.symbol} · ${e.name}`, run: () => app.setPayload({ kind: 'element', z: e.z }) })),
@@ -42,7 +43,8 @@ export async function openPalette(app, catalog) {
   const backdrop = h('div.modal-backdrop', { style: { background: 'rgba(10,12,16,0.12)' } });
   document.body.append(backdrop, root);
   let shown = []; let idx = 0;
-  const close = () => { root.remove(); backdrop.remove(); };
+  const close = () => { root.remove(); backdrop.remove(); if (closePalette === close) closePalette = null; };
+  closePalette = close;
   backdrop.addEventListener('mousedown', close);
   const render = () => {
     const q = input.value.trim();

@@ -25,22 +25,27 @@ class FolderWatcher {
     for (const [key, folder] of want) {
       if (this.watchers.has(key)) continue;
       const entry = { folder, watcher: null, timer: null };
+      // At most one message per DEBOUNCE_MS, also while files keep changing (a running job writes all the time).
       const fire = () => {
-        clearTimeout(entry.timer);
-        entry.timer = setTimeout(() => this.send(folder), DEBOUNCE_MS);
+        if (entry.timer) return;
+        entry.timer = setTimeout(() => { entry.timer = null; this.send(folder); }, DEBOUNCE_MS);
       };
       try {
         // Recursive watching is native on Windows (ReadDirectoryChangesW) and macOS.
-        entry.watcher = fs.watch(folder, { recursive: true, persistent: false }, fire);
+        entry.watcher = fs.watch(folder, { recursive: true, persistent: false }, (_event, name) => {
+          // A deleted folder reports itself (by its full path) over and over, keeping a processor busy: stop watching.
+          if ((!name || path.isAbsolute(name)) && !fs.existsSync(folder)) this.drop(key, entry);
+          fire();
+        });
         // The folder itself vanished or became unreadable: list it once more (it shows "Folder not found").
-        entry.watcher.on('error', () => { fire(); this.drop(key, entry); });
-      } catch { /* missing or unreadable: nothing to watch */ }
+        entry.watcher.on('error', () => { this.drop(key, entry); fire(); });
+      } catch { continue; /* missing or unreadable: tried again at the next set() */ }
       this.watchers.set(key, entry);
     }
   }
 
   drop(key, w) {
-    clearTimeout(w.timer);
+    clearTimeout(w.timer); w.timer = null;
     try { w.watcher?.close(); } catch { /* already closed */ }
     this.watchers.delete(key);
   }

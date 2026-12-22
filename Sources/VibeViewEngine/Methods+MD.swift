@@ -98,7 +98,7 @@ enum MDOps {
         guard let f = MDTrajectoryFormat.forExtension(url.pathExtension) else {
             throw RPCError.badRequest("\(url.lastPathComponent) is not a trajectory (xtc, trr, dcd, mdcrd, gro)")
         }
-        let stride = every ?? (budgetMB > 0 ? MDTrajectoryLoader.suggestedStride(url: url, atoms: atoms, budget: budgetMB << 20) : 1)
+        let stride = every ?? (budgetMB > 0 ? MDTrajectoryLoader.suggestedStride(url: url, atoms: atoms, budget: min(budgetMB, 1 << 20) << 20) : 1)
         let t = try MDTrajectoryLoader.read(url: url, atoms: atoms, every: max(1, stride))
         return (t, f.rawValue)
     }
@@ -167,6 +167,7 @@ extension Engine {
         }
         guard let s = loaded else { return ["loaded": false, "frames": 1] }
         MDStore.shared.set(id, s)
+        do { _ = try await store.get(id) } catch { MDStore.shared.set(id, nil); throw error }   // closed meanwhile
         return s.info
     }
 
@@ -183,6 +184,7 @@ extension Engine {
     func mdFrames(_ p: Params) async throws -> JSON {
         let s = try md(p)
         let n = s.trajectory.frameCount, atoms = s.trajectory.atomCount
+        guard n > 0 else { throw RPCError.notFound("the trajectory has no frames") }
         let start = max(0, min(n - 1, p.optInt("start") ?? 0))
         let cap = max(1, 6_000_000 / max(1, 3 * atoms))
         let count = max(1, min(n - start, min(cap, p.optInt("count") ?? 1)))

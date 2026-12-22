@@ -89,8 +89,18 @@ public indirect enum AtomSpec: Sendable, Equatable {
 }
 
 struct SpecParser {
+    /// Above any structure the app opens.
+    static let atomLimit = 2_000_000
     var tokens: [String]
     var pos = 0
+    /// Operators and parentheses read so far. Parsing and evaluating recurse over them, so a pasted text with thousands
+    /// would overflow the stack.
+    private var steps = 0
+    private static let stepLimit = 400
+    private mutating func step() throws {
+        steps += 1
+        if steps > Self.stepLimit { throw CommandError("atom specification is too long (more than \(Self.stepLimit) operators)") }
+    }
     init(tokens: [String]) { self.tokens = tokens }
     var peek: String? { pos < tokens.count ? tokens[pos] : nil }
     mutating func next() -> String? { defer { pos += 1 }; return peek }
@@ -121,16 +131,16 @@ struct SpecParser {
 
     mutating func expr() throws -> AtomSpec {
         var l = try and()
-        while isKeyword(peek, "|", "or") { pos += 1; l = .union(l, try and()) }
+        while isKeyword(peek, "|", "or") { pos += 1; try step(); l = .union(l, try and()) }
         return l
     }
     mutating func and() throws -> AtomSpec {
         var l = try unary()
-        while isKeyword(peek, "&", "and") { pos += 1; l = .intersection(l, try unary()) }
+        while isKeyword(peek, "&", "and") { pos += 1; try step(); l = .intersection(l, try unary()) }
         return l
     }
     mutating func unary() throws -> AtomSpec {
-        if isKeyword(peek, "~", "not") { pos += 1; return .not(try unary()) }
+        if isKeyword(peek, "~", "not") { pos += 1; try step(); return .not(try unary()) }
         return try primary()
     }
     mutating func primary() throws -> AtomSpec {
@@ -138,6 +148,7 @@ struct SpecParser {
         let l = t.lowercased()
         switch l {
         case "(":
+            try step()
             let e = try expr()
             guard next() == ")" else { throw CommandError("missing ')' in atom specification") }
             return e
@@ -148,6 +159,7 @@ struct SpecParser {
             guard let n = next(), let k = Int(n), k >= 1 else { throw CommandError("'fragment' needs a number starting at 1") }
             return .fragment(k)
         case "within":
+            try step()
             guard let r = next(), let d = Double(r), d >= 0 else { throw CommandError("'within' needs a distance in Å") }
             guard isKeyword(next(), "of") else { throw CommandError("expected 'of' after 'within \(r)'") }
             return .within(d, try unary())
@@ -168,6 +180,8 @@ struct SpecParser {
             } else if let dash = item.firstIndex(of: "-"), dash != item.startIndex,
                       let a = Int(item[..<dash]), let b = Int(item[item.index(after: dash)...]) {
                 guard a >= 1, b >= a else { throw CommandError("bad atom range '\(item)' (numbers start at 1, ranges ascend)") }
+                // Written out one by one below: "1-99999999" would take minutes and gigabytes before it is refused.
+                guard b <= SpecParser.atomLimit else { throw CommandError("atom \(b) does not exist") }
                 idx.formUnion((a - 1)...(b - 1))
             } else if let z = Elements.atomicNumber(symbol: item), z > 0 {
                 zs.insert(z)

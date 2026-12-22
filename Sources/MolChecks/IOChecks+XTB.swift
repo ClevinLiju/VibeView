@@ -178,12 +178,12 @@ extension Checks {
         },
         Check("io.xtb.arguments") {
             var s = CalcSpec(program: .xtb, task: .optimizeAndFrequencies, method: "GFN2-xTB", molecule: xtbWater())
-            s.solvation = Solvation(model: .alpb, solvent: "water")
+            s.solvation = SpecSolvation(model: .alpb, solvent: "water")
             s.nprocs = 4
             var a = XTBInput.arguments(for: s)
             try expect(a == ["input.xyz", "--gfn", "2", "--ohess", "--chrg", "0", "--uhf", "0", "--alpb", "water", "-P", "4"], "args \(a)")
             s.task = .optimize; s.method = "GFN1-xTB"; s.molecule.charge = -1; s.molecule.multiplicity = 2
-            s.solvation = Solvation(model: .gbsa, solvent: "thf"); s.tightOptimization = true
+            s.solvation = SpecSolvation(model: .gbsa, solvent: "thf"); s.tightOptimization = true
             a = XTBInput.arguments(for: s)
             try expect(a == ["input.xyz", "--gfn", "1", "--opt", "tight", "--chrg", "-1", "--uhf", "1", "--gbsa", "thf", "-P", "4"], "args \(a)")
             s.task = .frequencies; s.method = "GFN-FF"; s.solvation = nil
@@ -199,12 +199,12 @@ extension Checks {
             try expect(x == "$fix\n  atoms: 1-3,5-7\n$end\n", "fix:\n\(x)")
             try expect(XTBInput.arguments(for: s).suffix(2) == ["--input", "xcontrol.inp"], "input arg")
             s.frozenAtoms = []; s.task = .scan
-            s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.1, steps: 5)
+            s.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.1, steps: 5)
             let sc = XTBInput.xcontrol(for: s) ?? ""
             try expect(sc.contains("$constrain") && sc.contains("distance: 1,2,auto") && sc.contains("$scan") && sc.contains("1: 0.9, 1.1, 5") && sc.hasSuffix("$end\n"), "scan:\n\(sc)")
-            s.scan = ScanCoordinate(atoms: [0, 1, 2, 0], start: 0, end: 90, steps: 10)
+            s.scan = SpecScan(atoms: [0, 1, 2, 0], start: 0, end: 90, steps: 10)
             try expect((XTBInput.xcontrol(for: s) ?? "").contains("dihedral: 1,2,3,1,auto"), "dihedral")
-            s.scan = ScanCoordinate(atoms: [0, 1, 2], start: 90, end: 120, steps: 4)
+            s.scan = SpecScan(atoms: [0, 1, 2], start: 90, end: 120, steps: 4)
             try expect((XTBInput.xcontrol(for: s) ?? "").contains("angle: 1,2,3,auto"), "angle")
         },
     ]

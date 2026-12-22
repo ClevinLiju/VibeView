@@ -18,6 +18,9 @@ export const ORBITAL_LOOK_FACTORY = Object.freeze({
   occupied: { positive: '#d8343a', negative: '#2f66d6' },
   virtual: { positive: '#3aa860', negative: '#e3b52a' },
   mode: 'transparent', opacity: 0.62, quality: 'normal', isovalue: 0.03,
+  // Glass: one hue per kind, drawn as a pale + lobe and a dark − lobe (orbital-look.js).
+  glassOccupied: '#4d73d1', glassVirtual: '#945cd1', glassOpacity: 0.6,
+  enclosed: null,      // share of the orbital's density the lobes hold (0.3–0.98) instead of the isovalue
 });
 
 export const SURFACE_FACTORY = Object.freeze({ kind: 'ses', colouring: 'element', mode: 'solid', opacity: 0.55, probe: 1.4 });
@@ -46,7 +49,7 @@ export const SURFACE_KINDS = [['vdw', 'Van der Waals'], ['sas', 'Solvent accessi
 export const SURFACE_COLOURINGS = [['uniform', 'Single colour'], ['element', 'Element'], ['chain', 'Chain / molecule'], ['hydrophobicity', 'Hydrophobicity'], ['charge', 'Electrostatics (charges)']];
 export const SURFACE_MODES = [['solid', 'Solid'], ['transparent', 'Transparent'], ['wireframe', 'Mesh'], ['points', 'Dots']];
 export const GRID_QUALITIES = [['draft', 'Draft', 0.25], ['normal', 'Normal', 0.15], ['high', 'High', 0.10], ['ultra', 'Ultra', 0.07]];
-export const ORBITAL_MODES = [['solid', 'Solid'], ['transparent', 'Transparent'], ['wireframe', 'Wireframe'], ['points', 'Points']];
+export const ORBITAL_MODES = [['solid', 'Solid'], ['transparent', 'Transparent'], ['glass', 'Glass'], ['wireframe', 'Wireframe'], ['points', 'Points']];
 
 const num = (v, fallback) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback);
 

@@ -224,9 +224,12 @@ extension Molecule {
     // MARK: aromaticity
 
     /// SSSR rings of size 5-7 that are planar (best-fit plane deviation < 0.25 Å) and satisfy Hückel 4n+2
-    /// with pi-electron counting from the CURRENT bond orders (double or aromatic bonds: 1 per atom;
+    /// with pi-electron counting from the CURRENT bond orders (double or aromatic bonds: 1 per atom, or 2 for an
+    /// N/O/S whose ring bonds are already aromatic, which don't tell pyrrole N from pyridinium N;
     /// single-bonded N/O/S/Se/P: 2; carbonyl-like exocyclic double bonds: 0; sp3 atoms disqualify).
-    /// Fused systems are evaluated ring by ring; atoms double-bonded into a neighbouring ring count 1.
+    /// Atoms double-bonded into a neighbouring ring count 1. Fused systems are evaluated ring by ring, then pairs of rings
+    /// that share a bond: ten electrons around both make them aromatic where one ring alone doesn't add up (azulene has
+    /// 5 + 7 atoms with one electron each; indolizine's six-ring counts 7 in its only Kekulé structure).
     public func aromaticRings() -> [[Int]] {
         let n = atoms.count
         let rings = smallestSetOfSmallestRings().filter { (5...7).contains($0.count) }
@@ -238,8 +241,10 @@ extension Molecule {
         for b in bonds { orderOf[b.a * n + b.b] = b.order }
         func ord(_ i: Int, _ j: Int) -> BondOrder? { orderOf[min(i, j) * n + max(i, j)] }
 
-        var result: [[Int]] = []
-        for ring in rings {
+        var aromatic = [Bool](repeating: false, count: rings.count)
+        // Planar rings without sp3 atoms: electrons of each atom, and how many more the donors may give.
+        var counted: [(ring: Int, electrons: [Int: Int], donors: Set<Int>)] = []
+        for (k, ring) in rings.enumerated() {
             let inRing = Set(ring)
             // planarity
             var c = Vec3.zero
@@ -258,8 +263,12 @@ extension Molecule {
 
             var sum = 0
             var flex = 0
+            var each: [Int: Int] = [:]
+            var givers = Set<Int>()      // counted 1, but the lone pair may be in the ring (pyrrole N, furan O, thiophene S)
             var ok = true
             for i in ring {
+                let before = sum
+                defer { each[i] = sum - before }
                 let z = atoms[i].atomicNumber
                 let d = adj[i].count
                 var pi = false      // has a pi bond into the ring or a fused neighbour ring
@@ -270,7 +279,19 @@ extension Molecule {
                     else if ringAtom[j] && o != .triple { pi = true }
                     else { exoHet = true }
                 }
-                if pi { sum += 1; continue }
+                if pi {
+                    sum += 1
+                    let inside = adj[i].filter { inRing.contains($0) }
+                    if inside.count == 2, inside.allSatisfy({ ord(i, $0) == .aromatic }) {
+                        switch z {
+                        case 8, 16, 34: givers.insert(i)
+                        // Two neighbours: a pyridine-type N, or the N of a five-ring drawn without its H.
+                        case 7, 15: if d == 3 || ring.count == 5 { givers.insert(i) }
+                        default: break
+                        }
+                    }
+                    continue
+                }
                 if exoHet { continue }               // contributes 0
                 switch z {
                 case 6, 14:
@@ -286,9 +307,21 @@ extension Molecule {
             }
             guard ok, flex <= 1 else { continue }
             let options = flex == 1 ? [0, 2] : [0]
-            if options.contains(where: { s in let t = sum + s; return t >= 2 && (t - 2) % 4 == 0 }) { result.append(ring) }
+            if options.contains(where: { s in (0...givers.count).contains { let t = sum + s + $0; return t >= 2 && (t - 2) % 4 == 0 } }) { aromatic[k] = true }
+            if flex == 0 { counted.append((k, each, givers)) }
         }
-        return result
+        var ringsOf: [Int: [Int]] = [:]
+        for (c, r) in counted.enumerated() { for i in rings[r.ring] { ringsOf[i, default: []].append(c) } }
+        for (c, a) in counted.enumerated() where !aromatic[a.ring] {
+            for other in Set(rings[a.ring].flatMap { ringsOf[$0] ?? [] }) where other != c {
+                let b = counted[other]
+                let shared = rings[a.ring].filter { b.electrons[$0] != nil }
+                guard shared.count == 2, ord(shared[0], shared[1]) != nil else { continue }
+                let sum = a.electrons.merging(b.electrons) { x, _ in x }.values.reduce(0, +)
+                if (0...a.donors.union(b.donors).count).contains(10 - sum) { aromatic[a.ring] = true; aromatic[b.ring] = true }
+            }
+        }
+        return rings.indices.filter { aromatic[$0] }.map { rings[$0] }
     }
 
     /// Sets `.aromatic` on every bond of every ring from `aromaticRings()`.

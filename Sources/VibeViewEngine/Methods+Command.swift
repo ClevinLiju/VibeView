@@ -20,6 +20,10 @@ final class EngineCommandContext: CommandContext {
     var fit = false
     var viewAxis: String?
     var orbital: JSON = .null
+    var orbitalActions: [JSON] = []   // every `orbital …` command of the line, in order (Methods+OrbitalCommand.swift)
+    var shownOrbital: ShownOrbital?   // the orbital the front end shows (command.execute shownOrbital)
+    var programAvailable: (QCProgram) -> Bool = { _ in false }
+    var pathOrbitalsReady = false   // orbitals are already followed along the path (command.execute pathOrbitals)
     var vibration: JSON?
     var hydrogens: Bool?
     var hidden: [JSON] = []
@@ -71,7 +75,7 @@ final class EngineCommandContext: CommandContext {
     func save(to url: URL, format: MoleculeFileFormat?) throws {
         let fmt: MoleculeFileFormat
         do { fmt = try Engine.writableFormat(format?.rawValue, path: url.path) } catch let e as RPCError { throw CommandError(e.message) }
-        do { try MolecularFileLoader.write(model.molecule, format: fmt).write(to: url, atomically: true, encoding: .utf8) } catch {
+        do { try doc.text(as: fmt, molecule: model.molecule).write(to: url, atomically: true, encoding: .utf8) } catch {
             throw CommandError("could not save \(url.lastPathComponent): \(error.localizedDescription)")
         }
     }
@@ -108,36 +112,7 @@ final class EngineCommandContext: CommandContext {
         xtbOptions = options
     }
 
-    func showOrbital(_ which: OrbitalSelector) throws {
-        // Orbital list in 1-based numbering (alpha / restricted set).
-        var occupied: [Int] = []
-        var all: [Int] = []
-        if let wf = doc.wavefunction {
-            all = Array(1...max(1, wf.alpha.orbitalCount))
-            occupied = wf.alpha.occupiedCount > 0 ? Array(1...wf.alpha.occupiedCount) : []
-        } else if let orbs = doc.result?.orbitals.filter({ $0.spin != .beta }), !orbs.isEmpty {
-            all = orbs.map(\.index)
-            occupied = orbs.filter(\.occupied).map(\.index)
-        } else {
-            throw CommandError("this document has no orbitals")
-        }
-        guard let homo = occupied.max() else { throw CommandError("no occupied orbitals") }
-        let idx: Int
-        let label: String
-        switch which {
-        case .homo(let k): idx = homo + k; label = k == 0 ? "HOMO" : "HOMO\(k > 0 ? "+" : "−")\(abs(k))"
-        case .lumo(let k): idx = homo + 1 + k; label = k == 0 ? "LUMO" : "LUMO\(k > 0 ? "+" : "−")\(abs(k))"
-        case .index(let n): idx = n; label = "MO \(n)"
-        }
-        guard all.contains(idx) else { throw CommandError("no orbital \(idx)") }
-        orbital = obj(["index": idx - 1, "number": idx, "spin": "alpha", "label": label])
-    }
-
-    /// `orbital localised [on|off]` / `orbital canonical` (Methods+Localization.swift): the Orbitals tab switches.
-    func setLocalizedOrbitals(_ on: Bool) throws {
-        guard doc.wavefunction != nil else { throw CommandError("localised orbitals need a wavefunction (.fchk, Molden or .wfn file)") }
-        orbital = obj(["localized": on])
-    }
+    // showOrbital, keepOrbital, setOrbitalLook, … are in Methods+OrbitalCommand.swift.
 
     func showVibration(_ mode: Int?) throws {
         guard let m = mode, m > 0 else { vibration = obj(["mode": JSON.null]); return }
@@ -160,6 +135,7 @@ final class EngineCommandContext: CommandContext {
             "style": style.json, "labels": labels.json, "fit": .bool(fit), "view": viewAxis.json,
             "orbital": orbital, "background": .null, "exportImage": exportRequest, "close": .bool(closeRequested),
         ]
+        if !orbitalActions.isEmpty { o["orbitalActions"] = .array(orbitalActions) }
         if let v = vibration { o["vibration"] = v }
         if let h = hydrogens { o["hydrogens"] = .bool(h) }
         if !hidden.isEmpty { o["hidden"] = .array(hidden) }
@@ -182,7 +158,7 @@ final class EngineCommandContext: CommandContext {
     }
 
     var hasViewChange: Bool {
-        style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || vibration != nil || hydrogens != nil
+        style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || !orbitalActions.isEmpty || vibration != nil || hydrogens != nil
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
             || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty || chargeDisplay != nil
             || unitCellVisible != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
@@ -196,7 +172,7 @@ extension Engine {
         var s = XTBSettings(task: .optimize)
         for o in options.map({ $0.lowercased() }) {
             let parts = o.split(separator: "=", maxSplits: 1).map(String.init)
-            if let m = MolCompute.XTBMethod(rawValue: o) { s.method = m; continue }
+            if let m = XTBMethod(rawValue: o) { s.method = m; continue }
             if let l = XTBOptLevel(rawValue: o) { s.optLevel = l; continue }
             if o == "sp" || o == "singlepoint" { s.task = .singlePoint; continue }
             if o == "hess" || o == "hessian" { s.task = .hessian; continue }
@@ -220,6 +196,10 @@ extension Engine {
         let snap = try await store.get(id)
         let ctx = EngineCommandContext(doc: snap, xtbAvailable: programs.locate(.xtb) != nil)
         ctx.activeChargeSchemeName = p.optString("chargeScheme")
+        ctx.shownOrbital = EngineCommandContext.ShownOrbital(p["shownOrbital"])
+        ctx.pathOrbitalsReady = p.bool("pathOrbitals", default: false)
+        let installed = programs
+        ctx.programAvailable = { installed.locate($0) != nil }
         ctx.autoOptimizeOn = p.bool("autoOptimise", default: false)
         ctx.autoOptimizeForceField = p.optString("autoOptimiseForceField") ?? "surff"
         // The console runs on a large-stack worker (clean, addh, select on big molecules), so the request stays

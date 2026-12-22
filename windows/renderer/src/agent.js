@@ -3,7 +3,7 @@
 // main/agent-server.js listens on a named pipe for windows/mcp/vibeview-mcp.js, checks the token and the permission
 // level (View & build refuses save/export/xtb/close/draw <file>), and forwards each request here as
 // {reqId, method, params, permission}. Requests act on the documents ("windows" in the MCP tools are the document
-// tabs: index 0 = the active one first, then the others in tab order). Every agent action is echoed in the console
+// tabs: in opening order, with the active one flagged). Every agent action is echoed in the console
 // as `agent › …` and in the status bar as `Agent: …`, so the user sees what happened.
 //
 // Edit ▸ AI Agents… (openAgentSettings) turns the bridge on or off, sets the permission level and shows the MCP
@@ -22,12 +22,6 @@ const FRONTEND_COMMANDS = [
 
 let agentInfo = null;
 
-/** Documents in agent order: the active one first, then the other tabs. */
-function docsInOrder(app) {
-  const a = app.active;
-  return a ? [a, ...app.docs.filter((d) => d !== a)] : [...app.docs];
-}
-
 function agentError(code, message) { const e = new Error(message); e.code = code; return e; }
 
 export function installAgent(app) {
@@ -38,7 +32,7 @@ export function installAgent(app) {
   app.agentEcho = echo;
 
   async function docFor(p, { activate = false, create = true } = {}) {
-    const list = docsInOrder(app);
+    const list = app.docs;   // opening order, so a number keeps its document when the user switches tabs
     if (p.window != null) {
       const w = Number(p.window);
       if (!Number.isInteger(w) || w < 0 || w >= list.length) throw agentError('no_window', `no window ${p.window}; see vibeview_status`);
@@ -105,7 +99,7 @@ export function installAgent(app) {
 
   const handlers = {
     async state(_p, permission) {
-      const list = docsInOrder(app);
+      const list = [...app.docs];
       const windows = [];
       for (const [i, d] of list.entries()) windows.push(await summary(d, i));
       return {
@@ -182,7 +176,7 @@ export function installAgent(app) {
       echo(`open ${p.path}`);
       const d = await app.openPath(p.path);
       if (!d) throw agentError('read_failed', `could not open ${name}`);
-      return { opened: p.path, window: 0, atoms: d.molecule.atoms.length, formula: d.summary?.formula || '' };
+      return { opened: p.path, window: app.docs.indexOf(d), atoms: d.molecule.atoms.length, formula: d.summary?.formula || '' };
     },
 
     async screenshot(p) {
@@ -193,7 +187,7 @@ export function installAgent(app) {
       const hgt = Math.min(Math.max(Math.round(Number(p.height) || w / aspect), 64), 4096);
       echo(`screenshot ${w}×${hgt}`);
       vp.dirty = true;
-      await new Promise((r) => requestAnimationFrame(() => r()));
+      await new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 200); });   // no frames while minimised
       const url = vp.exportPNG(w, hgt);
       return { png_base64: url.split(',')[1], width: w, height: hgt };
     },
@@ -254,19 +248,28 @@ export function installAgent(app) {
       const lines = [`0  structure (${cur.name}) reference`];
       (cur.layers || []).forEach((l, k) => lines.push(`${k + 1}  ${l.name}  ${l.fit ? `RMSD ${l.fit.summary || l.fit.rmsd.toFixed(3) + ' Å'}` : l.problem ? `(${l.problem})` : 'not aligned'}`));
       for (const s of lines) app.consolePrint?.(s);
-      return { added: n, output: lines.join('\n'), layers: (await summary(cur, 0)).layers };
+      return { added: n, output: lines.join('\n'), layers: (await summary(cur, app.docs.indexOf(cur))).layers };
     },
   };
 
   let lastRequest = 0;
   let busy = 0;
+  // One request at a time: they activate documents and collect console output, which would mix. Reading the state
+  // doesn't wait, so an agent can watch a long command.
+  let turn = Promise.resolve();
+  const inTurn = (method, run) => {
+    if (method === 'state' || method === 'commands') return run();
+    const p = turn.then(run);
+    turn = p.catch(() => {});
+    return p;
+  };
   api.onAgentRequest(async ({ reqId, method, params, permission }) => {
     lastRequest = Date.now(); busy++;
     let payload;
     try {
       const fn = handlers[method];
       if (!fn) throw agentError('unknown_method', `unknown method ${method}`);
-      payload = { result: await fn(params || {}, permission) };
+      payload = { result: await inTurn(method, () => fn(params || {}, permission)) };
     } catch (e) {
       payload = { error: { code: e.code || 'internal', message: e.message || String(e) } };
     } finally { busy--; lastRequest = Date.now(); }

@@ -30,7 +30,8 @@ extension URLSession {
                 // request at once with .cannotConnectToHost, as on Darwin.
                 if let probe {
                     let timeout = request.timeoutInterval
-                    DispatchQueue.global().async {
+                    // A queue of its own: the probe blocks up to the timeout.
+                    DispatchQueue(label: "refusal probe").async {
                         if RefusalProbe.refused(probe, timeout: timeout),
                            once.resume(throwing: URLError(.cannotConnectToHost)) { box.cancel() }
                     }

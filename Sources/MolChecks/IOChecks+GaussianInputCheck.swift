@@ -32,14 +32,14 @@ extension Checks {
             var specs: [CalcSpec] = []
             for task in CalcTask.allCases {
                 var s = CalcSpec(program: .gaussian, task: task, method: "B3LYP", basis: "6-31G(d)", molecule: gicWater())
-                if task == .scan { s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.1, steps: 3) }
+                if task == .scan { s.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.1, steps: 3) }
                 specs.append(s)
             }
             var s = CalcSpec(program: .gaussian, task: .optimize, method: "HF", basis: "STO-3G", molecule: gicWater())
             s.frozenAtoms = [0]; specs.append(s)
             s = CalcSpec(program: .gaussian, task: .energy, method: "HF", basis: "STO-3G", molecule: gicWater())
             s.extraKeywords = ["Geom=Connectivity"]; specs.append(s)
-            s.extraKeywords = []; s.excitedStates = ExcitedStatesSpec(roots: 3); s.solvation = Solvation(model: .smd, solvent: "water"); specs.append(s)
+            s.extraKeywords = []; s.excitedStates = ExcitedStatesSpec(roots: 3); s.solvation = SpecSolvation(model: .smd, solvent: "water"); specs.append(s)
             s = CalcSpec(program: .gaussian, task: .energy, method: "B3LYP", basis: "6-31G(d)", molecule: gicWater(), title: "")
             s.molecule.title = ""; specs.append(s)
             s.title = "Gaussian optimize – café"; s.extraInput = "@basis.gbs"; specs.append(s)
@@ -167,7 +167,11 @@ extension Checks {
             let plan = try CalcJobPlanner.plan(CalcSpec(program: .gaussian, method: "HF", basis: "STO-3G", molecule: gicWater()), baseName: "job")
             try expect(plan.arguments == ["job.gjf", "job.log"], "\(plan.arguments)")
             try expect(CalcJobResults.outputFileCandidates(plan).first == "job.log")
-            // Exported .gjf: no %mem / %nprocshared, valid structure.
+            // Exported .gjf: no %mem / %nprocshared, valid structure. Cores and memory are what the engine remembers
+            // before any were chosen (CalcDefaults), which also adapts the setup to the installed Gaussian.
+            let saved = CalcSetup.rememberedDefaults
+            defer { CalcSetup.rememberedDefaults = saved }
+            CalcSetup.rememberedDefaults = { s in s.nprocs = 0; s.memoryMB = 0; _ = gicG09W.adapt(&s) }
             let ex = try MolecularFileLoader.write(gicWater(), format: .gaussianInput)
             try expect(!ex.contains("%mem") && !ex.contains("%nproc"), ex)
             try expect(GaussianInputCheck.check(ex, profile: gicG09W).isEmpty, "\(GaussianInputCheck.check(ex, profile: gicG09W))")

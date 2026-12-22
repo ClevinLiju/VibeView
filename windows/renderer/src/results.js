@@ -11,7 +11,12 @@ import { buildChargesSummary } from './charges.js';
 import { buildWavefunctionPane } from './wavefunction.js';
 import { buildMDTab } from './md.js';
 import { buildNMRTab, installNMRCommands } from './nmr.js';
-import { buildDensityRow, buildExcitedPanel, cancelDensity, installDensityCommands } from './densities.js';
+import { buildDensityRow, buildExcitedPanel, cancelDensity, hideDensity, installDensityCommands } from './densities.js';
+import { ORBITAL_MODES } from './result-defaults.js';
+import { sliderValueField } from './slider-value.js';
+import { surfaceLook, surfaceParams, setLookMode, GLASS_OPACITY, ENCLOSED, GLASS_ENCLOSED } from './orbital-look.js';
+import { installOrbitals, setShown, setLocalization, localization, localizedSets, loadLocalized, keptOf, keptId, isKept, keepOrbital, removeKept, refreshKept, colorWell, orbitalTitle, describeOrbital } from './orbitals.js';
+import { buildPathStrip, installPathOrbitals } from './orbital-path.js';
 
 const HARTREE_EV = 27.211386;
 
@@ -21,6 +26,8 @@ export function buildResults(app) {
   const body = h('div.tab-body');
   root.append(tabsEl, body);
   const state = { tab: 'summary' };
+  installOrbitals(app); // names on the view, kept orbitals, console `orbital` (orbitals.js)
+  installPathOrbitals(app); // orbitals along an IRC or scan (orbital-path.js)
   installDensityCommands(app); // console `density` / `excited` (densities.js)
   installNMRCommands(app); // console `nmr`, δ labels per document (nmr.js)
   const tabs = [
@@ -278,8 +285,9 @@ function buildOrbitals(app, d, body) {
     if (!d.surfaces.length) {
       d.surfaces = d.cache.hiddenSurfaces;
       if (app.active === d) for (const s of d.surfaces) app.viewport.addSurfaces(s.meshes, s.look, s.tag);
+      if (d.cache.hiddenShown) setShown(app, d, d.cache.hiddenShown);
     }
-    delete d.cache.hiddenSurfaces;
+    delete d.cache.hiddenSurfaces; delete d.cache.hiddenShown;
   }
   // --- diagram pane: toolbar + canvas ---
   const canvas = h('canvas.levels.orb-canvas', { tabIndex: 0, title: '' });
@@ -295,48 +303,94 @@ function buildOrbitals(app, d, body) {
   const diagPane = h('div.pane.fixed.orb-diagram', {}, dtools, h('div.orb-canvas-wrap', {}, canvas));
   // --- list pane ---
   const spinSeg = h('div.orb-spin');
-  // Canonical | Localised (Pipek–Mezey, macOS OrbitalsView): the occupied orbitals rotated into bonds, lone pairs and
-  // cores (analysis.localizedOrbitals; the surfaces come from analysis.orbitalSurface {localized}). Virtuals stay canonical.
+  // Canonical | IBO | Pipek–Mezey (macOS OrbitalsView): the occupied orbitals rotated into bonds, lone pairs and cores
+  // (analysis.localizedOrbitals; the surfaces come from analysis.orbitalSurface {localized, method}). Virtuals stay canonical.
   const hasWF = !!d.summary.hasWavefunction;
+  const locTip = 'The occupied orbitals rotated into bonds, lone pairs and cores. They span the same space, so the density is unchanged; empty orbitals stay canonical.';
   const locSeg = hasWF ? segmented([
     { value: 'canonical', label: 'Canonical', title: 'The orbitals as the calculation gives them' },
-    { value: 'localised', label: 'Localised', title: 'Localised: the occupied orbitals rotated into bonds, lone pairs and cores (Pipek–Mezey). They span the same space, so the density is unchanged; empty orbitals stay canonical.' },
-  ], d.cache.localized ? 'localised' : 'canonical', (v) => setLocalized(v === 'localised')) : null;
+    { value: 'ibo', label: 'IBO', title: `Intrinsic bond orbitals. ${locTip}\nBuilt from atomic orbitals polarised for the molecule, so they hardly depend on the basis set. G. Knizia, J. Chem. Theory Comput. 9, 4834 (2013).` },
+    { value: 'pm', label: 'Pipek–Mezey', title: `Pipek–Mezey orbitals. ${locTip}\nBased on Mulliken populations. J. Pipek and P. G. Mezey, J. Chem. Phys. 90, 4916 (1989).` },
+  ], localization(d) || 'canonical', (v) => setLocalized(v === 'canonical' ? null : v)) : null;
   const locNote = h('div.orb-loc-note');
   const listBox = h('div.orb-list', { tabIndex: 0 });
   const listPane = h('div.pane.fixed.orb-listpane', {}, spinSeg, locSeg ? h('div.orb-loc', {}, locSeg, locNote) : null, listBox,
-    h('div.orb-hint', {}, '↑ ↓ PgUp PgDn step · H/L HOMO/LUMO · wheel scrolls, Ctrl+wheel zooms, drag pans'));
+    h('div.orb-hint', {}, '↑ ↓ PgUp PgDn step · H/L HOMO/LUMO · click again or Esc hides · Ctrl+click keeps on the view'));
   const right = h('div.pane.orb-controls');
   body.append(diagPane, listPane, right);
 
   const info = h('div.orb-info.selectable', {}, 'Click a level or a row to show its orbital.');
   let selected = d.cache.orbitalSel || null; // {orbital, spin, level}
   const diagram = new LevelDiagram(canvas, (level, column, orbital) => {
-    choose({ orbital: orbital ?? level.orbitalIndices[0], spin: column.spin === 'beta' ? 'beta' : 'alpha', level }, { now: true });
+    pick({ orbital: orbital ?? level.orbitalIndices[0], spin: column.spin === 'beta' ? 'beta' : 'alpha', level });
   });
-  const iso = h('input', { type: 'range', min: 0.002, max: 0.1, step: 0.001, value: look.isovalue });
-  const isoVal = h('span', { style: { width: '48px', textAlign: 'right' } }, look.isovalue.toFixed(3));
-  iso.addEventListener('input', () => { isoVal.textContent = Number(iso.value).toFixed(3); });
-  iso.addEventListener('change', () => { look.isovalue = Number(iso.value); app.saveSettingsSoon(); show(); });
-  const quality = segmented(['draft', 'normal', 'high', 'ultra'].map((q) => ({ value: q, label: q[0].toUpperCase() + q.slice(1) })), look.quality, (v) => { look.quality = v; app.saveSettingsSoon(); show(); });
-  const mode = segmented([{ value: 'solid', label: 'Solid' }, { value: 'transparent', label: 'Transparent' }, { value: 'wireframe', label: 'Wireframe' }, { value: 'points', label: 'Points' }], look.mode, (v) => { look.mode = v; app.saveSettingsSoon(); restyle(true); });
-  // Slider and colour wells: one restyle per frame while dragging (dom.js liveInput).
-  const opacity = liveInput(h('input', { type: 'range', min: 0.1, max: 1, step: 0.02, value: look.opacity }), (v) => { look.opacity = Number(v); restyle(false); app.saveSettingsSoon(); });
-  const colorIn = (scheme, key) => liveInput(h('input', { type: 'color', value: look[scheme][key], title: `${scheme === 'occupied' ? 'Occupied' : 'Virtual'} orbitals, ${key} lobe` }), (v) => { look[scheme][key] = v; restyle(false); app.saveSettingsSoon(); });
+  // How orbitals are drawn: rebuilt when the display mode or the size setting changes, as the rows differ.
+  const lookBox = h('div.orb-look');
+  const lookSig = () => JSON.stringify([look.isovalue, look.enclosed, look.quality]);
+  let drawnLook = lookSig();
+  const saveLook = () => app.saveSettingsSoon();
+  const lab = (t) => h('label', { style: { width: '64px', flex: 'none' } }, t);
+  function sliderRow(name, title, { value, min, max, step, scale = 1, digits, suffix = '', set, live }) {
+    const range = h('input', { type: 'range', min, max, step, value, title });
+    const out = sliderValueField({ value, min, max, digits, scale, suffix, label: name, width: 56, commit: (v) => { range.value = v; set(v); } });
+    if (live) { liveInput(range, (v) => set(Number(v))); range.addEventListener('input', () => out.show(Number(range.value))); } else {
+      range.addEventListener('input', () => out.show(Number(range.value)));
+      range.addEventListener('change', () => set(Number(range.value)));
+    }
+    return h('div.row', {}, lab(name), h('div.grow', {}, range), out);
+  }
+  const redrawAll = () => { saveLook(); drawnLook = lookSig(); if (d.shownOrbital) show(); refreshKept(app, d); };
+  const well = (value, title, set) => liveInput(h('input', { type: 'color', value, title }), (v) => { set(v); restyle(false); saveLook(); });
+  function renderLook() {
+    clear(lookBox);
+    const glass = look.mode === 'glass';
+    lookBox.append(...[
+      h('div.row', {}, lab('Size by'), h('div.grow', {}, segmented([
+        { value: 'iso', label: 'Isovalue', title: 'A fixed |ψ|' },
+        { value: 'share', label: '% density', title: 'The lobes enclose that share of the orbital’s electron (80 % is a common choice), so diffuse and compact orbitals look alike in size' },
+      ], look.enclosed ? 'share' : 'iso', (v) => { look.enclosed = v === 'share' ? GLASS_ENCLOSED : null; renderLook(); redrawAll(); }))),
+      look.enclosed
+        ? sliderRow('Enclosed', 'Share of the orbital’s density inside the lobes', { value: look.enclosed, min: ENCLOSED[0], max: ENCLOSED[1], step: 0.01, scale: 100, digits: 0, suffix: '%', set: (v) => { look.enclosed = v; redrawAll(); } })
+        : sliderRow('Isovalue', 'Isovalue (a.u.): smaller values draw bigger lobes', { value: look.isovalue, min: 0.002, max: 0.1, step: 0.001, digits: 3, set: (v) => { look.isovalue = v; redrawAll(); } }),
+      h('div.row', {}, lab('Quality'), h('div.grow', {}, segmented(['draft', 'normal', 'high', 'ultra'].map((q) => ({ value: q, label: q[0].toUpperCase() + q.slice(1), title: 'Grid spacing: finer grids give smoother surfaces but take longer' })), look.quality, (v) => { look.quality = v; redrawAll(); }))),
+      h('div.row', {}, lab('Display'), h('div.grow', { title: 'Glass: see-through lobes with dark rims and a glossy finish, one hue per kind of orbital (pale + lobe, dark − lobe)' }, select(ORBITAL_MODES.map(([value, label]) => ({ value, label })), look.mode, (v) => {
+        const before = look.enclosed;
+        setLookMode(look, v); saveLook(); renderLook(); restyle(true); app.emit('orbital-restyle');
+        if (look.enclosed !== before) redrawAll();
+      }))),
+      glass ? sliderRow('Opacity', 'Opacity of the glass lobes seen face-on', { value: look.glassOpacity, min: GLASS_OPACITY[0], max: GLASS_OPACITY[1], step: 0.01, scale: 100, digits: 0, suffix: '%', live: true, set: (v) => { look.glassOpacity = v; restyle(false); saveLook(); } })
+        : look.mode === 'transparent' || look.mode === 'wireframe' ? sliderRow('Opacity', 'Opacity of the lobes', { value: look.opacity, min: 0.1, max: 1, step: 0.02, scale: 100, digits: 0, suffix: '%', live: true, set: (v) => { look.opacity = v; restyle(false); saveLook(); } }) : null,
+      glass ? h('div.row', {}, lab('Occupied'), well(look.glassOccupied, 'Occupied orbitals: the + lobe is a pale tint of this colour, the − lobe a dark shade', (v) => { look.glassOccupied = v; }),
+        h('label', { style: { marginLeft: '12px' } }, 'Virtual'), well(look.glassVirtual, 'Virtual orbitals: the + lobe is a pale tint of this colour, the − lobe a dark shade', (v) => { look.glassVirtual = v; }))
+        : h('div.row', {}, lab('Occupied'), ...['positive', 'negative'].map((k) => well(look.occupied[k], `Occupied orbitals, ${k} lobe`, (v) => { look.occupied[k] = v; })),
+          h('label', { style: { marginLeft: '12px' } }, 'Virtual'), ...['positive', 'negative'].map((k) => well(look.virtual[k], `Virtual orbitals, ${k} lobe`, (v) => { look.virtual[k] = v; }))),
+    ].filter(Boolean));
+  }
+  renderLook();
+  // Kept on the view: colour, name, ✕ (the same orbitals as the names on the view, orbitals.js).
+  const keptBox = h('div.orb-kept');
+  const keepBtn = h('button.btn', { title: 'Keep this orbital on the view in its own colour, then pick another to show beside it (Ctrl+click in the list does the same)', onclick: () => { const o = d.shownOrbital; if (!o) return; hide(); keepOrbital(app, d, o); } }, 'Keep');
+  const hideBtn = h('button.btn', { title: 'Remove the orbital surface (also: click the orbital again, Esc, or the ✕ on the view)', onclick: () => hide() }, 'Hide');
+  function renderKept() {
+    keepBtn.disabled = hideBtn.disabled = !d.shownOrbital;
+    clear(keptBox);
+    const kept = keptOf(d);
+    if (!kept.length) return;
+    keptBox.append(h('div.orb-kept-h', {}, 'Kept on the view'));
+    for (const k of kept) keptBox.append(h('div.orb-kept-row', {}, colorWell(app, d, k), h('span.grow', {}, orbitalTitle(d, k)),
+      h('button.icon-btn', { title: 'Remove this orbital from the view', 'aria-label': 'Remove this orbital from the view', onclick: () => removeKept(app, d, (x) => x === k) }, '✕')));
+  }
+  renderKept();
   const vols = d.summary.volumeNames || [];
   const volSel = vols.length ? select(vols, vols[0], () => {}) : null;
-  const lab = (t) => h('label', { style: { width: '64px', flex: 'none' } }, t);
   const densityRow = buildDensityRow(app, d);
   right.append(...[
     info,
-    h('div.row', {}, lab('Isovalue'), h('div.grow', {}, iso), isoVal),
-    h('div.row', {}, lab('Quality'), h('div.grow', {}, quality)),
-    h('div.row', {}, lab('Display'), h('div.grow', {}, mode)),
-    h('div.row', {}, lab('Opacity'), h('div.grow', {}, opacity)),
-    h('div.row', {}, lab('Occupied'), colorIn('occupied', 'positive'), colorIn('occupied', 'negative'), h('label', { style: { marginLeft: '12px' } }, 'Virtual'), colorIn('virtual', 'positive'), colorIn('virtual', 'negative')),
+    h('div.btn-row', { style: { margin: '0 0 6px' } }, keepBtn, hideBtn,
+      h('button.btn', { title: 'Remove every orbital and density surface from the view', onclick: () => { hide(); hideDensity(app, d); d.surfaces = []; app.viewport.clearSurfaces(); removeKept(app, d, () => true); info.textContent = 'Surfaces cleared.'; } }, 'Clear all')),
+    keptBox,
+    lookBox,
     densityRow, // electron / ESP-mapped / spin density with its isovalue (densities.js)
-    h('div.btn-row', { style: { marginTop: '6px' } },
-      h('button.btn', { onclick: () => { cancelPending(); cancelDensity(app, d); app.viewport.clearSurfaces(); d.surfaces = []; info.textContent = 'Surfaces cleared.'; } }, 'Clear surfaces')),
     volSel ? h('div.row', { style: { marginTop: '8px' } }, h('label', {}, 'Volume'), volSel, h('button.btn.small', { onclick: () => volume(volSel.value) }, 'Show')) : null,
   ].filter(Boolean)); // Element.append would print a literal "null"
 
@@ -376,30 +430,42 @@ function buildOrbitals(app, d, body) {
     }
     entries.sort((a, b) => a.level.energyEV - b.level.energyEV || a.orbital - b.orbital);
   }
-  // Localised orbitals per spin channel: {orbitals: [{index, label, energyEV, atoms}], sweeps, …}, a pending promise, or an error.
-  const locCache = d.cache.localizedSets || (d.cache.localizedSets = {});
-  const localized = () => hasWF && !!d.cache.localized;
-  const locOf = (spin) => (localized() && locCache[spin] && !locCache[spin].then && !locCache[spin].error ? locCache[spin] : null);
+  // Localised orbitals per method and spin (orbitals.js loadLocalized): a result, a pending promise, or an error.
+  const locCache = () => localizedSets(d);
+  const localized = () => (hasWF ? localization(d) : null);
+  const locOf = (spin) => { const c = localized() && locCache()[`${localized()}:${spin}`]; return c?.orbitals ? c : null; };
   function ensureLocalized(spin) {
-    if (!localized() || locCache[spin]) return;
+    const method = localized();
+    if (!method || locCache()[`${method}:${spin}`]) return;
+    const p = loadLocalized(app, d, method, spin);
     renderLocNote();
-    const p = locCache[spin] = requestWithProgress('analysis.localizedOrbitals', { docId: d.docId, spin }, { label: 'Localising orbitals (Pipek–Mezey)…', app })
-      .then((r) => { locCache[spin] = r; }, (e) => { locCache[spin] = e.code === 'cancelled' ? null : { error: e.message }; if (e.code === 'cancelled') { d.cache.localized = false; locSeg?.setValue('canonical'); } });
-    p.then(() => { if (disposed) return; renderList(); if (selected) { info.textContent = describe(selected); if (d.surfaces.length && !d.surfaces.some((x) => x.density)) show(); } });
+    p.then((r) => {
+      if (disposed || localized() !== method) return;
+      if (!r) { setLocalized(null); return; }   // cancelled
+      if (r.note) app.status(r.note);
+      renderList(); redrawShown();
+    });
+  }
+  /** Localisation changed or arrived: the orbital on show is redrawn from the set in use, with its new name. */
+  function redrawShown() {
+    if (!selected) return;
+    info.textContent = describe(selected);
+    if (d.shownOrbital) show();
   }
   function renderLocNote() {
     clear(locNote);
-    if (!localized()) return;
-    const c = locCache[channel];
+    const method = localized();
+    if (!method) return;
+    const c = locCache()[`${method}:${channel}`];
     locNote.textContent = !c ? '' : c.then ? 'Localising…' : c.error ? `Could not localise: ${c.error}`
-      : `${c.orbitals.length} localised occupied orbitals (${c.sweeps} sweeps). Energies are ⟨F⟩ from the canonical ones.`;
+      : `${c.note ? c.note + ' ' : ''}${c.orbitals.length} ${c.methodUsed === 'ibo' ? 'intrinsic bond orbitals' : 'Pipek–Mezey orbitals'} (${c.sweeps} sweeps). Energies are ⟨F⟩ from the canonical ones.`;
   }
-  function setLocalized(on) {
-    d.cache.localized = on;
-    locSeg?.setValue(on ? 'localised' : 'canonical');
-    if (on) ensureLocalized(channel);
+  function setLocalized(method) {
+    setLocalization(app, d, method);
+    locSeg?.setValue(method || 'canonical');
+    if (method) ensureLocalized(channel);
     renderList();
-    if (selected) { info.textContent = describe(selected); if (d.surfaces.length && !d.surfaces.some((x) => x.density)) show(); }
+    redrawShown();
   }
   function renderList() {
     clear(spinSeg);
@@ -409,6 +475,7 @@ function buildOrbitals(app, d, body) {
     }
     buildEntries();
     renderLocNote();
+    listTop = listBox.scrollTop;   // the same rows stay in view when the list is rebuilt
     clear(listBox);
     const loc = locOf(channel);
     if (loc) { renderLocalizedList(loc); return; }
@@ -417,7 +484,7 @@ function buildOrbitals(app, d, body) {
       const en = entries[i], lv = en.level;
       const occ = lv.isOccupied ?? lv.occupation > 0.01; // natural orbitals: at least half full
       rows.push({ k: i, cls: (occ ? '.occ' : '.virt') + (lv.isHOMO || lv.isLUMO ? '.frontier' : ''),
-        pick: () => choose({ orbital: en.orbital, spin: en.spin, level: lv }, { now: true }),
+        pick: (e) => pick({ orbital: en.orbital, spin: en.spin, level: lv }, e), orbital: en.orbital,
         num: en.orbital + 1, label: lv.label || '', energy: lv.energyEV, occ: +lv.occupation.toFixed(2) });
     }
     mountRows('Label', rows);
@@ -431,7 +498,7 @@ function buildOrbitals(app, d, body) {
     for (let i = entries.length - 1; i >= 0; i--) {
       const en = entries[i];
       if (en.level.isOccupied ?? en.level.occupation > 0.01) continue;
-      rows.push({ k: i, cls: '.virt', pick: () => choose({ orbital: en.orbital, spin: en.spin, level: en.level }, { now: true }),
+      rows.push({ k: i, cls: '.virt', pick: (e) => pick({ orbital: en.orbital, spin: en.spin, level: en.level }, e), orbital: en.orbital,
         num: en.orbital + 1, label: en.level.label || '', energy: en.level.energyEV, occ: 0 });
     }
     const kOf = new Map(entries.map((e, i) => [e.orbital, i]));
@@ -439,25 +506,29 @@ function buildOrbitals(app, d, body) {
       const o = loc.orbitals[k];
       const i = kOf.get(o.index), en = i != null ? entries[i] : null;
       const why = (o.atoms || []).map((a) => `atom ${a.atom + 1}: ${a.population.toFixed(2)} e`).join(', ');
-      rows.push({ k: i ?? -1, cls: '.occ', title: why, pick: () => choose({ orbital: o.index, spin: channel, level: en?.level || null }, { now: true }),
+      rows.push({ k: i ?? -1, cls: '.occ', title: why, pick: (e) => pick({ orbital: o.index, spin: channel, level: en?.level || null }, e), orbital: o.index,
         num: o.index + 1, label: o.label, energy: o.energyEV, occ: occN });
     }
-    mountRows('Localised orbital', rows);
+    mountRows('Orbital', rows);
   }
 
   // Virtualised rows: only the rows in view (and a margin) are in the DOM, between two spacer rows, so a list of
   // 1000+ orbitals opens at once and scrolls smoothly (macOS b7559fa: lazy stacks instead of Lists).
-  let vrows = [], vpos = new Map(), vtb = null, vhead = null, rowH = 0, vFirst = -1, vLast = -1, vFrame = 0;
+  let vrows = [], vpos = new Map(), vtb = null, vhead = null, rowH = 0, listTop = 0, vFirst = -1, vLast = -1, vFrame = 0;
   function mountRows(heading, rows) {
     vrows = rows; vpos = new Map(rows.map((r, p) => [r.k, p])); vFirst = vLast = -1;
     vhead = h('thead', {}, h('tr', {}, h('th.num', {}, '#'), h('th', {}, heading), h('th.num', {}, 'E (eV)'), h('th.num', {}, 'Occ')));
     vtb = h('tbody');
     listBox.append(h('table.list.orb-table', {}, vhead, vtb));
+    paintRows(true); listBox.scrollTop = listTop;
     markList();
   }
   function rowEl(r) {
-    return h('tr' + r.cls, { dataset: { k: r.k }, title: r.title || undefined, onclick: r.pick },
-      h('td.num', {}, r.num), h('td', {}, h('span.orb-dot'), r.label), h('td.num', {}, r.energy.toFixed(3).replace('-', '−')), h('td.num', {}, r.occ));
+    const made = makeup(channel)?.[r.orbital];
+    const kept = keptOf(d).length ? isKept(d, describeOrbital(d, { index: r.orbital, spin: channel })) : null;
+    const tip = [made ? `Made of ${made} (Mulliken shares)` : r.title, kept ? 'Kept on the view (Ctrl+click to remove)' : ''].filter(Boolean).join('\n');
+    return h('tr' + r.cls, { dataset: { k: r.k }, title: tip || undefined, onclick: r.pick },
+      h('td.num', {}, r.num), h('td', {}, kept ? h('span.orb-dot.kept', { style: { background: kept.color } }) : h('span.orb-dot'), r.label), h('td.num', {}, r.energy.toFixed(3).replace('-', '−')), h('td.num', {}, r.occ));
   }
   const spacer = (px) => h('tr.vpad', { style: { height: `${px}px` } }, h('td', { colSpan: 4, style: { padding: '0', border: 'none' } }));
   function paintRows(force = false) {
@@ -504,8 +575,43 @@ function buildOrbitals(app, d, body) {
     return `${lv.label ? lv.label + ' · ' : ''}orbital ${sel.orbital + 1}${spin} · ${lv.energyEV.toFixed(3).replace('-', '−')} eV · ${(lv.isOccupied ?? lv.occupation > 0.01) ? 'occupied' : 'virtual'}${lv.isFractional ? ` (natural orbital, ${+lv.occupation.toFixed(3)} e⁻)` : ''}`;
   }
 
+  // --- make-up (atom and s/p/d shares, analysis.orbitalMakeup): computed on the first hover or pick ---
+  const makeups = d.cache.makeup || (d.cache.makeup = {});
+  const makeupKey = (spin) => `${locOf(spin) ? localized() : 'canonical'}:${spin}`;
+  const makeup = (spin) => { const m = makeups[makeupKey(spin)]; return Array.isArray(m) ? m : null; };
+  async function loadMakeup(spin) {
+    if (!hasWF) return null;
+    const key = makeupKey(spin), lo = !!locOf(spin);
+    if (!makeups[key]) {
+      makeups[key] = request('analysis.orbitalMakeup', { docId: d.docId, spin, ...(lo ? { localized: true, method: localized() } : {}) })
+        .then((r) => (makeups[key] = r.texts), () => (makeups[key] = []));
+      await makeups[key];
+      if (!disposed) paintRows(true);
+    }
+    return makeups[key];
+  }
+  listBox.addEventListener('pointerenter', () => { if (!disposed) loadMakeup(channel); });
+
   // --- selection and navigation ---
   let showTimer = 0;
+  /** A click: shows the orbital, hides it when it is the one on show; Ctrl+click keeps it on the view or lets it go. */
+  function pick(sel, e) {
+    const o = describeOrbital(d, { index: sel.orbital, spin: sel.spin });
+    const shown = d.shownOrbital && d.shownOrbital.index === o.index && d.shownOrbital.spin === o.spin;
+    if (e?.ctrlKey) {
+      const k = isKept(d, o);
+      if (k) removeKept(app, d, (x) => x === k); else { if (shown) hide(); keepOrbital(app, d, o); }
+    } else if (shown) hide(); else choose(sel, { now: true });
+  }
+  /** Takes the shown orbital off the view and clears the selection. */
+  function hide() {
+    cancelPending();
+    selected = null; d.cache.orbitalSel = null; delete d.cache.hiddenShown;
+    if (d.surfaces.some((s) => s.orbital)) { d.surfaces = d.surfaces.filter((s) => !s.orbital); if (app.active === d) app.viewport.clearSurfaces(); for (const s of d.surfaces) if (app.active === d) app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
+    diagram.setSelected(null); markList(false);
+    info.textContent = 'Click a level or a row to show its orbital.';
+    setShown(app, d, null);
+  }
   function choose(sel, { now = false } = {}) {
     selected = sel; d.cache.orbitalSel = sel;
     if (sel.spin !== channel && channels().includes(sel.spin)) { channel = sel.spin; renderList(); } else markList();
@@ -536,6 +642,7 @@ function buildOrbitals(app, d, body) {
     else if (k === '+' || k === '=') diagram.zoom(0.7);
     else if (k === '-' || k === '_') diagram.zoom(1 / 0.7);
     else if (k === '0') diagram.resetView();
+    else if (k === 'Escape' && d.shownOrbital) hide();
     else handled = false;
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   };
@@ -544,21 +651,19 @@ function buildOrbitals(app, d, body) {
   canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
 
   // --- surfaces ---
-  const lookFor = (occupied) => ({ ...look[occupied ? 'occupied' : 'virtual'], opacity: look.opacity, mode: look.mode });
-  let lastOcc = true;
   function restyle(full) {
-    // Densities keep their own colours (densities.js): the cheap path would paint every surface alike.
-    if (full || d.surfaces.some((s) => s.colors)) { // rebuild with the new display mode
-      const surf = d.surfaces; app.viewport.clearSurfaces();
-      for (const s of surf) { s.look = { ...lookFor(s.occupied), ...(s.colors || {}) }; app.viewport.addSurfaces(s.meshes, s.look, s.tag); }
-    } else {
-      for (const s of d.surfaces) s.look = lookFor(s.occupied);
-      app.viewport.restyleSurfaces(lookFor(lastOcc));
-    }
+    for (const s of d.surfaces) s.look = surfaceLook(app, s);
+    if (app.active !== d) return;
+    // The cheap path paints every current surface alike: densities with colours of their own are re-added.
+    if (full || d.surfaces.some((s) => s.colors)) {
+      app.viewport.clearSurfaces();
+      for (const s of d.surfaces) app.viewport.addSurfaces(s.meshes, s.look, s.tag);
+    } else if (d.surfaces.length) app.viewport.restyleSurfaces(d.surfaces[0].look);
+    if (!full) for (const k of keptOf(d)) if (k.meshes) app.viewport.restyleSurfaces(k.look = surfaceLook(app, k), keptId(k));
   }
   // One surface request at a time: a newer request (e.g. the next orbital while stepping) cancels the running one.
   let seq = 0; let running = null; let disposed = false;
-  function cancelPending() { clearTimeout(showTimer); seq++; if (running?.token != null) api.cancel(running.token); running = null; app.setBusy(null); }
+  function cancelPending() { clearTimeout(showTimer); seq++; if (running?.token != null) api.cancel(running.token); running = null; }
   /** Returns the result, null when superseded or cancelled; throws engine errors (callers decide how to report). */
   async function runSurface(method, params, label, occupied) {
     if (running?.token != null) api.cancel(running.token);
@@ -569,10 +674,11 @@ function buildOrbitals(app, d, body) {
     try {
       const res = await requestWithProgress(method, { docId: d.docId, ...params }, { label: `Computing ${label}${grid}…`, app, onToken: (t) => { cur.token = t; } });
       if (my !== seq || disposed || app.active !== d) return null;
-      lastOcc = occupied;
-      const lk = lookFor(occupied);
+      const orbital = method === 'analysis.orbitalSurface';
+      if (!orbital) setShown(app, d, null);   // a volume takes the orbital's place
+      const lk = surfaceLook(app, { occupied });
       app.viewport.clearSurfaces();
-      d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied }];
+      d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied, orbital }];
       app.viewport.addSurfaces(res.meshes, lk, label);
       if (app.smokeNextTab) {
         const t = app.smokeNextTab; app.smokeNextTab = null;
@@ -584,10 +690,10 @@ function buildOrbitals(app, d, body) {
       return res;
     } catch (e) {
       if (my !== seq) return null;
-      if (e.code === 'cancelled') { info.textContent = 'Cancelled.'; return null; } // the activity reports it in the status bar
+      if (e.code === 'cancelled') { if (!d.surfaces.some((s) => s.orbital)) setShown(app, d, null); info.textContent = 'Cancelled.'; return null; } // the activity reports it in the status bar
       throw e;
     } finally {
-      if (my === seq) { running = null; app.setBusy(null); }
+      if (my === seq) running = null;
     }
   }
   async function show() {
@@ -601,20 +707,28 @@ function buildOrbitals(app, d, body) {
       return;
     }
     const sel = selected;
+    const shown = describeOrbital(d, { index: sel.orbital, spin: sel.spin });
+    if (shown.localized && !locOf(sel.spin)) { ensureLocalized(sel.spin); if (locCache()[`${localized()}:${sel.spin}`]?.then) { setShown(app, d, shown); return; } shown.localized = false; shown.method = null; }   // drawn when the set arrives
+    setShown(app, d, shown);
     const occ = sel.level ? (sel.level.isOccupied ?? sel.level.occupation > 0.01) : true;
     let res;
     try {
-      const lo = !!locOf(sel.spin)?.orbitals[sel.orbital];
-      res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, isovalue: look.isovalue, quality: look.quality, smoothing: 0, ...(lo ? { localized: true } : {}) }, `${lo ? 'localised ' : ''}orbital ${sel.orbital + 1}`, occ);
+      const lo = shown.localized;
+      res = await runSurface('analysis.orbitalSurface', { orbital: sel.orbital, spin: sel.spin, ...surfaceParams(app), ...(lo ? { localized: true, method: shown.method } : {}) }, `${lo ? 'localised ' : ''}orbital ${sel.orbital + 1}`, occ);
     } catch (e) {
+      setShown(app, d, null);
       info.textContent = `${describe(sel)}. Could not draw the surface: ${e.message}`;
       noSurfacesPopup(app, d, noSurfacesText(d, orbs, e));
       return;
     }
     if (res) {
-      const tri = res.meshes.reduce((s, m) => s + (m.triangleCount || 0), 0);
-      const lo = !!locOf(sel.spin)?.orbitals[sel.orbital];
-      info.textContent = `${describe(sel)}${lo ? '' : res.isHOMO && !sel.level?.isHOMO ? ' · HOMO' : res.isLUMO && !sel.level?.isLUMO ? ' · LUMO' : ''} · ${res.energy.toFixed(5).replace('-', '−')} Eh · ${tri.toLocaleString()} triangles`;
+      const size = `±${res.isovalue.toPrecision(3)} a.u.`;
+      const nothing = !res.meshes.some((m) => m.triangleCount > 0);
+      const text = nothing ? `${describe(sel)}: no surface at ${size}. Try a smaller isovalue.`
+        : `${describe(sel)} · ${look.enclosed ? `${Math.round(look.enclosed * 100)} % of the density (${size})` : size}`;
+      info.textContent = text;
+      const made = await loadMakeup(sel.spin);
+      if (made?.[sel.orbital] && selected === sel && info.textContent === text) info.textContent = `${text} · ${made[sel.orbital]}`;
     }
   }
   function pickSpecial(kind) {
@@ -656,7 +770,12 @@ function buildOrbitals(app, d, body) {
         info.textContent = describe(selected);
       } else if (r.canDrawSurfaces === false) info.textContent = noSurfacesText(d, r).short;
       renderList();
+      if (!selected) { // opens on the frontier orbitals, not on the highest virtual
+        const p = vpos.get(entries.findIndex((e) => e.level.isLUMO));
+        if (p != null) { listBox.scrollTop = (p + 1) * (rowH || 20) - listBox.clientHeight / 2; paintRows(); }
+      }
       ensureLocalized(channel);
+      if (d.cache.drawOnReturn) { delete d.cache.drawOnReturn; if (selected && !app.pendingOrbital) show(); }   // left while it was being computed
       if (app.smokeOrbital && !d.surfaces.length) {
         // VIBEVIEW_SMOKE_ORBITAL=HOMO, LUMO, or e.g. HOMO-2 / LUMO+1 (reached with the arrow keys, as a user would)
         const m = /^(HOMO|LUMO)([+-]\d+)?$/i.exec(String(app.smokeOrbital).replace('−', '-'));
@@ -673,29 +792,32 @@ function buildOrbitals(app, d, body) {
       if (e.code === 'not_found' && vols.length) { info.textContent = 'This file holds volume data only: pick a volume below and click Show.'; if (!d.surfaces.length) volume(vols[0]); } else info.textContent = e.message;
     }
   })();
-  const off = app.on('show-orbital', (o) => { if (d.cache.orbitals) { app.pendingOrbital = null; showIndex(o); } });
-  // Console `orbital localised [on|off]` / `orbital canonical` (app.js applyViewChange).
-  const offLoc = app.on('orbitals-localized', (on) => { if (app.active === d && hasWF) setLocalized(on); });
+  const off = app.on('show-orbital', (o) => { if (d.cache.orbitals && app.active === d) { app.pendingOrbital = null; showIndex(o); } });
+  // Console `orbital localised [on|off|ibo|pm]` / `orbital canonical`, ✕ on the view, Esc, `orbital off` (orbitals.js).
+  const offLoc = app.on('orbitals-localized', (method) => { if (app.active === d && hasWF) setLocalized(method); });
+  const offHide = app.on('hide-orbital', (doc) => { if (doc === d) hide(); });
+  const refreshRows = (doc) => { if (doc === d) { renderKept(); paintRows(true); } };
+  const offKept = ['kept-changed', 'kept-color', 'orbitals-shown'].map((ev) => app.on(ev, refreshRows));
   // A density drawn (densities.js) replaces the orbital: a pending orbital request stops.
-  const offDensity = app.on('density-shown', (doc) => { if (doc === d && running) cancelPending(); });
+  const offDensity = app.on('density-shown', (doc) => { if (doc !== d) return; if (running) cancelPending(); if (d.shownOrbital) { selected = null; d.cache.orbitalSel = null; diagram.setSelected(null); markList(false); setShown(app, d, null); } });
   // Settings ▸ Results changed the orbital look (settings-dialog.js): controls and surfaces follow.
   const offLook = app.on('orbital-look', () => {
-    mode.setValue(look.mode); quality.setValue(look.quality); opacity.value = look.opacity;
-    const cols = right.querySelectorAll('input[type=color]');
-    [look.occupied.positive, look.occupied.negative, look.virtual.positive, look.virtual.negative].forEach((c, i) => { if (cols[i]) cols[i].value = c; });
-    restyle(true);
+    renderLook(); restyle(true);
+    if (drawnLook !== lookSig()) { drawnLook = lookSig(); if (d.shownOrbital) show(); }
   });
   return {
     dispose() {
-      if (running) cancelPending(); else clearTimeout(showTimer);
+      if (running) { if (d.shownOrbital) d.cache.drawOnReturn = true; cancelPending(); } else clearTimeout(showTimer);
       disposed = true;
-      diagram.dispose(); off(); offLoc(); offLook(); offDensity(); densityRow.dispose?.(); listResize.disconnect(); cancelAnimationFrame(vFrame);
+      diagram.dispose(); off(); offLoc(); offLook(); offHide(); for (const f of offKept) f(); offDensity(); densityRow.dispose?.(); listResize.disconnect(); cancelAnimationFrame(vFrame);
       // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
       // leave the 3D view and are kept on the document until the tab is shown again.
       if (d.surfaces.length) {
         d.cache.hiddenSurfaces = d.surfaces; d.surfaces = [];
         if (app.active === d) app.viewport.clearSurfaces();
       }
+      d.cache.hiddenShown = d.cache.hiddenSurfaces?.some((s) => s.orbital) ? d.shownOrbital : null;
+      if (d.shownOrbital) setShown(app, d, null);
       document.body.classList.remove('orb-wide'); body.classList.remove('orb-tab', 'wide'); restoreHeight();
     },
   };
@@ -821,11 +943,12 @@ function lineShapeControls(profile, { unit, min, max, step, digits, hint }, onCh
   const voigtOut = h('span', { style: { color: 'var(--text-2)', fontVariantNumeric: 'tabular-nums' }, title: 'FWHM of the resulting Voigt band' });
   const showVoigt = () => { voigtOut.textContent = `→ ${effectiveFWHM(profile).toFixed(digits)}`; voigtOut.title = `FWHM of the resulting Voigt band: ${effectiveFWHM(profile).toFixed(digits + 1)} ${unit}`; };
   function slider(label, key, title, lo = min, hi = max, st = step, dg = digits, u = unit) {
-    const out = h('span', { style: { fontVariantNumeric: 'tabular-nums' } });
-    const show = () => { out.textContent = `${profile[key].toFixed(dg)}${u ? ' ' + u : ''}`; };
+    const set = (v) => { profile[key] = v; if (profile.kind === 'voigt') showVoigt(); onChange(); };
+    // A typed width may lie outside the slider's range (very narrow or very broad bands).
+    const out = sliderValueField({ value: profile[key], min: key === 'eta' ? 0 : 0.0001, max: key === 'eta' ? 1 : hi * 10, digits: dg, suffix: u, label, width: u ? 72 : 46,
+      commit: (v) => { r.value = v; set(v); } });
     const r = h('input', { type: 'range', min: lo, max: hi, step: st, value: Math.min(hi, Math.max(lo, profile[key])), title, style: { width: '70px' },
-      oninput: () => { profile[key] = Number(r.value); show(); if (profile.kind === 'voigt') showVoigt(); onChange(); } });
-    show();
+      oninput: () => { out.show(Number(r.value)); set(Number(r.value)); } });
     return [h('label', { title }, label), r, out];
   }
   function renderWidths() {
@@ -858,7 +981,9 @@ function buildVibrations(app, d, body) {
   const vp = app.viewport;
   const st = d.cache.vib || (d.cache.vib = { mode: null, amplitude: 0.5, speed: 1, arrows: false, kind: 'ir', scale: 1, playing: false });
   const display = loadSpectrumDisplay('vibrational'); // line shape + %T, remembered for every document
-  const amp = h('input', { type: 'range', min: 0.05, max: 1.5, step: 0.05, value: st.amplitude, style: { width: '80px' }, oninput: () => { st.amplitude = Number(amp.value); vp.setVibrationParams({ amplitude: st.amplitude }); } });
+  const amp = h('input', { type: 'range', min: 0.05, max: 1.5, step: 0.05, value: st.amplitude, style: { width: '80px' }, oninput: () => { st.amplitude = Number(amp.value); ampOut.show(st.amplitude); vp.setVibrationParams({ amplitude: st.amplitude }); } });
+  const ampOut = sliderValueField({ value: st.amplitude, min: 0.05, max: 5, digits: 2, suffix: 'Å', label: 'Amplitude', width: 54,
+    commit: (v) => { st.amplitude = v; amp.value = v; vp.setVibrationParams({ amplitude: v }); } });
   const speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.1, value: st.speed, style: { width: '80px' }, oninput: () => { st.speed = Number(speed.value); vp.setVibrationParams({ speed: st.speed }); } });
   const arrows = h('input', { type: 'checkbox', checked: st.arrows, onchange: () => { st.arrows = arrows.checked; applyMode(); } });
   const playBtn = h('button.btn.small', { onclick: () => { st.playing = !st.playing; applyMode(); } });
@@ -874,7 +999,7 @@ function buildVibrations(app, d, body) {
     hint: 'Line shape. Curves are peak-height normalised: an isolated band peaks at its intensity for every shape' },
     () => { saveSpectrumDisplay('vibrational', display); loadSpectrum(); });
   const canvas = h('canvas.chart-canvas');
-  right.append(h('div.chart-tools', {}, playBtn, h('label', {}, 'Amplitude'), amp, h('label', {}, 'Speed'), speed, h('label.check', {}, arrows, 'Arrows')),
+  right.append(h('div.chart-tools', {}, playBtn, h('label', {}, 'Amplitude'), amp, ampOut, h('label', {}, 'Speed'), speed, h('label.check', {}, arrows, 'Arrows')),
     h('div.chart-tools', {}, kind, units, h('label', {}, 'Scale'), scale, h('span', { style: { flex: 1 } }),
       h('button.btn.small', { title: 'Export the spectrum as CSV', onclick: () => exportCSV() }, 'CSV'),
       h('button.btn.small', { title: 'Export this mode as an animated GIF or video', onclick: () => app.command('file.exportAnimation', { source: 'vibration', mode: st.mode }) }, 'GIF…')),
@@ -1211,6 +1336,8 @@ function buildPlayer(app, d, body, prof, header) {
   const canvas = h('canvas.chart-canvas');
   right.append(canvas);
   const chart = new TrajectoryChart(canvas, { onPick: () => {} });
+  const strip = buildPathStrip(app, d, prof); // orbitals followed along the path (orbital-path.js)
+  right.append(strip.el);
   canvas.addEventListener('click', (e) => {
     if (!chart.data) return;
     const b = chart.bounds(), lay = chart.layout();
@@ -1318,6 +1445,7 @@ function buildPlayer(app, d, body, prof, header) {
     if (dataIndexOf[k] != null) chart.selected = dataIndexOf[k];
     chart.draw();
     if (k === lastReadout && !force) return;
+    if (k !== lastReadout) strip.frame();
     lastReadout = k;
     const kindWord = prof ? 'Point' : info?.kind === 'optimization' ? 'Step' : info?.kind === 'models' ? 'Model' : 'Frame';
     label.textContent = `${kindWord} ${k + 1} / ${n}`;
@@ -1493,7 +1621,7 @@ function buildPlayer(app, d, body, prof, header) {
       disposed = true; st.playing = false;
       if (raf) cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKey);
-      chart.ro.disconnect();
+      chart.ro.disconnect(); strip.dispose();
       if (app.active === d && (viewChanged || (!prof && d.frame != null && d.frame !== home))) vp.setMolecule(d.molecule, { keepSelection: true });
       if (!prof) d.frame = null;
     },

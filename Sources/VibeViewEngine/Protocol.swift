@@ -59,6 +59,9 @@ struct RPCError: Error, CustomStringConvertible {
             case .unsupported: return .badRequest(e.description)
             }
         }
+        if let e = error as? ClipboardError { return .badRequest(e.errorDescription ?? "\(e)") }
+        if let e = error as? SMILESError { return .badRequest("\(e)") }
+        if let e = error as? AlignmentError { return .badRequest(e.description) }
         if let e = error as? BuildError { return .badRequest(e.errorDescription ?? "\(e)") }
         if let e = error as? CommandError { return .badRequest(e.message) }
         if let e = error as? OrbitalSurfaceError { return .badRequest(e.description) }

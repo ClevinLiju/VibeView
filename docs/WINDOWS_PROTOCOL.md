@@ -16,6 +16,7 @@ The Windows app has two processes:
 - The engine handles requests concurrently. Responses can arrive out of order, so match them by `id`.
   Long work (surfaces, xtb, lookup) must not block other requests.
 - `cancel` with `{"id": <request id>}` cancels an in-flight request. That request then answers with error code `cancelled`.
+- A path, folder, file name or console line with a NUL character is refused with `bad_request`, whatever the method.
 - Error codes: `bad_request`, `not_found`, `parse_error`, `io_error`, `not_installed`, `offline`, `timeout`, `cancelled`, `internal`.
 - Numbers are plain JSON numbers. Large float arrays (mesh vertices, normals, grids, spectra) are sent
   as **base64 of little-endian Float32** (indices: little-endian Uint32), with fields named `*B64`.
@@ -66,9 +67,12 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `analysis.symmetry` | `{ docId, "tolerance": num=0.1 }` | `{ "pointGroup": str, "elements": [str] }` |
 | `analysis.symmetryElements` | `{ docId, "tolerance": num=0.1 }` | elements with geometry for drawing, see "Symmetry elements" in the change log |
 | `analysis.orbitals` | `{ docId }` | `{ "columns": [ { "spin": "alpha"\|"beta"\|"restricted", "levels": [ { "energy": num, "energyEV": num, "orbitalIndices": [int], "occupation": num, "isHOMO": bool, "isLUMO": bool } ] } ], "homoLumoGapEV": num\|null }` (0-based orbital indices) |
-| `analysis.orbitalSurface` | `{ docId, "orbital": int, "spin": "alpha"\|"beta", "isovalue": num=0.02, "quality": "draft"\|"normal"\|"high"\|"ultra", "smoothing": int=0 }` | `{ "meshes": [Mesh, Mesh], "energy": num, "isOccupied": bool, "isHOMO": bool, "isLUMO": bool }` (cancellable) |
+| `analysis.orbitalSurface` | `{ docId, "orbital": int, "spin": "alpha"\|"beta", "isovalue": num=0.02, "enclosed"?: 0.01–0.999, "quality": "draft"\|"normal"\|"high"\|"ultra", "smoothing": int=0, "localized"?: bool, "method"?: "ibo"\|"pm" }`, or `{ docId, "track": int, "pathFrame": int, … }` | `{ "meshes": [Mesh, Mesh], "isovalue": num, "energy": num, "isOccupied": bool, "isHOMO": bool, "isLUMO": bool }` (cancellable) |
 | `analysis.densitySurface` | `{ docId, "kind": "total"\|"spin"\|"elf"\|"nci", "isovalue": num, "quality": str, "esp": bool }` | `{ "meshes": [Mesh], "isovalue", "info", "source", "espMin", "espMax" }` (cancellable, progress; ELF isovalue 0–1, default 0.8; NCI: reduced gradient s 0–2, default 0.5, mesh with per-vertex sign(λ₂)ρ `colorsB64`) |
-| `analysis.localizedOrbitals` | `{ docId, "spin": "alpha"\|"beta" }` | `{ spin, orbitals: [{index, label, energy, energyEV, atoms: [{atom, population}]}], sweeps, converged, objectiveBefore, objectiveAfter, occupiedCount }` (Pipek–Mezey, cached; `analysis.orbitalSurface {localized: true}` draws one) |
+| `analysis.localizedOrbitals` | `{ docId, "spin": "alpha"\|"beta", "method": "ibo"\|"pm"="ibo" }` | `{ spin, method, methodUsed, note, orbitals: [{index, label, energy, energyEV, atoms: [{atom, population}]}], sweeps, converged, objectiveBefore, objectiveAfter, occupiedCount }` (cached; `analysis.orbitalSurface {localized: true, method}` draws one). Intrinsic bond orbitals need elements H–Kr: otherwise `methodUsed` is "pm" and `note` says why |
+| `analysis.orbitalMakeup` | `{ docId, "spin"?, "localized"?: bool, "method"? }` | `{ spin, "texts": [str] }`: atom and s/p/d shares of every orbital of the set, "" where the file has no coefficients (cancellable) |
+| `analysis.pathOrbitals` | `{ docId, "program": "xtb"\|"orca"\|"gaussian"="xtb", "method"?, "basis"?, "maxPoints"?: int=15, "nprocs"? }` | see "Orbitals along a path" in the change log (long, cancellable, progress) |
+| `analysis.pathOrbitalSettings` / `analysis.clearPathOrbitals` | `{ docId }` | `{ frameCount, fromProfile, method, basis, maxPoints, nprocs }` / `{}` |
 | `doc.profile` | `{ docId }` | relaxed scan / IRC: `{ kind: "scan"\|"irc", coordinateLabel, points: [{coordinate, energy, relativeKcal, hasGeometry}], peakIndex, barriers: {forward, reverse}?, hasGeometry }` or null |
 | `doc.profileCoordinates` / `doc.profileMolecule` | `{ docId }` / `{ docId, index }` | the profile geometries, shaped like `doc.frameCoordinates` / `doc.molecule` |
 | `analysis.wavefunction` | `{ docId, "numerical": bool=true, "addCharges": bool=false }` | population analysis, bond orders and dipole, see "Wavefunction analysis" in the change log (cancellable, progress) |
@@ -147,9 +151,14 @@ is either a clarification of something the table leaves open, or an additive fie
 - A line that is not valid JSON gets `{"id": null, "error": {"code": "parse_error", …}}`. A request without an integer
   `id` gets `id: null` (or the id as sent) and `bad_request`. An unknown method gets `bad_request`.
 - `cancel {id}` answers immediately with `{"cancelled": bool}` (false when that request had already finished). The
-  cancelled request then answers with error `cancelled`. Any request finishing after its cancel answers `cancelled`, even
-  when the work completed.
+  cancelled request then answers with error `cancelled`. A request that finishes after its cancel answers `cancelled` too, and
+  documents it had just opened are closed again. The exception is work that already changed something: the ordered
+  methods below, `layer.*`, `fragments.*`, `md.load`, `md.close`, `calc.run`, `xtb.run`, `session.save`,
+  `files.convert`, `collection.open`, `collection.close`, `drawing.export` and `command.writeExport` send their result,
+  so `cancelled` from them means nothing was changed.
 - At end of stdin the engine waits for in-flight requests to answer, cancels running jobs (kills xtb/ORCA), then exits 0.
+  While it waits longer than 5 s it writes an empty line now and then (readers skip empty lines); when stdout can't be
+  written any more the front end is gone and the engine exits, which ends its jobs.
   `--wait-jobs` makes it wait for the jobs instead (useful when piping a script in). Other flags: `--version`, `--help`,
   `--selftest [--data <Sources/MolChecks/TestData>]` (prints `PASS`/`FAIL` lines and exits 0 or 1).
 - **Ordering.** Requests on one document that read or change its editable state (`doc.close`, `doc.save`, `doc.export`,
@@ -173,6 +182,10 @@ is either a clarification of something the table leaves open, or an additive fie
   memory for the engine's lifetime, so the front end re-sends saved settings after spawning. Lookup order is: this path, then the
   `VIBEVIEW_XTB`/`VIBEVIEW_ORCA`/`VIBEVIEW_GAUSSIAN`/`VIBEVIEW_QCHEM` env vars, then MolCompute's search (PATH, conda), then on
   Windows `*.exe|bat|cmd` in PATH, `C:\orca*`, `%ProgramFiles%\orca*`, `%LOCALAPPDATA%\Programs\…` and conda `Library\bin`.
+- `calc.setDefaults {programs?: {gaussian|orca|qchem|xtb: {method?, basis?}}, nprocs?, memoryMB?}` → `{}`. What the Calculation
+  Setup dialog remembers, for inputs written outside it (`doc.save`, `doc.export`, `doc.exportAs`, `files.convert`, the console's
+  `save` and `convert`). Each call replaces the previous one; `nprocs` / `memoryMB` 0 or left out = not written. Kept in memory like the
+  program paths, so the front end sends it again after spawning the engine (`App.sendCalcDefaults`, setting `calcDefaults`). Methods and basis sets are written as given.
 - `jobs.list` → `{"jobs": [{jobId, kind: "calc"|"xtb"|"formchk", docId, directory, status, commandLine}]}`.
 - Event `job.started {jobId, directory, commandLine}` is sent when the process has launched (before the first `job.log`).
 
@@ -189,6 +202,8 @@ is either a clarification of something the table leaves open, or an additive fie
   card for files of 1 MB and more (renderer/src/opening.js).
 - `format` values are `MoleculeFileFormat` raw values (`xyz`, `pdb`, `mol`, `sdf`, `cml`, `gaussianInput`, `orcaInput`, `qchemInput`, …).
   `doc.save`/`doc.export`/`doc.openText` accept either a raw value or a file extension. Only the formats in `engine.info.formats.write` can be saved.
+  A document opened from a Gaussian input is written as Gaussian input with its own route, Link 0 lines, ModRedundant and
+  other sections and further `--Link1--` steps; only the structure (and charge, multiplicity) is replaced.
   Saving a structure format makes it the document's path; saving from a calculation output keeps the output as the path.
 - The current molecule carries bond orders. Formats that state them (PDB, MOL/SDF, CML, Gaussian input) keep the
   file's orders. For the others (XYZ, calculation outputs, Molden, fchk, cube, …) orders are perceived on load, also when
@@ -297,7 +312,8 @@ is either a clarification of something the table leaves open, or an additive fie
   job's `job.finished.error` is Gaussian's own reason ("syntax error at 'EmpiricalDispersion=GD3BJ'", "stopped right
   after Link 1", "End of file in ZSymb. (l101.exe)") instead of "no atoms".
 - `job.finished` extras: `cancelled`, `directory`. For xtb: `energy`, `gradientNorm`, `homoLumoGapEV`, `converged`, `cycles`
-  and `frequencies`, plus `errorCode` on failure. `xtb.run`'s `docId` is the source document, which received the optimized
+  and `frequencies`, plus `errorCode` on failure and `applied` (false when the atoms or bonds changed during the run,
+  so the optimised geometry was left in the job folder). `xtb.run`'s `docId` is the source document, which received the optimized
   coordinates (undo step "xtb Optimization", topology kept). `calc.run`'s `docId` is a new document even when the job failed,
   as long as some output could be read. `ok` = exit code 0 and normal termination.
 
@@ -882,3 +898,21 @@ fragments are a front-end setting (`pinnedFragments`).
   (the whole molecules); `selection.parse {docId, spec, selection?}` → `{atoms}`: the console's atom spec (`1-5, 8`,
   `C , O`, `sel`, …); bad_request with a readable message (`unexpected '8'`, out-of-range atoms).
 - The front-end console commands `tool`, `shift …` and `select grow|fragment` (tool-cards.js) use these.
+
+### Orbitals (0.8.0, Methods+Localization / +OrbitalMakeup / +OrbitalPath / +OrbitalCommand)
+- `analysis.orbitalSurface`: `enclosed` (a share of the orbital's density, 0.01–0.999) replaces `isovalue`; the reply's
+  `isovalue` is the one used. `{track, pathFrame}` draws an orbital followed along a path: `pathFrame` is an index into
+  the `steps` of `analysis.pathOrbitals`.
+- `analysis.pathOrbitals` runs a single point per geometry of an IRC, scan (the profile's points) or other multi-frame
+  document, localises the occupied orbitals and matches them from point to point by overlap, with a continuous phase.
+  Reply: `{program, steps: [frame index], frameCount, defaultFrame, fromProfile, reacting: [track], tracks: [{title,
+  startLabel, endLabel, change (electron pairs), orbitals: [int]}]}`, the most changed track first. xtb runs GFN2 in a
+  temporary folder, at most 60 points; ORCA and Gaussian run as one job of kind "path" with a subfolder per point.
+  Its `job.started` (with `title`) and `job.log` arrive while the request is still running. `cancel` and `calc.cancel`
+  both stop it. A missing program answers `not_installed`.
+- `command.execute` takes `shownOrbital: {index, spin, label}` and `pathOrbitals: bool` (what the front end shows) and
+  answers `view.orbitalActions`, one step per command in the order typed: `{off: true}`, `{index, number, spin, label}`,
+  `{localized: bool, method}`, `{look}`, `{iso}` or `{enclosed}`, `{keep: {index, …} | "off"}`, `{path: "on" | "xtb" |
+  "orca" | "gaussian" | "off"}`. `view.orbital` stays the last one shown or hidden.
+- Session views may hold `keptOrbitals: [{index (1-based), beta, localized, color: {r, g, b, a}}]`, `localizedOrbitals` and
+  `localizationMethod` ("ibo" | "pipekMezey"), as the macOS app writes them.

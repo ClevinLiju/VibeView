@@ -56,6 +56,7 @@ class ClipboardController {
     this.last = r;
     const what = `${r.formula} (${r.atomCount} atom${r.atomCount === 1 ? '' : 's'}${r.attachments ? `, ${r.attachments} attachment point${r.attachments > 1 ? 's' : ''}` : ''})`;
     if (cut) {
+      if (this.app.active !== d) return r;   // another tab meanwhile: copied, nothing removed there
       await this.app.edit({ type: 'deleteAtoms', atoms: r.atoms }, { message: `Cut ${what}` });
     } else {
       this.app.status(whole ? `Copied the structure, ${what}, as a molfile (Edit ▸ Copy As for XYZ or SMILES).`
@@ -115,7 +116,7 @@ class ClipboardController {
     }
     app.applyMolecule(d, r.molecule, r.summary, { fit: atom == null });   // a piece added beside may be off screen
     d.dirty = true; app.updateTitle();
-    app.setSelection(r.newAtoms);
+    if (d === app.active) app.setSelection(r.newAtoms); else d.selection = new Set(r.newAtoms);
     const names = { smiles: 'SMILES', coordinates: 'coordinates', gaussianOutput: 'a Gaussian output', orcaOutput: 'an ORCA output', qchemOutput: 'a Q-Chem output',
       gaussianInput: 'a Gaussian input', orcaInput: 'an ORCA input', qchemInput: 'a Q-Chem input', crystalCIF: 'a crystal CIF', poscar: 'a VASP POSCAR' };
     const src = r.source && r.source !== 'fragment' ? ` (from ${names[r.source] || `${r.source.toUpperCase()} text`})` : '';

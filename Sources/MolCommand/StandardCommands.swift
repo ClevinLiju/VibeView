@@ -225,18 +225,59 @@ extension CommandRegistry {
             try inv.context.runXTBOptimization(options: Array(inv.arguments.dropFirst()))
             return CommandOutput("xtb optimisation started")
         }
-        add("orbital", ["mo"], "orbital homo|lumo|homo-N|lumo+N|N | orbital localised [on|off]",
-            "Show a molecular orbital. 'orbital localised' switches the occupied orbitals to Pipek–Mezey localised ones (bonds, lone pairs, cores).") { inv in
-            try need(inv, 1, "orbital homo|lumo|homo-N|lumo+N|N | orbital localised [on|off]")
-            if ["localised", "localized", "local", "canonical"].contains(inv.arguments[0].lowercased()) {
-                let a = inv.arguments.dropFirst().first?.lowercased()
-                let on = inv.arguments[0].lowercased() != "canonical" && a != "off"
-                try inv.context.setLocalizedOrbitals(on)
-                return CommandOutput(on ? "localised orbitals on" : "canonical orbitals")
+        let orbitalUsage = "orbital homo|lumo|homo-N|lumo+N|N|off | orbital keep [homo|N…|off] | orbital look solid|transparent|glass|wireframe|points | orbital iso <value>|<n>% | orbital localised [on|off|ibo|pm] | orbital path [xtb|orca|gaussian|off]"
+        add("orbital", ["mo"], orbitalUsage,
+            "Show a molecular orbital ('orbital off' removes it). 'orbital keep' keeps the shown orbital (or the one named) on the view in its own colour so others can be drawn beside it; 'orbital keep off' removes them. 'orbital look' sets how lobes are drawn (glass: see-through with dark rims). 'orbital iso' sets the isovalue, or with % the share of the orbital's electron inside the lobes. 'orbital path' follows the localised orbitals along the frames of an IRC, scan or optimisation (a single point at each frame with xtb, the default, or with ORCA or Gaussian through the Job Queue) and keeps the ones that react. 'orbital localised' switches the occupied orbitals to localised ones (bonds, lone pairs, cores): intrinsic bond orbitals (ibo, the default) or Pipek–Mezey (pm).") { inv in
+            try need(inv, 1, orbitalUsage)
+            let head = inv.arguments[0].lowercased()
+            let rest = Array(inv.arguments.dropFirst())
+            if ["localised", "localized", "local", "canonical", "ibo"].contains(head) {
+                let a = rest.first?.lowercased()
+                let on = head != "canonical" && a != "off"
+                var method: String? = head == "ibo" ? "ibo" : nil
+                if let a, a != "on", a != "off" {
+                    switch a {
+                    case "ibo", "intrinsic": method = "ibo"
+                    case "pm", "pipek", "pipek-mezey", "pipekmezey": method = "pm"
+                    default: throw CommandError("usage: orbital localised [on|off|ibo|pm]")
+                    }
+                }
+                try inv.context.setLocalizedOrbitals(on, method: method)
+                return CommandOutput(on ? "localised orbitals on\(method.map { $0 == "ibo" ? " (IBO)" : " (Pipek–Mezey)" } ?? "")" : "canonical orbitals")
+            }
+            if head == "look" || head == "mode" || head == "style" {
+                guard let m = rest.first?.lowercased(), OrbitalLookMode.names.contains(m) else {
+                    throw CommandError("usage: orbital look \(OrbitalLookMode.names.joined(separator: "|"))")
+                }
+                try inv.context.setOrbitalLook(m)
+                return CommandOutput("orbitals drawn \(m)")
+            }
+            if head == "iso" || head == "isovalue" {
+                guard !rest.isEmpty, let v = OrbitalIsoSetting.parse(rest.joined()) else {
+                    throw CommandError("usage: orbital iso <value 0.0005–0.5> | <30–98>%")
+                }
+                try inv.context.setOrbitalIso(v)
+                switch v {
+                case .value(let x): return CommandOutput(String(format: "orbital isovalue ±%g a.u.", x))
+                case .enclosed(let f): return CommandOutput(String(format: "orbital lobes enclose %.0f %% of the density", f * 100))
+                }
+            }
+            if head == "path" {
+                let a = rest.first?.lowercased() ?? "on"
+                guard ["on", "off", "reacting", "xtb", "orca", "gaussian", "g16"].contains(a) else {
+                    throw CommandError("usage: orbital path [xtb|orca|gaussian|off]")
+                }
+                return CommandOutput(try inv.context.followPathOrbitals(a == "g16" ? "gaussian" : (a == "reacting" ? "on" : a)))
+            }
+            if head == "keep" || head == "add" {
+                if rest.isEmpty { return CommandOutput("kept \(try inv.context.keepOrbital(nil))") }
+                guard let o = OrbitalSelector.parse(rest.joined()) else { throw CommandError("bad orbital '\(rest.joined(separator: " "))'") }
+                let name = try inv.context.keepOrbital(o)
+                return CommandOutput(o == .off ? "kept orbitals removed" : "kept \(name)")
             }
             guard let o = OrbitalSelector.parse(inv.arguments.joined()) else { throw CommandError("bad orbital '\(inv.arguments.joined(separator: " "))'") }
             try inv.context.showOrbital(o)
-            return CommandOutput("showing orbital \(inv.arguments.joined())")
+            return CommandOutput(o == .off ? "orbital hidden" : "showing orbital \(inv.arguments.joined())")
         }
         add("vibration", ["vib"], "vibration N|off", "Animate vibrational mode N (1-based) or stop.") { inv in
             try need(inv, 1, "vibration N|off")

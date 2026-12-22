@@ -22,7 +22,8 @@ public enum XYZFormat {
                 throw fail(i + 1, "expected atom count, found '\(lines[i])'")
             }
             guard i + 1 < lines.count else { throw fail(i + 2, "missing comment line") }
-            guard i + 1 + n < lines.count || n == 0 else {
+            // (n <= lines.count first: a huge count would overflow the sum)
+            guard n == 0 || (n <= lines.count && i + 1 + n < lines.count) else {
                 throw fail(lines.count, "truncated frame: expected \(n) atoms")
             }
             let title = lines[i + 1].trimmingCharacters(in: .whitespaces)

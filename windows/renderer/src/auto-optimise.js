@@ -21,6 +21,11 @@ export function installAutoOptimise(app) {
     on: false, gen: 0, running: false, orcaMajor: null,
     failures: 0, uffForRest: false, failedTopologies: new Set(),
   };
+  /** Ends the current relaxation (a new gen: its next result is dropped). */
+  const stop = () => {
+    st.gen++;
+    if (st.running) { st.running = false; app.emit('auto-optimise-running', false); }
+  };
   const topologyKey = (m) => `${m.atoms.map((a) => a.z).join(',')}|${(m.bonds || []).map((b) => `${b.a}-${b.b}`).join(',')}`;
   const surffWanted = () => autoOptSettings(app).forceField !== 'uff';
 
@@ -40,7 +45,8 @@ export function installAutoOptimise(app) {
     if (now && d && d.molecule.atoms.length > ATOM_LIMIT) { toast(`Auto-optimise runs for up to ${ATOM_LIMIT} atoms.`, { kind: 'warn' }); return; }
     st.on = now;
     st.failures = 0; st.uffForRest = false; st.failedTopologies.clear();
-    st.gen++;
+    st.orcaMajor = null;   // the ORCA path may have been set since
+    stop();
     app.status(now ? `Auto-optimise on (${surffWanted() ? 'SURFF with ORCA 7, else UFF' : 'UFF'})` : 'Auto-optimise off');
     app.emit('auto-optimise', now);
     if (now) relax();
@@ -105,8 +111,13 @@ export function installAutoOptimise(app) {
     if (r && st.on && op?.type !== 'cleanUp') relax();
     return r;
   };
+  // Undo and redo during a relaxation stop it; it would relax the restored structure again and drop the redo steps.
+  for (const k of ['undo', 'redo']) {
+    const run = app[k].bind(app);
+    app[k] = () => { stop(); return run(); };
+  }
   let shown = app.active;
-  app.on('docs', () => { if (app.active !== shown) { shown = app.active; st.gen++; } });   // another tab: its run stops
+  app.on('docs', () => { if (app.active !== shown) { shown = app.active; stop(); } });   // another tab: its run stops
 
   app.autoOptimise = { set, get on() { return st.on; }, get running() { return st.running; } };
 }

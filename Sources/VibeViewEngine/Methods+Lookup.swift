@@ -78,6 +78,7 @@ extension Engine {
 
     /// Where `lookup.download` saves PDB entries: %LOCALAPPDATA%\VibeView\Downloads (~/.cache/vibeview/downloads elsewhere).
     static func downloadDirectory() -> URL {
+        if let s = UserFolders.sandbox { return s.appendingPathComponent("Downloads", isDirectory: true) }
         let env = ProcessInfo.processInfo.environment
         #if os(Windows)
         if let l = env["LOCALAPPDATA"], !l.isEmpty {

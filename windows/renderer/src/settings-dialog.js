@@ -12,6 +12,8 @@ import { isDefaultLook } from './look-settings.js';
 import { resetLook } from './look-panel.js';
 import { sidebarTint, setSidebarTint, SIDEBAR_TINT_DEFAULT } from './sidebar-tint.js';
 import { autoOptSettingsPage } from './auto-optimise.js';
+import { sliderValueField } from './slider-value.js';
+import { setLookMode, GLASS_OPACITY, ENCLOSED, GLASS_ENCLOSED } from './orbital-look.js';
 
 const SECTIONS = [
   { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'window'] },
@@ -39,6 +41,8 @@ export function openSettings(app, section = 'viewer') {
     for (const s of SECTIONS) {
       if (q && !s.title.toLowerCase().includes(q) && !s.keywords.some((k) => k.includes(q) || q.includes(k))) continue;
       nav.append(h('button.settings-nav-item' + (s.id === current ? '.on' : ''), {
+        // macOS: anything that needs xtb says so on hover while it is missing (the page still opens: it offers to install it).
+        title: s.id === 'xtb' && !app.engineInfo?.programs?.xtb ? 'xtb not installed' : null,
         onclick: () => {
           if (s.open) { dlg.close(); s.open(app); return; }
           current = s.id; renderNav(); renderPane();
@@ -68,13 +72,14 @@ const check = (label, value, onChange) => {
 };
 const fmtIso = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(3));
 
-/** A log-scaled isovalue slider with its value (macOS IsoRow). */
+/** A log-scaled isovalue slider with its value, which can be typed (macOS IsoRow). */
 function isoRow(title, value, lo, hi, onChange) {
   const toPos = (v) => Math.log(Math.max(v, lo) / lo) / Math.log(hi / lo);
   const fromPos = (p) => lo * Math.pow(hi / lo, p);
-  const out = h('span.settings-num', {}, fmtIso(value));
   const slider = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: toPos(value) });
-  slider.addEventListener('input', () => { out.textContent = fmtIso(fromPos(Number(slider.value))); });
+  const out = sliderValueField({ value, min: lo * 0.1, max: hi * 5, digits: (v) => (v < 0.01 ? 4 : 3), label: title, width: 60,
+    commit: (v) => { slider.value = toPos(v); onChange(v); } });
+  slider.addEventListener('input', () => out.show(Number(fmtIso(fromPos(Number(slider.value))))));
   slider.addEventListener('change', () => onChange(Number(fmtIso(fromPos(Number(slider.value))))));
   return row(title, slider, out);
 }
@@ -169,20 +174,41 @@ function resultsPage(app, rerender) {
   const colours = (title, scheme) => row(`${title} colours`,
     liveInput(h('input', { type: 'color', value: look[scheme].positive, title: 'Positive lobe' }), (v) => { look[scheme].positive = v; lookChanged(); }),
     liveInput(h('input', { type: 'color', value: look[scheme].negative, title: 'Negative lobe' }), (v) => { look[scheme].negative = v; lookChanged(); }));
+  // Glass look: one hue per kind of orbital, shown as a pale + lobe and a dark − lobe (orbital-look.js).
+  const glassHue = (title, key) => liveInput(h('input', { type: 'color', value: look[key], title: `${title} orbitals in the glass look: the + lobe is a pale tint of this colour, the − lobe a dark shade` }), (v) => { look[key] = v; lookChanged(); });
+  const setGlass = (v) => { look.glassOpacity = v; lookChanged(); };
+  const glassOpacity = liveInput(h('input', { type: 'range', min: GLASS_OPACITY[0], max: GLASS_OPACITY[1], step: 0.01, value: look.glassOpacity }), (v) => setGlass(Number(v)), { preview: (v) => glassOut.show(Number(v)) });
+  const glassOut = sliderValueField({ value: look.glassOpacity, min: GLASS_OPACITY[0], max: GLASS_OPACITY[1], digits: 0, scale: 100, suffix: '%', label: 'Glass opacity', width: 52,
+    commit: (v) => { glassOpacity.value = v; setGlass(v); } });
+  const setShare = (v) => { look.enclosed = v; lookChanged(); };
+  const share = h('input', { type: 'range', min: ENCLOSED[0], max: ENCLOSED[1], step: 0.01, value: look.enclosed || GLASS_ENCLOSED,
+    oninput: () => shareOut.show(Number(share.value)), onchange: () => setShare(Number(share.value)) });
+  const shareOut = sliderValueField({ value: look.enclosed || GLASS_ENCLOSED, min: ENCLOSED[0], max: ENCLOSED[1], digits: 0, scale: 100, suffix: '%', label: 'Density enclosed', width: 52,
+    commit: (v) => { share.value = v; setShare(v); } });
   const opts = (pairs) => pairs.map(([value, label]) => ({ value, label }));
   const s = rd.surface;
-  const probeOut = h('span.settings-num', {}, `${s.probe.toFixed(1)} Å`);
   const probe = h('input', { type: 'range', min: 0.5, max: 3, step: 0.1, value: s.probe,
-    oninput: () => { probeOut.textContent = `${Number(probe.value).toFixed(1)} Å`; },
+    oninput: () => probeOut.show(Number(probe.value)),
     onchange: () => setResultDefault(app, 'surface', { probe: Number(probe.value) }) });
-  const surfOpacity = h('input', { type: 'range', min: 0.15, max: 0.9, step: 0.01, value: s.opacity, onchange: () => setResultDefault(app, 'surface', { opacity: Number(surfOpacity.value) }) });
+  const probeOut = sliderValueField({ value: s.probe, min: 0.5, max: 3, digits: 1, suffix: 'Å', label: 'Probe radius', width: 56,
+    commit: (v) => { probe.value = v; setResultDefault(app, 'surface', { probe: v }); } });
+  const surfOpacity = h('input', { type: 'range', min: 0.15, max: 0.9, step: 0.01, value: s.opacity,
+    oninput: () => opacityOut.show(Number(surfOpacity.value)),
+    onchange: () => setResultDefault(app, 'surface', { opacity: Number(surfOpacity.value) }) });
+  const opacityOut = sliderValueField({ value: s.opacity, min: 0.15, max: 0.9, digits: 0, scale: 100, suffix: '%', label: 'Surface opacity', width: 52,
+    commit: (v) => { surfOpacity.value = v; setResultDefault(app, 'surface', { opacity: v }); } });
   return [
     group('Orbitals',
-      isoRow('Isovalue', rd.orbitalIsovalue, 0.005, 0.1, (v) => setResultDefault(app, 'orbitalIsovalue', v)),
-      row('Look', select(opts(ORBITAL_MODES), look.mode, (v) => { look.mode = v; lookChanged(); })),
+      row('Size by', select([{ value: 'iso', label: 'Isovalue' }, { value: 'share', label: '% of the density' }], look.enclosed ? 'share' : 'iso',
+        (v) => { look.enclosed = v === 'share' ? GLASS_ENCLOSED : null; lookChanged(); rerender(); })),
+      look.enclosed ? row('Density enclosed', share, shareOut)
+        : isoRow('Isovalue', rd.orbitalIsovalue, 0.005, 0.1, (v) => { setResultDefault(app, 'orbitalIsovalue', v); lookChanged(); }),
+      row('Look', select(opts(ORBITAL_MODES), look.mode, (v) => { setLookMode(look, v); lookChanged(); rerender(); })),
       row('Grid quality', select(GRID_QUALITIES.map(([value, label, sp]) => ({ value, label: `${label} · ${sp.toFixed(2)} Å` })), look.quality, (v) => { look.quality = v; lookChanged(); })),
       colours('Occupied', 'occupied'),
       colours('Virtual', 'virtual'),
+      row('Glass hues', glassHue('Occupied', 'glassOccupied'), glassHue('Virtual', 'glassVirtual')),
+      row('Glass opacity', glassOpacity, glassOut),
       caption('Used by new documents; the look and quality controls on the Orbitals tab change these too. Finer grids give smoother surfaces but take longer.')),
     group('Densities',
       isoRow('Electron density', rd.totalIso, 0.0005, 0.1, (v) => setResultDefault(app, 'totalIso', v)),
@@ -195,7 +221,7 @@ function resultsPage(app, rerender) {
       row('Type', select(opts(SURFACE_KINDS), s.kind, (v) => setResultDefault(app, 'surface', { kind: v }))),
       row('Colour', select(opts(SURFACE_COLOURINGS), s.colouring, (v) => setResultDefault(app, 'surface', { colouring: v }))),
       row('Look', select(opts(SURFACE_MODES), s.mode, (v) => { setResultDefault(app, 'surface', { mode: v }); rerender(); })),
-      s.mode === 'transparent' ? row('Opacity', surfOpacity) : null,
+      s.mode === 'transparent' ? row('Opacity', surfOpacity, opacityOut) : null,
       row('Probe radius', probe, probeOut),
       caption('How a surface first appears. 1.4 Å is a water molecule; the probe only matters for the solvent excluded and accessible types. Electrostatic colouring falls back to element colours when the file has no charges.')),
     group('MD trajectories',

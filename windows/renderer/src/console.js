@@ -2,6 +2,9 @@
 import { h, $, clear } from './dom.js';
 import { request, api } from './api.js';
 import { activeScheme } from './charges.js';
+import { orbitalState } from './orbitals.js';
+
+const MAX_LINES = 5000;   // printed messages kept
 
 export function buildConsole(app) {
   const root = $('#console');
@@ -18,7 +21,11 @@ export function buildConsole(app) {
   let hIdx = history.length;
   let comps = []; let compIdx = 0; let compFrom = 0;
 
-  const print = (text, cls = '') => { out.append(h('div' + (cls ? '.' + cls : ''), {}, text)); out.scrollTop = out.scrollHeight; app.consoleTap?.(text, cls); };
+  const print = (text, cls = '') => {
+    out.append(h('div' + (cls ? '.' + cls : ''), {}, text));
+    while (out.childElementCount > MAX_LINES) out.firstChild.remove();
+    out.scrollTop = out.scrollHeight; app.consoleTap?.(text, cls);
+  };
   print('VibeView console. Commands act on the active document; try "help".', 'dim');
 
   // opts.prefix: echo marker (agent.js runs AI-agent lines as 'agent ›', kept out of the history).
@@ -35,7 +42,7 @@ export function buildConsole(app) {
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {
-      const r = await request('command.execute', { docId: d.docId, line, chargeScheme: activeScheme(d) || undefined, // charges.js
+      const r = await request('command.execute', { docId: d.docId, line, ...orbitalState(d), chargeScheme: activeScheme(d) || undefined, // charges.js
         autoOptimise: !!app.autoOptimise?.on, autoOptimiseForceField: app.settings.autoOptimise?.forceField || 'surff' }); // auto-optimise.js
       for (const res of r.results || []) {
         for (const m of res.messages || []) print(m.text, m.level === 'error' ? 'error' : m.level === 'warning' ? 'warning' : m.level === 'success' ? 'success' : '');
@@ -46,7 +53,7 @@ export function buildConsole(app) {
         app.applyMolecule(d, r.molecule, s, { keepSelection: true });
         d.dirty = true; app.updateTitle();
       } else if (r.summary) { d.summary = r.summary; app.emit('doc', d); }
-      if (r.view) app.applyViewChange(r.view);
+      if (r.view) app.applyViewChange(r.view, d);
       // Files opened by `open` are new engine documents.
       for (const s of r.opened || []) {
         const m = await request('doc.molecule', { docId: s.docId });
@@ -74,8 +81,10 @@ export function buildConsole(app) {
   }
   async function complete() {
     const d = app.active; if (!d) return;
+    const line = input.value, cursor = input.selectionStart;
     try {
-      const r = await request('command.complete', { docId: d.docId, line: input.value, cursor: input.selectionStart });
+      const r = await request('command.complete', { docId: d.docId, line, cursor });
+      if (input.value !== line || input.selectionStart !== cursor) return;   // typed on meanwhile
       comps = r.completions || []; compFrom = r.replaceFrom ?? input.selectionStart; compIdx = 0;
       if (comps.length === 1) accept();
       else if (comps.length > 1) {

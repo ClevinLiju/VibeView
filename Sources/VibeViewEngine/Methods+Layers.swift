@@ -164,6 +164,12 @@ extension Engine {
         }
     }
 
+    /// Adds layers unless the document was closed in the meantime (they would stay in memory for good).
+    func addLayers(_ docId: String, _ ls: [EngineLayer]) async throws {
+        await layers.append(docId, ls)
+        do { _ = try await store.get(docId) } catch { try? await layers.remove(docId, nil); throw error }
+    }
+
     func layerLoad(_ p: Params) async throws -> JSON {
         let docId = try p.docId()
         let d = try await store.get(docId)
@@ -183,8 +189,7 @@ extension Engine {
             if doAlign { LayerOps.align(&l, onto: ref, o) }
             out.append(l)
         }
-        await layers.prune(keeping: Set(await store.all().map(\.id)))
-        await layers.append(docId, out)
+        try await addLayers(docId, out)
         return obj(["layers": JSON.array(out.map(\.json)), "added": out.count,
                     "ensemble": items.count > 1, "truncated": file.molecules.count > limit && items.count == limit])
     }
@@ -201,7 +206,7 @@ extension Engine {
             ? "Snapshot \(existing.filter { $0.name.hasPrefix("Snapshot") }.count + 1)" : (m.title.isEmpty ? "Layer" : m.title))
         var l = EngineLayer(id: await layers.newId(), name: name, source: m, molecule: m)
         if p.bool("align", default: false) { LayerOps.align(&l, onto: ref, try LayerOps.options(p)) }
-        await layers.append(docId, [l])
+        try await addLayers(docId, [l])
         return ["layer": l.json]
     }
 
@@ -231,7 +236,7 @@ extension Engine {
             if doAlign { LayerOps.align(&l, onto: ref, o) }
             out.append(l)
         }
-        await layers.append(docId, out)
+        try await addLayers(docId, out)
         return ["layers": .array(out.map(\.json))]
     }
 

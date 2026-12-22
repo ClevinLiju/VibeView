@@ -9,6 +9,10 @@
 import { h, select, segmented, liveInput } from './dom.js';
 import { LOOK_DEFAULTS, LOOK_RANGES, isDefaultLook } from './look-settings.js';
 import { CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
+import { sliderValueField } from './slider-value.js';
+
+/** What may be typed beside a slider that allows more than it spans (macOS DisplayPopover). */
+const TYPED_RANGES = { atomScale: [0.05, 1], bondRadius: [0.02, 0.6] };
 
 /** Reset Look: sizes, effect strengths, shadows, outline and depth blur back to their defaults (AO and fog switches keep theirs). */
 export function resetLook(app) { app.viewport.setOptions({ ...LOOK_DEFAULTS }); }
@@ -28,10 +32,18 @@ export function buildDisplayControls(app) {
     // One update per frame while dragging (atom size and bond thickness rebuild the scene).
     const input = liveInput(h('input', { type: 'range', min, max, step: (max - min) / 200, value: o()[key] ?? LOOK_DEFAULTS[key] }),
       (v) => set({ [key]: Number(v) }), { preview: () => tip() });
+    // The number beside the slider can be typed; atom size and bond thickness accept more than the slider spans (macOS).
+    const [lo, hi] = TYPED_RANGES[key] || [min, max];
+    const field = sliderValueField({ value: o()[key] ?? LOOK_DEFAULTS[key], min: lo, max: hi, digits, label, commit: (v) => set({ [key]: v }) });
     const tip = () => { input.title = `${Number(input.value).toFixed(digits)}${unit}`; };
+    input.addEventListener('input', () => field.show(Number(input.value)));
     input.dataset.lookKey = key;
-    refreshers.push(() => { if (document.activeElement !== input) input.value = o()[key] ?? LOOK_DEFAULTS[key]; tip(); });
-    return row(label, input, { sub, title, cls: '.slider' });
+    refreshers.push(() => {
+      const v = o()[key] ?? LOOK_DEFAULTS[key];
+      if (document.activeElement !== input) input.value = v;
+      field.show(v); tip();
+    });
+    return row(label, [input, field], { sub, title, cls: '.slider' });
   };
   const toggle = (label, key, title, subRows = [], { invert = false } = {}) => {
     const get = () => (invert ? !o()[key] : !!o()[key]);
@@ -57,7 +69,7 @@ export function buildDisplayControls(app) {
     (v) => set({ background: v }), { preview: (v) => { if (vp.container) vp.container.style.background = v; }, settle: 150 });
   const bgTheme = h('button.btn.small', { title: 'Use the scene colour again', onclick: () => set({ background: null }) }, 'Reset');
   refreshers.push(() => { if (document.activeElement !== bg) bg.value = o().background || vp.backgroundHex?.() || '#eef0f4'; bgTheme.hidden = !o().background; });
-  const aromaticRow = picker('Aromatic bonds', opts([['kekule', 'Kekulé'], ['dashed', 'Dashed']]), 'aromaticStyle', 'kekule');
+  const aromaticRow = picker('Aromatic bonds', opts([['kekule', 'Kekulé'], ['dashed', 'Dashed'], ['circle', 'Ring'], ['circleDashed', 'Ring + dashes']]), 'aromaticStyle', 'kekule');
   refreshers.push(() => { aromaticRow.hidden = !o().showBondOrders; });
   const uniform = liveInput(h('input.dp-well', { type: 'color', title: 'Colour of every atom' }), (v) => set({ uniformColor: v }), { settle: 120 });   // rebuilds the atoms
   const uniformRow = row('Colour', uniform, { sub: true });

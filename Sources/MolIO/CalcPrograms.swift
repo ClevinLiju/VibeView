@@ -8,12 +8,16 @@ import MolCore
 // Q-Chem : "$molecule" / "$rem" (+ "$solvent" or "$smx", "$scan"); Opt+Freq is two jobs separated by "@@@".
 // xtb    : the input file is an XYZ; the job is selected with command-line flags (see commandArguments).
 
+/// The programs VibeView writes inputs for and runs (one definition for the calculation setup, the job queue, file
+/// reading and conversion).
 public enum QCProgram: String, CaseIterable, Identifiable, Sendable, Codable {
     case gaussian, orca, qchem, xtb
     public var id: String { rawValue }
     public var title: String {
         switch self { case .gaussian: "Gaussian"; case .orca: "ORCA"; case .qchem: "Q-Chem"; case .xtb: "xtb" }
     }
+    public var displayName: String { title }
+    /// .gjf, not macOS's .com: Windows runs .com files as programs.
     public var inputExtension: String {
         switch self { case .gaussian: "gjf"; case .orca: "inp"; case .qchem: "in"; case .xtb: "xyz" }
     }
@@ -22,10 +26,18 @@ public enum QCProgram: String, CaseIterable, Identifiable, Sendable, Codable {
     }
 }
 
+/// xtb's Hamiltonians (one definition for the calculation setup, the xtb settings and the xtb runner).
 public enum XTBMethod: String, CaseIterable, Identifiable, Sendable, Codable {
-    case gfn2, gfn1, gfnff
+    case gfn2, gfn1, gfnff, gfn0
     public var id: String { rawValue }
-    public var title: String { switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfnff: "GFN-FF" } }
+    public var title: String { switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfnff: "GFN-FF"; case .gfn0: "GFN0-xTB" } }
+    /// Command-line flags selecting it.
+    public var flag: [String] {
+        switch self {
+        case .gfn2: return ["--gfn", "2"]; case .gfn1: return ["--gfn", "1"]; case .gfn0: return ["--gfn", "0"]
+        case .gfnff: return ["--gfnff"]
+        }
+    }
 }
 
 extension CalcSetup {
@@ -37,10 +49,10 @@ extension CalcSetup {
         let t = displayTitle
         if !t.isEmpty { return t }
         let mt = molecule.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return mt.isEmpty ? "MolScope calculation" : mt
+        return mt.isEmpty ? "VibeView calculation" : mt
     }
 
-    private func symbol(_ a: Atom) -> String { BuildElements.symbol(a.atomicNumber) }
+    private func symbol(_ a: Atom) -> String { Elements.symbol(a.atomicNumber) }
 
     private func coordLines(_ molecule: Molecule) -> [String] {
         molecule.atoms.map { a in
@@ -60,7 +72,9 @@ extension CalcSetup {
 
     public func orcaInputText(molecule: Molecule) -> String {
         var simple: [String] = [method]
-        if !basis.isEmpty && !Self.basisOptional(method) { simple.append(basis) }   // composites/semiempirical bring their own
+        if !basis.isEmpty && !Self.basisOptional(method) { simple.append(basis) }   // composites/semi-empirical bring their own
+        if let d = effectiveDispersion?.keyword(for: .orca) { simple.append(d) }
+        simple += orcaAuxiliaryKeywords
         var blocks: [String] = []
         switch jobType {
         case .energy: simple.append("SP")
@@ -122,7 +136,9 @@ extension CalcSetup {
 
     private func qchemRem(job: String, molecule: Molecule, readGuess: Bool) -> [String] {
         var r: [String] = ["JOBTYPE \(job)", "METHOD \(method)"]
-        if !basis.isEmpty { r.append("BASIS \(basis)") }
+        if !basis.isEmpty && !Self.basisOptional(method) { r.append("BASIS \(basis)") }
+        if let d = effectiveDispersion?.keyword(for: .qchem) { r.append(d) }
+        r += qchemECPLines(molecule: molecule)
         if memoryMB > 0 { r.append("MEM_TOTAL \(memoryMB)") }
         if multiplicity > 1 { r.append("UNRESTRICTED TRUE") }
         if readGuess { r.append("SCF_GUESS READ") }
@@ -214,6 +230,7 @@ extension CalcSetup {
         switch xtbMethod {
         case .gfn2: a += ["--gfn", "2"]
         case .gfn1: a += ["--gfn", "1"]
+        case .gfn0: a += ["--gfn", "0"]
         case .gfnff: a.append("--gfnff")
         }
         if let s = solvation.solvent { a += ["--alpb", Self.solventKeyword(s, program: .xtb)] }
@@ -224,12 +241,6 @@ extension CalcSetup {
 
     /// Human-readable command line for previews.
     public func commandLine(program exe: String, inputFileName: String) -> String {
-        #if os(Windows)
-        // Windows paths often contain spaces (C:\Program Files\...): quote those for a copy-pasteable preview.
-        return ([exe] + commandArguments(inputFileName: inputFileName))
-            .map { $0.contains(" ") && !$0.hasPrefix("\"") ? "\"\($0)\"" : $0 }.joined(separator: " ")
-        #else
-        return ([exe] + commandArguments(inputFileName: inputFileName)).joined(separator: " ")
-        #endif
+        ([exe] + commandArguments(inputFileName: inputFileName)).joined(separator: " ")
     }
 }

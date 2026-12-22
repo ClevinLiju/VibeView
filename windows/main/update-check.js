@@ -14,6 +14,7 @@
 // the result to stdout instead of asking; VIBEVIEW_UPDATE_CURRENT=0.6.0 pretends to be that version.
 const fs = require('fs');
 const path = require('path');
+const { atomicWrite } = require('./atomic-write');
 
 const REPOSITORY = 'ClevinLiju/VibeView';
 const TAG_PREFIX = 'windows-v';
@@ -49,7 +50,7 @@ function newestWindowsRelease(list) {
     if (!components(version).length || typeof r.html_url !== 'string' || !/^https:\/\/github\.com\//.test(r.html_url)) continue;
     if (best && !isNewer(version, best.version)) continue;
     const exe = (r.assets || []).find((a) => /setup.*\.exe$/i.test(a?.name || ''));
-    best = { version, tag: r.tag_name, pageURL: r.html_url, setupURL: exe?.browser_download_url || null, notes: String(r.body || ''), published: r.published_at || null };
+    best = { version, tag: r.tag_name, pageURL: r.html_url, setupURL: /^https:/.test(exe?.browser_download_url || '') ? exe.browser_download_url : null, notes: String(r.body || ''), published: r.published_at || null };
   }
   return best;
 }
@@ -103,7 +104,7 @@ class UpdateChecker {
 
   readState() { try { return JSON.parse(fs.readFileSync(this.statePath, 'utf8')) || {}; } catch { return {}; } }
   writeState(patch) {
-    try { fs.mkdirSync(this.o.userDir, { recursive: true }); fs.writeFileSync(this.statePath, JSON.stringify({ ...this.readState(), ...patch }, null, 1)); } catch { /* read-only profile */ }
+    try { fs.mkdirSync(this.o.userDir, { recursive: true }); atomicWrite(this.statePath, JSON.stringify({ ...this.readState(), ...patch }, null, 1)); } catch { /* read-only profile */ }
   }
 
   /** Once at launch, a few seconds after the window is up (after the restore and crash questions). */
@@ -113,7 +114,8 @@ class UpdateChecker {
     if (!this.printOnly && (this.o.smoke || !this.enabled() || !this.currentVersion())) return;
     if (!this.printOnly) {
       const last = Date.parse(this.readState().lastCheck || '');
-      if (Number.isFinite(last) && Date.now() - last < DAY_MS) return;
+      const age = Date.now() - last;
+      if (age >= 0 && age < DAY_MS) return;   // a time in the future (the clock was wrong) doesn't count
     }
     setTimeout(() => { this.check({ manual: false, win: getWindow() }).catch(() => {}); }, this.printOnly ? 0 : delayMs);
   }
@@ -124,9 +126,11 @@ class UpdateChecker {
     const info = (message, detail) => dialog.showMessageBox(win || undefined, { type: 'info', title: 'VibeView', message, detail, buttons: ['OK'], noLink: true });
     const current = this.currentVersion();
     if (!current) { if (manual) await info('This is a development build', 'Updates are checked in the installed app.'); return null; }
-    this.writeState({ lastCheck: new Date().toISOString() });
     let r;
-    try { r = newestWindowsRelease(await fetchReleases()); } catch (e) {
+    try {
+      r = newestWindowsRelease(await fetchReleases());
+      this.writeState({ lastCheck: new Date().toISOString() });   // not when offline: the next start tries again
+    } catch (e) {
       if (this.printOnly) process.stdout.write(`update-check: failed ${e.message}\n`);
       if (manual) await info("Couldn't check for updates", e.message);
       return null;

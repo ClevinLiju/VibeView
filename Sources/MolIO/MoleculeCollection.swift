@@ -84,8 +84,7 @@ public struct MoleculeCollection: Sendable {
         var chunks: [String] = []
         var cur: [Substring] = []
         var truncated = false
-        for line in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
-            let l = line.hasSuffix("\r") ? line.dropLast() : line
+        for l in splitLines(text) {   // also lone CR, which would otherwise make the whole file one record
             if l.hasPrefix("$$$$") {
                 if chunks.count >= maxEntries { truncated = true; cur = []; break }
                 chunks.append(cur.joined(separator: "\n") + "\n"); cur = []
@@ -204,7 +203,7 @@ public struct MoleculeCollection: Sendable {
         }
         guard !entries.isEmpty else { throw ReadError(message: "The table has no rows") }
         let cols = header.indices.filter { $0 != sc && $0 != nameCol }.map { header[$0] }
-        return MoleculeCollection(kind: .csv, entries: entries, columns: cols, truncated: truncated, smilesColumn: header[sc])
+        return MoleculeCollection(kind: .csv, entries: entries, columns: cols, truncated: truncated, smilesColumn: sc < header.count ? header[sc] : nil)
     }
 
     // MARK: Helpers

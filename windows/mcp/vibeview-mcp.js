@@ -39,8 +39,12 @@ function userDir() {
   const base = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   return path.join(base, 'VibeView');
 }
-const tokenPath = () => path.join(userDir(), 'agent-token');
+/** Must match main/agent-server.js (a test pipe has its own token file). */
+const tokenPath = () => path.join(userDir(), process.env.VIBEVIEW_PIPE ? `agent-token-${process.env.VIBEVIEW_PIPE.replace(/[^A-Za-z0-9._-]+/g, '_')}` : 'agent-token');
 function readToken() { try { return fs.readFileSync(tokenPath(), 'utf8').trim(); } catch { return ''; } }
+
+// The app answers within 2 minutes (or says "timeout"), plus the time it may need to start and to check a command.
+const REPLY_TIMEOUT_MS = 200_000;
 
 class BridgeError extends Error {}
 
@@ -71,7 +75,7 @@ function launchCommand() {
 let launched = false;
 async function connectOrLaunch() {
   let s = await tryConnect();
-  if (s) return s;
+  if (s) { launched = false; return s; }   // running: start it again if it is closed later
   if (!launched) {
     const lc = launchCommand();
     if (lc) {
@@ -79,7 +83,12 @@ async function connectOrLaunch() {
       log(`starting VibeView: ${lc.cmd}`);
       const env = { ...process.env };
       delete env.ELECTRON_RUN_AS_NODE;
-      try { spawn(lc.cmd, lc.args, { detached: true, stdio: 'ignore', env, windowsHide: false }).unref(); } catch (e) { log(`could not start VibeView: ${e.message}`); }
+      const failed = (e) => log(`could not start VibeView: ${e.message}`);
+      try {
+        const p = spawn(lc.cmd, lc.args, { detached: true, stdio: 'ignore', env, windowsHide: false });
+        p.on('error', failed);   // a missing program is reported here; unhandled, it would end this server
+        p.unref();
+      } catch (e) { failed(e); }
     }
   }
   for (let i = 0; i < 40; i++) {
@@ -97,6 +106,8 @@ async function call(method, params = {}, retry = true) {
   const sock = await connectOrLaunch();
   const id = nextId++;
   const reply = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new BridgeError(`VibeView did not answer ${method} in time`)); sock.destroy(); }, REPLY_TIMEOUT_MS);
+    sock.once('close', () => clearTimeout(timer));
     let buf = '';
     sock.setEncoding('utf8');
     sock.on('data', (c) => {
@@ -109,6 +120,8 @@ async function call(method, params = {}, retry = true) {
     sock.write(JSON.stringify({ id, method, params, token: readToken() }) + '\n');
   });
   if (reply.error) {
+    // The token is written as the pipe opens: right after a start it can be read a moment too early.
+    if (retry && reply.error.code === 'unauthorized') { await new Promise((r) => setTimeout(r, 300)); return call(method, params, false); }
     if (retry && reply.error.code === 'no_window') { await new Promise((r) => setTimeout(r, 1500)); return call(method, params, false); }
     throw new BridgeError(reply.error.message || 'VibeView reported an error');
   }
@@ -120,7 +133,7 @@ const text = (s) => ({ type: 'text', text: s });
 const image = (b64) => ({ type: 'image', data: b64, mimeType: 'image/png' });
 const json = (o) => JSON.stringify(o, null, 2);
 const obj = (properties, required = []) => ({ type: 'object', properties, required });
-const windowProp = { type: 'integer', description: 'Window (document tab) index from vibeview_status (default: the active document).' };
+const windowProp = { type: 'integer', description: 'Window (document tab) index from vibeview_status: 0 is the first tab opened, whichever is active (default: the active document).' };
 const withWindow = (a, p = {}) => (a.window != null ? { ...p, window: a.window } : p);
 
 const tools = [
@@ -135,8 +148,8 @@ const tools = [
     description: 'Run VibeView command-line commands in a document (several can be separated by \';\'). Atom numbers are 1-based. '
       + 'Useful commands: open <file>; save <file>; smiles; draw <file.svg|png|pdf>; layer add <files> | align heavy|all | list | opacity <n> <0-1>; '
       + 'rmsd [heavy|all] [file]; select <atoms>; color <atoms> <colour>; style ball|stick|spacefill|wire|cartoon; label on|off [atoms|charges]; '
-      + 'measure 1 2 [3] [4] (or measure distance|angle|dihedral <atoms>); addh; xtb opt; autoopt on|off [uff|surff]; orbital homo|lumo|<n>; vibration <n>; export image <file.png>; convert <file> <xyz|pdb|mol|sdf|cml|cif|vasp|gjf|inp|qcin>; charges [<scheme>|list|off]; cell [show|hide|wrap]; supercell 2 2 1; undo; help. '
-      + 'Call vibeview_help for the full list. By default the user allows View & build only: save, export, convert, xtb, close, ls, autoopt (except autoopt off) and '
+      + 'measure 1 2 [3] [4] (or measure distance|angle|dihedral <atoms>); addh; xtb opt; autoopt on|off [uff|surff]; orbital homo|lumo|<n>|off; orbital keep [<n>|off]; orbital look glass|solid|…; orbital iso 0.03|80%; orbital localised [on|off|ibo|pm]; vibration <n>; export image <file.png>; convert <file> <xyz|pdb|mol|sdf|cml|cif|vasp|gjf|inp|qcin>; charges [<scheme>|list|off]; cell [show|hide|wrap]; supercell 2 2 1; undo; help. '
+      + 'Call vibeview_help for the full list. By default the user allows View & build only: save, export, convert, xtb, orbital path, close, ls, autoopt (except autoopt off) and '
       + 'draw <file> are refused unless they switch Edit > AI Agents… to Full control (vibeview_status shows the mode).',
     inputSchema: obj({ command: { type: 'string', description: 'e.g. "layer align heavy"' }, window: windowProp }, ['command']),
     run: async (a) => {

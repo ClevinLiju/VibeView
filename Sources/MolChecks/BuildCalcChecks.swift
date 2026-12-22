@@ -1,9 +1,7 @@
 import Foundation
 import MolCore
 import MolBuild
-import struct MolIO.OrcaOutput
-import enum MolIO.XYZFormat
-import func MolIO.readText
+import MolIO
 
 // Checks for CalcSetup (route + input generation + validation). Expected strings are hand-written.
 
@@ -66,12 +64,12 @@ extension Checks {
         Check("build.calc.input.scan") {
             var s = baseSpec(.scan)
             s.scanCoordinates = [
-                MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1),
-                MolBuild.ScanCoordinate(kind: .angle, atoms: [2, 1, 3], steps: 10, stepSize: 5),
+                ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1),
+                ScanCoordinate(kind: .angle, atoms: [2, 1, 3], steps: 10, stepSize: 5),
             ]
             let got = s.inputText(molecule: water())
             try expect(got == expected("#p B3LYP/6-31G(d) Opt=ModRedundant", trailer: ["B 1 2 S 10 0.100000", "A 2 1 3 S 10 5.000000"]), "got:\n\(got)")
-            s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .dihedral, atoms: [1, 2, 3, 1], steps: 36, stepSize: 10)]
+            s.scanCoordinates = [ScanCoordinate(kind: .dihedral, atoms: [1, 2, 3, 1], steps: 36, stepSize: 10)]
             try expect(s.trailerLines() == ["D 1 2 3 1 S 36 10.000000"], "\(s.trailerLines())")
         },
         Check("build.calc.input.irc") {
@@ -142,7 +140,7 @@ extension Checks {
         Check("build.calc.input.codableRoundTrip") {
             var s = baseSpec(.scan)
             s.solvation = .smd("Water")
-            s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 5, stepSize: 0.2)]
+            s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 5, stepSize: 0.2)]
             let d = try JSONEncoder().encode(s)
             let back = try JSONDecoder().decode(CalcSetup.self, from: d)
             try expect(back == s, "round trip differs")
@@ -181,15 +179,15 @@ extension Checks {
             try expect(p.contains("Choose a method.") && p.contains("Choose a basis set."), "\(p)")
             s = baseSpec(.scan)
             try expect(s.validate(molecule: water()).contains("Add at least one scan coordinate."), "scan empty")
-            s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 4], steps: 3, stepSize: 0.1)]
+            s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 4], steps: 3, stepSize: 0.1)]
             try expect(s.validate(molecule: water()).contains { $0.contains("out of range") }, "scan range")
-            s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 3, stepSize: 0.1)]
+            s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 3, stepSize: 0.1)]
             try expect(s.validate(molecule: water()).isEmpty, "scan ok")
         },
     ]
 }
 
-private func setup(_ p: MolBuild.QCProgram, _ job: JobType) -> CalcSetup {
+private func setup(_ p: QCProgram, _ job: JobType) -> CalcSetup {
     var s = CalcSetup(molecule: water(), program: p)
     s.jobType = job; s.nprocs = 4; s.memoryMB = 4096; s.title = "Water"
     return s
@@ -205,11 +203,11 @@ private func hasNot(_ text: String, _ tokens: String...) throws {
 extension Checks {
     static let buildCalcPrograms: [Check] = [
         Check("build.calc.program.metadata") {
-            try expect(MolBuild.QCProgram.allCases.map(\.inputExtension) == ["gjf", "inp", "in", "xyz"], "in ext")
-            try expect(MolBuild.QCProgram.allCases.map(\.outputExtension) == ["log", "out", "out", "out"], "out ext")
+            try expect(QCProgram.allCases.map(\.inputExtension) == ["gjf", "inp", "in", "xyz"], "in ext")
+            try expect(QCProgram.allCases.map(\.outputExtension) == ["log", "out", "out", "out"], "out ext")
             try expect(CalcSetup.bases(for: .xtb).isEmpty, "xtb has no bases")
             try expect(!CalcSetup.supportedJobTypes(for: .xtb).contains(.excitedStates), "xtb TD")
-            for p in MolBuild.QCProgram.allCases { try expect(!CalcSetup.methods(for: p).isEmpty, "\(p) methods") }
+            for p in QCProgram.allCases { try expect(!CalcSetup.methods(for: p).isEmpty, "\(p) methods") }
             try expect(CalcSetup.solventKeyword("DMSO", program: .gaussian) == "DiMethylSulfoxide", "gauss dmso")
             try expect(CalcSetup.solventKeyword("Dichloromethane", program: .xtb) == "ch2cl2", "xtb dcm")
             try expect(CalcSetup.solventKeyword("Water", program: .qchem) == "water", "qchem water")
@@ -217,7 +215,7 @@ extension Checks {
         Check("build.calc.orca.allJobs") {
             for job in CalcSetup.supportedJobTypes(for: .orca) {
                 var s = setup(.orca, job)
-                if job == .scan { s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1)] }
+                if job == .scan { s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1)] }
                 let t = s.inputText(molecule: water())
                 try has(t, "! B3LYP def2-SVP", "%pal nprocs 4 end", "%maxcore 1024", "* xyz 0 1\n", "\n*\n")
                 try expect(t.hasSuffix("\n*\n"), "terminator for \(job)")
@@ -238,7 +236,7 @@ extension Checks {
         },
         Check("build.calc.orca.scanStart") {
             var s = setup(.orca, .scan)
-            s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .angle, atoms: [2, 1, 3], steps: 4, stepSize: 5)]
+            s.scanCoordinates = [ScanCoordinate(kind: .angle, atoms: [2, 1, 3], steps: 4, stepSize: 5)]
             let t = s.inputText(molecule: water())
             // H-O-H angle of the fixture, 5 points, 0-based atom numbers
             let a = s.scanCoordinates[0].currentValue(in: water())!
@@ -255,18 +253,23 @@ extension Checks {
             try has(t, "! B3LYP def2-SVP Opt CPCM", "%cpcm\n  smd true\n  SMDsolvent \"water\"\nend")
         },
         Check("build.calc.orca.goat") {
-            // Calculate ▸ Conformer Search (GOAT): ORCA only, SURFF or GFN2-xTB through ORCA's own xtb, no basis.
+            // Calculate ▸ Conformer Search (GOAT): ORCA, GFN2-xTB through ORCA's own xtb, no basis.
             var s = setup(.gaussian, .optimize)
             try expect(!s.supportedJobTypes.contains(.conformerSearch), "GOAT is ORCA only")
             s.setProgram(.orca); s.jobType = .conformerSearch; s.method = "GFN2-XTB"; s.basis = ""; s.nprocs = 1
-            var t = s.inputText(molecule: water())
+            let t = s.inputText(molecule: water())
+            print("    " + t.components(separatedBy: "\n").prefix(3).joined(separator: " | "))
             try has(t, "! GFN2-XTB GOAT", "* xyz 0 1\n"); try hasNot(t, "def2", "RIJCOSX", "D3", "%pal")
+            try expect(s.methodIsBasisFree, "xtb needs no basis")
             try expect(s.validate(molecule: water()).isEmpty, "valid: \(s.validate(molecule: water()))")
-            s.method = "SURFF"
-            t = s.inputText(molecule: water())
-            try has(t, "! SURFF GOAT"); try hasNot(t, "def2", "D3")
-            try expect(s.validate(molecule: water()).isEmpty, "SURFF valid: \(s.validate(molecule: water()))")
+            // ORCA's names for the other xtb levels (checked against ORCA 7.0.0).
+            try expect(CalcSetup.methods(for: .orca).contains("XTB1") && CalcSetup.methods(for: .orca).contains("GFN-FF"), "xtb levels for ORCA")
             try expect(JobType.conformerSearch.title == "Conformer Search (GOAT)")
+            // SURFF (ORCA 7), the default potential for GOAT: no basis, no dispersion keyword.
+            s.method = "SURFF"; s.basis = ""
+            let ts = s.inputText(molecule: water())
+            try has(ts, "! SURFF GOAT"); try hasNot(ts, "def2", "D3")
+            try expect(s.methodIsBasisFree && s.validate(molecule: water()).isEmpty, "SURFF valid: \(s.validate(molecule: water()))")
             // The run info names the job; the real ensemble (ORCA 7.0.0, GOAT XTB on 1-butanol) has every conformer's energy.
             let i = OrcaOutput.runInfo(text: "", inputLines: ["! GFN2-XTB GOAT"], keywordLines: ["! GFN2-XTB GOAT"])
             try expect(i.jobTypes == ["Conformer search (GOAT)"], "jobs \(i.jobTypes)")
@@ -300,7 +303,7 @@ extension Checks {
         Check("build.calc.qchem.allJobs") {
             for job in CalcSetup.supportedJobTypes(for: .qchem) {
                 var s = setup(.qchem, job)
-                if job == .scan { s.scanCoordinates = [MolBuild.ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1)] }
+                if job == .scan { s.scanCoordinates = [ScanCoordinate(kind: .bond, atoms: [1, 2], steps: 10, stepSize: 0.1)] }
                 let t = s.inputText(molecule: water())
                 try has(t, "$molecule\n0 1\n", "$rem", "METHOD B3LYP", "BASIS 6-31G*", "MEM_TOTAL 4096", "$end")
                 try expect(s.validate(molecule: water()).isEmpty, "\(job): \(s.validate(molecule: water()))")

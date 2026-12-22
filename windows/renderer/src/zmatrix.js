@@ -123,11 +123,13 @@ export function buildZMatrixTab(app, d, body) {
   function numInput(row, field, value, digits) {
     const inp = h('input.zm-num', { type: 'text', value: value.toFixed(digits), spellcheck: false, title: `${field === 'bond' ? 'Distance (Å)' : field === 'angle' ? 'Angle (°)' : 'Dihedral (°)'}: Enter applies, Esc reverts, ↑/↓ step` });
     const orig = inp.value;
+    let sent = orig;   // being applied: leaving the field after Enter must not apply it again (a second undo step)
     const commit = async () => {
       const v = Number(inp.value.replace(',', '.'));
-      if (inp.value === orig) return;
+      if (inp.value === orig || inp.value === sent) return;
       if (!Number.isFinite(v)) { inp.value = orig; toast('Not a number', { kind: 'warn' }); return; }
-      await editValue(row.row, field, v);
+      sent = inp.value;
+      try { await editValue(row.row, field, v); } finally { sent = orig; }
     };
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); commit(); }

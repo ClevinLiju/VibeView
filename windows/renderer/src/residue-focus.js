@@ -184,8 +184,9 @@ export class ResidueFocus {
   }
 
   /** Viewport.setMolecule: a new molecule (edit, document switch) ends the focus without moving the camera. */
-  moleculeChanged(mol) {
-    if (this.state && mol !== this.vp.molecule) { this.state = null; this.savedCamera = null; this.onChange?.(null); }
+  moleculeChanged() {
+    this.fly?.stop(); this.fly = null;
+    if (this.state) { this.state = null; this.savedCamera = null; this.onChange?.(null); }
   }
 
   /** Camera distance that shows a sphere of radius r with the view's real aspect ratio (as Viewport.fit). */
@@ -250,6 +251,7 @@ export class ResidueFocus {
     const list = this.state?.contacts || [];
     if (!list.length) return;
     this.dash = new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1);
+    this.geo.dispose();   // frees the old dashCount buffer; the rest is uploaded again
     this.geo.setAttribute('dashCount', this.dash);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, list.length);
     this.mesh.frustumCulled = false;

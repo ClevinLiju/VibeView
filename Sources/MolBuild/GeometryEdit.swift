@@ -70,16 +70,14 @@ public enum GeometryEdit {
 
     public static func setDihedral(_ m: inout Molecule, _ a: Int, _ b: Int, _ c: Int, _ d: Int, to degrees: Double) {
         let cur = dihedral(m, a, b, c, d)
-        var delta = degrees - cur
-        while delta > 180 { delta -= 360 }
-        while delta < -180 { delta += 360 }
+        // remainder: stepping by 360 never ends for a huge angle.
+        let target = degrees.remainder(dividingBy: 360)
+        let delta = (target - cur).remainder(dividingBy: 360)
         let pb = m.atoms[b].position, pc = m.atoms[c].position
         let side = movingSide(m, fixed: c, moving: d)
         rotate(&m, side, about: pc, axis: pc - pb, radians: delta * .pi / 180)
         // The handedness of the rotation relative to the dihedral sign is checked rather than assumed.
-        var err = dihedral(m, a, b, c, d) - degrees
-        while err > 180 { err -= 360 }
-        while err < -180 { err += 360 }
+        let err = (dihedral(m, a, b, c, d) - target).remainder(dividingBy: 360)
         if abs(err) > 1e-6 { rotate(&m, side, about: pc, axis: pc - pb, radians: -2 * delta * .pi / 180) }
     }
 }

@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 import MolSIMD
 
 /// Lock-protected flag shared between a request task's cancellation handler and synchronous worker code.
@@ -66,10 +69,27 @@ final class ResultBox<T: Sendable>: @unchecked Sendable {
     }
 }
 
+#if os(Windows)
+private final class ThreadWork {
+    let body: @Sendable () -> Void
+    init(_ b: @escaping @Sendable () -> Void) { body = b }
+}
+#endif
+
 extension Thread {
     /// Windows threads default to a 1 MB stack; give worker code (marching cubes, symmetry, bond perception
     /// on large molecules, mesh processing) 16 MB.
     static func detachNewThreadWithLargeStack(_ body: @escaping @Sendable () -> Void) {
+        #if os(Windows)
+        // Foundation never closes the handle of a finished thread here: one was left behind by every request.
+        let work = Unmanaged.passRetained(ThreadWork(body))
+        let started = CreateThread(nil, SIZE_T(16 << 20), { arg in
+            Unmanaged<ThreadWork>.fromOpaque(arg!).takeRetainedValue().body()
+            return 0
+        }, work.toOpaque(), DWORD(0x0001_0000), nil)   // STACK_SIZE_PARAM_IS_A_RESERVATION
+        if let h = started { _ = CloseHandle(h); return }
+        work.release()
+        #endif
         let t = Thread { body() }
         t.stackSize = 16 << 20
         t.start()

@@ -148,8 +148,11 @@ public enum DensityOfStates {
         let step = (hi - lo) / Double(n - 1)
         var y = [Double](repeating: 0, count: n)
         let reach = (shape == .gaussian ? 4 : 60) * fwhmEV
+        // A level without a readable energy (NaN), a zero range or a huge width must not reach Int(…), which traps.
         for (k, e) in ev.enumerated() where w[k] != 0 {
-            let i0 = max(0, Int(((e - reach) - lo) / step)), i1 = min(n - 1, Int(((e + reach) - lo) / step) + 1)
+            let a = ((e - reach) - lo) / step, b = ((e + reach) - lo) / step
+            guard !a.isNaN, !b.isNaN else { continue }
+            let i0 = Int(min(max(a, 0), Double(n))), i1 = min(n - 1, Int(min(max(b, -1), Double(n))) + 1)
             guard i0 <= i1 else { continue }
             for i in i0...i1 { y[i] += w[k] * Broadening.area(shape, x: lo + Double(i) * step, center: e, fwhm: fwhmEV) }
         }

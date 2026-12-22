@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -38,6 +38,7 @@
       "renderer/sidebar.css",
       "renderer/inspector.css",
       "renderer/save-dialog.css",
+      "renderer/orbitals.css",
       "renderer/dist/**",
       "package.json"
     ],
@@ -73,7 +74,6 @@
       { "ext": "sdf", "name": "SD file", "description": "Structure-data file", "role": "Editor" },
       { "ext": "cml", "name": "Chemical Markup Language", "description": "CML molecule", "role": "Editor" },
       { "ext": "gjf", "name": "Gaussian input", "description": "Gaussian input file", "role": "Editor" },
-      { "ext": "com", "name": "Gaussian input", "description": "Gaussian input file", "role": "Editor" },
       { "ext": "log", "name": "Calculation output", "description": "Quantum chemistry output", "role": "Viewer" },
       { "ext": "out", "name": "Calculation output", "description": "Quantum chemistry output", "role": "Viewer" },
       { "ext": "fchk", "name": "Formatted checkpoint", "description": "Formatted checkpoint file", "role": "Viewer" },

@@ -1,6 +1,6 @@
 import Foundation
 
-// `--selftest` checks for orbitals from AIM wavefunction files and printed MO coefficients (agent "wavefunction"):
+// `--selftest` checks for orbitals from AIM wavefunction files and printed MO coefficients:
 // .wfn documents, a Gaussian log with pop=full + gfinput, partial (pop=regular) coefficients, and the
 // `noSurfacesReason` that explains missing orbitals. Inline data: Gaussian 09 HF/STO-3G water
 // (TestData/io/wfn/w1.wfn and an excerpt of w1.log). With --data, the TestData fixtures are opened too.

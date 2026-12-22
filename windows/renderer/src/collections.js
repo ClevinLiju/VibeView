@@ -18,6 +18,7 @@ const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 export const COLLECTION_EXTENSIONS = ['sdf', 'sd', 'smi', 'smiles', 'csv', 'tsv', 'txt'];
 const ROW_H = 54;            // table row height (px)
 const PAGE = 120;            // rows fetched per request
+const MAX_PICS = 2000;       // 2D drawings kept per collection
 const open = [];             // live collection windows (hidden ones keep their pill)
 
 export async function chooseCollection(app) {
@@ -125,6 +126,7 @@ function buildWindow(app, path, info, opts) {
   function dispose(fromModal = false) {
     if (disposed) return;
     disposed = true;
+    clearTimeout(filterTimer);
     if (filterToken != null) api.cancel(filterToken);
     pill.remove();
     const i = open.indexOf(ctl); if (i >= 0) open.splice(i, 1);
@@ -190,6 +192,11 @@ function buildWindow(app, path, info, opts) {
         chunk.forEach((k) => pendingPics.add(k));
         request('collection.depict', { collectionId: cid, indices: chunk, bondLength: 20 }).then((r) => {
           for (const it of r.items) pics.set(it.index, it);
+          // Drawings far from the view are drawn again when scrolled back to.
+          if (pics.size > MAX_PICS) {
+            const keep = new Set([...visibleIndices(), ...chunk, selected]);
+            for (const k of pics.keys()) { if (pics.size <= MAX_PICS / 2) break; if (!keep.has(k)) pics.delete(k); }
+          }
           chunk.forEach((k) => pendingPics.delete(k));
           if (!disposed) { render(); if (chunk.includes(selected)) showDetail(); }
         }).catch(() => chunk.forEach((k) => pendingPics.delete(k)));

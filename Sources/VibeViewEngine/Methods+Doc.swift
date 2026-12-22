@@ -49,7 +49,8 @@ extension Engine {
         }
         try Task.checkCancellation()
         let id = await store.newId()
-        var d = Preparation.document(id: id, file: file, path: url.path, fileName: url.lastPathComponent)
+        var d = Preparation.document(id: id, file: file, path: url.path, fileName: url.lastPathComponent,
+                                     text: file.format == .gaussianInput ? try? readText(url) : nil)
         await store.insert(d)
         // Gaussian log with a .chk but no up-to-date .fchk: convert in the background (event doc.wavefunction).
         if companions, file.format == .gaussianOutput {
@@ -87,7 +88,7 @@ extension Engine {
             }
         }
         let id = await store.newId()
-        let d = Preparation.document(id: id, file: file, path: nil, fileName: fileName)
+        let d = Preparation.document(id: id, file: file, path: nil, fileName: fileName, text: text)
         await store.insert(d)
         return d.summary()
     }
@@ -95,8 +96,17 @@ extension Engine {
     func docClose(_ p: Params) async throws -> JSON {
         let id = try p.docId()
         try await store.remove(id)
-        await jobs.cancel(kind: "formchk", docId: id)
+        await releaseDocument(id)
         return [:]
+    }
+
+    /// Lets go of everything kept for a closed document outside the store.
+    func releaseDocument(_ id: String) async {
+        await jobs.cancel(kind: "formchk", docId: id)
+        try? await layers.remove(id, nil)
+        MDStore.shared.set(id, nil)
+        AutoOptimizeRuns.shared.set(id, nil)
+        await PathOrbitalStore.shared.remove(id)
     }
 
     func docList() async -> JSON {
@@ -127,12 +137,13 @@ extension Engine {
         let path = try p.string("path")
         let fmt = try Engine.writableFormat(p.optString("format"), path: path)
         let d = try await store.get(id)
-        let text = try MolecularFileLoader.write(d.molecule, format: fmt)
+        let text = try d.text(as: fmt)
         do { try text.write(toFile: path, atomically: true, encoding: .utf8) } catch {
             throw RPCError.io("could not write \(path): \(error.localizedDescription)")
         }
         try await store.mutate(id) { doc in
-            doc.model.markSaved()
+            // An xtb result can arrive while the file is written: then the document is not what was saved.
+            if doc.molecule == d.molecule { doc.model.markSaved() }
             if !(doc.format?.isCalculationOutput ?? false) || doc.path == nil {
                 doc.path = path; doc.format = fmt
                 doc.displayTitle = (path as NSString).lastPathComponent
@@ -144,7 +155,7 @@ extension Engine {
     func docExport(_ p: Params) async throws -> JSON {
         let d = try await store.get(try p.docId())
         let fmt = try Engine.writableFormat(try p.string("format"), path: nil)
-        return ["text": .string(try MolecularFileLoader.write(d.molecule, format: fmt)), "format": .string(fmt.rawValue)]
+        return ["text": .string(try d.text(as: fmt)), "format": .string(fmt.rawValue)]
     }
 
     // MARK: Reading
@@ -514,7 +525,7 @@ enum InfoRows {
         if let mm = i.memoryPerCoreMB { res.append("\(mm) MB/core") }
         add("Resources", res.isEmpty ? nil : res.joined(separator: ", "))
         if let s = i.wallTimeSeconds {
-            if s < 60 { add("Wall time", String(format: "%.1f s", s)) } else {
+            if s < 60 || !(s < 1e9) { add("Wall time", String(format: "%.1f s", s)) } else {
                 let t = Int(s.rounded())
                 add("Wall time", t >= 3600 ? "\(t / 3600) h \((t % 3600) / 60) min" : "\(t / 60) min \(t % 60) s")
             }

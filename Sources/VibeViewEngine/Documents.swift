@@ -30,6 +30,9 @@ struct EngineDocument {
     /// Frames come from a format that never states bond orders (calculation outputs, XYZ): frames whose
     /// connectivity differs from the opened structure get their orders perceived on their own when small.
     var framesNeedOrders = false
+    /// The jobs of an opened Gaussian input. Written again, it keeps their route, Link 0 lines, sections and further
+    /// (Link1) steps; only the structure is new (`text(as:)`).
+    var gaussianJobs: [GaussianJob]?
 
     var molecule: Molecule { model.molecule }
 
@@ -39,7 +42,7 @@ struct EngineDocument {
         frames = []
         volumes = []
         companions = []
-        cwd = FileManager.default.homeDirectoryForCurrentUser
+        cwd = UserFolders.home
         displayTitle = title
     }
 
@@ -61,6 +64,27 @@ struct EngineDocument {
             m.perceiveBondOrders()
         }
         return m
+    }
+
+    /// The document's structure as a `format` file. An opened Gaussian input keeps its own setup; anything else is written
+    /// with the Calculation Setup's remembered settings.
+    func text(as format: MoleculeFileFormat, molecule: Molecule? = nil) throws -> String {
+        let m = molecule ?? self.molecule
+        if format == .gaussianInput, let jobs = gaussianJobs, let text = EngineDocument.gaussianText(jobs, structure: m) { return text }
+        return try MolecularFileLoader.write(m, format: format)
+    }
+
+    /// `jobs` with the edited structure. The document shows the last geometry of the file; steps that spelled out that same
+    /// geometry are updated with it, steps with another one (or reading it from the checkpoint) stay as they are.
+    static func gaussianText(_ jobs: [GaussianJob], structure m: Molecule) -> String? {
+        guard let shown = jobs.last(where: { !$0.molecule.atoms.isEmpty })?.molecule else { return nil }
+        func same(_ a: Molecule) -> Bool {
+            a.atoms.count == shown.atoms.count && zip(a.atoms, shown.atoms).allSatisfy { x, y in
+                let d = x.position - y.position
+                return x.atomicNumber == y.atomicNumber && d.x * d.x + d.y * d.y + d.z * d.z < 1e-8
+            }
+        }
+        return GaussianInputWriter.write(jobs.map { same($0.molecule) ? $0.replacingStructure(with: m) : $0 })
     }
 
     var orbitalCount: Int {
@@ -124,7 +148,7 @@ enum Preparation {
 
     static func hasUnbondedHeavyAtoms(_ m: Molecule) -> Bool {
         var bonded = [Bool](repeating: false, count: m.atoms.count)
-        for b in m.bonds where b.a < bonded.count && b.b < bonded.count { bonded[b.a] = true; bonded[b.b] = true }
+        for b in m.bonds where b.a >= 0 && b.a < bonded.count && b.b < bonded.count { bonded[b.a] = true; bonded[b.b] = true }
         return m.atoms.indices.contains { !bonded[$0] && m.atoms[$0].atomicNumber > 1 }
     }
 
@@ -133,7 +157,8 @@ enum Preparation {
     /// connectivity). Their bonds are kept as written.
     static let formatsWithBondOrders: Set<MoleculeFileFormat> = [.pdb, .mol, .sdf, .cml, .gaussianInput]
 
-    static func document(id: String, file: LoadedMolecularFile, path: String?, fileName: String?) -> EngineDocument {
+    /// `text`: the file's text, needed only for Gaussian inputs (`EngineDocument.gaussianJobs`).
+    static func document(id: String, file: LoadedMolecularFile, path: String?, fileName: String?, text: String? = nil) -> EngineDocument {
         // PDB models (NMR ensembles) open on the first model, like RCSB/Mol*; the others stay available as frames.
         var shown = prepared(file.format == .pdb ? (file.molecules.first ?? file.molecule) : file.molecule)
         // Calculation outputs (ORCA, Q-Chem, …) arrive with connectivity perceived by the parser but every bond
@@ -171,6 +196,7 @@ enum Preparation {
         d.format = file.format
         d.program = file.program
         d.companions = file.companions
+        if file.format == .gaussianInput, let t = text, let jobs = try? GaussianInputReader.parse(t), !jobs.isEmpty { d.gaussianJobs = jobs }
         if let p = path { d.cwd = URL(fileURLWithPath: p).deletingLastPathComponent() }
         return d
     }
@@ -214,9 +240,17 @@ actor DocumentStore {
 
     func summary(_ id: String) throws -> JSON { try get(id).summary() }
 
-    /// Commits a molecule computed outside the actor as one undo step.
+    /// Å. Grid keys, 2D drawings and file columns all work far beyond any real structure, but not at 1e300.
+    static let coordinateLimit = 1e6
+
+    /// Commits a molecule computed outside the actor as one undo step. An edit that throws atoms out to absurd (or
+    /// undefined) positions is refused.
     func commit(_ id: String, name: String, molecule m: Molecule) throws -> EngineDocument {
-        try mutate(id) { d in
+        func wild(_ m: Molecule) -> Bool {
+            m.atoms.contains { !(abs($0.position.x) <= Self.coordinateLimit && abs($0.position.y) <= Self.coordinateLimit && abs($0.position.z) <= Self.coordinateLimit) }
+        }
+        return try mutate(id) { d in
+            if wild(m), !wild(d.molecule) { throw RPCError.badRequest("the edit puts atoms out of range (coordinates up to ±\(Int(Self.coordinateLimit)) Å)") }
             d.model.perform(name) { $0 = m }
             return d
         }
@@ -269,6 +303,7 @@ final class DocumentQueue: @unchecked Sendable {
         serving[id] = s
         let c = waiters[id]?.removeValue(forKey: s)
         if waiters[id]?.isEmpty == true { waiters[id] = nil }
+        if next[id] == s { next[id] = nil; serving[id] = nil }   // nobody holds a ticket: start over at 0
         lock.unlock()
         c?.resume()
     }

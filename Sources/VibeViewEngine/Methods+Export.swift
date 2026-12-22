@@ -148,7 +148,7 @@ enum ExportWriter {
                                 molecule: atoms == nil ? d.molecule : mols[0], grids: vols.map { $0.grid })
             text = cube.write()
         default:
-            text = try MolecularFileLoader.write(mols[0], format: fmt)
+            text = atoms == nil ? try d.text(as: fmt, molecule: mols[0]) : try MolecularFileLoader.write(mols[0], format: fmt)
         }
         return obj(["text": text, "format": fmt.rawValue, "extension": fmt.fileExtensions.first ?? "txt",
                     "frameCount": mols.count, "atomCount": mols.first?.atoms.count ?? 0])

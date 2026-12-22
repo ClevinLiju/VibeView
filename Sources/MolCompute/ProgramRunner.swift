@@ -95,6 +95,9 @@ final class WindowsJobObject: @unchecked Sendable {
     private var job: HANDLE?
     private let process: HANDLE
 
+    // PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+    private static let access = DWORD(0x0100 | 0x0001 | 0x1000 | 0x0010_0000)
+
     /// Creates a job and assigns process `pid` to it; nil when that fails (e.g. a parent job forbids nesting).
     init?(assigning pid: Int32) {
         guard let j = CreateJobObjectW(nil, nil) else { return nil }
@@ -102,12 +105,45 @@ final class WindowsJobObject: @unchecked Sendable {
         info.BasicLimitInformation.LimitFlags = DWORD(0x0000_2000)          // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         let set = SetInformationJobObject(j, JobObjectExtendedLimitInformation, &info,
                                           DWORD(MemoryLayout<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>.size))
-        // PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
-        let access = DWORD(0x0100 | 0x0001 | 0x1000 | 0x0010_0000)
-        guard set, let proc = OpenProcess(access, false, DWORD(bitPattern: pid)) else { _ = CloseHandle(j); return nil }
+        guard set, let proc = OpenProcess(Self.access, false, DWORD(bitPattern: pid)) else { _ = CloseHandle(j); return nil }
         guard AssignProcessToJobObject(j, proc) else { _ = CloseHandle(proc); _ = CloseHandle(j); return nil }
         job = j
         process = proc
+        // Children the program started before it was in the job are not part of it: they are added here. From now on
+        // new children (of any member) join by themselves.
+        Self.assignDescendants(of: DWORD(bitPattern: pid), started: Self.creationTime(proc), to: j)
+    }
+
+    private static func creationTime(_ h: HANDLE) -> UInt64 {
+        var created = FILETIME(), exited = FILETIME(), kernel = FILETIME(), user = FILETIME()
+        guard GetProcessTimes(h, &created, &exited, &kernel, &user) else { return 0 }
+        return UInt64(created.dwHighDateTime) << 32 | UInt64(created.dwLowDateTime)
+    }
+
+    private static func assignDescendants(of root: DWORD, started: UInt64, to job: HANDLE) {
+        guard let snap = CreateToolhelp32Snapshot(DWORD(0x0000_0002), 0), snap != INVALID_HANDLE_VALUE else { return }   // TH32CS_SNAPPROCESS
+        defer { _ = CloseHandle(snap) }
+        var children: [DWORD: [DWORD]] = [:]
+        var e = PROCESSENTRY32W()
+        e.dwSize = DWORD(MemoryLayout<PROCESSENTRY32W>.size)
+        var more = Process32FirstW(snap, &e)
+        while more {
+            children[e.th32ParentProcessID, default: []].append(e.th32ProcessID)
+            more = Process32NextW(snap, &e)
+        }
+        var seen: Set<DWORD> = [root]
+        var queue: [(pid: DWORD, started: UInt64)] = [(root, started)]
+        while let parent = queue.popLast() {
+            for child in children[parent.pid] ?? [] where seen.insert(child).inserted {
+                guard let h = OpenProcess(access, false, child) else { continue }
+                defer { _ = CloseHandle(h) }
+                // Older than its "parent": that process id was reused, and this is someone else's child.
+                let t = creationTime(h)
+                guard t >= parent.started else { continue }
+                _ = AssignProcessToJobObject(job, h)
+                queue.append((child, t))
+            }
+        }
     }
 
     /// Blocks until the started process itself has exited (its helpers may still run) and returns its exit code.
@@ -147,6 +183,8 @@ public enum ProgramRunner {
         let lock = NSLock()
         var out = Data(), err = Data()
         var cancelled = false, timedOut = false
+        /// The process was started and (Windows) put in its job; before that there is nothing to stop.
+        var launched = false
         #if os(Windows)
         var job: WindowsJobObject?
         /// Exit code seen through the job's process handle (Foundation may not have noticed the exit yet).
@@ -154,6 +192,46 @@ public enum ProgramRunner {
         #endif
         func withLock<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
     }
+
+    /// Starting a process makes its pipe ends inheritable for a moment (Windows: SetHandleInformation … CreateProcessW).
+    /// Another program started in that moment inherits them too, and this one's output would only end when both have
+    /// exited; so programs are started one at a time.
+    private static let launchLock = NSLock()
+
+    /// Runs a blocking wait on a queue of its own: a serial queue gets a thread whatever the global queue is doing, so
+    /// many running programs, each with four waits, don't delay each other's start or anything else. (Not `Thread`:
+    /// Foundation leaves the handle of every finished thread open on Windows.)
+    private static func blocking(_ name: String, _ body: @escaping @Sendable () -> Void) {
+        DispatchQueue(label: name).async(execute: body)
+    }
+
+    #if os(Windows)
+    /// Foundation lets go of an ended process and its pipes only in `waitUntilExit()`, which gives the calling thread a
+    /// run loop whose handles outlive the thread: one thread does it for every program.
+    private final class Reaper: @unchecked Sendable {
+        private static let shared = Reaper()
+        private let lock = NSLock()
+        private let ready = DispatchSemaphore(value: 0)
+        private var ended: [Process] = []
+
+        private init() {
+            let t = Thread { [self] in
+                while true {
+                    ready.wait()
+                    lock.withLock { ended.removeFirst() }.waitUntilExit()
+                }
+            }
+            t.name = "ProgramRunner.reaper"
+            t.start()
+        }
+
+        /// `p` has ended.
+        static func release(_ p: Process) {
+            shared.lock.withLock { shared.ended.append(p) }
+            shared.ready.signal()
+        }
+    }
+    #endif
 
     public static func run(executable: URL, arguments: [String], workingDirectory: URL? = nil,
                            environment: [String: String]? = nil, stdin: String? = nil,
@@ -168,9 +246,45 @@ public enum ProgramRunner {
                                     environment: [String: String]? = nil, stdin: String? = nil,
                                     timeout: TimeInterval? = nil, throwOnFailure: Bool = true,
                                     onOutput: @escaping @Sendable (String) -> Void) async throws -> ProcessOutput {
-        try await runCore(executable: executable, arguments: arguments, workingDirectory: workingDirectory,
-                          environment: environment, stdin: stdin, timeout: timeout, throwOnFailure: throwOnFailure,
-                          onChunk: { _, d in if let s = String(data: d, encoding: .utf8) { onOutput(s) } })
+        let out = UTF8Chunks(), err = UTF8Chunks()
+        let result = try await runCore(executable: executable, arguments: arguments, workingDirectory: workingDirectory,
+                                       environment: environment, stdin: stdin, timeout: timeout, throwOnFailure: throwOnFailure,
+                                       onChunk: { isOut, d in
+                                           let s = (isOut ? out : err).feed(d)
+                                           if !s.isEmpty { onOutput(s) }
+                                       })
+        for s in [out.flush(), err.flush()] where !s.isEmpty { onOutput(s) }
+        return result
+    }
+
+    /// Decodes a byte stream piece by piece: a character split between two chunks is held back until it is complete.
+    private final class UTF8Chunks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pending = Data()
+
+        func feed(_ d: Data) -> String {
+            lock.lock(); defer { lock.unlock() }
+            pending.append(d)
+            let b = [UInt8](pending.suffix(4))
+            // The start of an unfinished multi-byte character among the last bytes, if any.
+            var hold = 0
+            for back in 1...4 where back <= b.count {
+                let c = b[b.count - back]
+                if c & 0xC0 == 0x80 { continue }
+                let need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1
+                if need > back { hold = back }
+                break
+            }
+            let s = String(decoding: pending.dropLast(hold), as: UTF8.self)
+            pending = Data(pending.suffix(hold))
+            return s
+        }
+
+        func flush() -> String {
+            lock.lock(); defer { lock.unlock() }
+            defer { pending = Data() }
+            return String(decoding: pending, as: UTF8.self)
+        }
     }
 
     /// Core runner: `onChunk(isStdout, data)` is called on a background queue for every chunk read.
@@ -196,12 +310,13 @@ public enum ProgramRunner {
             #if os(Windows)
             // The job object holds every descendant, also those whose parent already exited. Without one (it could not
             // be created), taskkill /T follows the parent ids. TerminateProcess on the child alone is the last resort.
-            let job = state.withLock { state.job }
-            if let job { job.terminate() }
+            let (launched, job) = state.withLock { (state.launched, state.job) }
+            guard launched else { return }   // checked again right after the launch
+            if let job { job.terminate(); return }
             guard p.isRunning else { return }
             let pid = p.processIdentifier
-            DispatchQueue.global().async {
-                if job == nil || p.isRunning { killProcessTreeWindows(pid: pid) }
+            blocking("ProgramRunner.kill") {
+                killProcessTreeWindows(pid: pid)
                 if p.isRunning { p.terminate() }
             }
             #else
@@ -219,7 +334,7 @@ public enum ProgramRunner {
                 let group = DispatchGroup()
                 func reader(_ pipe: Pipe, isOut: Bool) {
                     group.enter()
-                    DispatchQueue.global().async {
+                    blocking("ProgramRunner.read") {
                         let h = pipe.fileHandleForReading
                         while true {
                             let d = h.availableData
@@ -232,40 +347,68 @@ public enum ProgramRunner {
                 }
                 // Exit is observed through terminationHandler (called on a Foundation background queue) instead of
                 // waitUntilExit(), which spins the calling thread's run loop; nothing here needs the main thread.
+                // On Windows the job's process handle tells: a Process with a termination handler is never freed there,
+                // nor are its pipes (five handles for every program run).
                 let exited = DispatchSemaphore(value: 0)
+                #if !os(Windows)
                 process.terminationHandler = { _ in exited.signal() }
+                #endif
+                launchLock.lock()
+                if state.withLock({ state.cancelled }) {   // cancelled while waiting for its turn: never started
+                    launchLock.unlock()
+                    cont.resume(throwing: ComputeError.cancelled)
+                    return
+                }
                 do { try process.run() } catch {
+                    launchLock.unlock()
                     cont.resume(throwing: ComputeError.processFailed(code: -1, stderr: error.localizedDescription))
                     return
                 }
                 #if os(Windows)
                 if let job = WindowsJobObject(assigning: process.processIdentifier) {
                     state.withLock { state.job = job }
-                    DispatchQueue.global().async {
+                    blocking("ProgramRunner.exit") {
                         let code = job.waitForProcessExit()
                         state.withLock { state.exitCode = code }
                         exited.signal()
                     }
-                } else if process.isRunning {
-                    FileHandle.standardError.write(Data("ProgramRunner: no job object for pid \(process.processIdentifier); cancel falls back to taskkill /T\n".utf8))
+                } else {
+                    if process.isRunning {
+                        FileHandle.standardError.write(Data("ProgramRunner: no job object for pid \(process.processIdentifier); cancel falls back to taskkill /T\n".utf8))
+                    }
+                    blocking("ProgramRunner.exit") { process.waitUntilExit(); exited.signal() }
                 }
                 #endif
+                launchLock.unlock()
+                state.withLock { state.launched = true }
                 onStart?()
                 reader(outPipe, isOut: true)
                 reader(errPipe, isOut: false)
-                DispatchQueue.global().async {
+                blocking("ProgramRunner.stdin") {
                     if let stdin, let d = stdin.data(using: .utf8) { try? inPipe.fileHandleForWriting.write(contentsOf: d) }
                     try? inPipe.fileHandleForWriting.close()
                 }
-                if let timeout {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                        if process.isRunning { state.withLock { state.timedOut = true }; kill(process) }
+                // Dropped when the program ends (it would keep the captured output until the time is up).
+                let watchdog = DispatchWorkItem {
+                    let late = state.withLock { () -> Bool in
+                        #if os(Windows)
+                        if state.exitCode != nil { return false }   // it has exited; only its output is still being read
+                        #endif
+                        guard process.isRunning else { return false }
+                        state.timedOut = true
+                        return true
                     }
+                    if late { kill(process) }
                 }
+                if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog) }
                 // Cancellation may have fired before the process started.
-                if Task.isCancelled { state.withLock { state.cancelled = true }; kill(process) }
-                DispatchQueue.global().async {
+                if state.withLock({ state.cancelled }) { kill(process) }
+                blocking("ProgramRunner.wait") {
+                    #if os(Windows)
+                    defer { Reaper.release(process) }
+                    #endif
                     exited.wait()
+                    watchdog.cancel()
                     #if os(Windows)
                     // Helpers the program left behind would keep the output pipes open: the job takes them down.
                     state.withLock { state.job }?.close()

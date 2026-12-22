@@ -243,4 +243,28 @@ public struct GaussianJob: Sendable, Codable, Equatable {
 
     /// The text of this job as a Gaussian input file.
     public var inputText: String { GaussianInputWriter.write([self]) }
+
+    /// This job (route, Link 0, title, ModRedundant and other sections kept) with the structure replaced, for saving
+    /// an edited input over itself. A moved or changed structure is written as Cartesian coordinates (the old
+    /// Z-matrix would describe the old geometry); per-atom fields (fragments, ONIOM layers, freeze flags) are kept
+    /// while the atom count is unchanged, with the label reset where the element changed.
+    public func replacingStructure(with m: Molecule) -> GaussianJob {
+        var j = self
+        let same = molecule.atoms.count == m.atoms.count
+            && zip(molecule.atoms, m.atoms).allSatisfy { $0.atomicNumber == $1.atomicNumber && simd_distance($0.position, $1.position) < 1e-6 }
+        if !same { j.zMatrix = nil }
+        if j.atomSpecs.count != m.atoms.count {
+            j.atomSpecs = []
+        } else {
+            for k in j.atomSpecs.indices where IOElements.atomicNumber(label: j.atomSpecs[k].label) != m.atoms[k].atomicNumber {
+                j.atomSpecs[k].label = IOElements.symbol(m.atoms[k].atomicNumber)
+            }
+        }
+        var mol = m
+        if mol.title.isEmpty { mol.title = molecule.title }
+        j.molecule = mol
+        let cm = ChargeMultiplicity(charge: m.charge, multiplicity: m.multiplicity)
+        if j.chargeMultiplicities.isEmpty { j.chargeMultiplicities = [cm] } else { j.chargeMultiplicities[0] = cm }
+        return j
+    }
 }

@@ -122,7 +122,11 @@ public enum SMILES {
                     guard i + 2 < chars.count, let d1 = chars[i + 1].wholeNumberValue, let d2 = chars[i + 2].wholeNumberValue
                     else { throw SMILESError.unexpectedCharacter(c, position: i) }
                     num = d1 * 10 + d2; i += 3
-                } else { num = c.wholeNumberValue!; i += 1 }
+                } else {
+                    // "5" with a combining accent lies between "0" and "9" too, and has no value.
+                    guard let d = c.wholeNumberValue else { throw SMILESError.unexpectedCharacter(c, position: i) }
+                    num = d; i += 1
+                }
                 guard let p = prev else { throw SMILESError.unexpectedCharacter(c, position: i - 1) }
                 if let open = rings.removeValue(forKey: num) {
                     let order = pendingBond ?? open.order ?? ((arom[p] && arom[open.atom]) ? .aromatic : .single)
@@ -160,7 +164,10 @@ public enum SMILES {
                     j += 1; h = 1
                     var digits = ""
                     while j < body.count, body[j].isNumber { digits.append(body[j]); j += 1 }
-                    if let n = Int(digits) { h = n }
+                    if !digits.isEmpty {
+                        guard let n = Int(digits), n <= 20 else { throw SMILESError.unexpectedCharacter("H", position: i) }
+                        h = n
+                    }
                 }
                 var charge = 0
                 while j < body.count, body[j] == "+" || body[j] == "-" {
@@ -168,7 +175,9 @@ public enum SMILES {
                     j += 1
                     var digits = ""
                     while j < body.count, body[j].isNumber { digits.append(body[j]); j += 1 }
-                    charge += sign * (Int(digits) ?? 1)
+                    let n = digits.isEmpty ? 1 : Int(digits) ?? 1000
+                    guard n <= 100, abs(charge) <= 100 else { throw SMILESError.unexpectedCharacter(sign > 0 ? "+" : "-", position: i) }
+                    charge += sign * n
                 }
                 // atom class ":n" ignored
                 addAtom(z, aromatic: aromatic, h: h, charge: charge, chirality: min(ats, 2))

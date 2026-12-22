@@ -13,6 +13,7 @@ import { api } from './api.js';
 import { fileKind } from './files-browser.js';
 
 let appRef = null;
+let opening = false;
 let current = null;   // the open dialog's handle (one at a time)
 
 /** Called once at start (main.js) so the dialog can read and remember settings and the active document's folder. */
@@ -91,14 +92,15 @@ function formatsOf(filters) {
 /** Save dialog: resolves with the chosen absolute path or null. Falls back to the native dialog when asked to or on failure. */
 export async function saveFileDialog(opts = {}) {
   if (useNative() || !api.listFolder) return api.saveFileDialog(opts);
-  if (current) { current.focus(); return null; }   // one at a time (e.g. Ctrl+S pressed while it is open)
+  if (current || opening) { current?.focus(); return null; }   // one at a time (e.g. Ctrl+S pressed while it is open)
+  opening = true;   // until `current` is set: the places are read first
   try {
     return await openSaveDialog(opts);
   } catch (e) {
     console.error('in-app save dialog failed, using the Windows dialog', e);
     current?.dispose();
     return api.saveFileDialog(opts);
-  }
+  } finally { opening = false; }
 }
 
 async function openSaveDialog(opts) {

@@ -102,34 +102,44 @@ extension Engine {
 
     func analysisOrbitalSurface(_ p: Params) async throws -> JSON {
         let d = try await store.get(try p.docId())
-        let orbital = try p.int("orbital")
+        // An orbital followed along the path, at one computed frame (Methods+OrbitalPath.swift).
+        var pathService: OrbitalSurfaceService? = nil
+        let orbital: Int
+        if let track = p.optInt("track") {
+            (pathService, orbital) = try await pathOrbital(docId: d.id, track: track, frame: try p.int("pathFrame"))
+        } else { orbital = try p.int("orbital") }
         let spinName = p.optString("spin") ?? "alpha"
         guard spinName == "alpha" || spinName == "beta" else { throw RPCError.badRequest("spin must be alpha or beta") }
         let iso = abs(p.optDouble("isovalue") ?? 0.02)
         guard iso > 0 else { throw RPCError.badRequest("isovalue must be non-zero") }
         let quality = try Engine.quality(p.optString("quality"))
         let smoothing = max(0, min(p.optInt("smoothing") ?? 0, 50))
-        // Localised mode: occupied orbitals come from the Pipek–Mezey wavefunction (Methods+Localization.swift).
+        // `enclosed` (0.01…0.999): the isovalue whose lobes hold that share of the orbital's density (EnclosedIsovalue.swift).
+        let enclosed = p.optDouble("enclosed")
+        if let f = enclosed, !(f >= 0.01 && f <= 0.999) { throw RPCError.badRequest("enclosed must be between 0.01 and 0.999") }
+        // Localised mode: occupied orbitals come from the localised wavefunction (Methods+Localization.swift).
         var localService: OrbitalSurfaceService? = nil
-        if p.bool("localized", default: false), d.wavefunction != nil {
-            let e = try await localizedOrbitals(docId: d.id, beta: spinName == "beta")
+        if let pathService { localService = pathService } else if p.bool("localized", default: false), d.wavefunction != nil {
+            let e = try await localizedOrbitals(docId: d.id, beta: spinName == "beta", method: try LocalizationMethod.parse(p.optString("method")))
             if orbital < e.result.orbitals.count { localService = e.service }
         }
         guard let service = localService ?? d.surfaces else {
             // Fall back to an orbital cube ("MO n", 1-based) when there is no wavefunction.
             if let k = d.volumes.firstIndex(where: { $0.name == "MO \(orbital + 1)" }) {
-                let meshes = try await Offload.run(AsyncCapture((d, k, iso))) { input, _ -> [IsoSurfaceMesh]? in
-                    let (d, k, iso) = input.value
-                    return MarchingCubes.orbitalLobes(grid: d.volumes[k].grid, isovalue: iso)
+                let (meshes, used) = try await Offload.run(AsyncCapture((d, k, iso, enclosed, smoothing))) { input, _ -> ([IsoSurfaceMesh], Double)? in
+                    let (d, k, iso, enclosed, smoothing) = input.value
+                    let g = d.volumes[k].grid
+                    let used = enclosed.flatMap { g.isovalueEnclosing(fraction: $0) } ?? iso
+                    return (MarchingCubes.orbitalLobes(grid: g, isovalue: used).map { MeshProcessing.taubinSmooth($0, iterations: smoothing) }, used)
                 }
                 let info = d.result?.orbitals.first { $0.index == orbital + 1 && $0.spin != .beta }
                 return obj(["meshes": JSON.array(meshes.map(JSONShapes.mesh)), "energy": info?.energy ?? 0,
-                            "isOccupied": info?.occupied ?? false, "isHOMO": false, "isLUMO": false, "source": "cube"])
+                            "isOccupied": info?.occupied ?? false, "isHOMO": false, "isLUMO": false, "source": "cube", "isovalue": used])
             }
             throw RPCError.notFound("no wavefunction: " + (WavefunctionDiagnostics.noSurfacesReason(d)
                 ?? "open a .fchk, Molden or .wfn file (or an orbital cube) to draw orbital surfaces"))
         }
-        if let wf = d.wavefunction {
+        if let wf = d.wavefunction, pathService == nil {
             let set = spinName == "beta" ? (wf.beta ?? wf.alpha) : wf.alpha
             if orbital >= 0, orbital < set.orbitalCount, !set.orbital(orbital).contains(where: { $0 != 0 }) {
                 throw RPCError.notFound("the file does not print the coefficients of orbital \(orbital + 1) (Gaussian pop=regular prints only some orbitals); re-run with pop=full or open the .fchk")
@@ -137,13 +147,14 @@ extension Engine {
         }
         let req = OrbitalSurfaceRequest(orbital: orbital, spin: spinName == "beta" ? .beta : .alpha, isovalue: iso,
                                         quality: quality, smoothing: smoothing,
-                                        maxTriangles: p.optInt("maxTriangles") ?? 400_000)
+                                        maxTriangles: p.optInt("maxTriangles") ?? 400_000, enclosedFraction: enclosed)
         let r = try await withProgress { prog in try await service.surfaces(req, progress: prog) }
         try Task.checkCancellation()
         return obj([
             "meshes": JSON.array(r.meshes.map(JSONShapes.mesh)), "energy": r.energy, "energyEV": r.energy * PhysConst.hartreeToEV,
             "isOccupied": r.isOccupied, "isHOMO": r.isHOMO, "isLUMO": r.isLUMO, "occupation": r.occupation,
             "timings": JSON.object(r.timings.mapValues { .number($0) }), "gridPoints": r.grid.pointCount, "source": "wavefunction",
+            "isovalue": r.isovalue,
         ])
     }
 
@@ -313,6 +324,7 @@ extension Engine {
         let kind = try p.string("kind")
         let fwhm = p.optDouble("fwhm")
         let scale = p.optDouble("scale") ?? 1
+        if let f = fwhm, !(f > 0 && f <= 1e6) { throw RPCError.badRequest("fwhm must be positive (and below a million)") }
         switch kind {
         case "ir", "raman":
             let modes = d.result?.normalModes ?? []

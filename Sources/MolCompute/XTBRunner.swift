@@ -3,19 +3,6 @@ import MolCore
 import MolIO
 
 public enum XTBTask: String, Sendable, CaseIterable, Codable { case singlePoint, optimize, hessian }
-public enum XTBMethod: String, Sendable, CaseIterable, Codable, Identifiable {
-    case gfn2, gfn1, gfnff, gfn0
-    public var id: String { rawValue }
-    public var title: String {
-        switch self { case .gfn2: "GFN2-xTB"; case .gfn1: "GFN1-xTB"; case .gfn0: "GFN0-xTB"; case .gfnff: "GFN-FF" }
-    }
-    public var flag: [String] {
-        switch self {
-        case .gfn2: return ["--gfn", "2"]; case .gfn1: return ["--gfn", "1"]; case .gfn0: return ["--gfn", "0"]
-        case .gfnff: return ["--gfnff"]
-        }
-    }
-}
 
 public struct XTBResult: Sendable {
     public var energy: Double            // Eh

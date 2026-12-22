@@ -236,7 +236,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
 
   // ---------- controls ----------
   const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] ? '' : ' (not found)'}`;
-  const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p) })), spec.program, (v) => switchProgram(v));
+  const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p), title: p === 'xtb' && !programs.xtb ? 'xtb not installed' : null })), spec.program, (v) => switchProgram(v));
   const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; goatDefaults(); changed(); });
   task.options[0].disabled = true;
   // GOAT runs with ORCA only, on SURFF (ORCA 7) or GFN2-xTB: picking it chooses one of those unless one is chosen.
@@ -593,6 +593,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     saveInputBtn.disabled = miss.length > 0 || empty;
     copyBtn.disabled = miss.length > 0 || empty;
     for (const b of [runBtn, saveInputBtn, copyBtn]) b.title = why;
+    if (!why && st.program === 'xtb' && !app.engineInfo?.programs?.xtb) runBtn.title = 'xtb not installed';
   }
   function regenerate() { setManual(false); editor.value = generated; update(); }
   // An edited input is written for one program: switching would leave a mismatched file, so ask first.
@@ -728,6 +729,16 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     } catch (e) { errors.textContent = e.message; if (!d) { lastErrors = [e.message]; setManual(manual); } }
   }
 
+  /** Remembers the level of theory, cores and memory just used, for inputs written outside this dialog (App.sendCalcDefaults). */
+  function remember() {
+    if (!['gaussian', 'orca', 'qchem'].includes(st.program) || missing().length) return;
+    const s = fullSpec();
+    app.settings.calcDefaults = { programs: { ...app.settings.calcDefaults?.programs, [st.program]: { method: s.method, basis: s.basis } },
+      nprocs: s.nprocs || 0, memoryMB: s.memoryMB || 0 };
+    app.saveSettingsSoon();
+    app.sendCalcDefaults();
+  }
+
   const runBtn = h('button.btn.primary', { onclick: async () => {
     if (running) return;
     running = true; runBtn.disabled = true;
@@ -744,6 +755,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const params = { ...source(), spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
         inputEdited: manual, orcaMolden: app.settings.orcaAutoMolden !== false };
       const r = await request('calc.run', params);
+      remember();
       const title = `${PROGRAM_TITLES[st.program]} ${TASKS.find((t) => t.value === spec.task)?.label.toLowerCase()}${manual ? ' (edited input)' : ''} · ${d ? d.name : spec.title}`;
       app.ensureJob(r.jobId, { title, directory: r.directory, docId: d ? d.docId : null, inputFile: r.inputFile, outputFile: r.outputFile, inputEdited: manual });
       watchJobExtras(app, r.jobId, title);
@@ -768,7 +780,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const cmd = x.command.split(/\s+/).map((w) => (w === inputFile ? name : w)).join(' ');
       app.status(`Wrote ${p}. Run it with: ${cmd}`);
       toast(`Saved ${name}. Run it with: ${cmd}`, { kind: 'info', timeout: 9000 });
-    } else { await api.writeTextFile(p, editor.value); app.status(`Wrote ${p}`); }
+    } else { await api.writeTextFile(p, editor.value); remember(); app.status(`Wrote ${p}`); }
   } }, 'Save input…');
   const copyBtn = h('button.btn', { onclick: () => { copyText(editor.value); app.status('Input copied'); } }, 'Copy');
 

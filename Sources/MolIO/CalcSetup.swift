@@ -12,7 +12,7 @@ import MolSIMD
 //   %chk=name.chk             (omitted if nil/empty; ".chk" appended when the name has no extension)
 //   #p METHOD/BASIS <job keywords> [SCRF=(...)] [extra keywords]
 //   <blank>
-//   <title>                   (spec.title, else molecule.title, else "MolScope calculation")
+//   <title>                   (spec.title, else molecule.title, else "VibeView calculation")
 //   <blank>
 //   <charge> <multiplicity>
 //   " %-2s %14.8f %14.8f %14.8f"   one line per atom (symbol left-aligned width 2, Å; -0.0 normalised to 0)
@@ -141,6 +141,10 @@ public struct CalcSetup: Sendable, Codable, Equatable {
     public var extraKeywords: String = ""
     public var printLevel: PrintLevel = .additional
     public var title: String = ""
+    /// Empirical dispersion (written only when the catalog allows it for the method and program; see CalcCatalog.swift).
+    public var dispersion: CalcDispersion? = nil
+    /// ORCA RI / auxiliary-basis choice (nil: automatic).
+    public var orcaAuxiliary: OrcaAuxiliary? = nil
 
     public init() {}
 
@@ -153,13 +157,33 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         self.basis = Self.defaultBasis(for: program)
     }
 
+    /// What the app remembers from the Calculation Setup sheet (method and basis per program, cores, memory), installed
+    /// by the app at launch. Files written outside the sheet (Convert To, `convert`, Save As) use it, so every way of
+    /// writing an input gives the same file.
+    nonisolated(unsafe) public static var rememberedDefaults: ((inout CalcSetup) -> Void)? = nil
+
+    /// The setup for writing `molecule` as an input of `program` outside the sheet: the sheet's defaults and whatever
+    /// the user last chose there.
+    public static func forFile(molecule: Molecule, program: QCProgram) -> CalcSetup {
+        var s = CalcSetup(molecule: molecule, program: program)
+        rememberedDefaults?(&s)
+        return s
+    }
+
     /// Switch program, resetting method/basis/solvent model when the current ones do not exist for the new program.
     public mutating func setProgram(_ p: QCProgram) {
         guard p != program else { return }
+        let old = program
         program = p
-        if !Self.methods(for: p).contains(method) { method = Self.defaultMethod(for: p) }
+        if !Self.methods(for: p).contains(method) {
+            // Same catalog method under the new program's spelling (PBE0 <-> PBE1PBE), else the default.
+            method = CalcCatalog.method(matching: method, program: old)?.keyword(for: p) ?? Self.defaultMethod(for: p)
+        }
         if p == .xtb { basis = "" }
-        else if basis.isEmpty || !Self.bases(for: p).contains(basis) { basis = Self.defaultBasis(for: p) }
+        else if basis.isEmpty || !Self.bases(for: p).contains(basis) {
+            basis = CalcCatalog.basis(matching: basis, program: old)?.keyword(for: p) ?? Self.defaultBasis(for: p)
+        }
+        if let d = dispersion, !d.programs.contains(p) { dispersion = nil }
         if !supportedJobTypes.contains(jobType) { jobType = .optimize }
         if p == .xtb, case .smd(let s) = solvation { solvation = .pcm(s) }
         if p != .orca, case .iefpcm(let s) = solvation { solvation = .pcm(s) }
@@ -176,7 +200,9 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         let unit = t.dropFirst(digits.count).trimmingCharacters(in: .whitespaces)
         switch unit {
         case "", "MB", "M": return n
-        case "GB", "G": return n * 1024
+        case "GB", "G":
+            let (mb, overflow) = n.multipliedReportingOverflow(by: 1024)
+            return overflow ? nil : mb
         default: return nil
         }
     }
@@ -191,47 +217,15 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         }
     }
 
-    /// Methods offered per program, spelled as that program's keyword (written verbatim into the input).
-    /// Same choices as the Windows front end's catalog (windows/renderer/src/calc-catalog.js).
+    /// Method keywords offered for a program, in catalog order (CalcCatalog.swift).
     public static func methods(for program: QCProgram) -> [String] {
-        switch program {
-        case .gaussian: ["B3LYP", "HF", "PBEPBE", "BP86", "BLYP", "B97D3", "TPSSTPSS", "M06L", "PBE1PBE", "B3PW91", "APFD", "TPSSh",
-                         "M06", "M062X", "MN15", "CAM-B3LYP", "LC-wHPBE", "wB97X", "wB97XD", "B2PLYP", "mPW2PLYP", "DSDPBEP86",
-                         "CBS-QB3", "G4", "PM7", "PM6", "PM3", "AM1", "MP2", "MP4", "CCSD", "CCSD(T)",
-                         // kept for existing settings
-                         "M06-2X", "wB97X-D", "PBE0"]
-        case .orca: ["B3LYP", "HF", "PBE", "BP86", "BLYP", "revPBE", "B97-D3", "TPSS", "M06L", "r2SCAN", "B97M-V", "PBE0", "B3PW91",
-                     "r2SCAN0", "PW6B95", "TPSSh", "M06", "M062X", "MN15", "CAM-B3LYP", "LC-PBE", "wB97X", "wB97X-D3", "wB97X-D3BJ",
-                     "wB97X-V", "wB97M-V", "B2PLYP", "mPW2PLYP", "revDSD-PBEP86-D4", "DSD-PBEP86", "r2SCAN-3c", "B97-3c", "PBEh-3c",
-                     "HF-3c", "PM3", "AM1", "MP2", "RI-MP2", "RI-SCS-MP2", "CCSD", "CCSD(T)", "DLPNO-CCSD(T)", "DLPNO-CCSD(T1)",
-                     // kept for existing settings
-                     "M06-2X"]
-        case .qchem: ["B3LYP", "HF", "PBE", "BP86", "BLYP", "revPBE", "B97-D3(0)", "TPSS", "M06-L", "r2SCAN", "B97M-V", "PBE0", "B3PW91",
-                      "r2SCAN0", "PW6B95", "TPSSh", "M06", "M06-2X", "MN15", "CAM-B3LYP", "LRC-wPBE", "wB97X", "wB97X-D", "wB97X-V",
-                      "wB97M-V", "B2PLYP", "DSD-PBEP86-D3", "MP2", "CCSD", "CCSD(T)"]
-        case .xtb: XTBMethod.allCases.map(\.title)
-        }
+        if program == .xtb { return XTBMethod.allCases.map(\.title) }
+        return CalcCatalog.methods(for: program).compactMap { $0.keyword(for: program) }
     }
 
+    /// Basis-set keywords offered for a program, in catalog order (empty for xtb).
     public static func bases(for program: QCProgram) -> [String] {
-        let pople = ["3-21G", "6-31G", "6-31G(d)", "6-31G(d,p)", "6-31+G(d,p)", "6-31++G(d,p)", "6-31G(2df,p)", "6-311G(d,p)",
-                     "6-311+G(d,p)", "6-311+G(2d,p)", "6-311++G(d,p)", "6-311++G(2d,2p)", "6-311++G(3df,3pd)"]
-        let dunning = ["cc-pVDZ", "cc-pVTZ", "cc-pVQZ", "cc-pV5Z", "aug-cc-pVDZ", "aug-cc-pVTZ", "aug-cc-pVQZ"]
-        let jensen = ["pcseg-1", "aug-pcseg-1", "pcseg-2", "aug-pcseg-2", "pcseg-3"]
-        switch program {
-        case .gaussian:
-            return ["STO-3G"] + pople + ["Def2SVP", "Def2TZVP", "Def2TZVPP", "Def2QZVP", "Def2QZVPP"] + dunning + ["jun-cc-pVTZ", "LANL2DZ", "SDD",
-                    "def2-SVP", "def2-TZVP"]   // kept for existing settings (Gaussian accepts both spellings)
-        case .orca:
-            return ["STO-3G"] + pople + ["def2-SVP", "def2-SV(P)", "def2-SVPD", "def2-TZVP", "def2-TZVP(-f)", "def2-TZVPP", "def2-TZVPD",
-                    "def2-QZVP", "def2-QZVPP", "ma-def2-SVP", "ma-def2-TZVP"] + dunning + jensen + ["LANL2DZ"]
-        case .qchem:
-            let qpople = ["3-21G", "6-31G", "6-31G*", "6-31G**", "6-31+G**", "6-31++G**", "6-31G(2df,p)", "6-311G**", "6-311+G**",
-                          "6-311+G(2d,p)", "6-311++G**", "6-311++G(2d,2p)", "6-311++G(3df,3pd)", "6-31+G*", "6-311+G(d,p)"]
-            return ["STO-3G"] + qpople + ["def2-SVP", "def2-SV(P)", "def2-SVPD", "def2-TZVP", "def2-TZVPP", "def2-TZVPD", "def2-QZVP",
-                    "def2-QZVPP"] + dunning + jensen + ["LANL2DZ"]
-        case .xtb: return []
-        }
+        CalcCatalog.bases(for: program).compactMap { $0.keyword(for: program) }
     }
 
     public static func defaultMethod(for p: QCProgram) -> String { p == .xtb ? XTBMethod.gfn2.title : "B3LYP" }
@@ -295,6 +289,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         var parts: [String] = []
         let level = basis.isEmpty || Self.basisOptional(method) ? method : "\(method)/\(basis)"
         parts.append(level)
+        if let d = effectiveDispersion?.keyword(for: .gaussian) { parts.append(d) }
         switch jobType {
         case .energy: parts.append("SP")
         case .optimize: parts.append("Opt")
@@ -355,15 +350,21 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         out.append("")
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let mt = molecule.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        out.append(t.isEmpty ? (mt.isEmpty ? "MolScope calculation" : mt) : t)
+        out.append(t.isEmpty ? (mt.isEmpty ? "VibeView calculation" : mt) : t)
         out.append("")
         out.append("\(charge) \(multiplicity)")
         for a in molecule.atoms {
-            let sym = BuildElements.symbol(a.atomicNumber)
+            let sym = Elements.symbol(a.atomicNumber)
             let pad = String(repeating: " ", count: max(0, 2 - sym.count))
             out.append(" \(sym)\(pad) " + Self.fixed(a.position.x, 8, 14) + " " + Self.fixed(a.position.y, 8, 14) + " " + Self.fixed(a.position.z, 8, 14))
         }
         out.append("")
+        // Geom=Connectivity (typed into the extra keywords) makes Gaussian read a bond list after the coordinates.
+        let route = GaussianRoute(parsing: routeLine())
+        if route.readsConnectivity {
+            out += GaussianInputWriter.connectivity(GaussianJob(route: route, molecule: molecule)).split(separator: "\n").map(String.init)
+            out.append("")
+        }
         let trailer = trailerLines()
         if !trailer.isEmpty { out += trailer; out.append("") }
         return out.joined(separator: "\n") + "\n"
@@ -394,7 +395,7 @@ public struct CalcSetup: Sendable, Codable, Equatable {
         if !supportedJobTypes.contains(jobType) { p.append("\(program.title) does not support \(jobType.title.lowercased()) here.") }
         if program != .xtb {
             if method.trimmingCharacters(in: .whitespaces).isEmpty { p.append("Choose a method.") }
-            if basis.trimmingCharacters(in: .whitespaces).isEmpty && !Self.basisOptional(method) { p.append("Choose a basis set.") }
+            if basis.trimmingCharacters(in: .whitespaces).isEmpty && !methodIsBasisFree { p.append("Choose a basis set.") }
         }
         if nprocs < 1 { p.append("Use at least 1 processor core.") }
         if let sv = solvation.solvent, program == .xtb, Self.solventInfo(sv)?.xtb == nil, Self.solventInfo(sv) != nil {
@@ -434,10 +435,9 @@ public struct CalcSetup: Sendable, Codable, Equatable {
     }
 
     static func basisOptional(_ method: String) -> Bool {
-        let m = method.uppercased()
-        return ["AM1", "PM3", "PM6", "PM7", "PM3MM", "RM1", "INDO", "CNDO", "MNDO", "ZINDO", "CBS-QB3", "CBS-4M", "CBS-APNO",
-                "G3", "G3MP2", "G3B3", "G4", "G4MP2", "W1U", "W1BD",
-                // ORCA 7's SURFF force field and the xtb levels ORCA runs through its bundled otool_xtb
-                "SURFF", "GFN2-XTB", "XTB1", "GFN1-XTB", "GFN-FF"].contains(m) || m.hasSuffix("-3C")
+        let m = method.trimmingCharacters(in: .whitespaces).uppercased()
+        if let e = CalcCatalog.method(matching: m), e.kind.isBasisFree { return true }
+        return m.hasSuffix("-3C") || ["AM1", "PM3", "PM6", "PM7", "PM3MM", "RM1", "INDO", "CNDO", "MNDO", "ZINDO", "CBS-QB3", "CBS-4M",
+                                      "CBS-APNO", "G3", "G3MP2", "G3B3", "G4", "G4MP2", "W1U", "W1BD"].contains(m)
     }
 }

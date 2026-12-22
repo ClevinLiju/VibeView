@@ -214,7 +214,7 @@ export function rayTraceParams(vp, { width, height, samples = 16, transparent = 
 }
 
 /** Labels, measurements and other 2D overlays at W×H, positioned as in Viewport.exportPNG. */
-function drawOverlayInto(vp, ctx, W, H) {
+function overlayCanvas(vp, W, H) {
   const prev = { w: vp.width, h: vp.height };
   const s = Math.max(1, Math.min(W / prev.w, H / prev.h));
   const { showAxes, showScaleBar } = vp.options;
@@ -226,7 +226,7 @@ function drawOverlayInto(vp, ctx, W, H) {
     vp.options.showAxes = showAxes; vp.options.showScaleBar = showScaleBar;
     vp.width = prev.w; vp.height = prev.h; vp.updateCamera();
   }
-  ctx.drawImage(lay, 0, 0);
+  return lay;
 }
 
 /**
@@ -237,6 +237,8 @@ export async function rayTraceView(app, { width, height, samples = 16, transpare
   const vp = app.viewport;
   const W = Math.max(1, Math.min(16384, Math.round(width))), H = Math.max(1, Math.min(16384, Math.round(height)));
   const { params, omitted } = rayTraceParams(vp, { width: W, height: H, samples, transparent });
+  // Drawn now: by the time the picture is ready the view may have turned or show another document.
+  const overlay = overlayCanvas(vp, W, H);
   const t0 = performance.now();
   const r = await requestWithProgress('render.rayTrace', params, { label: `Ray tracing ${label} (${W}×${H})…`, app });
   const bin = atob(r.rgbaB64);
@@ -246,6 +248,6 @@ export async function rayTraceView(app, { width, height, samples = 16, transpare
   canvas.width = r.width; canvas.height = r.height;
   const g = canvas.getContext('2d', { willReadFrequently: true });
   g.putImageData(new ImageData(px, r.width, r.height), 0, 0);
-  drawOverlayInto(vp, g, r.width, r.height);
+  g.drawImage(overlay, 0, 0, r.width, r.height);
   return { canvas, seconds: (performance.now() - t0) / 1000, engineSeconds: r.seconds, samples: r.samples, primitives: r.primitives, omitted };
 }

@@ -23,6 +23,7 @@ enum MyFragmentFiles {
     nonisolated(unsafe) static var directoryOverride: URL?
     static var directory: URL {
         if let o = directoryOverride { return o }
+        if let s = UserFolders.sandbox { return s.appendingPathComponent("Fragments", isDirectory: true) }
         if let d = ProcessInfo.processInfo.environment["VIBEVIEW_FRAGMENTS_DIR"], !d.isEmpty { return URL(fileURLWithPath: d, isDirectory: true) }
         return ProgramLocator.managedDirectory.appendingPathComponent("Fragments", isDirectory: true)
     }

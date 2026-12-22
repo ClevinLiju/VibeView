@@ -11,6 +11,7 @@
 // window (or a drop on the panel), and the console commands `layer …` and `rmsd …` (handled here, see consoleLayer).
 import { h, $, clear, toast } from './dom.js';
 import { request, api } from './api.js';
+import { sliderValueField } from './slider-value.js';
 import { LayerOverlay } from './layer-overlay.js';
 
 /** Distinct layer tints (macOS LayerPalette: teal, orange, violet, pink, green, blue, gold). */
@@ -225,9 +226,10 @@ export function buildLayers(app) {
     matchSel.value = matching(d);
     clear(list);
     for (const l of ls) {
-      const pct = h('span.ly-pct', {}, `${Math.round(l.opacity * 100)}%`);
+      const pct = sliderValueField({ value: l.opacity, min: 0.05, max: 1, digits: 0, scale: 100, suffix: '%', label: 'Layer opacity', width: 44,
+        commit: (v) => { setLayer(l, { opacity: v }); slider.value = Math.round(v * 100); } });
       const slider = h('input.ly-opacity', { type: 'range', min: 5, max: 100, step: 1, value: Math.round(l.opacity * 100), title: 'Opacity',
-        oninput: () => { setLayer(l, { opacity: slider.value / 100 }); pct.textContent = `${slider.value}%`; } });
+        oninput: () => { setLayer(l, { opacity: slider.value / 100 }); pct.show(slider.value / 100); } });
       slider.addEventListener('keydown', (e) => e.stopPropagation());
       const status = l.fit ? h('div.ly-fit', { title: `Atoms matched by ${l.fit.method === 'order' ? 'file order' : 'bonds'}` }, `RMSD ${fmtFit(l.fit)}`)
         : l.problem ? h('div.ly-problem', {}, l.problem) : h('div.ly-note', {}, 'Not aligned (file coordinates)');
@@ -259,7 +261,7 @@ export function buildLayers(app) {
   window.addEventListener('drop', async (e) => {
     const asLayer = (e.shiftKey || (!panel.hidden && panel.contains(e.target))) && app.active?.molecule.atoms.length;
     if (hint?.firstChild) hint.firstChild.textContent = 'Drop files to open them';
-    if (!asLayer) return;
+    if (!asLayer || e.target.closest?.('.modal-backdrop')) return;   // a dialog takes its own drops
     // shell.js's drop handler still runs (it resets its drag counter) and skips files marked here.
     e.preventDefault(); e.vibeviewLayerDrop = true;
     const paths = [...(e.dataTransfer?.files || [])].map((f) => api.pathForFile(f)).filter(Boolean);

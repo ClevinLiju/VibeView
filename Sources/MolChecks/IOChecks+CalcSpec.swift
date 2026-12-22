@@ -80,7 +80,7 @@ extension Checks {
             try expect(s.validationErrors().isEmpty && s.isUnrestricted)
             s.task = .scan
             try expect(s.validationErrors().contains { $0.contains("scan") })
-            s.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.2, steps: 4)
+            s.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.2, steps: 4)
             try expect(s.validationErrors().isEmpty)
             try expectClose(s.scan!.stepSize, 0.1, tol: 1e-12)
             s.basis = ""
@@ -98,7 +98,7 @@ extension Checks {
             // GFN2-xTB through ORCA's own xtb, no basis set).
             var s = CalcSpec(program: .orca, task: .optimize, method: "B3LYP", basis: "def2-SVP", molecule: lcWater())
             s.nprocs = 1; s.memoryMB = 0
-            s.solvation = Solvation(model: .iefpcm, solvent: "toluene")
+            s.solvation = SpecSolvation(model: .iefpcm, solvent: "toluene")
             var t = try CalcInputWriter.write(s)
             try expect(t.contains("! B3LYP def2-SVP Opt IEFPCM(toluene)") && !t.contains("CPCM") && !t.contains("%cpcm"), t)
             // Gaussian and Q-Chem write their own PCM (IEF-PCM is their default).
@@ -123,7 +123,7 @@ extension Checks {
         Check("io.calcspec.gaussianAdapter") {
             var s = CalcSpec(program: .gaussian, task: .optimizeAndFrequencies, method: "B3LYP", basis: "6-31G(d)", molecule: lcWater())
             s.dispersion = .d3bj
-            s.solvation = Solvation(model: .smd, solvent: "Water")
+            s.solvation = SpecSolvation(model: .smd, solvent: "Water")
             s.excitedStates = ExcitedStatesSpec(roots: 3)
             s.nprocs = 4; s.memoryMB = 4000; s.checkpointName = "w"
             let text = try CalcInputWriter.write(s)
@@ -137,7 +137,7 @@ extension Checks {
             try expectClose(j.molecule.atoms[1].position.y, 0.757, tol: 1e-6)
             // scan + frozen atom → ModRedundant section
             var sc = CalcSpec(program: .gaussian, task: .scan, method: "HF", basis: "STO-3G", molecule: lcWater())
-            sc.scan = ScanCoordinate(atoms: [0, 1], start: 0.9, end: 1.3, steps: 5)
+            sc.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.3, steps: 5)
             sc.frozenAtoms = [2]
             let t2 = try CalcInputWriter.write(sc)
             try expect(t2.contains("B 1 2 S 4 0.1000") && t2.contains("X 3 F") && t2.lowercased().contains("modredundant"), t2)

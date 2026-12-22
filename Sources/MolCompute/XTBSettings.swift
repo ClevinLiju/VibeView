@@ -1,5 +1,6 @@
 import Foundation
 import MolCore
+import MolIO
 
 /// xtb geometry-optimization convergence level (`--opt <level>`).
 public enum XTBOptLevel: String, Codable, Sendable, CaseIterable, Identifiable {

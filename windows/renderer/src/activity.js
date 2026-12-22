@@ -20,6 +20,7 @@ export class ActivityCenter {
   start(label, { cancel } = {}) {
     const a = { id: nextId++, label: String(label || 'Working…'), fraction: null, started: Date.now(), cancel: typeof cancel === 'function' ? cancel : null };
     this.items.push(a);
+    this.app.emit?.('activity-started', a);
     this.emit();
     let ended = false;
     return {

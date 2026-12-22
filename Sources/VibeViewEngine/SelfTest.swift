@@ -82,10 +82,31 @@ enum SelfTest {
         private let lock = NSLock()
         private var lines: [String] = []
         func add(_ s: String) { lock.lock(); lines.append(s); lock.unlock() }
+        var count: Int { lock.lock(); defer { lock.unlock() }; return lines.count }
+        func from(_ k: Int) -> [String] { lock.lock(); defer { lock.unlock() }; return Array(lines[k...]) }
         func all() -> [String] { lock.lock(); defer { lock.unlock() }; return lines }
     }
 
-    static func run(dataDirectory: String?) async -> Bool {
+    static func run(dataDirectory data: String?) async -> Bool {
+        setvbuf(stdout, nil, _IONBF, 0)   // a trap must not swallow the lines before it
+        // Nothing here may write to the user's folders, or to the folder the test was started from.
+        let fm = FileManager.default
+        let dataDirectory = data.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+        let started = fm.currentDirectoryPath
+        func userFiles() -> [String] {
+            [MyFragmentFiles.directory, CalcFolders.defaultRoot, Engine.downloadDirectory(), UserFolders.home, URL(fileURLWithPath: started)]
+                .flatMap { d in ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).map { d.path + "/" + $0 } }.sorted()
+        }
+        let before = userFiles()
+        let sandbox = fm.temporaryDirectory.appendingPathComponent("vv-selftest-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: sandbox.appendingPathComponent("Home"), withIntermediateDirectories: true)
+        UserFolders.sandbox = sandbox
+        _ = fm.changeCurrentDirectoryPath(sandbox.path)
+        defer {
+            _ = fm.changeCurrentDirectoryPath(started)
+            UserFolders.sandbox = nil
+            try? fm.removeItem(at: sandbox)
+        }
         let collector = Collector()
         let writer = OutputWriter()
         writer.setSink { collector.add($0) }
@@ -225,6 +246,7 @@ enum SelfTest {
         await runManipulate(call: call, check: check, err: err)     // SelfTest+Manipulate.swift (tool cards)
         await runAtomColors(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+AtomColors.swift
         await runWavefunction(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Wavefunction.swift
+        await runOrbitals(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Orbitals.swift (localisation, make-up, path orbitals)
         await runLayers(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Layers.swift
         await runDrawing(call: call, check: check, err: err)     // SelfTest+Drawing.swift (2D structure)
         await runSymmetry(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Symmetry.swift
@@ -243,6 +265,13 @@ enum SelfTest {
         await runWfnAnalysis(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+WfnAnalysis.swift (Summary ▸ Wavefunction, `wfn`, `name`)
         await runNMR(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+NMR.swift (NMR tab, `nmr`)
         await runXYZText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+XYZText.swift (Coordinates tab ▸ XYZ)
+
+        await runAudit(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Audit.swift
+        await runFuzz(check: check, dataDirectory: dataDirectory)     // SelfTest+Fuzz.swift (bad parameters to every method)
+        UserFolders.sandbox = nil
+        let added = userFiles().filter { !Set(before).contains($0) }
+        UserFolders.sandbox = sandbox
+        check("the user's folders are untouched", added.isEmpty, added.prefix(5).joined(separator: ", "))
 
         // errors
         let bad = await call("doc.molecule", ["docId": "nope"])

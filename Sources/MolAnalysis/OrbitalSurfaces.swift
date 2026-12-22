@@ -249,18 +249,22 @@ public struct OrbitalSurfaceRequest: Hashable, Sendable {
     public var orbital: Int
     public var spin: WavefunctionSurfaces.Spin
     public var isovalue: Double
+    /// Share of the orbital's density (0–1) the ± lobes enclose; the isovalue then comes from the grid instead of `isovalue`.
+    public var enclosedFraction: Double?
     public var quality: OrbitalGridQuality
     public var smoothing: Int
     public var maxTriangles: Int?
     public init(orbital: Int, spin: WavefunctionSurfaces.Spin = .alpha, isovalue: Double = 0.02, quality: OrbitalGridQuality = .normal,
-                smoothing: Int = 0, maxTriangles: Int? = 400_000) {
+                smoothing: Int = 0, maxTriangles: Int? = 400_000, enclosedFraction: Double? = nil) {
         self.orbital = orbital; self.spin = spin; self.isovalue = isovalue; self.quality = quality
-        self.smoothing = smoothing; self.maxTriangles = maxTriangles
+        self.smoothing = smoothing; self.maxTriangles = maxTriangles; self.enclosedFraction = enclosedFraction
     }
 }
 
 public struct OrbitalSurfaceResult: Sendable {
     public var meshes: [IsoSurfaceMesh]       // [+lobe, −lobe]
+    /// The isovalue drawn (from `enclosedFraction` when the request has one).
+    public var isovalue: Double
     public var isOccupied: Bool
     public var isHOMO: Bool
     public var isLUMO: Bool
@@ -345,25 +349,26 @@ public actor OrbitalSurfaceService {
         let (grid, tGrid) = try await gridTimed(orbital: request.orbital, spin: request.spin, quality: request.quality, progress: progress)
         // `grid` (VolumeGrid) holds a SIMD3<Double>, so it goes in through `AsyncCapture` (Windows codegen bug).
         let input = AsyncCapture((grid, request))
-        let work = await runCancellableWork { _ -> ([IsoSurfaceMesh], Double, Double)? in
+        let work = await runCancellableWork { _ -> ([IsoSurfaceMesh], Double, Double, Double)? in
             let (grid, req) = input.value
             let t0 = DispatchTime.now()
-            var meshes = MarchingCubes.orbitalLobes(grid: grid, isovalue: req.isovalue)
+            let iso = req.enclosedFraction.flatMap { grid.isovalueEnclosing(fraction: $0) } ?? req.isovalue
+            var meshes = MarchingCubes.orbitalLobes(grid: grid, isovalue: iso)
             let t1 = DispatchTime.now()
             for i in meshes.indices {
                 if let mt = req.maxTriangles, meshes[i].triangleCount > mt { meshes[i] = MeshProcessing.decimate(meshes[i], targetTriangles: mt) }
                 if req.smoothing > 0 { meshes[i] = MeshProcessing.taubinSmooth(meshes[i], iterations: req.smoothing) }
             }
             let t2 = DispatchTime.now()
-            return (meshes, Double(t1.uptimeNanoseconds - t0.uptimeNanoseconds) / 1e9, Double(t2.uptimeNanoseconds - t1.uptimeNanoseconds) / 1e9)
+            return (meshes, Double(t1.uptimeNanoseconds - t0.uptimeNanoseconds) / 1e9, Double(t2.uptimeNanoseconds - t1.uptimeNanoseconds) / 1e9, iso)
         }
-        guard let (meshes, tMesh, tPost) = work else { throw CancellationError() }
+        guard let (meshes, tMesh, tPost, iso) = work else { throw CancellationError() }
         try Task.checkCancellation()
         let occ = request.spin == .beta ? wf.betaElectrons : wf.alpha.occupiedCount
         let perOrbital = (wf.beta != nil || wf.alphaElectrons != wf.betaElectrons) ? 1.0 : 2.0
         let occupied = request.orbital < occ
         return OrbitalSurfaceResult(
-            meshes: meshes, isOccupied: occupied, isHOMO: request.orbital == occ - 1, isLUMO: request.orbital == occ,
+            meshes: meshes, isovalue: iso, isOccupied: occupied, isHOMO: request.orbital == occ - 1, isLUMO: request.orbital == occ,
             energy: request.orbital < set.energies.count ? set.energies[request.orbital] : 0,
             occupation: occupied ? perOrbital : 0, grid: GridSpec(grid),
             timings: ["grid": tGrid, "mesh": tMesh, "post": tPost])

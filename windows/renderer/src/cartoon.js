@@ -680,10 +680,11 @@ export function installCartoon(app) {
     const my = ++seq;
     if (!d || !looksProtein(d.molecule)) { if (vp.cartoon.data) vp.cartoon.setData(null); return; }
     const n = d.molecule.atoms.length;
-    let ss = d.cache?.secondaryStructure;
+    const cache = d.cache;   // an edit meanwhile gives the document a new one
+    let ss = cache?.secondaryStructure;
     if (!ss || ss.atomCount !== n) {
       try { ss = await request('analysis.secondaryStructure', { docId: d.docId }); } catch (e) { ss = null; console.warn('secondary structure:', e.message); }
-      if (d.cache) d.cache.secondaryStructure = ss;
+      if (cache) cache.secondaryStructure = ss;
     }
     if (my !== seq || app.active !== d) return;
     if (!ss || ss.atomCount !== vp.molecule?.atoms.length) { vp.cartoon.setData(null); return; }

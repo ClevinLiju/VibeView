@@ -2,6 +2,7 @@ import Foundation
 import MolSIMD
 import MolCore
 import MolBuild
+import MolIO
 
 // Element groups (GaussView-style picker; MolBuild/Groups.swift) and the extended Calculation Setup catalog.
 
@@ -71,11 +72,13 @@ extension Checks {
             try expectClose(VecMath.distance(f.atoms[c].position, f.atoms[o].position), 1.22, tol: 0.08)
         },
         Check("build.calcsetup.extendedCatalog") {
-            for p in MolBuild.QCProgram.allCases where p != .xtb {
+            for p in QCProgram.allCases where p != .xtb {
                 let ms = CalcSetup.methods(for: p), bs = CalcSetup.bases(for: p)
                 try expect(ms.count >= 25 && bs.count >= 25, "\(p): \(ms.count) methods, \(bs.count) bases")
                 try expect(Set(ms).count == ms.count && Set(bs).count == bs.count, "\(p) catalog has duplicates")
-                try expect(ms.contains("CAM-B3LYP") && bs.contains("def2-SVP") && bs.contains("def2-TZVP"), "\(p) basics")
+                // Gaussian documents the names without the hyphen.
+                let def2 = p == .gaussian ? ["Def2SVP", "Def2TZVP"] : ["def2-SVP", "def2-TZVP"]
+                try expect(ms.contains("CAM-B3LYP") && def2.allSatisfy(bs.contains), "\(p) basics: \(bs)")
                 try expect(ms.contains(CalcSetup.defaultMethod(for: p)) && bs.contains(CalcSetup.defaultBasis(for: p)), "\(p) defaults listed")
             }
             try expect(CalcSetup.methods(for: .orca).contains("r2SCAN-3c") && CalcSetup.methods(for: .gaussian).contains("PM7"))

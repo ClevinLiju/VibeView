@@ -87,7 +87,7 @@ export function select(options, value, onChange) {
 export function modal(title, body, { width = 560, onClose, footer, cls = '' } = {}) {
   const backdrop = h('div.modal-backdrop');
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey, true); onClose && onClose(); };
-  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const onKey = (e) => { if (e.key === 'Escape' && [...document.querySelectorAll('.modal-backdrop')].pop() === backdrop) { e.stopPropagation(); close(); } };   // the top one only
   const dialog = h('div.modal' + (cls ? '.' + cls : ''), { role: 'dialog', 'aria-label': title, style: { width: width + 'px' } },
     h('div.modal-head', {}, h('h2', {}, title), h('button.icon-btn.close', { title: 'Close (Esc)', onclick: close, innerHTML: '&#x2715;' })),
     h('div.modal-body', {}, body),
