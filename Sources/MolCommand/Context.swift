@@ -12,6 +12,8 @@ public protocol CommandContext: AnyObject {
 
     func open(urls: [URL]) throws
     func save(to url: URL, format: MoleculeFileFormat?) throws
+    /// Throws when the command may not write `url` (AI agents: AgentFilePolicy). Asked before a command writes a file itself.
+    func checkWrite(_ url: URL) throws
     func close()
     /// Replace the molecule as one undoable edit.
     func setMolecule(_ m: Molecule, actionName: String)
@@ -63,6 +65,7 @@ public protocol CommandContext: AnyObject {
 public extension CommandContext {
     func open(urls: [URL]) throws { throw CommandError("open is not supported here") }
     func save(to url: URL, format: MoleculeFileFormat?) throws { throw CommandError("save is not supported here") }
+    func checkWrite(_ url: URL) throws {}
     func close() {}
     func setMolecule(_ m: Molecule, actionName: String) {}
     func setHydrogensVisible(_ visible: Bool) {}

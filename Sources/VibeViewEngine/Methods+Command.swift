@@ -13,6 +13,7 @@ final class EngineCommandContext: CommandContext {
     var currentDirectory: URL
     let doc: EngineDocument
     let xtbAvailable: Bool
+    var fromAgent = false   // an AI agent runs the line (command.execute agent)
 
     // collected view changes
     var style: String?
@@ -72,7 +73,12 @@ final class EngineCommandContext: CommandContext {
         openURLs += urls
     }
 
+    func checkWrite(_ url: URL) throws {
+        if fromAgent, let why = AgentFilePolicy.refusal(url, ownFolders: UserFolders.own) { throw CommandError(why) }
+    }
+
     func save(to url: URL, format: MoleculeFileFormat?) throws {
+        try checkWrite(url)
         let fmt: MoleculeFileFormat
         do { fmt = try Engine.writableFormat(format?.rawValue, path: url.path) } catch let e as RPCError { throw CommandError(e.message) }
         do { try doc.text(as: fmt, molecule: model.molecule).write(to: url, atomically: true, encoding: .utf8) } catch {
@@ -193,8 +199,14 @@ extension Engine {
     func commandExecute(_ p: Params) async throws -> JSON {
         let id = try p.docId()
         let line = try p.string("line")
+        // Checked here too, by the parser that runs the line: windows/main/agent-server.js only sees its text.
+        let agent = p.optString("agent")
+        if let agent, agent != "full", let refusal = AgentCommandPolicy.viewAndBuildRefusal(line, registry: .standard) {
+            throw RPCError(code: "not_allowed", message: refusal)
+        }
         let snap = try await store.get(id)
         let ctx = EngineCommandContext(doc: snap, xtbAvailable: programs.locate(.xtb) != nil)
+        ctx.fromAgent = agent != nil
         ctx.activeChargeSchemeName = p.optString("chargeScheme")
         ctx.shownOrbital = EngineCommandContext.ShownOrbital(p["shownOrbital"])
         ctx.pathOrbitalsReady = p.bool("pathOrbitals", default: false)

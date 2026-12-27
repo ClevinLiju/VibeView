@@ -469,8 +469,12 @@ extension Engine {
             inputIssues = GaussianInputCheck.check(plan0.inputText, profile: profile)
         }
         // Asked before anything is written or started; the setup repeats the request with the user's answer.
-        let programs0 = InputPrograms.found(in: plan0.files.first?.contents ?? "", program: spec.program)
-        if !programs0.isEmpty, !p.bool("allowPrograms", default: false) { throw RPCError.needsApproval(programs0.joined(separator: ", ")) }
+        let written = plan0.files.first?.contents ?? "", typedArguments = plan0.arguments.joined(separator: " ")
+        let folder = p.optString("directory")
+        let asks = InputPrograms.found(in: spec.program == .xtb ? typedArguments : written, program: spec.program)
+            + ReferencedPath.networkPaths(in: written + "\n" + typedArguments).filter { !ReferencedPath.isTrusted($0, namedBy: folder) }
+                .map { "\($0) (on another computer)" }
+        if !asks.isEmpty, !p.bool("allowPrograms", default: false) { throw RPCError.needsApproval(asks.joined(separator: ", ")) }
         if editedText != nil { warnings = [] }   // the edited text has its own %mem (checked below)
         warnings += repairs.map { "Fixed: " + $0 } + inputIssues.map(\.message)
         let plan = plan0
@@ -512,7 +516,7 @@ extension Engine {
             for n in notes { self.notify("job.log", obj(["jobId": jobId, "stream": "stderr", "file": JSON.null, "line": "VibeView: " + n])) }
             let handle = ProgramRunner.stream(executable: exe, arguments: plan.arguments, workingDirectory: dir, environment: env2,
                                               stdin: nil, timeout: nil, throwOnFailure: false,
-                                              tailFiles: plan.captureStdout ? [] : CalcJobResults.outputFileCandidates(plan),
+                                              tailFiles: plan.captureStdout ? (spec.program == .xtb ? ["xtbopt.log"] : []) : CalcJobResults.outputFileCandidates(plan),
                                               stdoutFile: plan.captureStdout ? plan.outputFileName : nil)
             let stderrLines = LineCollector()
             await withTaskCancellationHandler {

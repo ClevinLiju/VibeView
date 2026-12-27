@@ -1,8 +1,10 @@
 // Results panel: Summary, Orbitals, Vibrations (+ IR/Raman), UV-Vis and Trajectory tabs.
 import { h, $, clear, segmented, select, decodeF32, fmt, toast, modal, liveInput } from './dom.js';
-import { request, api, requestWithProgress } from './api.js';
+import { request, api, requestWithProgress, copyText } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 import { XYChart, LevelDiagram } from './chart.js';
+import { cssColour } from './colour-palette.js';
+import { measuredControls } from './experimental-spectrum.js';
 import { ICONS } from './icons.js';
 import { hasResultData } from './shell.js';
 import { buildZMatrixTab } from './zmatrix.js';
@@ -224,7 +226,7 @@ function buildSummary(app, d, body) {
     const rows = [
       ['File', d.path || '–'], ['Program', s.program || r.program || '–'], ['Format', s.format || '–'],
       ['Level of theory', r.info?.levelOfTheory || '–'],
-      ['Termination', r.normalTermination ? 'normal' : 'not normal'],
+      ['Termination', r.normalTermination ? 'normal' : s.program || r.program ? 'not normal' : '–'],   // a structure file ran nothing
     ];
     if (s.formchkPending) rows.push(['Checkpoint', 'converting .chk to .fchk with formchk…']);
     else { const fc = (s.companions || []).find((c) => /\.fchk?$/i.test(c.fileName || '') && c.used); if (fc && /formchk/.test(fc.note || '')) rows.push(['Checkpoint', `${fc.fileName} (made by formchk)`]); }
@@ -251,24 +253,60 @@ function buildSummary(app, d, body) {
       const T = h('input', { type: 'number', value: 298.15, step: 1, style: { width: '80px' } });
       const P = h('input', { type: 'number', value: 1, step: 0.1, style: { width: '64px' } });
       const sc = h('input', { type: 'number', value: 1, step: 0.001, style: { width: '64px' } });
+      const q = h('input', { type: 'checkbox' });
+      const std = h('select', {}, h('option', { value: 'gas' }, 'gas, at p'), h('option', { value: '1M' }, '1 mol/L'));
       const out = h('div');
+      let seq = 0;
       const run = async () => {
+        const my = ++seq;
+        P.disabled = std.value === '1M';
+        // 1 mol/L is an ideal gas at p = RT/V (24.5 atm at 298 K).
+        const params = { temperature: Number(T.value), pressure: std.value === '1M' ? 0.0820573661 * Number(T.value) : Number(P.value), frequencyScale: Number(sc.value), quasiRRHO: q.checked };
         try {
-          const t = await request('analysis.thermo', { docId: d.docId, temperature: Number(T.value), pressure: Number(P.value), frequencyScale: Number(sc.value) });
+          const t = await request('analysis.thermo', { docId: d.docId, ...params });
+          const peers = await conformerTable(app, d, params);
+          if (my !== seq) return;
           const tbl = h('table.list', {}, h('tr', {}, h('th', {}, 'Quantity'), h('th.num', {}, 'Hartree'), h('th.num', {}, 'kcal/mol')));
           for (const row of t.rows || []) tbl.append(h('tr', {}, h('td', {}, row.label), h('td.num', {}, row.hartree != null ? row.hartree.toFixed(6) : '–'), h('td.num', {}, row.kcal != null ? row.kcal.toFixed(2) : '–')));
           clear(out).append(tbl);
-        } catch (e) { clear(out).append(h('div.errors', {}, e.message)); }
+          if (t.frequenciesUsed < s.modeCount) out.append(h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '4px' } }, `${s.modeCount - t.frequenciesUsed} imaginary mode(s) left out.`));
+          if (peers) out.append(peers);
+        } catch (e) { if (my === seq) clear(out).append(h('div.errors', {}, e.message)); }
       };
-      for (const i of [T, P, sc]) i.addEventListener('change', run);
+      for (const i of [T, P, sc, q, std]) i.addEventListener('change', run);
       right.append(h('div', { style: { fontWeight: 600, fontSize: '12px', margin: '8px 0 4px' } }, 'Thermochemistry'),
-        h('div.row', {}, h('label', {}, 'T (K)'), T, h('label', {}, 'p (atm)'), P, h('label', {}, 'Freq. scale'), sc), out);
+        h('div.row', {}, h('label', {}, 'T (K)'), T, h('label', {}, 'p (atm)'), P, h('label', {}, 'Freq. scale'), sc),
+        h('div.row', {}, h('label', {}, 'Standard state'), std,
+          h('label.check', { title: 'Grimme’s quasi-RRHO: below about 100 cm⁻¹ the vibrational entropy goes over to that of a free rotor' }, q, 'quasi-RRHO entropy')), out);
       run();
     }
     if (wfn) right.append(wfn.el); // after the charges and thermochemistry
     if (!right.children.length) right.append(h('div.empty', {}, 'No further results in this file.'));
   })();
   return wfn;
+}
+
+/** Free energies of the open documents with this formula and frequencies, and their Boltzmann populations; null for one. */
+async function conformerTable(app, d, params) {
+  const docs = app.docs.filter((x) => x.summary?.modeCount > 0 && x.summary.formula === d.summary.formula && (x.molecule?.charge ?? 0) === (d.molecule?.charge ?? 0));
+  if (docs.length < 2) return null;
+  const rows = [];
+  for (const x of docs) {
+    const t = await request('analysis.thermo', { docId: x.docId, ...params }).catch(() => null);
+    const g = t?.rows?.find((r) => r.label.startsWith('Gibbs free energy'))?.hartree;
+    if (g != null) rows.push({ x, g, level: (x.cache.result ||= await request('doc.result', { docId: x.docId }).catch(() => null))?.info?.levelOfTheory });
+  }
+  if (rows.length < 2) return null;
+  const min = Math.min(...rows.map((r) => r.g));
+  const RT = 0.0019872043 * params.temperature;
+  for (const r of rows) { r.dG = (r.g - min) * 627.5094740631; r.w = Math.exp(-r.dG / RT); }
+  const sum = rows.reduce((a, r) => a + r.w, 0);
+  rows.sort((a, b) => a.dG - b.dG);
+  const tbl = h('table.list', {}, h('tr', {}, h('th', {}, 'Open conformers'), h('th.num', {}, 'ΔG (kcal/mol)'), h('th.num', {}, 'Population')));
+  for (const r of rows) tbl.append(h('tr', { style: r.x === d ? { fontWeight: 600 } : {} }, h('td', {}, r.x.name), h('td.num', {}, r.dG.toFixed(2)), h('td.num', {}, `${((100 * r.w) / sum).toFixed(1)} %`)));
+  const mixed = new Set(rows.map((r) => r.level).filter(Boolean)).size > 1;
+  return h('div', { style: { marginTop: '8px' } }, tbl, h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '4px' } },
+    mixed ? 'Careful: these files use different levels of theory, so their energies can’t be compared.' : 'Boltzmann populations. They only mean something for minima at the same level of theory.'));
 }
 
 // ---------- Orbitals ----------
@@ -850,7 +888,7 @@ function noSurfacesText(d, orbs, err) {
     // The engine's reason already says what the output lacks and which input lines it does not have yet.
     if (!engineReason) steps.push('Re-running? Add ! PrintBasis and %output Print[P_MOs] 1 end to print the basis set and the orbital coefficients.');
   } else if (/q-?chem/.test(prog)) {
-    steps.push('Open the .fchk written by Q-Chem (GUI = 2 in $rem), or a Molden file (MOLDEN_FORMAT = TRUE, PRINT_ORBITALS = TRUE).');
+    steps.push('Run the job with PRINT_ORBITALS TRUE and MOLDEN_FORMAT TRUE in $rem (Calculation Setup writes them) and open its output, or open the .fchk that GUI 2 writes.');
   } else if (/xtb/.test(prog)) {
     steps.push('Re-run xtb with --molden and open the molden.input it writes.');
   } else {
@@ -987,7 +1025,8 @@ function buildVibrations(app, d, body) {
   const speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.1, value: st.speed, style: { width: '80px' }, oninput: () => { st.speed = Number(speed.value); vp.setVibrationParams({ speed: st.speed }); } });
   const arrows = h('input', { type: 'checkbox', checked: st.arrows, onchange: () => { st.arrows = arrows.checked; applyMode(); } });
   const playBtn = h('button.btn.small', { onclick: () => { st.playing = !st.playing; applyMode(); } });
-  const kind = segmented([{ value: 'ir', label: 'IR' }, { value: 'raman', label: 'Raman' }], st.kind, (v) => { st.kind = v; showUnits(); loadSpectrum(); });
+  const measured = measuredControls(app, d, { kind: () => st.kind, onChange: () => plot() });
+  const kind = segmented([{ value: 'ir', label: 'IR' }, { value: 'raman', label: 'Raman' }], st.kind, (v) => { st.kind = v; showUnits(); measured.render(); loadSpectrum(); });
   // IR in %Transmittance (the default) or the absorbance-like intensity; Raman is always intensity.
   const units = segmented([{ value: 't', label: '%T', title: 'Transmittance T = 100·10^(−k·I), k chosen so the strongest band reaches 15 %T' },
     { value: 'a', label: 'Absorbance', title: 'Absorbance-like IR intensity (km/mol)' }], display.transmittance ? 't' : 'a',
@@ -998,16 +1037,16 @@ function buildVibrations(app, d, body) {
   const shapeTools = lineShapeControls(display.profile, { unit: 'cm⁻¹', min: 1, max: 100, step: 1, digits: 0,
     hint: 'Line shape. Curves are peak-height normalised: an isolated band peaks at its intensity for every shape' },
     () => { saveSpectrumDisplay('vibrational', display); loadSpectrum(); });
-  const canvas = h('canvas.chart-canvas');
+  const canvas = h('canvas.chart-canvas'), missing = h('div.empty', { hidden: true });
   right.append(h('div.chart-tools', {}, playBtn, h('label', {}, 'Amplitude'), amp, ampOut, h('label', {}, 'Speed'), speed, h('label.check', {}, arrows, 'Arrows')),
     h('div.chart-tools', {}, kind, units, h('label', {}, 'Scale'), scale, h('span', { style: { flex: 1 } }),
       h('button.btn.small', { title: 'Export the spectrum as CSV', onclick: () => exportCSV() }, 'CSV'),
       h('button.btn.small', { title: 'Export this mode as an animated GIF or video', onclick: () => app.command('file.exportAnimation', { source: 'vibration', mode: st.mode }) }, 'GIF…')),
-    h('div.chart-tools', {}, shapeTools), canvas);
+    h('div.chart-tools', {}, shapeTools, measured.el), missing, canvas);
   const chart = new XYChart(canvas, { onPick: (s) => selectMode(s.sourceIndex) });
   let modes = [];
   let geometry = null;
-  let spectrum = null;
+  let spectrum = null, overlay = null;
 
   function selectMode(idx) {
     st.mode = idx; st.playing = true; applyMode();
@@ -1040,19 +1079,29 @@ function buildVibrations(app, d, body) {
       const xMax = Math.max(4000, Math.ceil((top + 4 * (effectiveFWHM(display.profile) || 10) + 100) / 500) * 500);
       const percentT = st.kind === 'ir' && display.transmittance;
       spectrum = await request('analysis.spectrum', { docId: d.docId, kind: st.kind, ...profileParams(display.profile), transmittance: percentT, scale: st.scale, xMin: 0, xMax, points: Math.round(xMax / 2) });
-      // An engine without %T support answers with intensities (no `transmittance` flag): plot those as they are.
-      const isT = spectrum.transmittance === true;
-      chart.set({ x: decodeF32(spectrum.xB64), y: decodeF32(spectrum.yB64), sticks: spectrum.sticks, xLabel: spectrum.xLabel, yLabel: spectrum.yLabel, reversed: spectrum.xAxisReversed,
-        ...(isT ? { yRange: [0, 105], baseline: 100, sticksAbsolute: true } : {}) });
+      missing.hidden = true; canvas.style.display = '';
+      plot();
       chart.select(st.mode);
-    } catch (e) { chart.set(null); app.status(`Spectrum: ${e.message}`); }
+    } catch (e) { spectrum = null; chart.set(null); missing.textContent = e.message; missing.hidden = false; canvas.style.display = 'none'; app.status(`Spectrum: ${e.message}`); }
   });
+  /** Draws the loaded spectrum, with the measured one over it. */
+  function plot() {
+    if (!spectrum) return;
+    // An engine without %T support answers with intensities (no `transmittance` flag): plot those as they are.
+    const isT = spectrum.transmittance === true;
+    const x = decodeF32(spectrum.xB64), y = decodeF32(spectrum.yB64);
+    const peak = isT ? -Math.log10(Math.max(1e-4, y.reduce((a, v) => Math.min(a, v), 100) / 100)) : y.reduce((a, v) => Math.max(a, v), 0);
+    overlay = measured.overlay({ xUnit: 'cm-1', range: [x[0], x[x.length - 1]], percentT: isT, epsilon: false, top: peak });
+    chart.set({ x, y, sticks: spectrum.sticks, xLabel: spectrum.xLabel, yLabel: spectrum.yLabel, reversed: spectrum.xAxisReversed, overlay,
+      ...(isT ? { yRange: [0, 105], baseline: 100, sticksAbsolute: true } : {}) });
+  }
   function exportCSV() {
     if (!spectrum) return;
     const x = decodeF32(spectrum.xB64), y = decodeF32(spectrum.yB64);
     let csv = `${spectrum.xLabel},${spectrum.yLabel}\n`;
     for (let i = 0; i < x.length; i++) csv += `${x[i]},${y[i]}\n`;
     csv += `\nstick x,height,label\n` + spectrum.sticks.map((s) => `${s.x},${s.height},${s.label || ''}`).join('\n');
+    if (overlay) csv += `\n\nmeasured x (cm-1),y as plotted\n` + Array.from(overlay.x, (v, i) => `${v},${overlay.y[i]}`).join('\n');
     saveFileDialog({ title: 'Export spectrum', defaultPath: `${d.name.replace(/\.[^.]+$/, '')}-${st.kind}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] }).then((p) => p && api.writeTextFile(p, csv));
   }
   (async () => {
@@ -1094,8 +1143,17 @@ function buildUVVis(app, d, body) {
   const shapeTools = lineShapeControls(display.profile, { unit: 'eV', min: 0.02, max: 1, step: 0.01, digits: 2,
     hint: 'Line shape. Bands are broadened in energy (widths in eV) and area-normalised: ∫ε dν̃ ∝ f for every shape' },
   () => { saveSpectrumDisplay('electronic', display); load(); });
-  right.append(h('div.chart-tools', {}, axis, shapeTools), canvas);
+  let computed = null;   // the spectrum on show, before the measured one
+  const measured = measuredControls(app, d, { kind: () => 'uvvis', onChange: () => load() });   // the plotted range follows it
+  right.append(h('div.chart-tools', {}, axis, shapeTools, measured.el), canvas);
   const chart = new XYChart(canvas, { onPick: (s) => mark(s.sourceIndex) });
+  const X_UNIT = { wavelengthNM: 'nm', energyEV: 'eV', wavenumber: 'cm-1' };
+  function plot(ax) {
+    const x = decodeF32(computed.xB64), y = decodeF32(computed.yB64);
+    const lo = Math.min(x[0], x[x.length - 1]), hi = Math.max(x[0], x[x.length - 1]);
+    chart.set({ x, y, sticks: computed.sticks, xLabel: computed.xLabel, yLabel: computed.yLabel, reversed: computed.xAxisReversed, stickColor: 'rgba(140,90,200,0.9)',
+      overlay: measured.overlay({ xUnit: X_UNIT[ax], range: [lo, hi], percentT: false, epsilon: true, top: y.reduce((a, v) => Math.max(a, v), 0) }) });
+  }
   const table = h('table.list'); left.append(table);
   // The selected state's orbital pairs and pictures (difference density, hole/electron, NTOs; densities.js).
   const excited = buildExcitedPanel(app, d);
@@ -1111,7 +1169,10 @@ function buildUVVis(app, d, body) {
     const nms = states.map((x) => x.wavelengthNM || (x.energyEV > 0 ? 1239.841984 / x.energyEV : 0)).filter((x) => x > 0);
     if (!nms.length) return null;
     const mn = Math.min(...nms), mx = Math.max(...nms);
-    const lo = Math.max(Math.min(100, mn * 0.9), mn - 60), hi = mx + 120;
+    let lo = Math.max(Math.min(100, mn * 0.9), mn - 60), hi = mx + 120;
+    // A measured spectrum widens the plot to what it covers (within reason: not into the near infrared).
+    const m = measured.range('nm');
+    if (m) { lo = Math.min(lo, Math.max(150, m[0])); hi = Math.max(hi, Math.min(m[1], 1000)); }
     if (ax === 'energyEV') return [1239.841984 / hi, 1239.841984 / lo];
     if (ax === 'wavenumber') return [1e7 / hi, 1e7 / lo];
     return [lo, hi];
@@ -1125,7 +1186,8 @@ function buildUVVis(app, d, body) {
       const range = plotRange(states, ax);
       const s = await request('analysis.spectrum', { docId: d.docId, kind: 'uvvis', ...profileParams(display.profile), scale: 1, axis: ax,
         ...(range ? { xMin: range[0], xMax: range[1] } : {}) });
-      chart.set({ x: decodeF32(s.xB64), y: decodeF32(s.yB64), sticks: s.sticks, xLabel: s.xLabel, yLabel: s.yLabel, reversed: s.xAxisReversed, stickColor: 'rgba(140,90,200,0.9)' });
+      computed = s;
+      plot(ax);
       const unit = { wavelengthNM: 'nm', energyEV: 'eV', wavenumber: 'cm⁻¹' }[st.axis || 'wavelengthNM'];
       clear(table).append(h('tr', {}, h('th', {}, 'State'), h('th.num', {}, unit), h('th.num', {}, 'eV'), h('th.num', {}, 'f')));
       s.sticks.forEach((k) => {
@@ -1151,7 +1213,7 @@ class TrajectoryChart extends XYChart {
     if (!d || !d.x || !d.x.length || !this.canvas.clientWidth) return;
     const ctx = this.canvas.getContext('2d'); // super.draw left the DPR transform in place
     const b = this.bounds(), lay = this.layout();
-    const css = (n, f) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || f;
+    const css = (n, f) => cssColour(n) || f;
     const top = b.ymax * 1.08, y0 = Math.min(0, b.ymin);
     const yPx = (y) => lay.T + lay.ph - ((y - y0) / (top - y0)) * lay.ph;
     ctx.save();
@@ -1286,16 +1348,18 @@ function buildPlayer(app, d, body, prof, header) {
   body.append(left, right);
   if (header) left.append(header);
   const n = prof ? d.summary.profilePointCount : d.summary.frameCount;
-  // The document geometry is the last frame, except for PDB models (the document opens on model 1, like RCSB).
+  // The document geometry is the last frame, except for PDB models, docked poses and MOL2 sets, which open on the first.
   // A profile's points are not the document geometry (-1: the first one shown is fetched with its bonds).
-  let home = prof ? -1 : d.summary.format === 'pdb' ? 0 : n - 1;
+  let home = prof ? -1 : ['pdb', 'pdbqt', 'mol2'].includes(d.summary.format) ? 0 : n - 1;
   const steps = d.cache.traj || (d.cache.traj = {});
   const st = prof ? (d.cache.trajProfile || (d.cache.trajProfile = {})) : steps;
   if (prof && steps.autoplay) { st.autoplay = true; steps.autoplay = false; } // Play button / smoke trajectory:play
-  if (st.frame == null) st.frame = prof ? 0 : home;
+  const fresh = st.frame == null; // no frame chosen yet: follows the engine's `home` once doc.frames has answered
+  if (fresh) st.frame = prof ? 0 : home;
+  const poses = !prof && d.summary.format === 'pdbqt', titled = poses || (!prof && ['mol2', 'sdf'].includes(d.summary.format));
   if (st.fps == null) st.fps = 4;
   if (st.mode == null) st.mode = st.loop === false ? 'once' : 'loop';
-  if (st.smooth == null) st.smooth = true;
+  if (st.smooth == null) st.smooth = !titled; // poses and separate molecules: nothing in between to show
   st.playing = false; // export.js clears this to stop the player; a rebuilt tab starts paused
   const vp = app.viewport;
 
@@ -1447,7 +1511,7 @@ function buildPlayer(app, d, body, prof, header) {
     if (k === lastReadout && !force) return;
     if (k !== lastReadout) strip.frame();
     lastReadout = k;
-    const kindWord = prof ? 'Point' : info?.kind === 'optimization' ? 'Step' : info?.kind === 'models' ? 'Model' : 'Frame';
+    const kindWord = prof ? 'Point' : poses ? 'Pose' : info?.kind === 'optimization' ? 'Step' : info?.kind === 'models' ? 'Model' : 'Frame';
     label.textContent = `${kindWord} ${k + 1} / ${n}`;
     const lines = [];
     if (prof && info?.points?.[k]) {
@@ -1482,6 +1546,8 @@ function buildPlayer(app, d, body, prof, header) {
     }
     clear(energyInfo);
     for (const l of lines) energyInfo.append(h('div', {}, l));
+    // Docking poses and multi-molecule files: the title says which one it is (a Vina pose carries its affinity).
+    if (titled && data) frameMolecule(k).then((m) => { if (!disposed && lastReadout === k && m.title) energyInfo.prepend(h('div', {}, m.title)); }, () => {});
   }
 
   // ----- transport -----
@@ -1534,10 +1600,11 @@ function buildPlayer(app, d, body, prof, header) {
     } catch (e) { app.status(e.message); }
   }
   /** Profile points as CSV on the clipboard (macOS ReactionProfileView Copy Data). */
-  function copyProfile() {
+  async function copyProfile() {
     if (!info?.points) return;
     const rows = [`${info.coordinateLabel},energy (Eh),relative (kcal/mol)`, ...info.points.map((p) => `${p.coordinate.toFixed(6)},${p.energy.toFixed(10)},${p.relativeKcal.toFixed(4)}`)];
-    navigator.clipboard.writeText(rows.join('\n') + '\n').then(() => app.status(`Copied ${info.points.length} profile points`), (e) => app.status(e.message));
+    const ok = await copyText(rows.join('\n') + '\n');
+    app.status(ok ? `Copied ${info.points.length} profile points` : 'Could not copy the profile points');
   }
   const onKey = (e) => {
     if (app.active !== d || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
@@ -1578,7 +1645,7 @@ function buildPlayer(app, d, body, prof, header) {
     }
     try {
       info = await request('doc.frames', { docId: d.docId });
-      if (info.home != null) home = info.home;
+      if (info.home != null) { home = info.home; if (fresh && !st.autoplay) st.frame = home; }
       energies = info.frameEnergies || (info.energies || []).slice(-n);
       // Pad at the front in one go (unshift per missing frame was O(n²) for long MD / optimisations without energies).
       if (energies.length < n) energies = new Array(n - energies.length).fill(null).concat(energies);

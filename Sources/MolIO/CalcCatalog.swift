@@ -159,6 +159,7 @@ public enum CalcCatalog {
             m("revDSD-PBEP86-D4", nil, dh, .doubleHybrid, .builtin, ri: true, kw(nil, "revDSD-PBEP86-D4", nil)),
             m("DSD-PBEP86", nil, dh, .doubleHybrid, .choose([.d3bj]), ri: true, kw("DSDPBEP86", "DSD-PBEP86", "DSD-PBEP86-D3"),
               override: [.qchem: .builtin]),
+            m("wB97X-3c", "ωB97X-3c", comp, .composite, .builtin, kw(nil, "wB97X-3c", nil)),
             m("r2SCAN-3c", nil, comp, .composite, .builtin, kw(nil, "r2SCAN-3c", nil)),
             m("B97-3c", nil, comp, .composite, .builtin, kw(nil, "B97-3c", nil)),
             m("PBEh-3c", nil, comp, .composite, .builtin, kw(nil, "PBEh-3c", nil)),

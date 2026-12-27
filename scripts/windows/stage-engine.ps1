@@ -3,7 +3,9 @@
     Builds vibeview-engine.exe and stages it, with every DLL it needs, into windows\engine\.
 
 .DESCRIPTION
-    1. swift build -c <Configuration> --product vibeview-engine --scratch-path <ScratchPath>
+    1. swift build -c <Configuration> --product vibeview-engine --scratch-path <ScratchPath>, with VIBEVIEW_SHIP=1
+       (Package.swift then leaves -enable-testing out). Give the checks another scratch path: switching the
+       variable in one folder rebuilds everything.
     2. Copies vibeview-engine.exe into windows\engine\ (electron-builder ships that folder as resources\engine\).
     3. Walks the PE import tables (regular + delay-load) of the exe and, recursively, of every DLL found
        in the Swift runtime directory, and copies that closure (swiftCore, Foundation*, _FoundationICU,
@@ -25,7 +27,7 @@
 param(
     [ValidateSet('release', 'debug')]
     [string]$Configuration = 'release',
-    [string]$ScratchPath = '.build-win',
+    [string]$ScratchPath = '.build-ship',
     [string]$OutDir = '',
     [switch]$SkipBuild,
     [switch]$SkipVerify,
@@ -170,6 +172,8 @@ if (-not (Get-Command swift -ErrorAction SilentlyContinue)) {
 }
 
 Push-Location $RepoRoot
+$shipBefore = $env:VIBEVIEW_SHIP
+$env:VIBEVIEW_SHIP = '1'
 try {
     $buildArgs = @('build', '-c', $Configuration, '--product', 'vibeview-engine', '--scratch-path', $ScratchPath)
     if (-not $SkipBuild) {
@@ -179,7 +183,7 @@ try {
     }
     $binDir = (& swift @($buildArgs + '--show-bin-path') | Select-Object -Last 1).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $binDir) { Stop-WithError "could not get the SwiftPM bin path" }
-} finally { Pop-Location }
+} finally { $env:VIBEVIEW_SHIP = $shipBefore; Pop-Location }
 
 $exe = Join-Path $binDir 'vibeview-engine.exe'
 if (-not (Test-Path $exe)) { Stop-WithError "$exe not found (build it first, or drop -SkipBuild)" }

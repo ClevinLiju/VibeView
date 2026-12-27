@@ -10,9 +10,11 @@
 // server path with copy buttons for Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor and LM Studio.
 import { h, modal, segmented, toast } from './dom.js';
 import { api, request, copyText } from './api.js';
+import { supportingEntry } from './supporting-text.js';
 
-const SAFE_TEXT = 'Agents can open files, build structures (SMILES, layers, 2D), change the display, measure and take screenshots, but can\'t save or export files, start calculations or close documents.';
-const FULL_TEXT = 'Agents can do everything the command line can, including saving and exporting files, starting calculations and closing documents.';
+const SAFE_TEXT = 'Agents can open files, build structures (SMILES, layers, 2D), change the display, measure and take screenshots, but can\'t save or export files, start calculations, look structures up online or close documents.';
+const FULL_TEXT = 'Agents can do everything the command line can, including saving and exporting files (not programs or scripts, nor into the Startup or VibeView folders), starting calculations, looking structures up on PubChem and closing documents.';
+const ASK_TEXT = 'Like View & build, but instead of refusing a command, VibeView shows it to you and runs it only if you allow it, each time.';
 const FRONTEND_COMMANDS = [
   ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
   ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
@@ -21,6 +23,10 @@ const FRONTEND_COMMANDS = [
 ];
 
 let agentInfo = null;
+
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** When Full control ends, or '' (never, or another mode). */
+const endsText = (info) => (info?.permission !== 'full' ? '' : info.fullEnds === 'hour' ? `at ${clock(info.fullUntil)}` : info.fullEnds === 'close' ? 'when VibeView closes' : '');
 
 function agentError(code, message) { const e = new Error(message); e.code = code; return e; }
 
@@ -49,12 +55,15 @@ export function installAgent(app) {
 
   /** Runs console lines as the agent; returns {success, output}. Lines are split at ';' (outside quotes) so the
    *  front-end commands (layer, rmsd…) work inside a multi-command line too. */
-  async function runLine(line) {
+  async function runLine(line, permission, job) {
     const parts = splitCommands(line);
     const output = [];
     let success = true;
+    const stopIfAsked = () => { if (job?.cancelled) throw agentError('cancelled', output.length ? `cancelled; before that:\n${output.join('\n')}` : 'cancelled'); };
     app.status(`Agent: ${line.length > 80 ? line.slice(0, 77) + '…' : line}`);
     for (const part of parts) {
+      stopIfAsked();
+      if (job) job.doing = part;
       const prev = app.consoleTap;
       app.consoleTap = (text, cls) => {
         prev?.(text, cls);
@@ -63,9 +72,10 @@ export function installAgent(app) {
         output.push((cls === 'error' ? 'error: ' : cls === 'warning' ? 'warning: ' : '') + text);
       };
       try {
-        if (app.consoleRun) await app.consoleRun(part, { prefix: 'agent ›' });
+        if (app.consoleRun) await app.consoleRun(part, { prefix: 'agent ›', agent: permission === 'full' ? 'full' : 'safe' });
         else throw agentError('internal', 'the console is not available');
       } finally { app.consoleTap = prev; }
+      if (!success) stopIfAsked();   // the command itself was stopped
     }
     return { success, output: output.join('\n') };
   }
@@ -104,7 +114,7 @@ export function installAgent(app) {
       for (const [i, d] of list.entries()) windows.push(await summary(d, i));
       return {
         app: 'VibeView', version: (await api.appInfo()).version, platform: 'windows',
-        agent_permission: permission === 'full' ? 'full control' : 'view & build (no saving files, exports, calculations or closing documents)',
+        agent_permission: permission === 'full' ? 'full control' : permission === 'ask' ? 'ask me (saving, exports, calculations, online lookups and closing need the user\'s OK each time; the reply waits for it)' : 'view & build (no saving files, exports, calculations or closing documents)',
         windows,
         // Computations still running (activity.js: orbital/density/surface grids…), with progress 0–1 when known.
         ...(app.activity?.busy ? { busy: app.activity.list() } : {}),
@@ -131,9 +141,9 @@ export function installAgent(app) {
       return { commands };
     },
 
-    async run(p) {
+    async run(p, permission, job) {
       await docFor(p, { activate: true });
-      return runLine(p.command);
+      return runLine(p.command, permission, job);
     },
 
     async refused(p) {
@@ -144,7 +154,7 @@ export function installAgent(app) {
       return {};
     },
 
-    async load_smiles(p) {
+    async load_smiles(p, permission, job) {
       const smi = String(p.smiles || '').trim();
       if (!smi) throw agentError('bad_request', 'give a SMILES');
       const target = ['replace', 'new', 'layer'].includes(p.target) ? p.target : 'replace';
@@ -152,7 +162,7 @@ export function installAgent(app) {
       const d = app.active;
       const before = (d.layers || []).length;
       const quoted = `'${smi.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-      const r = await runLine(`smiles ${quoted} ${target === 'layer' ? 'layer' : 'replace'}`);
+      const r = await runLine(`smiles ${quoted} ${target === 'layer' ? 'layer' : 'replace'}`, permission, job);
       if (/unknown command/i.test(r.output)) throw agentError('unavailable', 'SMILES → 3D is not available in this VibeView engine (no `smiles` command)');
       if (!r.success) throw agentError('bad_smiles', r.output || 'not a valid SMILES');
       const cur = app.active;
@@ -211,6 +221,55 @@ export function installAgent(app) {
       return out;
     },
 
+    /** A calculation's values (energies in Hartree unless the name says otherwise). What the file lacks is left out. */
+    async results(p) {
+      const d = await docFor(p);
+      const s = d.summary || {};
+      if (!(s.hasResult || s.modeCount || s.orbitalCount)) throw agentError('empty', 'the document has no calculation results');
+      echo('get results');
+      const ask = (method, more) => request(method, { docId: d.docId, ...more }).catch(() => null);
+      const num = (v, lo, hi, name) => {
+        if (v == null) return null;
+        if (!Number.isFinite(v) || v < lo || v > hi) throw agentError('bad_request', `${name} must be a number from ${lo} to ${hi}`);
+        return v;
+      };
+      const conditions = {
+        temperature: num(p.temperature, 1, 10000, 'temperature') ?? 298.15, pressure: num(p.pressure, 1e-6, 1e6, 'pressure') ?? 1,
+        frequencyScale: num(p.frequency_scale, 0.5, 1.5, 'frequency_scale') ?? 1, quasiRRHO: p.quasi_rrho === true,
+      };
+      const [result, thermo, modes, levels] = await Promise.all([ask('doc.result'), s.modeCount ? ask('analysis.thermo', conditions) : null,
+        s.modeCount ? ask('analysis.modes') : null, s.orbitalCount ? ask('analysis.orbitals') : null]);
+      const e = supportingEntry({ name: d.name, summary: s, result, thermo, modes, molecule: d.molecule, edited: !!s.isDirty });
+      const out = {
+        name: d.name, file: d.path || null, program: e.program, level_of_theory: e.level, solvation: e.solvation,
+        formula: e.formula || '', charge: e.charge, multiplicity: e.multiplicity, energy: e.energy,
+        normal_termination: result?.normalTermination ?? null, optimization_converged: result?.optimizationConverged ?? null,
+        missing: e.missing, notes: e.notes,
+      };
+      if (result?.energies?.length > 1) out.step_energies = result.energies;
+      if (result?.dipole) out.dipole_debye = { vector: result.dipole, magnitude: result.dipoleMagnitude ?? Math.hypot(...result.dipole) };
+      if (thermo) {
+        out.thermochemistry = {
+          temperature: conditions.temperature, pressure_atm: conditions.pressure, frequency_scale: conditions.frequencyScale, quasi_rrho: conditions.quasiRRHO,
+          zero_point_energy: e.zpe, enthalpy: e.enthalpy, gibbs_free_energy: e.gibbs, entropy_cal_per_mol_K: thermo.entropy?.total ?? null,
+        };
+      }
+      if (modes?.modes?.length) {
+        out.vibrations = modes.modes.map((m, i) => ({ mode: i + 1, wavenumber: m.frequency, ir_intensity: m.irIntensity ?? null, raman_activity: m.ramanActivity ?? null, symmetry: m.symmetry ?? null }));
+      }
+      if (levels?.columns?.length) {
+        out.frontier_orbitals = levels.columns.map((c) => {
+          const homo = c.levels.find((l) => l.isHOMO), lumo = c.levels.find((l) => l.isLUMO);
+          return { spin: c.spin, homo_eV: homo?.energyEV ?? null, lumo_eV: lumo?.energyEV ?? null, gap_eV: homo && lumo ? lumo.energyEV - homo.energyEV : null };
+        });
+      }
+      if (result?.excitedStates?.length) {
+        out.excited_states = result.excitedStates.map((x) => ({ state: x.index + 1, energy_eV: x.energyEV, wavelength_nm: x.wavelengthNM, oscillator_strength: x.oscillatorStrength ?? null, multiplicity: x.multiplicity == null ? null : String(x.multiplicity) }));
+      }
+      if (result?.charges && Object.keys(result.charges).length) out.atomic_charges = result.charges;
+      return out;
+    },
+
     async structure(p) {
       const d = await docFor(p);
       if (!d.molecule.atoms.length) throw agentError('empty', 'the window has no structure');
@@ -257,22 +316,44 @@ export function installAgent(app) {
   // One request at a time: they activate documents and collect console output, which would mix. Reading the state
   // doesn't wait, so an agent can watch a long command.
   let turn = Promise.resolve();
-  const inTurn = (method, run) => {
+  const jobs = new Map();   // reqId -> {method, cancelled, running, doing}
+  const inTurn = (method, job, run) => {
     if (method === 'state' || method === 'commands') return run();
-    const p = turn.then(run);
+    const p = turn.then(() => {
+      if (job.cancelled) throw agentError('cancelled', 'cancelled before it started');
+      job.running = true;
+      return run();
+    });
     turn = p.catch(() => {});
     return p;
   };
+  // What a request is doing, for clients that asked for progress (agent-server.js sends it once a second).
+  const note = (reqId, job) => {
+    const now = app.activity?.busy ? app.activity.list().map((a) => a.task + (a.progress != null ? ` ${Math.round(a.progress * 100)} %` : '')).join('; ') : '';
+    const s = !job.running ? 'waiting for an earlier request' : now || (job.doing ? `running ${job.doing}` : '');
+    if (s !== job.noted) { job.noted = s; api.agentNote?.(reqId, s); }
+  };
+  api.onAgentCancel?.((reqId) => {
+    const job = jobs.get(reqId);
+    if (!job || job.cancelled) return;
+    job.cancelled = true;
+    if (job.running) { if (job.method === 'run' || job.method === 'load_smiles') api.agentStopCommands(); } else job.drop();
+  });
   api.onAgentRequest(async ({ reqId, method, params, permission }) => {
     lastRequest = Date.now(); busy++;
     let payload;
+    const job = { method, cancelled: false, running: method === 'state' || method === 'commands', doing: '' };
+    const dropped = new Promise((_r, reject) => { job.drop = () => reject(agentError('cancelled', 'cancelled before it started')); });
+    dropped.catch(() => {});
+    jobs.set(reqId, job);
+    const ticker = setInterval(() => note(reqId, job), 500);
     try {
       const fn = handlers[method];
       if (!fn) throw agentError('unknown_method', `unknown method ${method}`);
-      payload = { result: await inTurn(method, () => fn(params || {}, permission)) };
+      payload = { result: await Promise.race([inTurn(method, job, () => fn(params || {}, permission, job)), dropped]) };
     } catch (e) {
       payload = { error: { code: e.code || 'internal', message: e.message || String(e) } };
-    } finally { busy--; lastRequest = Date.now(); }
+    } finally { busy--; lastRequest = Date.now(); clearInterval(ticker); jobs.delete(reqId); }
     api.agentReply(reqId, payload);
   });
   app.agentActivity = () => ({ lastRequest, busy });
@@ -281,10 +362,12 @@ export function installAgent(app) {
   const pill = h('button.agent-pill', { hidden: true, title: 'AI agents can control VibeView (click for settings)', onclick: () => openAgentSettings(app) }, 'Agents');
   document.querySelector('#statusbar')?.append(pill);
   const showStatus = (info) => {
+    if (agentInfo?.permission === 'full' && agentInfo.fullEnds === 'hour' && info?.permission === 'safe' && Date.now() >= agentInfo.fullUntil) app.status('Full control for AI agents has ended; they can View & build again');
     agentInfo = info;
     pill.hidden = !info?.running;
     pill.classList.toggle('full', info?.permission === 'full');
-    pill.textContent = info?.permission === 'full' ? 'Agents: full control' : 'Agents';
+    pill.title = `AI agents can control VibeView (click for settings)${endsText(info) ? `. Full control ends ${endsText(info)}` : ''}`;
+    pill.textContent = info?.permission === 'full' ? `Agents: full control${info.fullEnds === 'hour' ? ` until ${clock(info.fullUntil)}` : ''}` : info?.permission === 'ask' ? 'Agents: ask me' : 'Agents';
   };
   api.onAgentStatus(showStatus);
   api.agentInfo().then(showStatus).catch(() => {});
@@ -338,14 +421,20 @@ export async function openAgentSettings(app) {
   const enabled = h('input', { type: 'checkbox', checked: info.enabled, disabled: info.envForced, onchange: () => apply({ enabled: enabled.checked }) });
   const desc = h('div.agent-note');
   const status = h('span.agent-status');
-  const perm = segmented([{ value: 'safe', label: 'View & build' }, { value: 'full', label: 'Full control' }], info.permission, (v) => apply({ permission: v }));
+  const perm = segmented([{ value: 'safe', label: 'View & build' }, { value: 'ask', label: 'Ask me' }, { value: 'full', label: 'Full control' }], info.permission, (v) => apply({ permission: v }));
+  // A new choice of Full control ends when VibeView closes, unless the user says otherwise here.
+  const ends = segmented([{ value: 'close', label: 'VibeView closes' }, { value: 'hour', label: 'After an hour' }, { value: 'never', label: 'Never' }], info.fullEnds, (v) => apply({ permission: 'full', fullEnds: v }));
+  const endsRow = h('div.row', { style: { marginTop: '8px' } }, h('label', { style: { width: '90px' } }, 'Ends'), ends);
   const pathBox = h('pre.preview.selectable.agent-path');
   const copy = (text, what) => { copyText(text).then(() => { app.status(`${what} copied`); toast(`${what} copied`, { kind: 'ok' }); }, (e) => toast(`Copy failed: ${e.message}`, { kind: 'error' })); };
   const render = () => {
     enabled.checked = info.enabled;
     perm.setValue(info.permission);
     perm.classList.toggle('disabled', !info.enabled);
-    desc.textContent = info.permission === 'full' ? FULL_TEXT : SAFE_TEXT;
+    endsRow.style.display = info.permission === 'full' && info.fullEnds ? '' : 'none';
+    ends.setValue(info.fullEnds);
+    ends.classList.toggle('disabled', !info.enabled);
+    desc.textContent = info.permission === 'full' ? FULL_TEXT + (endsText(info) ? ` Full control ends ${endsText(info)}; then agents can View & build.` : '') : info.permission === 'ask' ? ASK_TEXT : SAFE_TEXT;
     status.textContent = info.running ? `Listening on ${info.pipe}` : info.error ? `Not running: ${info.error}` : 'Off';
     status.className = 'agent-status' + (info.running ? ' on' : info.error ? ' err' : '');
     pathBox.textContent = `${info.launcher}\n\nor run with ELECTRON_RUN_AS_NODE=1:\n"${info.exe}" "${info.script}"`;
@@ -356,8 +445,9 @@ export async function openAgentSettings(app) {
     h('label.check', {}, enabled, h('b', {}, 'Allow AI agents to control VibeView (MCP)')),
     info.envForced ? h('div.agent-note', {}, 'Turned on by the VIBEVIEW_AGENTS=1 environment variable.') : null,
     h('div.row', { style: { marginTop: '8px' } }, h('label', { style: { width: '90px' } }, 'Agents can'), perm),
+    endsRow,
     desc,
-    h('div.agent-note', {}, 'What agents run shows up in the console as "agent › …" and in the status bar. Only programs running as your Windows user can connect; nothing listens on the network.'),
+    h('div.agent-note', {}, 'What agents run shows up in the console as "agent › …" and in the status bar, and is kept in agents.log (Help ▸ Open Logs Folder). Only programs that can read your Windows user\'s files can connect.'),
     h('div.row', { style: { marginTop: '8px' } }, h('label', { style: { width: '90px' } }, 'Status'), status),
     h('div', { style: { fontSize: '12px', color: 'var(--text-2)', margin: '10px 0 3px' } }, 'MCP server'),
     pathBox,

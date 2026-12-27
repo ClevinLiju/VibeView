@@ -88,7 +88,9 @@ public enum SURFFRelax {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var keep = false
         defer { if !keep { try? fm.removeItem(at: dir) } }
-        try MDLMolFormat.write(m).write(to: dir.appendingPathComponent("job.mol"), atomically: true, encoding: .utf8)
+        var plain = m
+        for i in plain.atoms.indices { plain.atoms[i].pseudoLabel = nil }   // drawing labels are not for ORCA
+        try MDLMolFormat.write(plain).write(to: dir.appendingPathComponent("job.mol"), atomically: true, encoding: .utf8)
         try input(charge: m.charge, multiplicity: m.multiplicity, options: options)
             .write(to: dir.appendingPathComponent("job.inp"), atomically: true, encoding: .utf8)
         // ORCA starts its helper programs from its own folder: put it first on PATH.

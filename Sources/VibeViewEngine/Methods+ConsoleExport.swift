@@ -111,6 +111,7 @@ extension EngineCommandContext {
         let out: JSON
         do { out = try ExportWriter.export(d, Params(.object(p))) } catch let e as RPCError { throw CommandError(e.message) }
         guard let text = out["text"]?.stringValue else { throw CommandError("nothing to write") }
+        try checkWrite(url)
         do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
             throw CommandError("could not write \(url.lastPathComponent): \(error.localizedDescription)")
         }
@@ -119,6 +120,7 @@ extension EngineCommandContext {
     }
 
     private func checkDirectory(_ url: URL) throws {
+        try checkWrite(url)
         var isDir: ObjCBool = false
         let dir = url.deletingLastPathComponent()
         guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {

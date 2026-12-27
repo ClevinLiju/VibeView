@@ -91,13 +91,13 @@ export class App {
       if (saved.resultDefaults && typeof saved.resultDefaults === 'object') this.settings.resultDefaults = { ...saved.resultDefaults };   // Settings ▸ Results (result-defaults.js)
       if (typeof saved.fastSpheres === 'boolean') this.settings.fastSpheres = saved.fastSpheres;   // Settings ▸ Viewer ▸ Fast sphere drawing
       if (Array.isArray(saved.pinnedFragments)) this.settings.pinnedFragments = saved.pinnedFragments.filter((x) => typeof x === 'string');   // My Fragments pins (my-fragments.js)
-      // Settings ▸ General switches the main process reads from settings.json (crash-report.js, update-check.js).
-      for (const k of ['offerCrashReports', 'checkForUpdates']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
+      // Settings ▸ General switches the main process reads from settings.json (crash-report.js, update-check.js, main.js).
+      for (const k of ['offerCrashReports', 'checkForUpdates', 'neverOnline', 'jobNotifications']) if (typeof saved[k] === 'boolean') this.settings[k] = saved[k];
       // Settings ▸ General ▸ Start (window-restore.js): 'empty' unless 'reopen' was chosen.
       if (saved.startWith === 'reopen' || saved.startWith === 'empty') this.settings.startWith = saved.startWith;
       // Dialogs' own settings, each merged with its defaults where it is used. What isn't copied here is forgotten at the
       // next start, and gone from settings.json with the next save.
-      for (const k of ['calcDefaults', 'autoOptimise', 'xtb', 'xtbOutput', 'export', 'exportAnim', 'exportStructure', 'toolCards']) {
+      for (const k of ['calcDefaults', 'autoOptimise', 'xtb', 'xtbOutput', 'export', 'exportAnim', 'exportStructure', 'toolCards', 'supportingInfo']) {
         if (saved[k] && typeof saved[k] === 'object' && !Array.isArray(saved[k])) this.settings[k] = { ...saved[k] };
       }
       if (this.settings.xtb) Object.assign(this.settings.xtb, { charge: null, uhf: null });   // those belonged to one molecule
@@ -176,22 +176,43 @@ export class App {
     if (s.state === 'restarting' || s.state === 'failed' || s.state === 'missing') toast(s.message, { kind: s.state === 'restarting' ? 'warn' : 'error', timeout: s.state === 'restarting' ? 9000 : 0 });
   }
 
+  /** The engine lost its documents. The window still has them, newer than the restore file: reopen their files (for the
+   *  results) and put the structures back as they were, unsaved changes included. */
   async onEngineRestarted() {
-    // The engine lost its documents: reopen files from disk, recreate unsaved ones from the last molecule we have.
+    const run = this._restart = (this._restart || 0) + 1;
+    const again = () => run !== this._restart;   // the engine stopped once more: the next call starts over
     // Its jobs are gone too, and will never report back.
     for (const j of this.jobs.values()) if (!j.done) { j.done = true; j.ok = false; j.error = 'the engine stopped'; this.emit('job', j); }
     this.busyJob = null; this.setBusy(null);
+    if (this._reopening) { this._reopening.fileStopsEngine = true; this._reopening = null; }   // reading this file is what stopped it
     for (const d of this.docs) d.docId = null;   // an old id could name another document of the new engine
     await this.loadEngineInfo();
+    let lost = 0;
     for (const d of [...this.docs]) {
+      if (again()) return;
+      if (!this.docs.includes(d)) continue;   // closed meanwhile
       try {
-        let s;
-        if (d.path && !d.dirty) s = await engine.open(d.path);
-        else { s = await engine.newDoc(); if (d.molecule?.atoms.length) s = (await engine.edit(s.docId, { type: 'replaceMolecule', molecule: d.molecule })).summary; }
+        let s = null;
+        if (d.path && !d.fileStopsEngine) {
+          this._reopening = d;
+          s = await engine.open(d.path).catch(() => null);   // moved or deleted: the structure is still here
+          if (again()) return;
+          this._reopening = null;
+        }
+        const fromFile = !!s;
+        if (!s) s = await engine.newDoc();
+        if (d.molecule?.atoms.length && (d.dirty || !fromFile)) s = (await engine.edit(s.docId, { type: 'replaceMolecule', molecule: d.molecule })).summary;
+        if (d.path && !fromFile) d.dirty = true;
         d.docId = s.docId; d.summary = s; d.cache = {};
-      } catch (e) { d.docId = `lost-${++this._lost || (this._lost = 1)}`; toast(`Could not restore ${d.name}: ${e.message}`, { kind: 'error' }); }
+        if (d.md) { const v = mdView(d); d.md.dispose({ restore: false }); d.md = null; restoreMD(this, d, v); }
+      } catch (e) {
+        if (again()) return;
+        lost += 1;
+        d.docId = `lost-${++this._lost || (this._lost = 1)}`; toast(`Could not restore ${d.name}: ${e.message}`, { kind: 'error' });
+      }
     }
     if (this.active) this.activate(this.active, { fit: false });
+    if (!lost && this.docs.some((d) => d.path || d.molecule?.atoms.length)) toast('Your documents are open again, with their unsaved changes.', { kind: 'ok' });
   }
 
   saveSettingsSoon() {
@@ -350,6 +371,8 @@ export class App {
         filters: [
           { name: 'XYZ', extensions: ['xyz'] }, { name: 'MDL Molfile', extensions: ['mol'] }, { name: 'SDF', extensions: ['sdf'] },
           { name: 'PDB', extensions: ['pdb'] }, { name: 'CML', extensions: ['cml'] },
+          // Save As only: Save doesn't write a .mol2 back in place, which would drop its substructures and force-field types.
+          { name: 'Tripos mol2', extensions: ['mol2'] },
           { name: 'Crystal CIF (P1)', extensions: ['cif'] }, { name: 'VASP POSCAR', extensions: ['vasp'] }, { name: 'Gaussian input', extensions: ['gjf', 'com'] },
           { name: 'VibeView session', extensions: ['vibeview'] },
         ],
@@ -417,7 +440,7 @@ export class App {
       if (ro) {
         // Only take known, primitive options (also accepts the macOS RenderOptions keys that match).
         const patch = {};
-        for (const [k, v] of Object.entries(ro)) if (k in DEFAULT_OPTIONS && k !== 'colorScheme' && typeof v === typeof DEFAULT_OPTIONS[k]) patch[k] = v;
+        for (const [k, v] of Object.entries(ro)) if (k in DEFAULT_OPTIONS && k !== 'colorScheme' && k !== 'colourSafe' && typeof v === typeof DEFAULT_OPTIONS[k]) patch[k] = v;
         if ('outlineColor' in ro) patch.outlineColor = outlineColorHex(ro.outlineColor); // look: macOS RGBA or "#rrggbb"
         this.viewport.setOptions(patch);
       }
@@ -894,6 +917,7 @@ export class App {
   async onJobFinished(j, p) {
     if (!this.busyJob || this.busyJob === j.jobId || ![...this.jobs.values()].some((x) => !x.done)) { this.busyJob = null; this.setBusy(null); }
     if (p.cancelled) { this.status(`${j.title} cancelled`); return; }
+    if (this.settings.jobNotifications !== false && Date.now() - j.started > 10_000) api.notifyUser?.(p.ok ? 'Calculation finished' : 'Calculation failed', j.title).catch(() => {});
     if (!p.ok) { toast(`${j.title} failed${p.error ? ': ' + p.error : ''}`, { kind: 'error', timeout: 0, action: { label: 'Show log', run: () => this.command('calc.jobs', j.jobId) } }); return; }
     if (p.docId) {
       let d = this.docs.find((x) => x.docId === p.docId);
@@ -978,10 +1002,6 @@ export class App {
       import('./export.js').then((m) => m.runConsoleExport(this, v.exportImage))
         .then((msg) => { this.status(msg); toast(msg, { kind: 'ok' }); })
         .catch((e) => this.error('Export failed', e));
-    } else if (v.exportImage?.path) {
-      const w = v.exportImage.width || Math.round(vp.width * 2), h2 = v.exportImage.height || Math.round((w * vp.height) / vp.width);
-      const url = vp.exportPNG(w, h2);
-      api.writeFileBase64(v.exportImage.path, url.split(',')[1]).then(() => this.status(`Saved ${v.exportImage.path}`));
     }
     if (v.close && d) this.closeDoc(d);
   }

@@ -64,6 +64,14 @@ extension Checks {
             try expect(delay >= 0 && delay < 2, "work waited \(delay) s behind \(n) programs")
             try expect(Date().timeIntervalSince(begun) < 15, "stopping \(n) programs took \(Date().timeIntervalSince(begun)) s")
         },
+        Check("compute.audit.batch_arguments") {
+            let bat = FileManager.default.temporaryDirectory.appendingPathComponent("vv-\(UUID().uuidString).cmd")
+            try "@echo got %1\r\n".write(to: bat, atomically: true, encoding: .utf8)
+            defer { try? FileManager.default.removeItem(at: bat) }
+            guard case .processFailed? = computeAsyncError(timeout: 30, { _ = try await ProgramRunner.run(executable: bat, arguments: ["a&echo.chk"]) }) as? ComputeError
+            else { throw CheckFailure(description: "a & reached cmd.exe") }
+            try expect(computeAsyncError(timeout: 30) { _ = try await ProgramRunner.run(executable: bat, arguments: ["a b.chk"]) } == nil, "a plain name is fine")
+        },
         Check("compute.audit.cancel_stops_the_tree") {
             // Cancel at different moments of the start: no child or grandchild survives.
             let mark = String(Int.random(in: 100_000_000...999_999_999))

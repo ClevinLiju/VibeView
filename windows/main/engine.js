@@ -211,7 +211,7 @@ class EngineClient extends EventEmitter {
       this.emit('status', { state: 'failed', message: `The engine keeps crashing (exit code ${code}). See the log: ${this.logPath}` });
       return;
     }
-    this.emit('status', { state: 'restarting', message: `The engine stopped unexpectedly (exit code ${code}) and was restarted. Open documents must be reopened.` });
+    this.emit('status', { state: 'restarting', message: `The engine stopped unexpectedly (exit code ${code}) and was restarted. Your documents are being reopened; calculations that were running have stopped.` });
     setTimeout(() => { if (!this.stopping && this.start()) this.emit('restarted'); }, 500 * this.restarts);
   }
 

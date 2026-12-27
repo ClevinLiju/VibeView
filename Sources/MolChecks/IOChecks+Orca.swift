@@ -553,6 +553,72 @@ extension Checks {
             let data = try JSONEncoder().encode(o)
             try expect(try JSONDecoder().decode(OrcaOutput.self, from: data) == o, "codable round trip")
         },
+        Check("io.orca.states.open_shell_and_optimisation") {
+            // Open-shell outputs have one more note before the first state, and no (SINGLETS) in the title.
+            let text = try orcaText("h2co_tddft.out")
+            let note = "the weight of the individual excitations are printed if larger than 1.0e-02\n"
+            let uks = text.replacingOccurrences(of: "TD-DFT/TDA EXCITED STATES (SINGLETS)", with: "TD-DFT/TDA EXCITED STATES")
+                .replacingOccurrences(of: note, with: note + "\nUHF/UKS reference: multiplicity estimated based on rounded <S**2> value, RELEVANCE IS LIMITED!\n")
+            try expect(uks.contains("RELEVANCE"), "fixture")
+            let o = try OrcaOutput.parse(uks)
+            try expect(o.excitedStates.count == 3 && o.result.excitedStates.count == 3, "\(o.excitedStates.count) states")
+            try expectClose(o.excitedStates[0].energyEV, 4.020, tol: 1e-6)
+            // Rows numbered over all multiplicities: "3-1A" is state 3, the second singlet, and "2-1A" the first.
+            func state(_ n: Int, _ ev: String, _ m: Int) -> String { "STATE  \(n):  E=   0.100000 au      \(ev) eV    30000.0 cm**-1 <S**2> =   0.000000 Mult \(m)\n     7a ->   8a  :     0.998017 (c= -0.99900782)\n\n" }
+            func row(_ n: Int, _ ev: String, _ m: Int, _ f: String) -> String { "  0-1A  ->  \(n)-\(m)A    \(ev)000   30000.0   300.0   \(f)   0.00000   0.00000   0.00000   0.00000\n" }
+            let d = String(repeating: "-", count: 100) + "\n"
+            let mixed = try OrcaOutput.parse(try orcaText("water_optfreq.out") + "\n-------------------------\nTD-DFT/TDA EXCITED STATES\n-------------------------\n\n" + note + "\n"
+                + state(1, "3.300", 3) + state(2, "4.030", 1) + state(3, "8.222", 1) + d + "          ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS\n" + d
+                + "     Transition      Energy     Energy  Wavelength fosc(D2)\n                      (eV)      (cm-1)    (nm)\n" + d
+                + row(1, "3.300", 3, "0.000000000") + row(2, "4.030", 1, "0.010000000") + row(3, "8.222", 1, "0.158000000") + "\n" + d)
+            try expect(mixed.excitedStates.map { $0.oscillatorStrength ?? -1 } == [0, 0.01, 0.158], "\(mixed.excitedStates.map(\.oscillatorStrength))")
+            // An optimisation prints the list at every geometry: only the last one counts.
+            guard let a = text.range(of: "TD-DFT/TDA EXCITED STATES (SINGLETS)"), let b = text.range(of: "Storing amplitudes") else { throw CheckFailure(description: "fixture") }
+            let first = String(text[a.lowerBound..<b.lowerBound]).replacingOccurrences(of: "4.020 eV", with: "5.555 eV")
+            let twice = try OrcaOutput.parse(String(text[..<a.lowerBound]) + first + String(text[a.lowerBound...]))
+            try expect(twice.excitedStates.count == 3, "\(twice.excitedStates.count) states")
+            try expectClose(twice.excitedStates[0].energyEV, 4.020, tol: 1e-6)
+        },
+        Check("io.orca.states.from_the_spectrum") {
+            // EOM-CCSD, CASSCF and spin flip have no "EXCITED STATES" list as TD-DFT has: the spectrum gives the states.
+            func table(_ title: String, _ rows: [String]) -> String {
+                let d = String(repeating: "-", count: 100) + "\n"
+                return "\n" + d + title + "\n" + d + "     Transition      Energy     Energy  Wavelength fosc(D2)      D2        DX        DY        DZ\n"
+                    + "                      (eV)      (cm-1)    (nm)                 (au**2)    (au)      (au)      (au)\n" + d + rows.joined(separator: "\n") + "\n\n" + d
+            }
+            let base = try orcaText("water_optfreq.out")
+            let eom = "          ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"
+            let r1 = "  0-1A  ->  1-1A    4.200000   33875.3   295.2   0.000000000   0.00000   0.00000   0.00000   0.00000"
+            let r2 = "  0-1A  ->  2-1A    9.500000   76622.7   130.5   0.003500000   0.01504   0.12263   0.00000   0.00000"
+            let between = "  1-1A  ->  2-1A    5.300000   42747.4   233.9   0.100000000   0.77013   0.87757   0.00000   0.00000"
+            let o = try OrcaOutput.parse(base + table(eom, [r1, r2, between]))
+            try expect(o.excitedStates.map(\.energyEV) == [4.2, 9.5], "\(o.excitedStates.map(\.energyEV))")
+            try expectClose(o.result.excitedStates[1].oscillatorStrength, 0.0035, tol: 1e-9)
+            // CASSCF, then NEVPT2 on top of it: the later table replaces the earlier one.
+            let later = try OrcaOutput.parse(base + table(eom, [r1, r2]) + table(eom, [r1.replacingOccurrences(of: "4.200000", with: "4.300000")]))
+            try expect(later.excitedStates.map(\.energyEV) == [4.3], "\(later.excitedStates.map(\.energyEV))")
+            let flip = try OrcaOutput.parse(base + table("          SPIN FLIP ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS",
+                ["  1-3A  ->  2-1A    0.010000      80.7 123984.2   0.000000004   0.00002   0.00000   0.00000   0.00411", r2.replacingOccurrences(of: "0-1A", with: "1-3A")]))
+            try expect(flip.excitedStates.count == 2 && flip.excitedStates[0].multiplicity == 1, "spin flip")
+        },
+        Check("io.orca.scan.several_coordinates") {
+            // One column per coordinate. Moved together, the first one is the axis; a grid has none.
+            let text = try orcaText("water_scan.out")
+            func with(_ rows: [String]) throws -> OrcaOutput {
+                let old = "   0.90000000 -74.95492770\n   0.95000000 -74.96396784\n   1.00000000 -74.96577405\n"
+                try expect(text.contains(old), "fixture")
+                return try OrcaOutput.parse(text.replacingOccurrences(of: old, with: rows.joined(separator: "\n") + "\n"))
+            }
+            let together = try with(["   0.90000000 100.00000000 -74.95492770", "   0.95000000 105.00000000 -74.96396784", "   1.00000000 110.00000000 -74.96577405"])
+            try expect(together.scanSurface.map(\.coordinate) == [0.9, 0.95, 1.0], "\(together.scanSurface)")
+            try expectClose(together.scanSurface[2].energy, -74.96577405, tol: 1e-9)
+            let grid = try with(["   0.90000000 100.00000000 -74.95492770", "   0.90000000 105.00000000 -74.96396784", "   1.00000000 100.00000000 -74.96577405"])
+            try expect(grid.scanSurface.isEmpty && !grid.geometries.isEmpty && grid.normalTermination, "grid")
+        },
+        Check("io.orca.banner_cut_off") {
+            let head = "                         Program Version 7.0.0  -  RELEASE   -\n\n"
+            try expect(MoleculeFileFormat.detect(contents: head, fileName: "job.out") == .orcaOutput, "not seen as ORCA")
+        },
         Check("io.orca.normalModes.moreColumnsThanFrequencies") {
             // Water's NORMAL MODES table has 9 columns; with one frequency line missing the list has 8. That once read
             // past the end of the column array (a crash); it is a parse error now.

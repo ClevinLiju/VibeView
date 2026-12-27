@@ -257,9 +257,10 @@ extension Engine {
         }
         let converged = d.result?.extras?.optimizationConverged
         let optimization = converged != nil || steps != .null
-        let kind = d.format == .pdb ? "models" : optimization ? "optimization" : d.result != nil ? "steps" : "trajectory"
+        let first = d.format.map(Preparation.opensOnFirst.contains) ?? false
+        let kind = first ? "models" : optimization ? "optimization" : d.result != nil ? "steps" : "trajectory"
         return obj(["count": count, "energies": energies, "profile": profile, "frameEnergies": fe, "steps": steps,
-                    "converged": converged, "kind": kind, "home": d.format == .pdb ? 0 : count - 1])
+                    "converged": converged, "kind": kind, "home": first ? 0 : count - 1])
     }
 
     /// Every frame's coordinates in one reply, for smooth trajectory playback:

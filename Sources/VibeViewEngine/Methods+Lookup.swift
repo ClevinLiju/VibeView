@@ -25,6 +25,7 @@ extension Engine {
             .auto: "Guesses the source: PDB ID (1CRN), ChEMBL ID (CHEMBL25), DrugBank ID (DB00945), CAS number, SMILES, CID or name (names also search the PDB).",
             .pubchem: "Names, CAS numbers, SMILES and CIDs. 3D conformers.",
             .pdb: "Proteins and nucleic acids: a 4-character PDB ID or free text. Opens as a PDB document.",
+            .alphafold: "Predicted protein structures: a UniProt accession (P69905) or a protein name.",
             .chembl: "Bioactive molecules: CHEMBL ID or name.",
             .drugbank: StructureLookup.drugBankNote,
             .cactus: StructureLookup.cactusNote,

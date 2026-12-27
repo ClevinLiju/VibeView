@@ -5,7 +5,7 @@
 // SVG. Ported from the macOS EnergyDiagramWindow (0.6.0). The engine reads the files (energy.read) and draws the
 // diagram (energy.diagram, MolAnalysis/EnergyDiagram.swift), so the preview and every export share one layout.
 import { h, clear, toast, modal, segmented } from './dom.js';
-import { api, request } from './api.js';
+import { api, request, copyImage as copyPNG } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 
 const KINDS = [
@@ -224,9 +224,7 @@ export function openEnergyDiagram(app) {
   }
   async function copyImage() {
     try {
-      const b64 = await pngBase64(3);
-      const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bin], { type: 'image/png' }) })]);
+      await copyPNG(await pngBase64(3));
       app.status?.('Diagram copied'); toast('Diagram copied as an image', { kind: 'ok' });
     } catch (e) { toast(`Copy failed: ${e.message}`, { kind: 'error' }); }
   }

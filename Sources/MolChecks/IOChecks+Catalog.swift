@@ -53,6 +53,7 @@ extension Checks {
             try expect(t.contains("! r2SCAN-3c") && !t.contains("def2-SVP"), "composite drops the basis: \(t)")
             t = try ctInput(.orca, "wB97X-3c", "")
             try expect(t.contains("! wB97X-3c"), t)
+            try expect(CalcCatalog.methods.contains { $0.id == "wB97X-3c" }, "wB97X-3c is in the catalog")
             t = try ctInput(.orca, "PBE0", "def2-TZVPP", disp: .d4)
             try expect(t.contains("PBE0 def2-TZVPP D4"), t)
             t = try ctInput(.orca, "RI-MP2", "def2-TZVP", unrestricted: true, radical: true, extra: ["def2-TZVP/C"])

@@ -85,7 +85,7 @@ async function fetchReleases({ timeoutMs = 10000 } = {}) {
 }
 
 class UpdateChecker {
-  /** @param {{userDir: string, settingsPath: string, version: string, smoke: boolean, isPackaged: boolean}} o */
+  /** @param {{userDir: string, settingsPath: string, version: string, smoke: boolean, isPackaged: boolean, neverOnline?: () => boolean}} o */
   constructor(o) {
     this.o = o;
     this.statePath = path.join(o.userDir, 'update-check.json');
@@ -125,6 +125,7 @@ class UpdateChecker {
     const { dialog } = require('electron');
     const info = (message, detail) => dialog.showMessageBox(win || undefined, { type: 'info', title: 'VibeView', message, detail, buttons: ['OK'], noLink: true });
     const current = this.currentVersion();
+    if (this.o.neverOnline?.()) { if (manual) await info('VibeView is set to never go online', 'Turn that off in Settings ▸ General ▸ Confidential to check for updates.'); return null; }
     if (!current) { if (manual) await info('This is a development build', 'Updates are checked in the installed app.'); return null; }
     let r;
     try {

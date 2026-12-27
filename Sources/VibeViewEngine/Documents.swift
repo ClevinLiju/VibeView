@@ -155,12 +155,14 @@ enum Preparation {
     /// Builds a document from a loaded file (no store access; pure).
     /// Formats whose bonds come with orders written in the file (CONECT multiplicity, MDL/CML bond types, Gaussian
     /// connectivity). Their bonds are kept as written.
-    static let formatsWithBondOrders: Set<MoleculeFileFormat> = [.pdb, .mol, .sdf, .cml, .gaussianInput]
+    static let formatsWithBondOrders: Set<MoleculeFileFormat> = [.pdb, .mol, .sdf, .mol2, .cml, .gaussianInput]
+    /// Files whose first model is the one to show: NMR ensembles (like RCSB/Mol*), docked poses (best first), MOL2 sets.
+    /// The others stay available as frames.
+    static let opensOnFirst: Set<MoleculeFileFormat> = [.pdb, .pdbqt, .mol2]
 
     /// `text`: the file's text, needed only for Gaussian inputs (`EngineDocument.gaussianJobs`).
     static func document(id: String, file: LoadedMolecularFile, path: String?, fileName: String?, text: String? = nil) -> EngineDocument {
-        // PDB models (NMR ensembles) open on the first model, like RCSB/Mol*; the others stay available as frames.
-        var shown = prepared(file.format == .pdb ? (file.molecules.first ?? file.molecule) : file.molecule)
+        var shown = prepared(opensOnFirst.contains(file.format) ? (file.molecules.first ?? file.molecule) : file.molecule)
         // Calculation outputs (ORCA, Q-Chem, …) arrive with connectivity perceived by the parser but every bond
         // single, so `prepared` would skip order perception. Perceive orders for formats that never state them.
         if !formatsWithBondOrders.contains(file.format), shown.cell == nil, shown.atoms.count > 1, shown.atoms.count < 2000,

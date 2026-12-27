@@ -93,6 +93,7 @@ extension CommandRegistry {
         guard ["svg", "cdxml", "mol"].contains(ext) else {
             throw CommandError(ext.isEmpty ? "usage: \(drawCommandUsage)" : "draw saves .svg, .cdxml or .mol (for PNG use Save image in the 2D panel)")
         }
+        try inv.context.checkWrite(url)
         let d: Depiction
         if args.count > 1 {
             do { d = try Depictor.depict(smiles: args[1]) } catch { throw CommandError("not a valid SMILES: \(error)") }

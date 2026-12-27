@@ -239,6 +239,7 @@ struct CalcInputSetup: Equatable {
             if mapped.contains(k) { continue }
             if r.tightOptimization, tightKeys[k] != nil { continue }
             if k == "ECP", ["def2-ecp", "fit-lanl2dz"].contains(v.lowercased()) { continue }   // added for heavy atoms
+            if ["MOLDEN_FORMAT", "PRINT_ORBITALS"].contains(k), ["true", "1"].contains(v.lowercased()) { continue }   // always written
             r.extraKeywords.append("\(k) \(v)")
         }
         let skip: Set<String> = ["molecule", "rem", "comment", "smx", "pcm", "solvent"]

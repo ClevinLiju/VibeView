@@ -25,7 +25,7 @@ extension Engine {
         } else { mol = d.molecule }
         let mode = p.optString("source") ?? "auto"
         guard ["auto", "file", "computed"].contains(mode) else { throw RPCError.badRequest("source must be auto, file or computed") }
-        let pdbPath = d.format == .pdb ? d.path : nil
+        let pdbPath = d.format == .pdb || d.format == .pdbqt ? d.path : nil
         let input = AsyncCapture(Unchecked((mol, pdbPath, frame ?? 0, mode)))
         let out = try await Offload.run(input) { box, cancelled -> JSON? in
             let (m, path, f, mode) = box.value.value
@@ -44,6 +44,8 @@ enum SecondaryStructure {
         var n = -1, ca = -1, c = -1, o = -1, h = -1
         var atoms: [Int] = []
         var isProline = false
+        /// Nucleotides only: the end of the base (N1 of purines, N3 of pyrimidines). Their `ca`, `c`, `o` are C4', C3', C1'.
+        var tip = -1
     }
 
     struct FileRange { var chain: String; var startSeq: Int; var startICode: String; var endSeq: Int; var endICode: String; var ss: Character }
@@ -60,6 +62,7 @@ enum SecondaryStructure {
         var atomChainID = [String?](repeating: nil, count: m.atoms.count)
         var orphanAtoms: [Int] = []
         var assembly: PDBAssembly? = nil
+        var nucleotides: [Residue] = [], predicted = false
         var fileRecords: [AtomRecord]? = nil   // residue groups (Methods+ResidueGroups.swift)
         if let path = pdbPath, let parsed = PDBCache.shared.get(path) {
             ranges = parsed.ranges
@@ -67,11 +70,12 @@ enum SecondaryStructure {
             if !parsed.models.isEmpty {
                 fileRecords = parsed.models[min(model, parsed.models.count - 1)]
                 (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: fileRecords!)
-                if !residues.isEmpty { residueSource = "file" }
+                nucleotides = nucleotideResidues(m, records: fileRecords!)
+                if !residues.isEmpty || !nucleotides.isEmpty { residueSource = "file"; predicted = parsed.predicted }
             }
         }
         if cancelled() { return nil }
-        if residues.isEmpty {
+        if residues.isEmpty && nucleotides.isEmpty {
             residues = fromTopology(m)
             for r in residues { for a in r.atoms { atomChainID[a] = r.chain } }
         }
@@ -119,10 +123,19 @@ enum SecondaryStructure {
             }
         }
 
+        // Nucleic acids after the proteins: one segment per strand of linked nucleotides, ss "N".
+        let proteinResidues = residues
+        for (k, r) in nucleotides.enumerated() {
+            let joined = k > 0 && nucleotides[k - 1].chain == r.chain
+                && simd_distance(m.atoms[nucleotides[k - 1].ca].position, m.atoms[r.ca].position) < 8.0
+            if joined { segments[segments.count - 1][1] += 1 } else { segments.append([R + k, R + k + 1]) }
+            ss.append("N"); residues.append(r)
+        }
+
         // Atoms covered by the cartoon: residue atoms plus hydrogens bonded to them that have no record.
         var polymer = [Bool](repeating: false, count: m.atoms.count)
         for r in residues { for a in r.atoms { polymer[a] = true } }
-        if !residues.isEmpty { for a in orphanAtoms { polymer[a] = true } }
+        if !proteinResidues.isEmpty { for a in orphanAtoms { polymer[a] = true } }
         var isWater = [Bool](repeating: false, count: m.atoms.count)
         for w in waters { isWater[w] = true }
         for b in m.bonds where b.a < m.atoms.count && b.b < m.atoms.count {
@@ -147,6 +160,17 @@ enum SecondaryStructure {
         for r in residues where chainIndex[r.chain] == nil { chainIndex[r.chain] = chainNames.count; chainNames.append(r.chain) }
         for c in atomChainID { if let c = c, chainIndex[c] == nil { chainIndex[c] = chainNames.count; chainNames.append(c) } }
         let atomChain = atomChainID.map { c in c.flatMap { chainIndex[$0] } ?? -1 }
+        // Mean B factor (or confidence) of every residue, from the records of its atoms.
+        var bFactors: JSON = .null
+        if residueSource == "file", let recs = fileRecords, recs.contains(where: { $0.b != 0 }) {
+            var byPos: [Int64: Double] = [:]
+            byPos.reserveCapacity(recs.count)
+            for a in recs { byPos[posKey(a.position)] = a.b }
+            bFactors = .array(residues.map { r in
+                let v = r.atoms.compactMap { byPos[posKey(m.atoms[$0].position)] }.filter(\.isFinite)
+                return .number(v.isEmpty ? 0 : ((v.reduce(0, +) / Double(v.count)) * 100).rounded() / 100)
+            })
+        }
         // Biological assembly 1 (REMARK 350), only when the residues come from the same file.
         var assemblyJSON: JSON = .null
         if let a = assembly, residueSource == "file", a.chains.contains(where: { chainIndex[$0] != nil }) {
@@ -164,7 +188,11 @@ enum SecondaryStructure {
             "chains": chainNames,
             "atomChain": atomChain,
             "assembly": assemblyJSON,
-            "residueCount": R,
+            "residueCount": residues.count,
+            "nucleotideCount": nucleotides.count,
+            "tip": residues.map { $0.tip },
+            "bFactor": bFactors,
+            "predicted": predicted,
             "residueSource": residueSource,
             "source": ssSource,
             "ss": String(ss),
@@ -177,7 +205,7 @@ enum SecondaryStructure {
             "polymerAtoms": polymer.indices.filter { polymer[$0] },
             "waterAtoms": isWater.indices.filter { isWater[$0] },
             "helixCount": helices, "strandCount": strands,
-            "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, residues: residues),
+            "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, residues: proteinResidues),
             "glycans": fileRecords.map { glycans(m, records: $0) } ?? JSON.null,
         ])
     }
@@ -218,7 +246,7 @@ enum SecondaryStructure {
     }
 
     /// The ATOM/HETATM columns this method needs (read without the full PDBFormat parse, which is much slower).
-    struct AtomRecord { var name: String; var resName: String; var chainID: String; var resSeq: Int; var iCode: String; var position: Vec3 }
+    struct AtomRecord { var name: String; var resName: String; var chainID: String; var resSeq: Int; var iCode: String; var position: Vec3; var b = 0.0 }
 
     static func readAtomRecords(_ text: String) -> [[AtomRecord]] {
         var models: [[AtomRecord]] = []
@@ -243,7 +271,7 @@ enum SecondaryStructure {
                 guard b.count >= 54, let x = Double(field(b, 31, 38)), let y = Double(field(b, 39, 46)),
                       let z = Double(field(b, 47, 54)) else { continue }
                 cur.append(AtomRecord(name: field(b, 13, 16), resName: field(b, 18, 20), chainID: field(b, 22, 22),
-                                      resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z)))
+                                      resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z), b: Double(field(b, 61, 66)) ?? 0))
             } else if rec == "ENDMDL" || rec == "END" {
                 if !cur.isEmpty { models.append(cur); cur = [] }
                 if rec == "END" { break }
@@ -304,6 +332,56 @@ enum SecondaryStructure {
     }
 
     // MARK: Residues from the bond graph
+
+    static let nucleotideNames: Set<String> = ["A", "C", "G", "U", "T", "I", "DA", "DC", "DG", "DT", "DU", "DI",
+                                               "ADE", "CYT", "GUA", "THY", "URA", "RA", "RC", "RG", "RU"]
+
+    /// DNA and RNA: residues with the sugar's C4', C3' and C1' that are standard nucleotides or linked to a neighbour
+    /// (modified bases such as 2MG); a lone ATP or NAD stays a ligand.
+    static func nucleotideResidues(_ m: Molecule, records: [AtomRecord]) -> [Residue] {
+        struct Key: Hashable { var chain: String, seq: Int, iCode: String, name: String }
+        struct Unit { var residue: Residue; var p = -1, o3 = -1, n1 = -1, n3 = -1, n9 = -1 }
+        guard records.contains(where: { $0.name == "C4'" || $0.name == "C4*" }) else { return [] }
+        var byPos: [Int64: Int] = [:]
+        byPos.reserveCapacity(records.count)
+        for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
+        var at: [Key: Int] = [:], units: [Unit] = []
+        for (i, a) in m.atoms.enumerated() {
+            guard let k = byPos[posKey(a.position)] else { continue }
+            let r = records[k]
+            let key = Key(chain: r.chainID, seq: r.resSeq, iCode: r.iCode, name: r.resName)
+            let g: Int
+            if let known = at[key] { g = known } else {
+                g = units.count; at[key] = g
+                units.append(Unit(residue: Residue(chain: r.chainID, seq: r.resSeq, iCode: r.iCode, name: r.resName)))
+            }
+            units[g].residue.atoms.append(i)
+            switch r.name.replacingOccurrences(of: "*", with: "'") {
+            case "C4'": units[g].residue.ca = i
+            case "C3'": units[g].residue.c = i
+            case "C1'": units[g].residue.o = i
+            case "O3'": units[g].o3 = i
+            case "P": units[g].p = i
+            case "N1": units[g].n1 = i
+            case "N3": units[g].n3 = i
+            case "N9": units[g].n9 = i
+            default: break
+            }
+        }
+        let sugars = units.filter { $0.residue.ca >= 0 && $0.residue.c >= 0 && $0.residue.o >= 0 && ($0.n1 >= 0 || $0.n3 >= 0) }
+        func linked(_ a: Int, _ b: Int) -> Bool {
+            guard a >= 0, b < sugars.count, sugars[a].o3 >= 0, sugars[b].p >= 0 else { return false }
+            return simd_distance(m.atoms[sugars[a].o3].position, m.atoms[sugars[b].p].position) < 2.1
+        }
+        return sugars.indices.compactMap { k in
+            let u = sugars[k]
+            guard nucleotideNames.contains(u.residue.name.uppercased()) || linked(k - 1, k) || linked(k, k + 1) else { return nil }
+            var r = u.residue
+            // Purines (sugar on N9) pair with N1, pyrimidines with N3.
+            r.tip = u.n9 >= 0 ? (u.n1 >= 0 ? u.n1 : u.n3) : (u.n3 >= 0 ? u.n3 : u.n1)
+            return r
+        }
+    }
 
     static func fromTopology(_ m: Molecule) -> [Residue] {
         let n = m.atoms.count
@@ -549,6 +627,8 @@ final class PDBCache: @unchecked Sendable {
     struct Entry {
         var stamp: String; var models: [[SecondaryStructure.AtomRecord]]; var ranges: [SecondaryStructure.FileRange]
         var assemblies: [PDBAssembly] = []
+        /// A predicted model: the B factor column holds the confidence (pLDDT, 0–100).
+        var predicted = false
     }
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
@@ -569,17 +649,18 @@ final class PDBCache: @unchecked Sendable {
             let models = zip(f.pdb.models, f.pdb.atomRecords).map { m, recs in
                 zip(m.atoms, recs).map { a, r in
                     SecondaryStructure.AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq,
-                                                  iCode: r.iCode, position: a.position)
+                                                  iCode: r.iCode, position: a.position, b: r.tempFactor)
                 }
             }
             let ranges = f.secondary.map {
                 SecondaryStructure.FileRange(chain: $0.chain, startSeq: $0.startSeq, startICode: $0.startICode, endSeq: $0.endSeq,
                                              endICode: $0.endICode, ss: Character($0.kind))
             }
-            e = Entry(stamp: stamp, models: models, ranges: ranges, assemblies: f.pdb.assemblies)
+            e = Entry(stamp: stamp, models: models, ranges: ranges, assemblies: f.pdb.assemblies, predicted: text.contains("_ma_qa_metric"))
         } else {
             e = Entry(stamp: stamp, models: SecondaryStructure.readAtomRecords(text), ranges: SecondaryStructure.parseRanges(text),
-                      assemblies: PDBFormat.parseAssemblies(text))
+                      assemblies: PDBFormat.parseAssemblies(text),
+                      predicted: text.prefix(4096).range(of: "ALPHAFOLD|ESMFOLD|PLDDT", options: [.regularExpression, .caseInsensitive]) != nil)
         }
         lock.lock()
         entries[path] = e

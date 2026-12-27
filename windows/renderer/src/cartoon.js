@@ -1,4 +1,5 @@
-// Protein cartoon: helices as ribbons, strands as arrows, loops as tubes (style "cartoon").
+// Protein cartoon: helices as ribbons, strands as arrows, loops as tubes (style "cartoon"). DNA and RNA: a flat ribbon
+// through the C4' atoms, its face turned to the helix axis, with a rung from it over C1' to the pairing edge of each base.
 //
 // Data comes from the engine's analysis.secondaryStructure (per-residue N/CA/C/O atom indices, secondary structure
 // letters, continuous backbone segments, the chain of every atom and the file's biological assembly 1). The trace is a
@@ -18,33 +19,25 @@ import * as THREE from 'three';
 import { GlycanSymbols } from './glycan-layer.js';
 import { STYLE_ICONS } from './icons.js';
 import { request } from './api.js';
+import { chainColour, ssColour, rainbowColour, bFactorColour, plddtColour } from './colour-palette.js';
 
 STYLE_ICONS.cartoon = '<svg viewBox="0 0 54 34"><path d="M4 24c6-14 10-14 14 0s8 14 12 0" fill="none" stroke="#e0457b" stroke-width="5" stroke-linecap="round"/><path d="M32 12h12v-4l8 8-8 8v-4H32z" fill="#f2c230"/></svg>';
 
 export const CARTOON_STYLE = { value: 'cartoon', label: 'Cartoon' };
 export const CARTOON_COLORS = [
   { value: 'auto', label: 'Auto (like RCSB)' }, { value: 'chain', label: 'Chain' },
-  { value: 'ss', label: 'Secondary structure' }, { value: 'rainbow', label: 'Rainbow (N→C)' }, { value: 'uniform', label: 'Single colour' },
+  { value: 'ss', label: 'Secondary structure' }, { value: 'rainbow', label: 'Rainbow (N→C, 5′→3′)' },
+  { value: 'bfactor', label: 'B-factor' }, { value: 'plddt', label: 'Confidence (pLDDT)' }, { value: 'uniform', label: 'Single colour' },
 ];
 export const CARTOON_ASSEMBLY = [
   { value: 'assembly', label: 'Biological assembly' }, { value: 'asymmetric', label: 'All chains in the file' },
 ];
 
-const SS_COLORS = { helix: 0xe0457b, strand: 0xf2c230, loop: 0xc8ccd2 };
 /** Water oxygens shown with the cartoon (macOS CartoonLayerBuilder.waterColor). */
 export const WATER_COLOR = new THREE.Color().setRGB(0.30, 0.52, 0.80, THREE.SRGBColorSpace);
-// Mol* "chain-id" look (ColorBrewer Dark2, then Paired-like extras).
-const CHAIN_COLORS = [0x7570b3, 0x1b9e77, 0xd95f02, 0xe7298a, 0x66a61e, 0xe6ab02, 0xa6761d, 0x1f78b4, 0xb2df8a, 0xfb9a99, 0x6a3d9a, 0x33a02c];
-// Rainbow stops (blue → cyan → green → yellow → orange → red), as in the RCSB sequence-id previews.
-const RAINBOW = [0x3a4cc0, 0x3b8bd0, 0x35b6b0, 0x5cc35a, 0xb7cf3a, 0xf2c230, 0xf28a2a, 0xd7301f].map((c) => new THREE.Color(c));
-
-function rainbowAt(t) {
-  const x = Math.max(0, Math.min(1, t)) * (RAINBOW.length - 1);
-  const i = Math.min(RAINBOW.length - 2, Math.floor(x));
-  return RAINBOW[i].clone().lerp(RAINBOW[i + 1], x - i);
-}
 
 function kind(ch) {
+  if (ch === 'N') return 'nucleic';
   if (ch === 'H' || ch === 'G' || ch === 'I') return 'helix';
   if (ch === 'E') return 'strand';
   return 'loop';
@@ -54,6 +47,8 @@ function kind(ch) {
 const LOOP = { w: 0.26, h: 0.26, n: 2 };
 const HELIX = { w: 1.2, h: 0.24, n: 2.6 };
 const STRAND = { w: 1.05, h: 0.26, n: 5 };
+const NUCLEIC = { w: 1.15, h: 0.24, n: 2.6 };
+const RUNG = 0.24; // radius of a base's rung
 const ARROW = 1.7; // arrow base half width
 const smooth = (f) => f * f * (3 - 2 * f);
 
@@ -163,7 +158,7 @@ export class CartoonLayer {
     if (!d.atomChain || this.vp.molecule.atoms[i].z !== 6) return null;
     const c = d.atomChain[i];
     if (c == null || c < 0) return null;
-    return base.clone().lerp(new THREE.Color(CHAIN_COLORS[c % CHAIN_COLORS.length]), 0.45);
+    return base.clone().lerp(chainColour(c, this.vp.options), 0.45);
   }
 
   /** Pick the CA of a cartoon residue near the ray (atoms under the cartoon stay pickable through their CA). */
@@ -275,20 +270,50 @@ function chainColorIndex(data, name) {
   return k >= 0 ? k : [...new Set(data.chain)].indexOf(name);
 }
 
+/** B-factors (or, in predicted models, pLDDT) per residue; null when the file has none or they are all the same. */
+export function residueBFactors(data) {
+  const b = data?.bFactor;
+  if (!Array.isArray(b) || b.length !== data.residueCount) return null;
+  const known = b.filter((v) => Number.isFinite(v));
+  if (!known.length) return null;
+  const sorted = Float64Array.from(known).sort();
+  if (!data.predicted && sorted[0] === sorted[sorted.length - 1]) return null;
+  // The colours span the middle 90 % of the values: a few very mobile ends would otherwise wash out the rest.
+  const at = (q) => sorted[Math.round(q * (sorted.length - 1))];
+  let lo = at(0.05), hi = at(0.95);
+  if (!(hi > lo)) { lo = sorted[0]; hi = sorted[sorted.length - 1]; }
+  return { values: b, lo, hi, percent: sorted[sorted.length - 1] > 1.001 ? 1 : 100 };   // pLDDT on a 0–1 scale → 0–100
+}
+
+/** The colouring in use: what "auto" stands for, or "auto" itself when the file lacks the values asked for. */
+export function cartoonColourMode(data, options, drawn = null) {
+  let mode = options.cartoonColoring || 'auto';
+  const values = residueBFactors(data);
+  if ((mode === 'bfactor' || mode === 'plddt') && !values) mode = 'auto';
+  if (mode === 'auto' && data.predicted && values) return 'plddt';
+  if (mode === 'auto') {
+    const shown = new Set();
+    for (let r = 0; r < data.residueCount; r++) if (!drawn || drawn[r]) shown.add(data.chain[r]);
+    mode = shown.size > 1 ? 'chain' : 'rainbow';
+  }
+  return mode;
+}
+
 function residueColors(data, options, drawn) {
   const R = data.residueCount;
   const out = new Array(R);
-  let mode = options.cartoonColoring || 'auto';
-  if (mode === 'auto') {
-    const shown = new Set();
-    for (let r = 0; r < R; r++) if (!drawn || drawn[r]) shown.add(data.chain[r]);
-    mode = shown.size > 1 ? 'chain' : 'rainbow';
-  }
+  const mode = cartoonColourMode(data, options, drawn);
+  const b = mode === 'bfactor' || mode === 'plddt' ? residueBFactors(data) : null;
+  const noValue = new THREE.Color(0xa0a4aa);
   for (let r = 0; r < R; r++) {
     let c;
-    if (mode === 'chain') c = new THREE.Color(CHAIN_COLORS[chainColorIndex(data, data.chain[r]) % CHAIN_COLORS.length]);
+    if (mode === 'chain') c = chainColour(chainColorIndex(data, data.chain[r]), options);
+    else if (b) {
+      const v = b.values[r];
+      c = !Number.isFinite(v) ? noValue.clone() : mode === 'plddt' ? plddtColour(v * b.percent) : bFactorColour((v - b.lo) / (b.hi - b.lo || 1), options);
+    }
     else if (mode === 'uniform') c = new THREE.Color(options.uniformColor || '#9aa0a8');
-    else if (mode !== 'rainbow') c = new THREE.Color(SS_COLORS[kind(data.ss[r])]);
+    else if (mode !== 'rainbow') c = ssColour(kind(data.ss[r]), options);
     out[r] = c;
   }
   if (mode === 'rainbow') {
@@ -297,7 +322,7 @@ function residueColors(data, options, drawn) {
     for (let r = 1; r <= R; r++) {
       if (r === R || data.chain[r] !== data.chain[s]) {
         const len = Math.max(1, r - s - 1);
-        for (let k = s; k < r; k++) out[k] = rainbowAt((k - s) / len);
+        for (let k = s; k < r; k++) out[k] = rainbowColour((k - s) / len, options);
         s = r;
       }
     }
@@ -337,6 +362,7 @@ function cartoonSegments(data, term) {
 }
 
 const CA_STEP = 3.8; // Å between consecutive CA atoms (trans peptide)
+const C4_STEP = 7.0; // Å between consecutive C4' atoms of a nucleic acid (stretched)
 
 /**
  * Cartoon mesh with a fixed topology: the plan (segments, samples, cross-section profiles, colours, triangles)
@@ -394,13 +420,22 @@ class CartoonGeometry {
       const a = P(data.ca[e]), b = P(data.ca[s2]);
       if (!a || !b) continue;
       const len = a.distanceTo(b);
-      const maxLen = gap != null ? Math.min(60, CA_STEP * (gap + 1) + 1) : 20;
+      const maxLen = gap != null ? Math.min(60, (kind(data.ss[e]) === 'nucleic' ? C4_STEP : CA_STEP) * (gap + 1) + 1) : 20;
       if (len < 4.2 || len > maxLen) continue;
       const dash = 0.5, period = 1.0, nd = Math.floor(len / period);
       for (let j = 0; j < nd; j++) {
         const t0 = (j * period + (len - nd * period + period - dash) / 2) / len, t1 = t0 + dash / len;
         if (t1 > 1) break;
         addTube({ kind: 'dash', a: data.ca[e], b: data.ca[s2], j, nd, dash, period }, 2, 0.12, dashColor);
+      }
+    }
+
+    // Bases of DNA and RNA: a rung from the backbone (C4') over C1' to the atom that faces the partner base.
+    for (const [s, e] of segments) {
+      for (let r = s; r < e; r++) {
+        if (kind(data.ss[r]) !== 'nucleic') continue;
+        const atoms = [data.ca[r], data.o[r], data.tip?.[r] ?? -1].filter((i) => P(i));
+        if (atoms.length >= 2) addTube({ kind: 'lone', atoms }, atoms.length, RUNG, colors[r]);
       }
     }
 
@@ -419,14 +454,15 @@ class CartoonGeometry {
       it.c = Int32Array.from({ length: n }, (_, i) => data.c[s + i]);
       // Strand CAs are smoothed (pleat removed); strand guides are averaged with their neighbours.
       it.smooth = Uint8Array.from({ length: n }, (_, i) => (ss[i] === 'strand' && i > 0 && i < n - 1 && ss[i - 1] === 'strand' && ss[i + 1] === 'strand' ? 1 : 0));
-      it.strand = Uint8Array.from(ss, (k) => (k === 'strand' ? 1 : 0));
+      it.strand = Uint8Array.from(ss, (k) => (k === 'strand' || k === 'nucleic' ? 1 : 0));   // guides averaged with their neighbours
+      it.nucleic = Uint8Array.from(ss, (k) => (k === 'nucleic' ? 1 : 0));
       it.ctrl = new Float64Array(n * 3); it.guide = new Float64Array(n * 3); it.sg = new Float64Array(n * 3);
 
       // Shape at parameter t (residue units, 0..n-1).
       const shapeAt = (t) => {
         const i = Math.min(n - 1, Math.max(0, Math.round(t)));
         const lo = Math.floor(t), hi = Math.min(n - 1, lo + 1), f = t - lo;
-        const prof = (k) => (k === 'helix' ? HELIX : k === 'strand' ? STRAND : LOOP);
+        const prof = (k) => (k === 'helix' ? HELIX : k === 'strand' ? STRAND : k === 'nucleic' ? NUCLEIC : LOOP);
         // Arrow: last strand residue (next is not strand). Base at t=i-0.5, tip at t=i+0.6.
         for (let j = Math.max(0, Math.floor(t - 0.6)); j <= Math.min(n - 1, Math.ceil(t + 0.5)); j++) {
           if (ss[j] === 'strand' && (j === n - 1 || ss[j + 1] !== 'strand') && j > 0 && ss[j - 1] === 'strand') {
@@ -599,7 +635,12 @@ class CartoonGeometry {
       const tl = Math.hypot(tx, ty, tz); if (tl > 0) { tx /= tl; ty /= tl; tz /= tl; }
       let gx, gy, gz;
       const o = it.o[i], c = it.c[i];
-      if (o >= 0 && c >= 0 && P[o] && P[c]) { gx = P[o].x - P[c].x; gy = P[o].y - P[c].y; gz = P[o].z - P[c].z; }
+      if (it.nucleic[i] && o >= 0 && P[o]) {
+        // The ribbon's width runs across the trace and across the direction to the base (C4'→C1'), so its face looks at
+        // the helix axis.
+        const q = P[ca[i]], ux = P[o].x - q.x, uy = P[o].y - q.y, uz = P[o].z - q.z;
+        gx = ty * uz - tz * uy; gy = tz * ux - tx * uz; gz = tx * uy - ty * ux;
+      } else if (o >= 0 && c >= 0 && P[o] && P[c]) { gx = P[o].x - P[c].x; gy = P[o].y - P[c].y; gz = P[o].z - P[c].z; }
       else if (i > 0 && i < n - 1) {
         const q = P[ca[i]], a = P[ca[i - 1]], b = P[ca[i + 1]];
         const ux = a.x - q.x, uy = a.y - q.y, uz = a.z - q.z, wx = b.x - q.x, wy = b.y - q.y, wz = b.z - q.z;
@@ -670,7 +711,7 @@ const TT = new Float64Array(3), TN = new Float64Array(3), TC = new Float64Array(
 
 // ---------- app wiring ----------
 
-/** Fetches secondary structure for the active document and switches newly opened proteins to cartoon. */
+/** Fetches secondary structure for the active document and switches newly opened proteins and nucleic acids to cartoon. */
 export function installCartoon(app) {
   let seq = 0;
   const looksProtein = (m) => m && m.atoms.length >= 20 && m.atoms.some((a) => a.z === 7);
@@ -692,7 +733,7 @@ export function installCartoon(app) {
     // Auto-select the cartoon the first time a protein file is shown.
     if (!d.cartoonChecked) {
       d.cartoonChecked = true;
-      if (d.path && ss.residueCount >= 20 && vp.options.style !== 'cartoon') {
+      if (d.path && (ss.residueCount >= 20 || ss.nucleotideCount >= 8) && vp.options.style !== 'cartoon') {
         d.styleBeforeCartoon = vp.options.style;
         vp.setOptions({ style: 'cartoon' });
       }

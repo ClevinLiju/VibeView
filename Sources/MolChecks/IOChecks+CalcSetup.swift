@@ -45,6 +45,14 @@ extension Checks {
             try expect(f("#p b3lyp/6-31g(d) opt\n\nexternal field study\n\n0 1\n", .gaussian).isEmpty, "a title is not a keyword")
             try expect(f("! ExtOpt\n%method\n ProgExt \"x\"\nend\n", .orca) == ["ExtOpt", "ProgExt"], "ORCA")
             try expect(f("! B3LYP def2-SVP Opt\n", .orca).isEmpty, "plain ORCA")
+            try expect(f("job.xyz --opt --driver x.exe", .xtb) == ["--driver"] && f("job.xyz --opt tight", .xtb).isEmpty, "xtb")
+        },
+        Check("io.safety.networkPaths") {
+            func n(_ t: String) -> [String] { ReferencedPath.networkPaths(in: t) }
+            try expect(n("%oldchk=\\\\h\\s\\x.chk\n# hf\n") == ["\\\\h\\s\\x.chk"], "%oldchk")
+            try expect(n("%rwf=a,2GB,//h/s/b\n@\\\\h\\s\\geom.txt\n").count == 2, "%rwf and @file")
+            try expect(n("%moinp \"//h/s/x.gbw\"\n") == ["//h/s/x.gbw"], "%moinp")
+            for t in ["#p mp2/cc-pvtz//b3lyp/6-31g(d) opt", "%chk=C:\\a\\b.chk", "// a title", "@/home/x.txt", "\\\\wsl$\\Ubuntu\\x"] { try expect(n(t).isEmpty, t) }
         },
         Check("io.calcsetup.convertMatchesSheet") {
             // Convert To / `convert` / Save As write program inputs exactly as the Calculation Setup sheet would, with

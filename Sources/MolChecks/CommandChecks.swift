@@ -434,11 +434,21 @@ extension Checks {
             }
             let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
                            "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
-                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca"]
+                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca", "name", "identify", "select all; nam", "open *.xyz", "load C:/x/[a-z]*"]
             for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
             let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
-                           "select all; measure distance 1 2", "name", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
+                           "select all; measure distance 1 2", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
             for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
+        },
+        Check("command.agentPolicy.files") {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("vv-agent-\(UUID().uuidString)", isDirectory: true)
+            let own = tmp.appendingPathComponent("App", isDirectory: true)
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            func why(_ p: String) -> String? { AgentFilePolicy.refusal(tmp.appendingPathComponent(p), ownFolders: [own]) }
+            for p in ["a.bat", "a.PS1", "a.bat.", "a.lnk ", "a.xyz:b.exe", "App/x.xyz", "app/new/x.xyz", "App/../App/x.xyz",
+                      "Start Menu/Programs/Startup/x.xyz", "AppData/Roaming/VibeView/x.xyz"] { try expect(why(p) != nil, "allowed: \(p)") }
+            for p in ["a.xyz", "new/a.png", "App2/x.xyz", "a.bat.xyz", "x.gjf"] { try expect(why(p) == nil, "refused: \(p): \(why(p) ?? "")") }
         },
     ]
 }

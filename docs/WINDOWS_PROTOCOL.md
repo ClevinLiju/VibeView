@@ -104,9 +104,9 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `calc.run` | `{ docId, "spec": CalcSpecJSON, "directory": str\|null, "inputText": str\|null }` | `{ "jobId": str, "directory": str }`. Streams `job.log` events. When it finishes, sends `job.finished`. |
 | `calc.cancel` | `{ jobId }` | `{}` |
 | `xtb.run` | `{ docId, "settings": XTBSettingsJSON }` | `{ "jobId": str, "directory": str }`. Same events. On success the document gets the optimized geometry (one undo step). |
-| `lookup.suggest` | `{ "query": str, "limit": int=8, "source": "auto"\|"pubchem"\|"pdb"\|"chembl"\|"drugbank"\|"cactus"\|"scifinder" = "auto" }` | `{ "candidates": [ LookupCandidate ], "source", "resolvedSource", "notice": str\|null, "error": str\|null, "errorCode": str\|null }` (see Lookup below) |
+| `lookup.suggest` | `{ "query": str, "limit": int=8, "source": "auto"\|"pubchem"\|"pdb"\|"alphafold"\|"chembl"\|"drugbank"\|"cactus"\|"scifinder" = "auto" }` | `{ "candidates": [ LookupCandidate ], "source", "resolvedSource", "notice": str\|null, "error": str\|null, "errorCode": str\|null }` (see Lookup below) |
 | `lookup.structure` | `{ "id": str }` (or the older `{ "cid": int }`) | `Molecule` |
-| `lookup.download` | `{ "id": "pdb:<ID>", "directory": str\|null }` | `{ "path", "fileName", "downloadedFormat": "pdb"\|"cif" }`; open it with `doc.open` |
+| `lookup.download` | `{ "id": "pdb:<ID>" or "alphafold:<accession>", "directory": str\|null }` | `{ "path", "fileName", "downloadedFormat": "pdb"\|"cif" }`; open it with `doc.open` |
 | `lookup.sources` | – | `[ { "id", "name", "available": bool, "hint" } ]` |
 | `command.execute` | `{ docId, "line": str }` | `{ "results": [ { "command": str, "success": bool, "messages": [ {level, text} ] } ], "molecule": Molecule\|null, "view": ViewChange\|null }` |
 | `command.complete` | `{ docId, "line": str, "cursor": int }` | `{ "completions": [str], "replaceFrom": int }` |
@@ -300,7 +300,8 @@ is either a clarification of something the table leaves open, or an additive fie
   is the text with the fixable problems repaired (missing title section, missing blank line after a section or at the end,
   %mem above the limit), null when nothing is fixable. Other programs return no issues.
   When `errors` isn't empty, `input` is "".
-- `calc.run` fails with `needs_approval` (message: the keywords) when the input can start other programs (`InputPrograms`); repeat it with
+- `calc.run` fails with `needs_approval` (message: the keywords and paths) when the input or the xtb command line can start other programs (`InputPrograms`) or names
+  files on another computer (`ReferencedPath.networkPaths`); repeat it with
   `"allowPrograms": true` once the user agreed.
 - `calc.run`/`xtb.run`: `directory` defaults to `<calculations folder>/<name>-<program>-<yyyyMMdd-HHmmss>`, the folder being
   `%USERPROFILE%/calcs/vibeview` unless `calc.setFolder {path}` named another (names use `_`, never spaces; xtb Settings > Output can name
@@ -352,7 +353,11 @@ is either a clarification of something the table leaves open, or an additive fie
   thumbnailB64, thumbnailMIME ("image/png" PubChem/CACTUS, "image/jpeg" RCSB, "image/svg+xml" ChEMBL), details: [str]
   (e.g. "X-Ray diffraction · 1.50 Å · 327 atoms · released 1981-04-30", organisms), webURL, drugBankID, chemblID,
   sourceNote, isMacromolecule}`. Ids returned by a search stay valid for `lookup.structure`/`lookup.download`;
-  `pubchem:<cid>`, `pdb:<ID>` and `chembl:<ID>` also work without a search.
+  `pubchem:<cid>`, `pdb:<ID>`, `alphafold:<accession>` and `chembl:<ID>` also work without a search.
+- `alphafold` (AlphaFold DB, alphafold.ebi.ac.uk): a UniProt accession (`P69905`, `AF-P69905-F1`), or a protein name searched in
+  UniProt's reviewed entries; only proteins with a model are listed (UniProt REST API). `isMacromolecule` is true;
+  `lookup.download` saves the database's public model file as `AF-<accession>.pdb`. `auto` sends accessions there (PubChem when there is no entry). For a name, `auto` lists PubChem's hits first when one is
+  exact, with up to 3 PDB entries after them; otherwise the PDB entries come first. Requests carry `User-Agent: VibeView`.
 - Sources. `pubchem`: as before. `pdb`: a PDB ID (`1CRN`, `pdb:1crn`, `pdb_00001crn`) or RCSB full-text search
   (search.rcsb.org v2); metadata from the RCSB GraphQL API; thumbnail cdn.rcsb.org `<id>_assembly-1.jpeg`.
   `lookup.download` saves files.rcsb.org `<ID>.pdb`, or `<ID>.cif` when the entry has no PDB-format file, to `directory`
@@ -466,6 +471,12 @@ is either a clarification of something the table leaves open, or an additive fie
   the atom has no record. `assembly`: biological assembly 1 from the file's REMARK 350 (null without one, or when the residues
   are not from the file); operators are row-major 3×4 matrices `[r11 r12 r13 t1 r21 … t3]` in Å applied to the part's chains.
   The front end shows only the assembly's chains in cartoon mode and draws the non-identity operators as copies.
+- Nucleic acids follow the protein residues in the same arrays: `ss` `N`, `ca` = C4', `c` = C3', `o` = C1', `n` = -1, and `tip` = the end
+  of the base (N1 of purines, N3 of pyrimidines; -1 for amino acids). `nucleotideCount` of the `residueCount` residues are
+  nucleotides; each linked strand is a segment. They come from file records only: standard names, or modified residues linked
+  O3'–P to a neighbour (a lone ATP is a ligand).
+- `bFactor`: mean B factor per residue (null when the residues are not from the file or it has none). `predicted`: the file is a
+  predicted model (AlphaFold, ESMFold), whose B factors are the confidence pLDDT, 0–100.
 - `groups` (Methods+ResidueGroups.swift; residue hover names and residue focus, renderer residue-focus.js):
   `{name: [str], chain: [str], seq: [int], iCode: [str], water: [bool], atomGroup: [int]}`, one entry per residue group of
   every kind (amino acids, ligands, waters). From file records a group is a run of consecutive ATOM/HETATM records with the
@@ -555,7 +566,7 @@ document atom index shown in that row. Every edit is one undo step.
 **2D structure drawing** (agent "drawing2d", `Sources/VibeViewEngine/Methods+Drawing.swift`; MolCore `Depictor`,
 `StructureDrawing`, `Depiction.cdxml()` / `.molfile2D()` ported from the macOS app; additive)
 - `drawing.depict { docId | molecule | smiles, frame?, atoms?: [int], selection?: [int], explicitHydrogens=false,
-  atomNumbers=false, colorByElement=true, bondLength=30 }` → `{ status: "ok"|"empty"|"tooLarge"|"error", message?, subset:
+  atomNumbers=false, colorByElement=true, subscriptDigits=false, bondLength=30 }` → `{ status: "ok"|"empty"|"tooLarge"|"error", message?, subset:
   "all"|"atoms"|"selection"|"ligand"|"smiles", smiles (canonical, as lookup.identify), svg, width, height, bondLength (px),
   atomIndex: [int], atomX: [num], atomY: [num], bondAtoms: [a0,b0,a1,b1…], formula, drawnAtomCount, heavyAtomCount,
   hydrogensAdded, limit, title }`. ChemDraw-style skeletal drawing: regular rings (fused, peri-fused, spiro; bridged
@@ -569,11 +580,14 @@ document atom index shown in that row. Every edit is one undo step.
 - `drawing.export { …same as drawing.depict…, format: "svg"|"cdxml"|"mol" }` → `{ status, format, text, extension,
   mime, subset, message, smiles }`. CDXML uses the ACS Document 1996 settings (opens editable in ChemDraw); the 2D
   molfile is V2000 with the drawing's coordinates (1.5 Å bonds) and `M  CHG` lines.
-  Stereo (0.6.0, agent "stereo"): `drawing.depict` also returns `atomZ`, `atomCharge`, `bondOrders` (1/2/3) and
+  Stereo (0.6.0, agent "stereo"): `drawing.depict` also returns `atomZ`, `atomCharge`, `atomLabel` (free-text label or null), `bondOrders` (1/2/3) and
   `wedges: [[bondIndex, narrowAtom, 1 (wedge) | 6 (hash)]]`; tetrahedral centres are drawn as wedges/hashes (read from the
   3D coordinates, or from @/@@ of a `smiles`), E/Z double bonds keep their geometry, and `smiles` includes @/@@ and / .
   The SVG draws wedges (polygon) and hashes, CDXML uses `Display="WedgeBegin"|"WedgedHashBegin"`, the molfile stereo
   field 1/6.
+  Free-text labels: an atom of a molecule may carry `pseudoLabel` ("R1", "Ar"; present only when set), drawn instead of
+  its symbol. MOL/SDF files keep it as `R#` + `M  RGP` (R1…R999 on generic atoms) or as an atom alias (`A  n`);
+  `subscriptDigits` draws R1 with a subscript 1.
 
 **SMILES → 3D and the 2D editor** (agent "stereo", `Sources/VibeViewEngine/Methods+SMILES.swift`; MolBuild `SMILES3D`,
  MolCore `Stereo.swift`; additive)
@@ -581,7 +595,7 @@ document atom index shown in that row. Every edit is one undo step.
   formula, atomCount, smiles (canonical, with stereo), stereo: { centres, doubleBonds }, target, summary? (replace: the
   document; new: the new document), layer? }`. Offline: the 2D depiction is lifted into 3D and relaxed with UFF; @/@@ and
   /  are kept. Limit 250 heavy atoms. `replace` is one undo step ("Structure from SMILES").
-- `structure.fromSketch { atoms: [{ z, x, y, charge? }], bonds: [{ a, b, order: 1|2|3, stereo?: "wedge"|"hash" }],
+- `structure.fromSketch { atoms: [{ z, x, y, charge?, label? }], bonds: [{ a, b, order: 1|2|3, stereo?: "wedge"|"hash" }],
   build=false, layout=false, target?, docId?, name? }` → `{ smiles, formula, stereo, hydrogens: [int] }` plus `points`
   (layout: clean-up coordinates) and, with `build`, the structure.fromSMILES fields. Wedges start at `a` (the
   stereocentre); E/Z comes from the drawn double bonds. Used by the 2D editor (sketch-editor.js).
@@ -680,6 +694,9 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
 - Parsers: Gaussian `ESP charges:` (named `ChelpG` / `MK` / `ESP` after the route's Pop= keyword), ORCA `CHELPG Charges`.
 - `doc.result`: `charges` keyed by canonical scheme name, `chargeSchemes: [{name, help}]` in display order (only schemes
   with one value per atom of the shown structure).
+- `command.execute` takes `agent: "safe"|"full"` when an AI agent runs the line. `safe` answers `not_allowed` for what
+  `command.agentRefusal` refuses; with either, commands don't write programs or scripts, or into the Start menu or VibeView's
+  own folders (MolCommand AgentFilePolicy).
 - `command.execute` takes `chargeScheme` (the scheme the front end shows). `charges [<scheme>|list|off]`: `list` prints
   the schemes (active one in brackets) and the per-atom values; `charges <scheme>` (any spelling: loewdin, natural,
   chelpg…) gives the view change `charges: {scheme}`; `charges off` gives `charges: {off: true}` (element colours).
@@ -687,6 +704,13 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
   the selected atom in every scheme), Compare schemes… (every atom × scheme, copy as CSV), Results ▸ Summary row,
   View ▸ Charges, palette `Charges: …`. Viewport option `chargeRange` (0 = largest |q|). Smoke test:
   `VIBEVIEW_SMOKE_CHARGES='{"scheme":"ChelpG","labels":true,"range":0.5,"select":[0],"compare":true}'`.
+
+**Docking formats** (MolIO `DockingFormats.swift`)
+- `mol2` (Tripos MOL2, read and write): several molecules are frames; partial charges and bond orders are kept, SYBYL atom types are
+  worked out from the bonds when writing. `pdbqt` (AutoDock, read only): Vina's poses are frames titled `name · −8.1 kcal/mol`, with
+  the partial charges.
+- PDB files written by VibeView keep a total charge or multiplicity in
+  `REMARK 999 VIBEVIEW CHARGE AND MULTIPLICITY <charge> <multiplicity>`, and read it back.
 
 **Periodic structures** (agent "crystals", macOS 412ed36; MolCore `UnitCell.swift`, MolIO `CrystalFormats.swift`, engine
 `Methods+Crystal.swift`, MolCommand `CrystalCommand.swift`, renderer `unit-cell.js`):
@@ -918,3 +942,12 @@ fragments are a front-end setting (`pinnedFragments`).
   "orca" | "gaussian" | "off"}`. `view.orbital` stays the last one shown or hidden.
 - Session views may hold `keptOrbitals: [{index (1-based), beta, localized, color: {r, g, b, a}}]`, `localizedOrbitals` and
   `localizationMethod` ("ibo" | "pipekMezey"), as the macOS app writes them.
+
+### Q-Chem orbitals (0.8.5, MolIO/QChemOutputOrbitals)
+- `doc.open` on a Q-Chem output gives a wavefunction (`hasWavefunction`) when the job printed its orbitals: a Molden section
+  (`MOLDEN_FORMAT TRUE` with `PRINT_ORBITALS`; alone it holds only the atoms), `SCF_FINAL_PRINT 2`, or `PRINT_ORBITALS TRUE`/a number. The last geometry's orbitals count, the most precise form
+  first. For the last two the basis set comes from `PRINT_GENERAL_BASIS TRUE`, the input's `$basis` or VibeView's library. A
+  `.fchk`, Molden or .wfn file with the same name still goes first. `noSurfacesReason` says what is missing.
+- Q-Chem inputs written by VibeView have `PRINT_ORBITALS TRUE` and `MOLDEN_FORMAT TRUE`, unless the additional keywords set them.
+- Molden files: the reader finds out whether the contraction coefficients are for normalized primitives (Q-Chem, Molpro,
+  Psi4, PySCF) or include the normalization (ORCA), from the norms of the s and p functions.

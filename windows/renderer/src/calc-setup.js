@@ -516,7 +516,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   }
   const importBtn = h('button.btn.small', { title: 'Read the geometry from a file: XYZ, text with "El x y z" lines or a Z-matrix, or a Gaussian (.gjf/.com), ORCA (.inp) or Q-Chem (.in) input', onclick: async () => {
     const p = await api.openFileDialog({ title: 'Import Geometry or Input File', filters: [
-      { name: 'Geometry or input file', extensions: ['xyz', 'txt', 'gjf', 'com', 'gau', 'inp', 'in', 'qcin', 'zmat', 'mol', 'sdf', 'pdb', 'cml'] },
+      { name: 'Geometry or input file', extensions: ['xyz', 'txt', 'gjf', 'com', 'gau', 'inp', 'in', 'qcin', 'zmat', 'mol', 'mol2', 'sdf', 'pdb', 'pdbqt', 'cml'] },
       { name: 'All files', extensions: ['*'] }] });
     if (p && p.length) await importPath(p[0]);
   } }, 'Import file…');
@@ -756,8 +756,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
         inputEdited: manual, orcaMolden: app.settings.orcaAutoMolden !== false };
       const r = await request('calc.run', params).catch(async (e) => {
         if (e.code !== 'needs_approval') throw e;
-        const c = await prompt.ask({ type: 'warning', title: 'This input starts other programs', message: `This input can start other programs (${e.message})`,
-          detail: 'They run on this computer with your permissions. Go on only if you wrote the input or trust whoever did.',
+        const c = await prompt.ask({ type: 'warning', title: 'Run this input?', message: `This input starts other programs or uses files on other computers: ${e.message}`,
+          detail: 'Programs run with your permissions, and Windows signs in to the other computer with your account. Go on only if you wrote the input or trust whoever did.',
           buttons: ['Run Anyway', 'Cancel'], defaultId: 1, cancelId: 1 });
         return c === 0 ? request('calc.run', { ...params, allowPrograms: true }) : null;
       });

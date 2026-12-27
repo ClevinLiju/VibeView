@@ -90,7 +90,12 @@ enum WavefunctionDiagnostics {
             s += ", or convert the orbitals with `orca_2mkl \(stem) -molden` and open \(stem).molden.input (VibeView picks it up automatically when it is next to the output)."
             parts.append(s)
         case .qchemOutput?:
-            parts.append("Q-Chem outputs do not carry orbitals VibeView can read. Add MOLDEN_FORMAT TRUE (or GUI = 2 for an fchk) to $rem and open the file it writes.")
+            let q = text.map { QChemOutputOrbitals.diagnose($0) }
+            if let f = q?.failure {
+                parts.append("\(name) prints orbitals, but they cannot be used: \(f). Add PRINT_ORBITALS TRUE and MOLDEN_FORMAT TRUE to $rem, which print them with the basis set, and re-run it; or open the .fchk that GUI 2 writes.")
+            } else {
+                parts.append("\(name) does not print the orbitals. Add PRINT_ORBITALS TRUE and MOLDEN_FORMAT TRUE to $rem and re-run it: VibeView reads them from the output. Or add GUI 2 and open the .fchk it writes.")
+            }
         case .xtbOutput?:
             parts.append("Re-run xtb with --molden and open the molden.input it writes.")
         case .cube?:
@@ -99,7 +104,7 @@ enum WavefunctionDiagnostics {
             parts.append("\(name) has orbital energies but no basis set / MO coefficients.")
         default:
             if parts.isEmpty {
-                parts.append("\(name) has no wavefunction. Open a file that does: Gaussian .fchk (or .chk via formchk), Molden (.molden, .molden.input), AIM .wfn/.wfx, a Gaussian log with pop=full, an ORCA output with PrintBasis and Print[P_MOs], or an orbital cube.")
+                parts.append("\(name) has no wavefunction. Open a file that does: Gaussian .fchk (or .chk via formchk), Molden (.molden, .molden.input), AIM .wfn/.wfx, a Gaussian log with pop=full, a Q-Chem output with PRINT_ORBITALS and MOLDEN_FORMAT, an ORCA output with PrintBasis and Print[P_MOs], or an orbital cube.")
             }
         }
         return parts.isEmpty ? "No wavefunction (basis set and MO coefficients) was found for \(name)." : parts.joined(separator: " ")

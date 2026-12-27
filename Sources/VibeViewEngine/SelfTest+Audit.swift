@@ -150,6 +150,10 @@ extension SelfTest {
         check("audit: inputs that start programs are asked about", ext["error"]?["code"]?.stringValue == "needs_approval"
               && !FileManager.default.fileExists(atPath: dir.appendingPathComponent("never").path), err(ext))
 
+        let far2 = await call("calc.run", ["docId": .string(atom), "spec": ["program": "gaussian", "method": "HF", "basis": "3-21G"],
+                                           "directory": .string(dir.appendingPathComponent("never").path), "inputText": "%oldchk=\\\\192.0.2.1\\s\\x.chk\n# hf/3-21g\n\nt\n\n0 1\nO 0 0 0\n\n"])
+        check("audit: inputs that lead to another computer are asked about", far2["error"]?["code"]?.stringValue == "needs_approval", err(far2))
+
         // Two jobs started in the same second get a folder each.
         let old = CalcFolders.root
         CalcFolders.set(dir.path)

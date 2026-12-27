@@ -20,7 +20,7 @@ extension Engine {
             let id = try p.docId()
             let d = try await store.get(id)
             isPDB = d.format == .pdb
-            ordersFromFile = d.format.map { [.pdb, .mol, .sdf, .cml].contains($0) } ?? true
+            ordersFromFile = d.format.map { [.pdb, .mol, .sdf, .mol2, .cml].contains($0) } ?? true
             if let k = p.optInt("frame"), let f = d.frame(k) { mol = d.preparedFrame(f) } else { mol = d.molecule }
         } else if let j = p["molecule"] {
             mol = try JSONShapes.molecule(from: j)

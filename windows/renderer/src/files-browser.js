@@ -44,7 +44,7 @@ export function fileKind(name, format) {
   if (ext === 'vibeview') return { icon: IC.session, tint: 'var(--accent)', name: 'VibeView session' };
   // MD trajectories (md.js): opened with the structure found next to them
   if (['xtc', 'trr', 'dcd', 'mdcrd'].includes(ext)) return { icon: IC.trajectory, tint: TINT.md, name: { xtc: 'GROMACS XTC trajectory', trr: 'GROMACS TRR trajectory', dcd: 'DCD trajectory', mdcrd: 'AMBER trajectory' }[ext] };
-  const byExt = { xyz: 'xyz', pdb: 'pdb', ent: 'pdb', cif: 'pdb', mmcif: 'pdb', mol: 'mol', sdf: 'sdf', sd: 'sdf', cml: 'cml', gjf: 'gaussianInput', com: 'gaussianInput',
+  const byExt = { xyz: 'xyz', pdb: 'pdb', ent: 'pdb', cif: 'pdb', mmcif: 'pdb', mol: 'mol', sdf: 'sdf', sd: 'sdf', mol2: 'mol2', pdbqt: 'pdbqt', cml: 'cml', gjf: 'gaussianInput', com: 'gaussianInput',
     gau: 'gaussianInput', log: 'gaussianOutput', out: 'gaussianOutput', fchk: 'formattedCheckpoint', fch: 'formattedCheckpoint', cube: 'cube', cub: 'cube',
     molden: 'molden', mold: 'molden', input: 'molden', inp: 'orcaInput', orcaout: 'orcaOutput', hess: 'orcaHessian', qcin: 'qchemInput', in: 'qchemInput',
     qcout: 'qchemOutput', xtbout: 'xtbOutput', wfn: 'aimWavefunction', wfx: 'aimWavefunction', vasp: 'poscar', poscar: 'poscar', gro: 'gro' };
@@ -54,6 +54,8 @@ export function fileKind(name, format) {
     case 'xyz': return { icon: IC.atom, tint: TINT.xyz, name: 'XYZ structure' };
     case 'mol': return { icon: IC.hexagon, tint: TINT.mol, name: 'MDL Molfile' };
     case 'sdf': return { icon: IC.stack, tint: TINT.mol, name: 'SD file (records)' };
+    case 'mol2': return { icon: IC.hexagon, tint: TINT.mol, name: 'Tripos mol2' };
+    case 'pdbqt': return { icon: IC.protein, tint: TINT.pdb, name: 'AutoDock PDBQT' };
     case 'cml': return { icon: IC.code, tint: TINT.cml, name: 'Chemical Markup Language' };
     case 'pdb': return { icon: IC.protein, tint: TINT.pdb, name: cif ? 'PDBx/mmCIF' : 'Protein Data Bank' };
     case 'gaussianInput': return { icon: IC.input, tint: TINT.gaussian, name: 'Gaussian input' };

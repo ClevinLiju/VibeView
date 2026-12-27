@@ -57,6 +57,37 @@ extension Checks {
             try expect(StructureLookup.bareCandidate("pubchem:2244")?.cid == 2244)
             try expect(StructureLookup.bareCandidate("pubchem:abc") == nil && StructureLookup.bareCandidate("nope:1") == nil)
         },
+        Check("compute.sources.alphafold.parse") {
+            func id(_ s: String) -> String? { LookupSourceGuess.uniProtID(s) }
+            try expect(id("p69905") == "P69905" && id("AF-P69905-F1") == "P69905" && id("A0A024R1R8") == "A0A024R1R8")
+            try expect(id("P6990") == nil && id("aspirin") == nil && id("P69905/../x") == nil && id("DB00945") == nil)
+            try expect(LookupSourceGuess.guess("P69905").source == .alphafold && LookupSourceGuess.guess("CHEMBL25").source == .chembl)
+            let url = AlphaFoldClient.modelURL("P69905", version: 6)?.absoluteString
+            try expect(url == "https://alphafold.ebi.ac.uk/files/AF-P69905-F1-model_v6.pdb" && AlphaFoldClient.modelURL("../x", version: 6) == nil, url ?? "nil")
+            let search = """
+            {"results": [{"primaryAccession": "P69905", "organism": {"scientificName": "Homo sapiens"}, "sequence": {"length": 142},
+              "proteinDescription": {"recommendedName": {"fullName": {"value": "Hemoglobin subunit alpha"}}}}, {"primaryAccession": "../x"}]}
+            """
+            let s = AlphaFoldClient.parseSearch(Data(search.utf8))
+            try expect(s.count == 1 && s[0].accession == "P69905" && s[0].name == "Hemoglobin subunit alpha", "\(s)")
+            let c = AlphaFoldClient.candidate(s[0], matched: "P69905", kind: .exact)
+            try expect(c.id == "alphafold:P69905" && c.isMacromolecule && c.details == ["142 residues", "Homo sapiens"], "\(c.id) \(c.details)")
+            try expect(AlphaFoldClient.parseSearch(Data("x".utf8)).isEmpty && AlphaFoldClient.parseSearch(Data("{}".utf8)).isEmpty)
+            let b = StructureLookup.bareCandidate("alphafold:p69905")
+            try expect(b?.identifier == "P69905" && b?.isMacromolecule == true && StructureLookup.bareCandidate("alphafold:nope") == nil)
+        },
+        Check("compute.sources.autoOrder") {
+            func hit(_ n: Int, _ src: LookupSource, _ k: LookupMatchKind) -> LookupCandidate {
+                LookupCandidate(cid: src == .pubchem ? n : 0, title: "\(n)", depictionURL: URL(string: "https://example.com")!, matchKind: k,
+                                matchedQuery: "q", source: src, identifier: "\(n)")
+            }
+            let pdb = (1...5).map { hit($0, .pdb, .ambiguous) }
+            let known = StructureLookup.merged(small: [hit(9, .pubchem, .exact)], pdb: pdb, limit: 6)
+            try expect(known.map(\.source) == [.pubchem, .pdb, .pdb, .pdb], "a known compound first")
+            let guessed = StructureLookup.merged(small: [hit(8, .pubchem, .spellingSuggestion), hit(9, .pubchem, .ambiguous)], pdb: pdb, limit: 6)
+            try expect(guessed.count == 6 && guessed.first?.source == .pdb && guessed.last?.identifier == "8", "PDB entries first")
+            try expect(StructureLookup.merged(small: [], pdb: pdb, limit: 3).count == 3)
+        },
         Check("compute.sources.rcsb.parse") {
             let search = Data(#"{"query_id":"x","result_type":"entry","total_count":2,"result_set":[{"identifier":"4HHB","score":1.0},{"identifier":"2HHB","score":0.9}]}"#.utf8)
             try expect(RCSBClient.parseSearch(search) == ["4HHB", "2HHB"])
@@ -198,6 +229,18 @@ extension Checks {
             defer { try? FileManager.default.removeItem(at: dir) }
             let f = try computeRunAsync(timeout: 120) { try await s.downloadPDB(id: "pdb:1CRN", directory: dir) }
             try expect(f.url.lastPathComponent == "1CRN.pdb" && f.format == "pdb")
+            // AlphaFold DB: an accession in Auto, a name in its own source, and the model file.
+            let af = try timed("P69905", .auto)
+            let uniprotUp: Bool = try computeRunAsync(timeout: 30) { ((try? await AlphaFoldClient().entry("P69905")) ?? nil) != nil }
+            if !uniprotUp { print("    SKIP AlphaFold (UniProt does not answer)") } else {
+                try expect(af.candidates.first?.id == "alphafold:P69905", "\(af.candidates.map(\.id))")
+                let named = try timed("hemoglobin subunit alpha", .alphafold)
+                try expect(named.candidates.count >= 3 && named.candidates.allSatisfy { $0.source == .alphafold }, "\(named.candidates.map(\.id))")
+                let g = try computeRunAsync(timeout: 120) { try await s.downloadPDB(id: "alphafold:P69905", directory: dir) }
+                try expect(g.url.lastPathComponent == "AF-P69905.pdb" && g.format == "pdb", g.url.lastPathComponent)
+                let n = try MolecularFileLoader.load(url: g.url).molecules.first?.atoms.count ?? 0
+                try expect(n > 1000, "AF-P69905 atoms \(n)")
+            }
             // CACTUS is optional (often slow or down): report, don't fail.
             let ca = try computeRunAsync(timeout: 90) { await s.suggest("aspirin", source: .cactus) }
             print("    cactus aspirin: \(ca.candidates.first?.canonicalSMILES ?? "unavailable: \(String(describing: ca.error))")")

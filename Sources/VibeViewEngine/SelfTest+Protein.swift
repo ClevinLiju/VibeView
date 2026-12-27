@@ -105,5 +105,90 @@ extension SelfTest {
               && (o2["result"]?["summary"]?["frameCount"]?.intValue ?? o2["result"]?["frameCount"]?.intValue) == 2
               && r2["result"]?["residueSource"]?.stringValue == "file" && r2["result"]?["residueCount"]?.intValue == 10,
               "x0 \(x0) \(err(o2)) \(r2["result"]?["residueSource"]?.stringValue ?? err(r2))")
+        await runNucleotides(call: call, check: check, err: err)
+    }
+
+    /// A schematic strand DA–DC–2MG after a short peptide, and a lone ATP, which stays a ligand.
+    private static func nucleotidePDB(title: String) -> String {
+        var out = title.isEmpty ? [] : ["TITLE     " + title]
+        out += shiftPDB(backbonePDB(residues: 10, phi: -57, psi: -47, chain: "P"), dx: 100).split(separator: "\n").map(String.init).filter { $0.hasPrefix("ATOM") }
+        func add(_ name: String, _ res: String, _ chain: String, _ seq: Int, _ x: Double, _ y: Double, _ z: Double, _ b: Double) {
+            let el = String(name.prefix(1))
+            let id = String(format: "%5d", out.count + 1) + "  " + name.padding(toLength: 3, withPad: " ", startingAt: 0)
+            out.append("HETATM" + id + " " + String(repeating: " ", count: 3 - res.count) + res + " " + chain + String(format: "%4d    ", seq)
+                       + String(format: "%8.3f%8.3f%8.3f%6.2f%6.2f", x, y, z, 1.0, b) + "           " + el)
+        }
+        func unit(_ res: String, _ chain: String, _ seq: Int, x: Double, purine: Bool, b: Double) {
+            add("P", res, chain, seq, x, 0, 0, b)
+            add("C4'", res, chain, seq, x + 1.5, 1.5, 0, b)
+            add("C3'", res, chain, seq, x + 3, 1.5, 0, b)
+            add("O3'", res, chain, seq, x + 4.4, 0, 0, b)
+            add("C1'", res, chain, seq, x + 1.5, 3.5, 0, b)
+            if purine {
+                add("N9", res, chain, seq, x + 1.5, 5, 0, b)
+                add("N3", res, chain, seq, x + 1.5, 6, 1.2, b)
+                add("N1", res, chain, seq, x + 1.5, 8, 0, b)
+            } else {
+                add("N1", res, chain, seq, x + 1.5, 5, 0, b)
+                add("N3", res, chain, seq, x + 1.5, 7, 0, b)
+            }
+        }
+        unit("DA", "A", 1, x: 0, purine: true, b: 10)
+        unit("DC", "A", 2, x: 6, purine: false, b: 20)
+        unit("2MG", "A", 3, x: 12, purine: true, b: 30.25)
+        unit("ATP", "A", 9, x: 60, purine: true, b: 40)
+        return (out + ["END", ""]).joined(separator: "\n")
+    }
+
+    static func runNucleotides(call: Call, check: Report, err: (JSON) -> String) async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vibeview-selftest-dna-\(ProcessInfo.processInfo.processIdentifier).pdb")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for title in ["", "ALPHAFOLD MONOMER V2.0 PREDICTION"] {
+            try? nucleotidePDB(title: title).write(to: url, atomically: true, encoding: .utf8)
+            let o = await call("doc.open", ["path": .string(url.path)])
+            let r = await call("analysis.secondaryStructure", ["docId": o["result"]?["docId"] ?? .null])
+            let res = r["result"]
+            func ints(_ k: String) -> [Int] { res?[k]?.arrayValue?.compactMap(\.intValue) ?? [] }
+            if !title.isEmpty {
+                check("secondary structure: predicted model", res?["predicted"]?.boolValue == true, err(r))
+                continue
+            }
+            let ss = res?["ss"]?.stringValue ?? ""
+            check("nucleotides follow the protein", res?["residueCount"]?.intValue == 13 && res?["nucleotideCount"]?.intValue == 3
+                  && ss.count == 13 && ss.hasSuffix("NNN") && !ss.dropLast(3).contains("N"), "\(ss) \(err(r))")
+            let segs = res?["segments"]?.arrayValue?.map { $0.arrayValue?.compactMap(\.intValue) ?? [] } ?? []
+            check("nucleotides: one segment per strand", segs == [[0, 10], [10, 13]], "\(segs)")
+            // The peptide's atoms come first; per unit: P, C4', C3', O3', C1', then the base.
+            let atoms = o["result"]?["summary"]?["atomCount"]?.intValue ?? o["result"]?["atomCount"]?.intValue ?? 0
+            let p = atoms - 31
+            check("nucleotides: C4', C3', C1' and the base's end", Array(ints("ca").suffix(3)) == [p + 1, p + 9, p + 16]
+                  && Array(ints("c").suffix(3)) == [p + 2, p + 10, p + 17] && Array(ints("o").suffix(3)) == [p + 4, p + 12, p + 19]
+                  && ints("tip") == Array(repeating: -1, count: 10) + [p + 7, p + 14, p + 22] && Array(ints("n").suffix(3)) == [-1, -1, -1],
+                  "ca \(ints("ca").suffix(3)) tip \(ints("tip").suffix(3)) of \(atoms)")
+            let b = res?["bFactor"]?.arrayValue?.compactMap(\.doubleValue) ?? []
+            check("secondary structure: B factor per residue", b.count == 13 && Array(b.suffix(3)) == [10, 20, 30.25]
+                  && res?["predicted"]?.boolValue == false, "\(b)")
+            let polymer = Set(ints("polymerAtoms"))
+            check("nucleotides: in the polymer, a lone ATP is not", polymer.contains(p) && !polymer.contains(atoms - 1), "\(polymer.count)")
+        }
+        // Docked poses open on the first (best) one.
+        func pose(_ k: Int, _ x: Double, _ energy: String) -> String {
+            let atoms = [("C1", x, "C"), ("O1", x + 1.43, "OA")].enumerated().map { i, a in
+                String(format: "ATOM  %5d  ", i + 1) + a.0 + "  LIG A   1    " + String(format: "%8.3f%8.3f%8.3f  1.00  0.00    %6.3f ", a.1, 0.0, 0.0, 0.0) + a.2
+            }
+            return (["MODEL \(k)", "REMARK VINA RESULT:    \(energy)      0.000      0.000", "ROOT"] + atoms + ["ENDROOT", "TORSDOF 0", "ENDMDL"]).joined(separator: "\n")
+        }
+        let docked = await call("doc.openText", ["text": .string([pose(1, 0, "-8.1"), pose(2, 20, "-7.4"), pose(3, 40, "-6.0")].joined(separator: "\n") + "\n"),
+                                                 "format": .string("pdbqt")])
+        let dockID = docked["result"]?["docId"] ?? .null
+        let frames = await call("doc.frames", ["docId": dockID])
+        check("docked poses: the first is home", frames["result"]?["home"]?.intValue == 0 && frames["result"]?["count"]?.intValue == 3, err(frames))
+        let shown = await call("doc.export", ["docId": dockID, "format": .string("xyz")])
+        let c1 = (shown["result"]?["text"]?.stringValue ?? "").split(separator: "\n").first { $0.hasPrefix("C") }?.split(separator: " ").compactMap { Double($0) }.first
+        check("docked poses: the document opens on the best one", c1 == 0, "x \(c1.map { "\($0)" } ?? "none") \(err(shown))")
+        // A structure without B factors has none to colour by.
+        let plain = await call("doc.openText", ["text": .string(backbonePDB(residues: 10, phi: -57, psi: -47)), "format": .string("pdb")])
+        let q = await call("analysis.secondaryStructure", ["docId": plain["result"]?["docId"] ?? .null])
+        check("secondary structure: no B factors", q["result"]?["bFactor"]?.isNull == true, err(q))
     }
 }

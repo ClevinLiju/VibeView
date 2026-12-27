@@ -1,6 +1,10 @@
 // Canvas charts drawn by hand: spectra (sticks + broadened curve), line profiles, orbital level diagrams.
 
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888'; }
+import { cssColour } from './colour-palette.js';
+
+const css = (name) => cssColour(name) || '#888';
+/** Attributes of the page that change the colours read by css(): theme, colour-blind-safe palette, high contrast. */
+const COLOUR_ATTRIBUTES = ['data-ui-theme', 'data-palette', 'data-contrast'];
 
 function niceStep(range, target = 6) {
   const raw = range / target; const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p;
@@ -26,13 +30,17 @@ export class XYChart {
     canvas.addEventListener('mousemove', (e) => { this.hoverX = e.offsetX; this.hoverY = e.offsetY; this.draw(); });
     canvas.addEventListener('mouseleave', () => { this.hoverX = null; this.draw(); });
     canvas.addEventListener('click', (e) => { const s = this.stickAt(e.offsetX); if (s && this.opts.onPick) this.opts.onPick(s); });
-    this.ro = new ResizeObserver(() => this.draw());
-    this.ro.observe(canvas);
+    const ro = new ResizeObserver(() => this.draw());
+    ro.observe(canvas);
+    const mo = new MutationObserver(() => { if (this.data) this.draw(); });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: COLOUR_ATTRIBUTES });
+    this.ro = { disconnect: () => { ro.disconnect(); mo.disconnect(); } };
   }
   /**
    * data: {x: Float32Array, y: Float32Array, sticks: [{x, height, label, sourceIndex}], xLabel, yLabel, reversed, line: bool, markers: bool,
    *   yRange: [lo, hi] (fixed y axis, e.g. [0, 105] for %T), baseline: y the sticks and the fill start from (default 0; 100 for %T),
-   *   sticksAbsolute: bool (draw stick heights as given instead of scaling them to the curve maximum)}
+   *   sticksAbsolute: bool (draw stick heights as given instead of scaling them to the curve maximum),
+   *   overlay: {x, y, peaks: bool} (a measured spectrum in the same axes, drawn over the curve; peaks: as sticks)}
    */
   set(data) { this.data = data; this.draw(); }
   select(sourceIndex) { this.selected = sourceIndex; this.draw(); }
@@ -63,6 +71,19 @@ export class XYChart {
   pxToX(px, b, lay) {
     let t = (px - lay.L) / lay.pw; if (this.data.reversed) t = 1 - t;
     return b.xmin + t * (b.xmax - b.xmin);
+  }
+
+  /** The measured spectrum over the computed one. */
+  drawOverlay(ctx, o, b, lay, yPx, base) {
+    ctx.save();
+    ctx.strokeStyle = css('--measured'); ctx.lineWidth = o.peaks ? 2 : 1.5; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < o.x.length; i++) {
+      const px = this.xToPx(o.x[i], b, lay), py = yPx(o.y[i]);
+      if (o.peaks) { ctx.moveTo(px, yPx(base)); ctx.lineTo(px, py); } else if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   stickAt(px) {
@@ -135,6 +156,7 @@ export class XYChart {
         ctx.globalAlpha = 0.12; ctx.fillStyle = accent; ctx.lineTo(this.xToPx(d.x[d.x.length - 1], b, lay), yScale(base, ymaxCurve)); ctx.lineTo(this.xToPx(d.x[0], b, lay), yScale(base, ymaxCurve)); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
       }
     }
+    if (d.overlay) this.drawOverlay(ctx, d.overlay, b, lay, (y) => yScale(y, ymaxCurve), base);
     ctx.restore();
     // hover readout
     if (this.hoverX != null && this.hoverX > lay.L && this.hoverX < lay.L + lay.pw) {
@@ -225,7 +247,7 @@ export class LevelDiagram {
     this.ro = new ResizeObserver(() => this.draw()); this.ro.observe(canvas);
     // Theme switches change the CSS tokens the drawing reads.
     this.mo = new MutationObserver(() => this.draw());
-    this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ui-theme', 'class', 'style'] });
+    this.mo.observe(document.documentElement, { attributes: true, attributeFilter: [...COLOUR_ATTRIBUTES, 'class', 'style'] });
   }
   dispose() { this.ro.disconnect(); this.mo.disconnect(); cancelAnimationFrame(this._raf); }
 

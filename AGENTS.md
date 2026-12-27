@@ -70,11 +70,38 @@ an app started this way listens straight away.)
 | `vibeview_screenshot` | PNG of the 3D view. |
 | `vibeview_draw_2d` | 2D skeletal drawing (PNG + SVG) of the structure, or of a given SMILES. |
 | `vibeview_get_structure` | The structure as text: `xyz`, `mol`, `sdf`, `pdb`, `cml` or `gjf` (3D), or `smiles`, `cdxml` (ChemDraw) or `mol2d`. |
+| `vibeview_get_results` | The calculation's results as JSON: energy, ZPE, H and G (Hartree; optional `temperature`, `pressure`, `frequency_scale`, `quasi_rrho`), vibrations, frontier orbitals, excited states, dipole, charges. `missing` and `notes` say what the file lacks. |
 | `vibeview_compare_structures` | Adds files as layers, aligns them (`heavy`/`all`) and reports each RMSD. |
+
+`vibeview_status`, `vibeview_run_command`, `vibeview_help`, `vibeview_load_smiles`, `vibeview_open_file` and
+`vibeview_compare_structures` also return their result as `structuredContent` with an `outputSchema` (MCP 2025-06-18).
+A call with a `progressToken` gets a progress notification every second (seconds so far, and what VibeView is doing).
+A cancelled call that is still waiting, for its turn or for your answer to Ask me, never runs; `vibeview_run_command` and
+`vibeview_load_smiles` also stop at the command that is running, which then changes nothing. Other calls finish, and
+calculations that were already started (`xtb opt`) go on: stop those in VibeView.
 
 Every tool takes an optional `window`: on Windows this is a document tab, an index from `vibeview_status`
 (in opening order; `active` marks the one shown, which is used when `window` is left out). Whatever an agent runs is echoed in the console as `agent › …` and in
 the status bar as `Agent: …`, so the user can see what happened.
+
+### Python
+
+`vibeview.py` (next to `vibeview-mcp.js`: `resources\mcp` in an install, `windows\mcp` in the source) drives the running
+VibeView from Python 3.8 or later on Windows, without other packages and without MCP. Copy it next to your script, or
+add its folder to `PYTHONPATH`. The setting, the permission level and the log apply to it as to any agent. It does not start VibeView.
+
+```python
+import vibeview
+vv = vibeview.VibeView()                       # VibeView(progress=print) reports on long requests
+vv.load_smiles("CC(=O)Oc1ccccc1C(=O)O")
+print(vv.structure("xyz"))                     # also mol, sdf, pdb, cml, gjf, smiles, cdxml, mol2d
+vv.screenshot("aspirin.png", width=1600)
+vv.run("select C; color C red")                # raises VibeViewError (with .code) when it fails or is refused
+```
+
+Also `results(temperature=298.15)`, `status()`, `open(path, as_layer=False)`, `draw("x.svg")`, `compare(paths)`, `commands()` and `request(method, **params)`.
+From a terminal: `python vibeview.py status`, `run "measure 1 2"`, `smiles CCO`, `open file.xyz`, `structure mol`, `results`,
+`screenshot x.png`, `draw x.svg`, `compare a.xyz b.xyz`. Ctrl+C and a timeout cancel the request in VibeView.
 
 ### Command reference (most useful)
 
@@ -121,24 +148,41 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
 
 ### Security model
 
-- The app listens on a named pipe, `\\.\pipe\vibeview-agent-<your user name>`. Nothing listens on the network.
-- The pipe exists only while the setting is on (or `VIBEVIEW_AGENTS=1` is set). Every time it opens, the app writes
+- The app listens on a named pipe, `\\.\pipe\vibeview-agent-<your user name>`. VibeView opens no network port. (Windows can offer named pipes to
+  other computers over file sharing; without the token a request from there is refused like any other.)
+- The pipe exists only while the setting is on (or, in a development build, `VIBEVIEW_AGENTS=1` is set). Every time it opens, the app writes
   a fresh random token to `%APPDATA%\VibeView\agent-token` (your profile folder, readable only by you and
-  administrators); requests without that token are refused, so only programs running as your Windows user can drive
-  the app.
+  administrators); requests from programs that don't know that token are refused, so only programs running as your Windows user can drive
+  the app. `vibeview-mcp` first makes the program at the other end prove that it knows the token too, and never sends the
+  token itself, so a program that took the pipe's name learns nothing.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
   files, start work or look around the disk: `save` (`write`), `export`, `convert`, `xtb`, `close`, `ls`, `autoopt`
-  (except `autoopt off`), `orbital path` (except `orbital path off`) and `draw [numbers|mono] <file>`, and any path on another computer (`\\server\…`, except WSL); they fail with `not_allowed` and a note in the console.
-  **Full control** allows everything. `vibeview_status` reports the mode as `agent_permission`. The check runs in the
+  (except `autoopt off`), `orbital path` (except `orbital path off`), `name` (it sends the structure to PubChem) and `draw [numbers|mono] <file>`, `open` with wildcards, and any path on another computer (`\\server\…`, except WSL); they fail with `not_allowed` and a note in the console.
+  **Ask me** is View & build, but VibeView shows you each command it would refuse, and runs it once if you allow it (no
+  answer within 100 s counts as no). **Full control** allows everything, except writing programs, scripts or shortcuts (`.bat`, `.ps1`, `.lnk`…) or into the
+  Start menu, the Startup folder and VibeView's own folders. `vibeview_status` reports the mode as `agent_permission`. The check runs in the
   main process before the request reaches the window, and again in the engine (`command.agentRefusal`, MolCommand
-  AgentPolicy.swift), which knows every alias and unique prefix.
+  AgentPolicy.swift), which knows every alias and unique prefix. The engine checks once more as it runs the line
+  (`command.execute` with `agent`).
+- **Full control ends by itself.** A new choice of it lasts until VibeView closes; the dialog can set an hour, or never, instead.
+  Then agents are back to View & build. The main process keeps the time, the dialog and the **Agents** pill show it, and
+  `vibeview_status` gives it as `full_control_ends`. `agents.json` says `full` only for "never" (which is also how files of
+  0.8.1 and earlier are read), and holds the end of an hour as `fullUntil`.
+- What agents ask for is kept in `%APPDATA%\VibeView\logs\agents.log` (Help ▸ Open Logs Folder), with the outcome.
+- **Settings ▸ General ▸ Never go online** stops every lookup, the update check and the xtb download, for agents and for you.
 
 ### Wire protocol (if you build your own client)
 
 One JSON object per line over the pipe.
 
 - Request: `{"id": 1, "method": "<m>", "params": {...}, "token": "<contents of agent-token>"}`
+- Better, without sending the token: first `{"id": 0, "method": "hello", "params": {"nonce": "<c: 32–128 random hex digits>"}}`
+  → `{nonce: s, proof}`. Go on only if `proof` is the hex HMAC-SHA256 of `vibeview-app:<c>:<s>` with the token as key; then
+  requests on that connection carry `"proof"`, the same of `vibeview-client:<c>:<s>`, instead of `"token"`.
 - Reply: `{"id": 1, "result": {...}}` or `{"id": 1, "error": {"code": "...", "message": "..."}}`
+- With `"progress": true` in the request, lines `{"id": 1, "progress": {"seconds": 3, "message": "…"}}` come once a second before the reply.
+- `{"id": 2, "method": "cancel", "params": {"id": 1}}` (with the token or proof) on the same connection cancels request 1, as
+  described under Tools. It is answered at once with `{found}`; request 1 still gets its reply, with the code `cancelled` if it was stopped.
 
 Methods:
 
@@ -149,17 +193,22 @@ Methods:
 - `screenshot {width?, height?, window?}` → `png_base64`
 - `draw {smiles?, atom_numbers?, window?}` → `svg`, `png_base64`, `smiles`
 - `structure {format?, window?}` → `text`
+- `results {temperature?, pressure?, frequency_scale?, quasi_rrho?, window?}` → the calculation's values
 - `compare {paths, align_on?, window?}` → `output`, `layers`
 
 The code is in `windows/main/agent-server.js` (pipe, token, permission check), `windows/renderer/src/agent.js`
-(requests against the documents, the AI Agents dialog) and `windows/mcp/vibeview-mcp.js` (MCP side).
+(requests against the documents, the AI Agents dialog), `windows/mcp/vibeview-mcp.js` (MCP side) and `windows/mcp/vibeview.py`
+(Python).
 
 ### Running under test
+
+The installed app ignores `VIBEVIEW_AGENTS`, `VIBEVIEW_AGENT_PERMISSION`, `VIBEVIEW_PIPE`, `VIBEVIEW_ENGINE` and the other
+development overrides, and `vibeview-mcp` passes no `VIBEVIEW_*` variable on to an installed app it starts.
 
 | Variable | Effect |
 |---|---|
 | `VIBEVIEW_AGENTS=1` | Turns the agent pipe on regardless of the setting. |
-| `VIBEVIEW_AGENT_PERMISSION=safe\|full` | Overrides the permission level. |
+| `VIBEVIEW_AGENT_PERMISSION=safe\|ask\|full` | Overrides the permission level. `VIBEVIEW_AGENT_ANSWER=allow` answers the questions of `ask` in smoke runs (otherwise: no). |
 | `VIBEVIEW_PIPE=name` | Overrides the pipe name. Set the same variable for `vibeview-mcp`. The token file is then `agent-token-<name>` instead of `agent-token`. |
 | `VIBEVIEW_APP=path` | The program `vibeview-mcp` starts when the app isn't running. |
 | `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
@@ -178,6 +227,9 @@ VIBEVIEW_AGENTS=1 VIBEVIEW_SMOKE_AGENT=80 VIBEVIEW_SMOKE_CONSOLE=info \
   npx electron . --smoke-test ../Sources/MolChecks/TestData/io/orca/water_optfreq.out --screenshot ../.scratch/agent/app.png &
 node dev/mcp-test.js ../.scratch/agent --smiles     # MCP conversation: tools/list, status, open, SMILES, screenshot, …
 ```
+
+`node dev/agent-bridge-test.js` checks the bridge, the MCP server and the Python client without the app (the end of Full
+control, cancellation, progress, structured results).
 
 Conventions match the macOS app: atom indices are 0-based in code and 1-based in commands and the UI; positions are
 in Å.

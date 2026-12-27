@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import * as API from './api.js';
 import { h, clear, select, toast } from './dom.js';
 import { element } from './elements.js';
+import { chainPalette } from './colour-palette.js';
 import { sliderValueField } from './slider-value.js';
 import { activeCharges, chargeSchemes, loadResult } from './charges.js';
 import { resultDefaults, SURFACE_KINDS, SURFACE_COLOURINGS, SURFACE_MODES } from './result-defaults.js';
@@ -28,8 +29,6 @@ const COLOUR_HELP = {
   charge: 'Coulomb potential of the atomic charges on the surface: red negative, blue positive. Uses the charge scheme picked under Atomic charges.',
 };
 const KIND_HELP = 'Solvent excluded: what a water molecule (1.4 Å probe) touches. Solvent accessible: where its centre can go. Van der Waals: the atoms\' spheres.';
-// Chain colours of the protein cartoon (cartoon.js CHAIN_COLORS), so a chain keeps its colour on the surface.
-const CHAIN_COLORS = [0x7570b3, 0x1b9e77, 0xd95f02, 0xe7298a, 0x66a61e, 0xe6ab02, 0xa6761d, 0x1f78b4, 0xb2df8a, 0xfb9a99, 0x6a3d9a, 0x33a02c];
 const NEEDS_VALUES = new Set(['chain', 'hydrophobicity', 'charge']);
 
 const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
@@ -172,7 +171,7 @@ export class SurfaceLayer {
         return new THREE.Color(element(a.z).color);
       });
     }
-    const chainColours = CHAIN_COLORS.map((x) => new THREE.Color(x));
+    const chainColours = chainPalette(this.vp.options);   // as the cartoon, so a chain keeps its colour on the surface
     const range = res.valueRange || 1;
     for (let v = 0; v < nv; v++) {
       switch (colouring) {
@@ -345,8 +344,8 @@ export function installSurfaces(app) {
     const d = app.active;
     if (o.showHydrogens !== lastH) { lastH = o.showHydrogens; if (d?.molSurface && !d.molSurface.atoms) layer.compute(d); }
     // Atom colours (console `color`, custom colours) feed the element colouring.
-    const key = `${o.colorScheme}|${o.uniformColor}`;
-    if (key !== lastColours) { lastColours = key; if (d?.molSurface?.colouring === 'element' && d.molSurfaceData) layer.draw(); }
+    const key = `${o.colorScheme}|${o.uniformColor}|${!!o.colourSafe}`;
+    if (key !== lastColours) { lastColours = key; if (['element', 'chain'].includes(d?.molSurface?.colouring) && d.molSurfaceData) layer.draw(); }
   });
   // A new charge scheme recolours an electrostatics surface.
   app.on('charges', (d) => { if (d === app.active && d?.molSurface?.colouring === 'charge') layer.compute(d); });

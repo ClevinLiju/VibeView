@@ -87,7 +87,7 @@ extension Engine {
             return "companion:" + c.url.lastPathComponent
         }
         switch d.format {
-        case .gaussianOutput?, .orcaOutput?: return "printed coefficients"
+        case .gaussianOutput?, .orcaOutput?, .qchemOutput?: return "printed coefficients"
         case .aimWavefunction?: return "aim"
         case let f?: return f.rawValue
         case nil: return "unknown"

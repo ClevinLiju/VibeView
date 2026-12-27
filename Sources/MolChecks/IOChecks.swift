@@ -10,7 +10,7 @@ extension Checks {
         ioDetect, ioRunInfo, ioRunInfo2, ioCompanions, ioPDBOrders, ioPDBProtein, ioCatalog, ioGaussianInputCheck,
         ioMMCIF, ioOptTrajectory, ioZMatrixTable, ioPrograms, ioCharges, ioCrystal, ioShell, ioMD, ioDemon,
         ioXYZText, ioProfile, ioNWChem, ioSearch, ioGuessedOrders, ioFuzz, ioReaderFuzz, ioReaderLimits,
-        ioGaussianResave, ioCalcSetup,
+        ioGaussianResave, ioCalcSetup, ioDocking, ioQChemOrbitals,
     ]
     static let io: [Check] = ioLists.flatMap { $0 }
 

@@ -19,6 +19,7 @@ public struct SDFRecord: Sendable, Codable, Equatable {
 
 /// MDL CTfile MOL / SDF reader (V2000 and V3000) and V2000 writer. Query and pseudo atoms (R, A, Q, *, R#…)
 /// become dummy atoms (atomic number 0); query bond types 5–8 are read as single or aromatic bonds.
+/// `M  RGP` numbers and atom aliases (`A  n` + text line) are read into and written from `Atom.pseudoLabel`.
 ///
 /// Charges: atom-block charge codes and `M  CHG` are summed into `Molecule.charge` (`M  CHG`
 /// overrides the atom-block codes). Radicals (`M  RAD`, code 4) set `multiplicity`. The writer, which
@@ -154,10 +155,21 @@ public enum MDLMolFormat {
         var sawEnd = false
         var chg: [Int: Int]? = nil
         var rad: [Int: Int] = [:]
+        var groups: [Int: Int] = [:], aliases: [Int: String] = [:]
         while p < lines.count {
             let l = lines[p]
             p += 1
             if l.hasPrefix("M  END") { sawEnd = true; break }
+            if l.hasPrefix("A  "), let ai = Int(slice(l, 3, 6)), p < lines.count, !lines[p].hasPrefix("M  END") {
+                if (1...max(1, na)).contains(ai) { aliases[ai - 1] = String(lines[p]) }
+                p += 1
+                continue
+            }
+            if l.hasPrefix("M  RGP") {   // R# atoms without a usable number stay "X"
+                let v = tokens(l).dropFirst(3).map { Int($0) ?? 0 }
+                for q in stride(from: 0, to: v.count - 1, by: 2) where (1...max(1, na)).contains(v[q]) && v[q + 1] > 0 { groups[v[q] - 1] = v[q + 1] }
+                continue
+            }
             if l.hasPrefix("M  CHG") || l.hasPrefix("M  RAD") || l.hasPrefix("M  ISO") {
                 let t = tokens(l)
                 guard t.count >= 3, let n = Int(t[2]), n >= 0, t.count >= 3 + 2 * n else {
@@ -173,6 +185,8 @@ public enum MDLMolFormat {
             }
         }
         guard sawEnd else { throw fail(lines.count, "missing 'M  END' (truncated record?)") }
+        for (k, n) in groups where k < na && atoms[k].atomicNumber == 0 { atoms[k].pseudoLabel = "R\(n)" }
+        for (k, t) in aliases where k < na { if let l = PseudoLabel.clean(t) { atoms[k].pseudoLabel = l } }
         if let c = chg { chargeSum = c.values.reduce(0, +) } else { chargeSum = atomCharges.reduce(0, +) }
         var unpaired = 0
         if !rad.isEmpty {
@@ -266,6 +280,11 @@ public enum MDLMolFormat {
                 atoms.append(Atom(id: atoms.count, atomicNumber: atomicNumber(sym), position: Vec3(x, y, z)))
                 for kv in f.dropFirst(6) {
                     let parts = kv.split(separator: "=", maxSplits: 1)
+                    if parts.count == 2, parts[0].uppercased() == "RGROUPS" {   // RGROUPS=(1 n)
+                        let v = parts[1].split(whereSeparator: { "() ".contains($0) }).compactMap { Int($0) }
+                        if v.count == 2, v[1] > 0, atoms[atoms.count - 1].atomicNumber == 0 { atoms[atoms.count - 1].pseudoLabel = "R\(v[1])" }
+                        continue
+                    }
                     guard parts.count == 2, let v = Int(parts[1]) else { continue }
                     switch parts[0].uppercased() {
                     case "CHG": charge += v
@@ -320,7 +339,7 @@ public enum MDLMolFormat {
         }
         out += padL(String(m.atoms.count), 3) + padL(String(m.bonds.count), 3) + "  0  0  0  0  0  0  0  0999 V2000\n"
         for a in m.atoms {
-            let sym = IOElements.symbol(a.atomicNumber)
+            let sym = PseudoLabel.mdlSymbol(a) ?? IOElements.symbol(a.atomicNumber)
             out += String(format: "%10.4f%10.4f%10.4f ", a.position.x, a.position.y, a.position.z)
             out += sym.padding(toLength: 3, withPad: " ", startingAt: 0) + " 0  0  0  0  0  0  0  0  0  0  0  0\n"
         }
@@ -329,6 +348,7 @@ public enum MDLMolFormat {
             switch b.order { case .single: t = 1; case .double: t = 2; case .triple: t = 3; case .aromatic: t = 4 }
             out += padL(String(b.a + 1), 3) + padL(String(b.b + 1), 3) + padL(String(t), 3) + "  0\n"
         }
+        out += PseudoLabel.mdlPropertyLines(m)
         if m.charge != 0, !m.atoms.isEmpty {
             let want = m.charge > 0 ? 7 : 8
             let idx = m.atoms.firstIndex { $0.atomicNumber == want } ?? 0
@@ -357,8 +377,11 @@ public enum MDLMolFormat {
         out += "M  V30 BEGIN CTAB\nM  V30 COUNTS \(m.atoms.count) \(m.bonds.count) 0 0 0\nM  V30 BEGIN ATOM\n"
         let charged = m.charge == 0 ? nil : (m.atoms.firstIndex { $0.atomicNumber == (m.charge > 0 ? 7 : 8) } ?? 0)
         for (i, a) in m.atoms.enumerated() {
-            out += "M  V30 \(i + 1) \(IOElements.symbol(a.atomicNumber)) "
+            // V3000 has R-groups but no aliases: other labels are not written.
+            let group = a.atomicNumber == 0 ? a.pseudoLabel.flatMap(PseudoLabel.rGroup) : nil
+            out += "M  V30 \(i + 1) \(group != nil ? "R#" : IOElements.symbol(a.atomicNumber)) "
             out += String(format: "%.4f %.4f %.4f", a.position.x, a.position.y, a.position.z) + " 0"
+            if let g = group { out += " RGROUPS=(1 \(g))" }
             if i == charged { out += " CHG=\(m.charge)" }
             if i < m.multiplicity - 1 { out += " RAD=2" }
             out += "\n"

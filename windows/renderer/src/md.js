@@ -29,6 +29,7 @@ import { h, clear, segmented, decodeF32 } from './dom.js';
 import { api, request, requestWithProgress } from './api.js';
 import { sliderValueField } from './slider-value.js';
 import { XYChart } from './chart.js';
+import { cssColour } from './colour-palette.js';
 import { ICONS } from './icons.js';
 import { resultDefaults, setResultDefault, MD_MAX_RATE } from './result-defaults.js';
 
@@ -397,7 +398,7 @@ class MDChart extends XYChart {
     if (!d || !d.x?.length || this.cur == null || !this.canvas.clientWidth) return;
     const ctx = this.canvas.getContext('2d');
     const b = this.bounds(), lay = this.layout();
-    const css = (n, f) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || f;
+    const css = (n, f) => cssColour(n) || f;
     const top = b.ymax * 1.08, y0 = Math.min(0, b.ymin);
     const px = this.xToPx(d.x[this.cur], b, lay), py = lay.T + lay.ph - ((d.y[this.cur] - y0) / (top - y0)) * lay.ph;
     ctx.save();

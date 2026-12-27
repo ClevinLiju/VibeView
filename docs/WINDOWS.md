@@ -120,10 +120,10 @@ so the check binary runs itself as those tools (`molscope-check.exe --tool echo 
 
 ## Packaging
 
-`scripts\windows\stage-engine.ps1 [-Configuration release|debug] [-ScratchPath .build-win] [-OutDir <dir>]
+`scripts\windows\stage-engine.ps1 [-Configuration release|debug] [-ScratchPath .build-ship] [-OutDir <dir>]
 [-SkipBuild] [-SkipVerify] [-NoMsvcRuntime]`:
 
-1. Runs `swift build -c <Configuration> --product vibeview-engine` with its own scratch path, so it
+1. Runs `swift build -c <Configuration> --product vibeview-engine` (with `VIBEVIEW_SHIP=1`: no `-enable-testing`) with its own scratch path, so it
    doesn't disturb your `.build`. `-SkipBuild` reuses the existing build.
 2. Copies `vibeview-engine.exe` to `windows\engine\` (or `-OutDir`).
 3. Reads the PE import tables (regular and delay-load) of the exe, and recursively of every DLL it

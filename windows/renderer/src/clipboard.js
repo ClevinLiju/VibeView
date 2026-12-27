@@ -159,6 +159,7 @@ export function buildClipboard(app) {
  *   replace=<i>               paste replacing atom i (1-based)
  *   paste                     paste with nothing selected
  *   text=<s>                  put text on the clipboard (e.g. a SMILES)
+ *   click=<label>             click the button with this label (e.g. Copy image)
  *   fit / none                fit the view / clear the selection
  *   expect=<formula>          the active document's formula must be this
  */
@@ -184,7 +185,11 @@ export async function smokeClipboard(app, spec, log) {
       ok = ok && !!r;
     } else if (k === 'activate') { app.activate(app.docs[Number(v)], { fit: true }); await wait(300); }
     else if (k === 'select') app.setSelection([Number(v) - 1]);
-    else if (k === 'fit') app.viewport.fit();
+    else if (k === 'click') {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === v && x.offsetParent);
+      log(`clipboard: click ${v}${b ? '' : ': no such button'}`); ok = ok && !!b;
+      b?.click(); await wait(1500);
+    } else if (k === 'fit') app.viewport.fit();
     else if (k === 'none') app.selectNone();
     else if (k === 'replace') {
       const r = await app.clipboard.paste({ replace: Number(v) - 1 });

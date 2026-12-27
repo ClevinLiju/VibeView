@@ -249,6 +249,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         var inInput = false
         var inputDone = false
         var lastStatesMult = 1
+        var stateHeaders = Set<String>()      // the state lists seen for this geometry (singlets, triplets)
+        var statesFromSpectrum = false        // EOM/STEOM-CCSD, CASSCF, NEVPT2, spin flip: states known from the spectrum only
         var spectrumRows: [String: (nm: Double?, f: Double, ev: Double?)] = [:]
         var energyForStepPending = false
         var thermo = ThermochemistrySummary()
@@ -522,6 +524,10 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             // Excited states
             if i + 1 < L.count && L[i + 1].fastHasPrefix("---") && (trimmed(i).fastHasPrefix("TD-DFT/TDA EXCITED STATES") || trimmed(i).fastHasPrefix("TD-DFT EXCITED STATES")) {
                 lastStatesMult = trimmed(i).fastContains("TRIPLET") ? 3 : 1
+                // The same list again: the next geometry of an optimisation. The last one counts.
+                if statesFromSpectrum || !stateHeaders.insert(String(trimmed(i))).inserted {
+                    out.excitedStates = []; spectrumRows = [:]; stateHeaders = [String(trimmed(i))]; statesFromSpectrum = false
+                }
                 var k = i + 2
                 var cur: OrcaExcitedState?
                 while k < L.count {
@@ -545,15 +551,17 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                             c = Double(inline) ?? (ic + 1 < t.count ? Double(t[ic + 1].trimmingCharacters(in: CharacterSet(charactersIn: ")"))) : nil)
                         }
                         cur?.transitions.append(OrcaTransition(from: String(t[0]), to: String(t[2]), weight: w, coefficient: c))
-                    } else if t[0] == "the" {
+                    } else if t[0] == "the" || (cur == nil && k < i + 12) {   // notes before the first state, as in UHF/UKS
                     } else { break }
                     k += 1
                 }
                 if let c = cur { out.excitedStates.append(c) }
                 i = k; continue
             }
-            if line.fastContains("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"), trimmed(i).fastHasPrefix("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS") {
+            if line.fastContains("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"),
+               trimmed(i).fastHasPrefix("ABSORPTION SPECTRUM VIA") || trimmed(i).fastHasPrefix("SPIN FLIP ABSORPTION SPECTRUM VIA") {
                 var k = i + 1
+                var rows: [(from: String, state: OrcaExcitedState)] = []
                 var hasEV = false
                 var rowsSeen = 0
                 var closed = false
@@ -579,16 +587,31 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                     let nm = hasEV ? nums[2] : nums[1]
                     let f = hasEV ? nums[3] : nums[2]
                     spectrumRows["\(mult)-\(idx)"] = (nm, f, ev)
+                    if let ev, ev > 1e-6 {
+                        rows.append((String(t[0]), OrcaExcitedState(index: idx, multiplicity: mult, energyEV: ev, energyCm1: nums[1], wavelengthNM: nm, oscillatorStrength: f, transitions: [])))
+                    }
                     rowsSeen += 1; k += 1
                 }
                 guard closed else { throw fail(L.count - 1, "truncated absorption spectrum") }
+                // No list of states before it: the rows from the first initial state are the states.
+                if out.excitedStates.isEmpty || statesFromSpectrum, let from = rows.first?.from {
+                    out.excitedStates = rows.filter { $0.from == from }.map(\.state)
+                    statesFromSpectrum = true
+                    i = k; continue
+                }
                 // ORCA 6 numbers STATE lines globally (triplets continue after the singlets) but labels spectrum
                 // rows per multiplicity ("1-3A" = first triplet): match by rank within the multiplicity.
                 var rank: [Int: Int] = [:]
                 for n in out.excitedStates.indices {
                     let st = out.excitedStates[n]
                     rank[st.multiplicity, default: 0] += 1
-                    let r0 = spectrumRows["\(st.multiplicity)-\(rank[st.multiplicity]!)"] ?? spectrumRows["\(st.multiplicity)-\(st.index)"]
+                    // Open-shell runs label the rows with the global number instead ("6-1A" = state 6): take the row whose energy fits.
+                    let r0 = [rank[st.multiplicity]!, st.index].compactMap { spectrumRows["\(st.multiplicity)-\($0)"] }.min { a, b in
+                        func off(_ r: (nm: Double?, f: Double, ev: Double?)) -> Double {
+                            abs((r.ev ?? r.nm.map { $0 > 0 ? 1239.84193 / $0 : 0 } ?? 0) - st.energyEV)
+                        }
+                        return off(a) < off(b)
+                    }
                     if let r = r0 { out.excitedStates[n].wavelengthNM = r.nm; out.excitedStates[n].oscillatorStrength = r.f }
                 }
                 i = k; continue
@@ -621,19 +644,26 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             if header(i, "RELAXED SURFACE SCAN RESULTS") {
                 var k = i + 2
                 var seen = false
+                // One column per scanned coordinate: "%geom Scan … Simul true" moves them together, a 2D or 3D scan is a grid.
                 var pts: [OrcaScanPoint] = []
+                var others: [[Double]] = []
                 var closed = false
                 while k < L.count {
                     let s = trimmed(k)
                     if s.fastHasPrefix("The Calculated Surface using the 'Actual") { seen = true; k += 1; continue }
                     if seen {
                         let t = tokens(L[k])
-                        if t.count == 2, let c = Double(t[0]), let e = Double(t[1]) { pts.append(OrcaScanPoint(coordinate: c, energy: e)) }
+                        if t.count >= 2, let v = doubles(Array(t)), v.count == t.count {
+                            pts.append(OrcaScanPoint(coordinate: v[0], energy: v[v.count - 1]))
+                            others.append(Array(v.dropFirst().dropLast()))
+                        }
                         else if t.isEmpty, !pts.isEmpty { closed = true; break }
                     }
                     k += 1
                 }
                 guard closed else { throw fail(L.count - 1, "truncated scan surface table") }
+                // A grid has no single coordinate to draw the energy against: its points stay as steps.
+                if others.contains(where: { !$0.isEmpty }), Set(pts.map(\.coordinate)).count < pts.count { pts = [] }
                 out.scanSurface = pts; i = k; continue
             }
 

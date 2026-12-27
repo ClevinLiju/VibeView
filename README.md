@@ -8,10 +8,44 @@ VibeView is a molecular builder and viewer for computational chemistry on Window
 
 Licensed under the MIT License (see `LICENSE`).
 
+## What's new in 0.8.5
+
+**New**
+
+- **Q-Chem orbitals:** orbitals are read straight from a Q-Chem output, from `PRINT_ORBITALS TRUE` (best with `MOLDEN_FORMAT TRUE`) or `SCF_FINAL_PRINT 2`. Q-Chem inputs written by VibeView now ask for them.
+- **Atom labels in the 2D editor:** write R1, Ar, Boc or any text on an atom (the **AI** button, or T with the pointer on the atom). Labels are kept in MOL files (R groups as `M  RGP`), SVG and CDXML, and `Subscript trailing digits` draws R₁.
+- **Live view:** while an optimisation runs, a card over the 3D view shows the step, the energy and its curve, and the molecule moves along. The taskbar shows the progress, and a notification tells you when a calculation has ended while you were in another window.
+- **Supporting information:** File ▸ Export Supporting Information… writes level of theory, energies, thermochemistry, imaginary frequencies and coordinates of the open outputs as text or CSV.
+- **Measured spectra:** lay a CSV or JCAMP-DX file over the computed IR, Raman or UV-Vis spectrum.
+- **DNA and RNA** as ribbons with their bases, **AlphaFold** models by UniProt code or protein name, coloured by confidence (pLDDT), and any PDB file coloured by B-factor.
+- **MOL2 and docking files:** MOL2 opens and saves; PDBQT files open on the best pose, with the affinities.
+- **Thermochemistry:** 1 mol/L standard state, quasi-RRHO entropies, and Boltzmann populations of the open conformers.
+- **Colour-blind-safe colours** (Settings ▸ Appearance), and support for Windows high contrast.
+- **AI agents:** the calculation's results as JSON (`vibeview_get_results`), a Python client (`vibeview.py`), progress and cancelling, and **Ask me**, which shows you each restricted command before it runs. Full control now ends when VibeView closes, unless you choose otherwise.
+- **Never go online** (Settings ▸ General) turns off every lookup, the update check and the xtb download.
+
+**Fixed**
+
+- Copying a 2D drawing as an image, and the other Copy buttons, no longer fail with "write permission denied".
+- A maximised window could turn black behind the panels: it now has a solid background instead of the glass one while it fills the screen.
+- Q-Chem vibrations: real outputs were read without their normal modes. Orbital energies printed with symmetry labels (`1 A1`), and restricted open shells, are read correctly too.
+- ORCA excited states: open-shell TD-DFT, spin-flip TD-DFT, EOM- and STEOM-CCSD, CASSCF and NEVPT2 states are read, and an excited-state optimisation shows the states of its last geometry instead of those of every step.
+- ORCA scans of two or more coordinates open (they stopped with "truncated scan surface table"), and so do outputs without the ORCA banner.
+- Molden files from Q-Chem, Molpro, Psi4 and PySCF gave distorted orbitals, because their contraction coefficients were read the way ORCA writes them. VibeView now finds out which kind a file uses. Coordinates marked `(Angs)` are no longer taken for Bohr.
+- If the calculation engine crashes, the documents reopen by themselves, with their results and unsaved changes.
+- PDB files keep the total charge, and MOL2 files their bond orders.
+
+**Safer**
+
+- VibeView asks before it runs an input that names files on another computer, or an xtb command line that starts other programs.
+- The installed app refuses to start if its program files were altered, its page no longer has access to local files, and the xtb download is a fixed version with a checksum.
+- Agents can't save scripts, programs or shortcuts, not even with Full control. What they do is kept in `agents.log`.
+
 ## Features
 
 - **Sketching:** element tiles, a periodic table, and functional groups for each element, sorted by hybridization. A fragment library, and building a molecule from a Z-matrix.
   - A 2D editor (Ctrl+Alt+K) with rings, chains, wedges and hashes; Render 3D builds the drawing in 3D.
+  - **Atom labels:** the **AI** button (or T, or Shift+L, with the pointer on an atom) writes free text on an atom: R1, Ar, OMe… An empty label brings the element back. MOL files keep R groups as `M  RGP`; SVG, CDXML and the 2D panel draw the same labels, with subscripts if you like.
   - Structure from SMILES (Ctrl+Alt+M), offline: @/@@ and / \ stereo is kept when building 3D.
   - Copy, cut and paste fragments (Ctrl+C/X/V). With a terminal atom selected, Paste (or Ctrl+Shift+V) puts the copied fragment in its place: copy a TMS group and paste it over a hydrogen.
   - **My Fragments** at the top of the library sidebar: save the structure or the selection as a fragment, make one from a SMILES, or pin a library fragment (right-click ▸ Add to My Fragments). Right-click a saved fragment to rename it or move its attachment point. The Place tool attaches them like any library fragment.
@@ -23,17 +57,18 @@ Licensed under the MIT License (see `LICENSE`).
   - Large lists of functionals and basis sets for each program.
   - An input preview you can edit; the edited text is what runs.
   - Nothing is preselected: the input appears once you choose the program, task, method and basis set, and options left blank (cores, memory, solvation…) are not written. For a structure opened from a Gaussian, ORCA or Q-Chem input, the setup shows what that file asks for.
-  - A live job log.
+  - A live job log, and a **live view** of optimisations: a card over the 3D view with the step, the energy and its curve, while the molecule moves along. Progress on the taskbar, and a Windows notification when a calculation longer than 10 s ends while you are in another window (Settings ▸ General).
   - Gaussian checkpoints are turned into `.fchk` files with `formchk` automatically.
-- **Reading files:** Gaussian, ORCA (5, 6 and 7.0), Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full) and ORCA outputs (Print[P_MOs] or LargePrint, with PrintBasis). Big outputs (tens of MB, such as a CASSCF run with printed orbitals) open in a second or two: the ORCA, Gaussian, Q-Chem and NWChem readers search and split the text byte by byte; while they are read a small "Opening …" card shows the file name, size and progress, with Cancel.
+- **Reading files:** Gaussian, ORCA (5, 6 and 7.0), Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), MOL2, PDBQT (docking poses with their affinities, best pose first), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full), ORCA (Print[P_MOs] or LargePrint, with PrintBasis) and Q-Chem outputs (`PRINT_ORBITALS TRUE` with `MOLDEN_FORMAT TRUE`; without the latter, or with `SCF_FINAL_PRINT 2`, the basis set must be printed or a common one). Big outputs (tens of MB, such as a CASSCF run with printed orbitals) open in a second or two: the ORCA, Gaussian, Q-Chem and NWChem readers search and split the text byte by byte; while they are read a small "Opening …" card shows the file name, size and progress, with Cancel.
 - **Display:**
   - The **⋯** button at the top left of the view opens the Display popover: scene, background, material, labels, atom colours, atom size, bond thickness, bond orders, and the effects (ambient occlusion, shadows, depth cueing…), each with its sliders under the switch.
   - Ball-and-stick, spacefill and Kekulé bonds.
-  - Protein cartoon with helices and sheets.
+  - Protein cartoon with helices and sheets; DNA and RNA as ribbons with their bases.
   - Orbitals and density surfaces.
   - Big structures (above 1,200 atoms) draw their atoms as GPU sphere impostors: exactly round at any zoom and much lighter than meshed spheres (Settings ▸ Viewer ▸ Fast sphere drawing turns this off).
   - Each open document keeps its own camera.
   - Light gray background by default, as on macOS.
+  - Colour-blind-safe colours for surfaces, charts, chains and confidence (Settings ▸ Appearance), and Windows high contrast.
   - Hydrogen bonds and other contacts drawn as dashed lines.
   - Symmetry elements (axes, mirror planes, inversion centre) drawn in 3D, each with its own checkbox.
   - A 2D structure panel with stereo wedges, SMILES and SVG/CDXML/MOL export.
@@ -43,14 +78,17 @@ Licensed under the MIT License (see `LICENSE`).
 - **Files browser:** the right sidebar has an Inspector | Files switch; add folders (or drop them on the window), click a file to open it, right-click for Open as Layer, Convert To (XYZ, PDB, MOL, SDF, CML, crystal CIF, VASP POSCAR or a Gaussian, ORCA or Q-Chem input, written next to the file without overwriting) or Show in Explorer. Inputs are written like Calculation Setup writes them. Each file has an icon for what it holds, tinted by program (Gaussian, ORCA, Q-Chem, xtb); `.out`/`.log` files are told apart by content. Console: `convert <file> <format|out.ext>`.
 - **Copy, paste and drop:** Ctrl+C copies the selection or the whole structure; Edit ▸ Copy As gives XYZ, a molfile or SMILES. Ctrl+V pastes fragments, bare coordinates, SMILES or the text of a structure file or output. Dropped folders join the Files sidebar, `.smi`/`.csv` lists and SDF libraries open as collections, sessions open, dragged text becomes a structure; Shift+drop adds layers.
 - **Start:** VibeView starts with an empty document; Settings ▸ General ▸ At start ▸ Reopen last documents brings back the documents open at quit instead. After a crash VibeView offers to restore them. Help ▸ Keyboard Shortcuts (Ctrl+/ or F1) lists every shortcut.
-- **Proteins:** click a residue, ligand or water to focus on it with its neighbours and dashed polar contacts; residue names on hover; waters as spheres.
+- **Proteins:** click a residue, ligand or water to focus on it with its neighbours and dashed polar contacts; residue names on hover; waters as spheres. **AlphaFold** models open by UniProt code or protein name, coloured by confidence (pLDDT); the Display popover colours any PDB file by B-factor.
 - **Layers:** overlay conformers, optimisation frames or poses from another program (Ctrl+Alt+O). Each layer has its own opacity and tint. Align superposes them on heavy atoms or all atoms and reports the RMSD, matching atoms through the bonds when the file order differs and pairing symmetric groups the way that fits best. XYZ and SDF ensembles become one layer per structure.
 - **Analysis:** vibrations and IR/Raman spectra, point-group detection, hydrogen bonds and a Z-matrix view.
+  - **Measured spectra:** Overlay measured… in the Vibrations and UV-Vis tabs lays a CSV or JCAMP-DX file over the computed spectrum, scaled to it or as measured.
+  - **Thermochemistry** at the temperature and pressure you type, or for 1 mol/L, with quasi-RRHO entropies if you want them; with several conformers open, ΔG and Boltzmann populations.
+- **Supporting information:** File ▸ Export Supporting Information… collects level of theory, energies, thermochemistry, imaginary frequencies and Cartesian coordinates of the open outputs, as text or CSV.
 - **Exact values:** the number beside a slider is a text field: type a value and press Enter.
 - **Safe saving:** calculation outputs are never saved over themselves; Save asks for a new file. Saving a Gaussian input you opened keeps its route, Link 0 lines, ModRedundant and other sections and Link1 steps, and replaces only the structure.
 - **Gaussian .com files:** Windows runs `.com` files as programs, so VibeView writes `.gjf` and is not the default program for `.com`. It still opens them (File ▸ Open, or drop them on the window), and File ▸ **Convert Gaussian .com to .gjf…** makes `.gjf` copies of the files you drop on it.
 - **Files from other people:** a session or an ORCA input that leads to a file on another computer is not followed there without asking, and running a Gaussian or ORCA input that can start other programs (`External`, `ExtOpt`…) asks first.
-- **What goes online:** nothing about your structures, unless you look one up or let an AI agent work with VibeView (what it reads goes to its provider): a name search or **Identify** sends the name or the structure to the database you chose (PubChem, ChEMBL, RCSB PDB…). Once a day VibeView asks GitHub for a newer version (Settings turns this off). Crash reports are opened in the browser for you to read, and nothing is sent by itself.
+- **What goes online:** nothing about your structures, unless you look one up or let an AI agent work with VibeView (what it reads goes to its provider): a name search or **Identify** sends the name or the structure to the database you chose (PubChem, ChEMBL, RCSB PDB…). Once a day VibeView asks GitHub for a newer version (Settings turns this off). **Settings ▸ General ▸ Never go online** stops all of it, for agents too. Crash reports are opened in the browser for you to read, and nothing is sent by itself.
 - **Quitting with calculations running** asks whether to stop them or to quit once they have finished.
 - **Atomic charges:** outputs with Mulliken, Löwdin, Hirshfeld, CM5, NBO, APT, ChelpG, MK, ESP or xtb charges get an Atomic charges section in the inspector: pick the scheme, colour the atoms red–white–blue with a legend and a fixed or automatic range, show the values as labels, compare one atom (or every atom, copied as CSV) across schemes. View ▸ Charges and the console's `charges loewdin` do the same.
 - **Molecular surfaces:** Inspector ▸ Surface (or View ▸ Molecular Surface, or the console's `surface`) wraps the structure, or just the selected atoms, in a **solvent-excluded** (what a 1.4 Å water probe touches), **solvent-accessible** (where the probe's centre can go) or **van der Waals** surface, coloured by **element**, **chain** (or separate molecule), **hydrophobicity** (Kyte–Doolittle, from the PDB/mmCIF residues) or **electrostatics** (the Coulomb potential of the atomic charges picked under Atomic charges, red negative to blue positive), drawn solid, transparent, as a mesh or as dots, with its area and enclosed volume. The probe radius can be changed; the surface follows edits; long ones show progress and can be cancelled. Console: `surface ses chain`, `surface sas transparent`, `surface off`.
@@ -62,13 +100,34 @@ Licensed under the MIT License (see `LICENSE`).
 - **Excited states:** select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98 %…) and draw it: the **difference density** (green where the excitation adds density, blue where it removes it), the **hole and electron** densities with the distance between their centres (large for charge-transfer states), or the main **natural transition orbitals** with their share of the excitation. Works for TD-DFT/TDA/CIS outputs from Gaussian and ORCA together with their `.fchk` or Molden file (or a Gaussian log with pop=full); long grids show progress and can be cancelled. Console: `excited 2 hole`, `excited 1 nto`.
 - **Molecular dynamics:** open a **GROMACS XTC or TRR**, a **DCD** (CHARMM, NAMD, OpenMM) or an **AMBER mdcrd** trajectory and VibeView finds the structure it belongs to (a same-named or same-sized PDB, GRO or mmCIF in the folder); or open the structure and drop the trajectory on its window (File ▸ Load MD Trajectory…). Multi-frame **GRO** files carry their own atoms. The **MD** tab plays the frames (loop, a speed slider from 1 to 60 frames per second, frame slider), keeps molecules whole across the periodic box (also when the file itself splits them, in rectangular or triclinic boxes), removes drift by superposing every frame on the first, and charts the **RMSD** or **radius of gyration** (protein Cα atoms, else the solute's heavy atoms); click the chart to jump to a frame. **Use This Frame** makes the frame the structure, to save it or set up a calculation. A trajectory that would need more memory than the limit in Settings ▸ Results (1 GB by default; raise it or turn it off) keeps every 2nd, 3rd… frame: the frames kept are exact, only the time resolution drops. The console's `traj` does all this too (`traj load run.xtc`, `traj 120`, `traj play`, `traj speed 10`, `traj whole on`, `traj align on`, `traj use`).
 - **Crystals:** CIF (symmetry expanded), POSCAR/CONTCAR and extended XYZ open with their unit cell drawn; Inspector ▸ Unit Cell shows a, b, c, α, β, γ, volume and density, builds supercells and wraps atoms into the cell. Console: `cell`, `supercell 2 2 1`.
-- **Export:** XYZ, PDB, MOL/SDF, CML, crystal CIF (P1), VASP POSCAR, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations. File ▸ Export Image… (Ctrl+E) ▸ **Ray-traced** renders the view with exact spheres and cylinders, soft shadows and ambient occlusion (Draft, Good or Best), in the background with a progress bar; text labels are not drawn. Console: `export image fig.png width 3000 raytrace samples 64`.
+- **Export:** XYZ, PDB, MOL/SDF, MOL2, CML, crystal CIF (P1), VASP POSCAR, Gaussian/ORCA/Q-Chem inputs and Molden. Images, and animated GIFs of optimisation trajectories and vibrations. File ▸ Export Image… (Ctrl+E) ▸ **Ray-traced** renders the view with exact spheres and cylinders, soft shadows and ambient occlusion (Draft, Good or Best), in the background with a progress bar; text labels are not drawn. Console: `export image fig.png width 3000 raytrace samples 64`.
 - **Command line:** a built-in console with history and Tab completion (`open`, `save`, `smiles`, `layer`, `rmsd`, `convert`, `charges`, `orbital`, `cell`, `supercell`, `surface`, `density`, `excited`, `traj`, `export`…; `help` lists them).
-- **AI agents (MCP):** Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor, LM Studio and other MCP clients can drive VibeView through the bundled `vibeview-mcp` server (see [Driving VibeView from an AI agent](#driving-vibeview-from-an-ai-agent-mcp)).
+- **AI agents (MCP):** Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor, LM Studio and other MCP clients can drive VibeView through the bundled `vibeview-mcp` server (see [Driving VibeView from an AI agent](#driving-vibeview-from-an-ai-agent-mcp)), and Python scripts through `vibeview.py`.
 
 ## Screenshots
 
-All screenshots show VibeView 0.7.0 with the dark interface.
+The screenshots show the dark interface, the first seven in VibeView 0.8.5 and the others in 0.7.0.
+
+![HOMO of p-divinylbenzene drawn from a Q-Chem output, with the orbital energies below](docs/screenshots/orbital-qchem.png)
+*Q-Chem orbitals: the HOMO of p-divinylbenzene, read from the job's output alone (a test output of the [cclib](https://github.com/cclib/cclib) project).*
+
+![The 2D editor with the labels R1, R2, Ar and R' on a benzamide](docs/screenshots/atom-labels.png)
+*Atom labels: R groups and any other text on the atoms of a 2D drawing.*
+
+![An xtb optimisation with the live card over the 3D view](docs/screenshots/live-view.png)
+*Live view: an xtb optimisation at step 91, with the energy curve, while the molecule follows.*
+
+![The supporting information dialog with level of theory, energies and coordinates](docs/screenshots/supporting-info.png)
+*Supporting information: energies, thermochemistry and coordinates of the open outputs, ready to paste or save.*
+
+![A measured curve over the computed IR spectrum of formaldehyde](docs/screenshots/measured-spectrum.png)
+*Measured spectra: a JCAMP-DX file (orange, a made-up example) over the computed IR spectrum of formaldehyde.*
+
+![The Dickerson dodecamer (PDB 1BNA) as ribbons with bases](docs/screenshots/dna.png)
+*DNA: the B-DNA dodecamer (PDB 1BNA) as ribbons with its bases and waters.*
+
+![The AlphaFold model of human p53 coloured by confidence, with the colour key](docs/screenshots/alphafold.png)
+*AlphaFold: the predicted structure of human p53 (UniProt P04637), coloured by confidence, with the colour key in the Display popover.*
 
 ![Formaldehyde HOMO drawn as an orbital surface, with the orbital energy diagram below](docs/screenshots/orbital.png)
 *Orbitals: the HOMO of formaldehyde from an ORCA TD-DFT run, with the energy level diagram and surface controls.*
@@ -135,11 +194,12 @@ All screenshots show VibeView 0.7.0 with the dark interface.
 
 ## Driving VibeView from an AI agent (MCP)
 
-VibeView ships an MCP server, `vibeview-mcp`, so an AI agent can build molecules from SMILES, open files, run console commands, take screenshots, draw 2D structures, read the structure as XYZ/MOL/SDF/PDB/CML/GJF/SMILES/CDXML and compare conformers by RMSD.
+VibeView ships an MCP server, `vibeview-mcp`, so an AI agent can build molecules from SMILES, open files, run console commands, take screenshots, draw 2D structures, read the structure as XYZ/MOL/SDF/PDB/CML/GJF/SMILES/CDXML and a calculation's results as JSON, and compare conformers by RMSD.
 
 1. Turn it on in **Edit ▸ AI Agents…** ("Allow AI agents to control VibeView"). The dialog shows the server path and copies ready-made configs for Claude Code, Claude Desktop, Gemini CLI, Codex CLI, Cursor and LM Studio.
-2. Choose what agents can do: **View & build** (the default; saving, exporting, calculations and closing documents are refused) or **Full control**.
-3. Every agent action shows up in the console as `agent › …` and in the status bar.
+2. Choose what agents can do: **View & build** (the default; saving, exporting, calculations and closing documents are refused), **Ask me** (VibeView shows you each of those commands and runs it if you allow it) or **Full control** (until VibeView closes, for an hour, or always).
+3. Every agent action shows up in the console as `agent › …` and in the status bar, and is kept in `agents.log` (Help ▸ Open Logs Folder).
+4. Python scripts can do the same with `vibeview.py`, which comes with VibeView: `vibeview.VibeView().load_smiles("CCO")`.
 
 The app listens only on a named pipe for your Windows user, with a token in your profile; nothing listens on the network. If VibeView is not running, the MCP server starts it. Tools, commands and the wire protocol are in [AGENTS.md](AGENTS.md).
 
@@ -184,6 +244,6 @@ swift run vibeview-engine --selftest
 
 ## Releasing
 
-1. Bump the number in `VERSION`.
-2. Commit, then tag: `git tag vX.Y.Z && git push --tags`.
-3. The GitHub Actions workflow (`.github/workflows/build.yml`) builds, runs the checks, builds the installer and attaches `VibeView-Setup-<version>.exe` to a new GitHub Release.
+1. Bump the number in `VERSION`, `windows/package.json` and `windows/package-lock.json`.
+2. Commit, then tag: `git tag windows-vX.Y.Z && git push origin windows-vX.Y.Z`.
+3. The GitHub Actions workflow (`.github/workflows/windows.yml`) runs the checks, builds the installer and makes a draft release with it, the zip and their checksums. Publish the draft on GitHub, without "Set as the latest release".

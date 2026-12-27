@@ -10,6 +10,7 @@ import { buildConsole } from './console.js';
 import { installCommands } from './commands.js';
 import { runSmokeExports } from './export.js';
 import { installCartoon } from './cartoon.js';
+import { installColourPalette } from './colour-palette.js';
 import { installResidueFocus, smokeFocus } from './residue-focus.js';
 import { installViewRefit } from './view-refit.js';
 import { smokeCalcDialog } from './calc-setup.js';
@@ -26,6 +27,7 @@ import { buildFilesBrowser, smokeFiles } from './files-browser.js';
 import { applySidebarTint } from './sidebar-tint.js';
 import { buildClipboard, smokeClipboard } from './clipboard.js';
 import { installAutoOptimise } from './auto-optimise.js';
+import { installLiveView } from './live-view.js';
 import { installAgent, smokeAgent } from './agent.js';
 import { installSMILESView, smokeSMILES } from './smiles-build.js';
 import { smokeSketch } from './sketch-editor.js';
@@ -68,6 +70,7 @@ async function start() {
   window.__vibeview = app; // for DevTools debugging
   await app.init();
   app.applyUITheme();
+  installColourPalette(app); // colour-blind-safe palettes, high contrast (colour-palette.js)
   applySidebarTint(app); // sidebar colour wash (sidebar-tint.js)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => app.applyUITheme());
   buildToolbar(app);
@@ -95,6 +98,7 @@ async function start() {
   installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
   installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
   installCharges(app); // atomic charge schemes, View ▸ Charges, console `charges` (charges.js)
+  installLiveView(app); // steps of a running optimisation over the 3D view, taskbar progress (live-view.js)
   installWavefunction(app); // Summary ▸ Wavefunction, console `wfn` and `name` (wavefunction.js)
   installSurfaces(app); // molecular surfaces, console `surface`, Fast sphere drawing setting (surfaces.js, impostors.js)
   installMD(app); // MD trajectories: opening/dropping them, the MD tab, console `traj` (md.js)

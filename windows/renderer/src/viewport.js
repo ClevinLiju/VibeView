@@ -104,7 +104,8 @@ function studioEnvironment(dark) {
 
 export const DEFAULT_OPTIONS = {
   style: 'ballAndStick', // ballAndStick | tube | wireframe | spaceFilling | cartoon
-  cartoonColoring: 'auto', // auto | chain | ss | rainbow | uniform (cartoon.js; auto = RCSB look)
+  cartoonColoring: 'auto', // auto | chain | ss | rainbow | bfactor | plddt | uniform (cartoon.js; auto = RCSB look, pLDDT for predicted models)
+  colourSafe: false, // palettes for colour-vision deficiency: cartoon and surface chains, status and chart colours (colour-palette.js)
   cartoonAssembly: 'assembly', // assembly (biological assembly 1 of a PDB file) | asymmetric (every chain in the file)
   cartoonHidesWater: false, // cartoon: waters hidden instead of drawn as blue oxygen spheres
   glycanSymbols: true, // cartoon: sugars as 3D-SNFG symbols (glycan-layer.js; macOS RenderOptions.glycanSymbols)
@@ -768,23 +769,39 @@ export class Viewport {
     const box = new THREE.Box3();
     this.positions.forEach((p, i) => { if (!this.cartoon.excludesFromFit(i)) box.expandByPoint(p); });
     if (box.isEmpty()) for (const p of this.positions) box.expandByPoint(p);
-    const center = box.getCenter(new THREE.Vector3());
+    // Visible surfaces (orbitals, densities, volumes) and non-atom geometry in molGroup (protein cartoon)
+    // count too, so big diffuse orbitals are not clipped.
+    const meshes = [];
+    const extra = this.extraBounds(meshes);
+    const center = box.union(extra).getCenter(new THREE.Vector3());
     let r = 0;
     this.positions.forEach((p, i) => {
       if (this.cartoon.excludesFromFit(i)) return;
       const z = this.molecule.atoms[i].z;
       r = Math.max(r, p.distanceTo(center) + (this.options.style === 'spaceFilling' ? element(z).vdw : 0.6));
     });
-    const atoms = new THREE.Sphere(center, Math.max(r, 1.5));
-    // Visible surfaces (orbitals, densities, volumes) and non-atom geometry in molGroup (protein cartoon)
-    // count too, so big diffuse orbitals are not clipped.
-    const extra = this.extraBounds();
-    if (!extra.isEmpty()) atoms.union(extra.getBoundingSphere(new THREE.Sphere()));
-    return { center: atoms.center, radius: atoms.radius };
+    // Their points rather than their box, whose corners are empty: a globular protein would come out much too small.
+    const v = new THREE.Vector3();
+    for (const o of meshes) {
+      const at = o.geometry.getAttribute('position');
+      const step = Math.max(1, Math.floor(at.count / 20000));
+      for (let i = 0; i < at.count; i += step) r = Math.max(r, v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).distanceTo(center));
+    }
+    const boxed = this.boxedBounds();
+    if (!boxed.isEmpty()) r = Math.max(r, v.set(Math.max(boxed.max.x - center.x, center.x - boxed.min.x), Math.max(boxed.max.y - center.y, center.y - boxed.min.y), Math.max(boxed.max.z - center.z, center.z - boxed.min.z)).length());
+    return { center, radius: Math.max(r, 1.5) };
   }
 
-  /** Bounding box of visible surfaces and of molGroup children other than the atom/bond instances. */
-  extraBounds() {
+  /** Bounding box of the layers and of the unit cell. */
+  boxedBounds() {
+    const box = new THREE.Box3();
+    if (this.layerBounds && !this.layerBounds.isEmpty()) box.union(this.layerBounds);
+    if (this.molecule?.cell && this.options.showUnitCell !== false) box.union(new THREE.Box3().setFromPoints(cellCorners(this.molecule.cell))); // unit-cell.js
+    return box;
+  }
+
+  /** Bounding box of visible surfaces and of molGroup children other than the atom/bond instances (also listed in `meshes`). */
+  extraBounds(meshes = []) {
     const box = new THREE.Box3();
     const add = (o) => {
       if (!o.visible || o === this.atomMesh || o === this.bondMesh || o.isInstancedMesh) return;
@@ -792,14 +809,13 @@ export class Viewport {
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         o.updateWorldMatrix(true, false);
         box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+        if (o.geometry.getAttribute('position')?.count) meshes.push(o);
       }
       for (const c of o.children) add(c);
     };
     if (this.surfaces.visible) for (const c of this.surfaces.children) add(c);
     for (const c of this.molGroup.children) add(c);
-    if (this.layerBounds && !this.layerBounds.isEmpty()) box.union(this.layerBounds);
-    if (this.molecule?.cell && this.options.showUnitCell !== false) box.union(new THREE.Box3().setFromPoints(cellCorners(this.molecule.cell))); // unit-cell.js
-    return box;
+    return box.union(this.boxedBounds());
   }
 
   /** Zooms out (keeping the target and orientation) until the bounds above are fully in view. */
@@ -1540,11 +1556,11 @@ export class Viewport {
   labelText(i) {
     const a = this.molecule.atoms[i];
     switch (this.options.labelMode) {
-      case 'element': return a.symbol;
+      case 'element': return a.pseudoLabel || a.symbol;
       case 'index': return String(i + 1);
       case 'elementIndex': return `${a.symbol}${i + 1}`;
       case 'charge': return (a.charge >= 0 ? '+' : '') + Number(a.charge || 0).toFixed(2);
-      case 'custom': return this.labelOverrides?.[i] ?? (a.label || ''); // labelOverrides: NMR δ labels (nmr.js)
+      case 'custom': return this.labelOverrides?.[i] ?? (a.pseudoLabel || a.label || ''); // labelOverrides: NMR δ labels (nmr.js)
       default: return '';
     }
   }

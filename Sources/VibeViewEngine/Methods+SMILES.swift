@@ -9,7 +9,7 @@ import MolSIMD
 //   structure.fromSMILES {smiles, target?: none|replace|new|layer, docId?, name?}
 //     → {molecule, formula, atomCount, smiles (canonical, with stereo), stereo: {centres, doubleBonds}, target,
 //        summary? (replace: the document's; new: the new document's), layer? (layer)}
-//   structure.fromSketch {atoms: [{z, x, y, charge?}], bonds: [{a, b, order: 1|2|3, stereo?: "wedge"|"hash"}],
+//   structure.fromSketch {atoms: [{z, x, y, charge?, label?}], bonds: [{a, b, order: 1|2|3, stereo?: "wedge"|"hash"}],
 //                         build?: bool, layout?: bool, target?, docId?, name?}
 //     → {smiles, formula, stereo, hydrogens: [per atom]} plus, with build, everything structure.fromSMILES returns.
 //     Wedges/hashes start at `a` (the stereocentre). Double-bond geometry (E/Z) is read from the 2D drawing.
@@ -107,6 +107,7 @@ extension Engine {
             let z = try ap.int("z")
             guard z >= 0, z < Elements.all.count else { throw RPCError.badRequest("invalid atomic number \(z)") }
             s.molecule.atoms.append(Atom(id: i, atomicNumber: z, position: .zero))
+            s.molecule.atoms[i].pseudoLabel = PseudoLabel.clean(ap.optString("label"))
             s.points.append(Vec2(ap.optDouble("x") ?? 0, ap.optDouble("y") ?? 0))
             let q = ap.optInt("charge") ?? 0
             guard abs(q) <= 20 else { throw RPCError.badRequest("charge \(q) is out of range") }
@@ -201,7 +202,7 @@ extension Engine {
         let input = try Engine.sketchInput(p)
         guard !input.molecule.atoms.isEmpty else { throw RPCError.badRequest("the sketch is empty") }
         let (m, q, spec, hs) = Engine.sketchMolecule(input)
-        let smiles = SMILES.write(m, formalCharges: q, spec: spec)
+        let (smiles, order) = SMILES.writeOrdered(m, formalCharges: q, spec: spec)
         var out: [String: JSON] = [
             "smiles": .string(smiles), "formula": .string(m.formula), "stereo": Engine.stereoJSON(spec), "hydrogens": hs.json,
         ]
@@ -214,7 +215,9 @@ extension Engine {
             out["points"] = .array(pts.map { JSON.array([.number(($0.x - c.x).rounded4), .number(($0.y - c.y).rounded4)]) })
         }
         if p.bool("build", default: false) {
-            let built = try await buildSMILESOffloaded(smiles)
+            var built = try await buildSMILESOffloaded(smiles)
+            // SMILES has no free-text labels: put them back on the atoms (built in the order they were written).
+            for (k, i) in order.enumerated() where k < built.atoms.count { built.atoms[k].pseudoLabel = m.atoms[i].pseudoLabel }
             try Task.checkCancellation()
             out["molecule"] = JSONShapes.molecule(built)
             out["atomCount"] = .number(Double(built.atoms.count))

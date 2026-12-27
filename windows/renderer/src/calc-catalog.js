@@ -60,6 +60,7 @@ export const METHODS = [
   { id: 'DSD-PBEP86', label: 'DSD-PBEP86', group: 'Double hybrid', kind: 'dh', disp: ['d3bj'], ri: true,
     programs: { gaussian: 'DSDPBEP86', orca: 'DSD-PBEP86', qchem: { kw: 'DSD-PBEP86-D3', disp: 'builtin' } } },
   // Composite (own basis set and corrections; ORCA)
+  { id: 'wB97X-3c', label: 'ωB97X-3c', group: 'Composite (own basis)', kind: 'composite', disp: 'builtin', programs: g(null, 'wB97X-3c', null) },
   { id: 'r2SCAN-3c', label: 'r2SCAN-3c', group: 'Composite (own basis)', kind: 'composite', disp: 'builtin', programs: g(null, 'r2SCAN-3c', null) },
   { id: 'B97-3c', label: 'B97-3c', group: 'Composite (own basis)', kind: 'composite', disp: 'builtin', programs: g(null, 'B97-3c', null) },
   { id: 'PBEh-3c', label: 'PBEh-3c', group: 'Composite (own basis)', kind: 'composite', disp: 'builtin', programs: g(null, 'PBEh-3c', null) },

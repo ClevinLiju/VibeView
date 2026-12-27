@@ -28,7 +28,7 @@ public struct LoadedMolecularFile: Sendable {
 
 public enum MolecularFileLoader {
     /// Formats `write(_:format:)` can produce.
-    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .cml, .poscar, .crystalCIF, .gaussianInput, .orcaInput, .qchemInput]
+    public static let writableFormats: [MoleculeFileFormat] = [.xyz, .pdb, .mol, .sdf, .mol2, .cml, .poscar, .crystalCIF, .gaussianInput, .orcaInput, .qchemInput]
 
     public static func load(url: URL) throws -> LoadedMolecularFile {
         let text = try readText(url)
@@ -89,6 +89,10 @@ public enum MolecularFileLoader {
             var o = try done(recs.map(\.molecule))
             o.sdfProperties = recs.map(\.properties)
             return o
+        case .mol2:
+            return try done(try Mol2Format.parse(text))
+        case .pdbqt:
+            return try done(try PDBQTFormat.parse(text).withPerceivedBondOrders().models)
         case .cml:
             return try done(try CMLFormat.parse(text))
         case .cube:
@@ -134,8 +138,12 @@ public enum MolecularFileLoader {
             let q = try QChemInputFile.parse(text)
             return try done(q.jobs.compactMap(\.molecule), program: .qchem)
         case .qchemOutput:
+            let printsOrbitals = QChemOutputOrbitals.hasOrbitals(text)
+            if printsOrbitals { ReadProgress.stage(0.1, 0.4) }
             let q = try QChemOutput.parse(text)
-            return try done(q.result.steps, result: q.result, program: .qchem)
+            if printsOrbitals { ReadProgress.stage(0.4, 0.95) }
+            // MOLDEN_FORMAT, SCF_FINAL_PRINT or PRINT_ORBITALS: orbitals without the checkpoint (QChemOutputOrbitals.swift)
+            return try done(q.result.steps, result: q.result, wf: QChemOutputOrbitals.read(text)?.wavefunction, program: .qchem)
         case .xtbOutput:
             let x = try XTBOutput.parse(text)
             return try done([], result: x.result, program: .xtb)
@@ -167,6 +175,7 @@ public enum MolecularFileLoader {
         case .pdb: return PDBFormat.write(molecule)
         case .mol: return MDLMolFormat.write(molecule)
         case .sdf: return MDLMolFormat.writeSDF([SDFRecord(molecule: molecule)])
+        case .mol2: return Mol2Format.write(molecule)
         case .cml: return CMLFormat.write(molecule)
         case .poscar: return POSCARFormat.write(molecule)
         case .crystalCIF: return CrystalCIFFormat.write(molecule)

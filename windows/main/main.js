@@ -1,5 +1,13 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, session, net, crashReporter } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, Menu, shell, nativeTheme, session, net, crashReporter, protocol } = require('electron');
+// The installed app takes no orders from VIBEVIEW_* variables, except smoke runs', harmless ones and the paths of the
+// user's own programs: whoever starts it (an MCP client with a project's config) could otherwise turn agents on with
+// Full control or swap the engine.
+if (app.isPackaged) {
+  for (const k of Object.keys(process.env)) {
+    if (/^VIBEVIEW_/i.test(k) && !/^VIBEVIEW_(SMOKE_.*|MATERIAL|UPDATE_AUTO|UPDATE_CURRENT|CRASH_AUTO|ENGINE_VERBOSE|XTB|ORCA|GAUSSIAN|QCHEM|FORMCHK)$/i.test(k)) delete process.env[k];
+  }
+}
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -13,10 +21,11 @@ const { AgentBridge } = require('./agent-server');
 const { FolderWatcher } = require('./folder-watch');
 const { CrashReporting } = require('./crash-report');
 const { UpdateChecker } = require('./update-check');
+const { PAGE_URL, registerScheme, servePage, moveStorage, hasStorage } = require('./page-protocol');
 
 const APP_ROOT = path.resolve(__dirname, '..');
-const OPENABLE = ['xyz', 'pdb', 'cif', 'vasp', 'poscar', 'mmcif', 'ent', 'mol', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
-  'vibeview', 'inp', 'in', 'hess', 'mol2', 'zmat', 'gzmat', 'trj',
+const OPENABLE = ['xyz', 'pdb', 'cif', 'vasp', 'poscar', 'mmcif', 'ent', 'mol', 'mol2', 'pdbqt', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
+  'vibeview', 'inp', 'in', 'hess', 'zmat', 'gzmat', 'trj',
   'gro', 'xtc', 'trr', 'dcd', 'mdcrd'];   // MD structures and trajectories (renderer md.js)
 
 // ---------- command line ----------
@@ -31,8 +40,8 @@ function parseArgs(argv) {
       if (args[i + 1] && !args[i + 1].startsWith('--')) out.files.push(path.resolve(args[++i]));
     } else if (a === '--screenshot') out.screenshot = path.resolve(args[++i]);
     else if (a === '--size') { const [w, h] = String(args[++i]).split('x').map(Number); if (w && h) { out.width = w; out.height = h; } }
-    else if (a === '--mock-engine') out.mock = true;
-    else if (a === '--dev') out.dev = true;
+    else if (a === '--mock-engine') out.mock = !app.isPackaged;
+    else if (a === '--dev') out.dev = !app.isPackaged;
     else if (a.startsWith('--')) { /* chromium / electron switches */ }
     else if (a !== '.' && fs.existsSync(a) && (fs.statSync(a).isFile() || fs.statSync(a).isDirectory())) out.files.push(path.resolve(a));   // folders join the Files sidebar
   }
@@ -60,6 +69,8 @@ function main() {
   // VIBEVIEW_SMOKE_PROFILE=shared opts out (for tests of saving itself).
   const smokeIsolated = !!cli.smoke && process.env.VIBEVIEW_SMOKE_PROFILE !== 'shared';
   if (smokeIsolated) app.setPath('sessionData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'vibeview-smoke-')));
+  registerScheme(protocol);
+  const hadStorage = hasStorage(app.getPath('sessionData'));   // before this start makes any
   const logDir = path.join(userDir, 'logs');
   const recentPath = path.join(userDir, 'recent.json');
   const settingsPath = path.join(userDir, 'settings.json');
@@ -75,10 +86,14 @@ function main() {
   const useMaterial = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22621
     && process.env.VIBEVIEW_MATERIAL !== 'none' && (!cli.smoke || smokeGlass);
   let windowTheme = {};
+  // Maximized or full screen: the page paints an opaque background instead of the glass (titlebar.js). Electron shows a
+  // backdrop material as black in a maximized window on some versions and systems (electron#41824, #46753, #47026).
+  const windowFilled = () => !!win && !win.isDestroyed() && (win.isMaximized() || win.isFullScreen());
   const TITLEBAR_H = 44;
   const overlayFor = (dark) => ({ color: '#00000000', symbolColor: dark ? '#e6e7eb' : '#1c1d21', height: TITLEBAR_H });
   const pendingOpen = [...cli.files];
   const tokens = new Map(); // renderer cancel token -> engine request id
+  const agentCommands = new Set(); // engine request ids of command lines that agents run (one at a time)
   const userChosen = new Set(); // normalized paths returned by Save dialogs (write allowlist)
   const norm = (p) => path.resolve(p).toLowerCase();
   const isAbsPath = (p) => typeof p === 'string' && p.length < 32768 && path.isAbsolute(p) && !p.includes('\0');
@@ -134,18 +149,42 @@ function main() {
   });
   engine.on('restarted', () => { if (win) win.webContents.send('engine-restarted'); });
 
+  // Settings ▸ General ▸ Never go online: refused here, whatever part of the app asks (lookups, xtb download, update check).
+  let settingsNow = null;
+  const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; } catch { return {}; } };
+  const neverOnline = () => (settingsNow ??= readSettings()).neverOnline === true;
+  const ONLINE_METHODS = new Set(['lookup.suggest', 'lookup.structure', 'lookup.download', 'lookup.identify']);
+  const OFFLINE_TEXT = 'VibeView is set to never go online (Settings ▸ General ▸ Confidential).';
+
+  /** Why the engine may not write where the window says, or null: a new file needs a Save dialog, as for file:write* below;
+   *  otherwise only a molecule file that is already there (Save) or the restore snapshot. */
+  function engineWriteRefusal(method, p) {
+    const target = method === 'doc.save' || method === 'session.save' ? p?.path : method === 'files.convert' ? p?.destination : null;
+    if (target == null || target === '') return null;
+    if (typeof target === 'string' && isPlainPath(target) && !BLOCKED_EXT.test(target) && !/[. ]$/.test(target)) {
+      if (userChosen.has(norm(target)) || norm(target) === norm(restorePath)) return null;
+      try { if (fs.statSync(target).isFile() && OPENABLE.includes(path.extname(target).slice(1).toLowerCase())) return null; } catch { /* new file */ }
+    }
+    return 'write refused: path was not chosen in a Save dialog';
+  }
+
   // ----- IPC -----
   ipcMain.handle('engine:request', async (_e, method, params, token) => {
     if (typeof method !== 'string' || !/^[a-zA-Z]+(\.[a-zA-Z]+)*$/.test(method) || (params != null && typeof params !== 'object')) {
       return { ok: false, error: { code: 'bad_request', message: 'invalid engine request' } };
     }
+    if (ONLINE_METHODS.has(method) && neverOnline()) return { ok: false, error: { code: 'never_online', message: OFFLINE_TEXT } };
+    const refused = engineWriteRefusal(method, params);
+    if (refused) return { ok: false, error: { code: 'bad_request', message: refused } };
     const id = engine.peekNextId();
     if (token != null) tokens.set(token, id);
+    if (method === 'command.execute' && params?.agent) agentCommands.add(id);
     try {
       return { ok: true, result: await engine.request(method, params || {}) };
     } catch (e) {
       return { ok: false, error: { code: e.code || 'internal', message: e.message } };
     } finally {
+      agentCommands.delete(id);
       // After a page reload the token numbers start over: the entry may belong to a newer request by now.
       if (token != null && tokens.get(token) === id) tokens.delete(token);
     }
@@ -244,9 +283,9 @@ function main() {
   });
   ipcMain.handle('recent:list', () => readRecent());
   ipcMain.handle('recent:add', (_e, p) => { if (isAbsPath(p)) addRecent(p); });
-  // Writes go only to paths the user picked in a Save dialog, or (console `export image …`) to a .png.
+  // Writes go only to paths the user picked in a Save dialog (console exports go through the engine: command.writeExport).
   ipcMain.handle('file:writeBase64', async (_e, p, b64) => {
-    if (!isAbsPath(p) || typeof b64 !== 'string' || !(userChosen.has(norm(p)) || /\.png$/i.test(p))) throw new Error('write refused: path was not chosen in a Save dialog');
+    if (!isAbsPath(p) || typeof b64 !== 'string' || !userChosen.has(norm(p))) throw new Error('write refused: path was not chosen in a Save dialog');
     atomicWrite(p, Buffer.from(b64, 'base64')); return true;
   });
   ipcMain.handle('file:writeText', async (_e, p, text) => {
@@ -257,8 +296,26 @@ function main() {
   ipcMain.handle('file:convertCom', (_e, list) => (Array.isArray(list) ? list.filter(isAbsPath).slice(0, 500).map(convertCom) : []));
   // Copy / paste of fragments (renderer clipboard.js): plain text + an HTML flavour carrying the fragment JSON;
   // edit roles (copy/cut/paste) for text fields, since the Edit menu items route through the renderer.
-  ipcMain.handle('clipboard:write', (_e, d = {}) => { const { clipboard } = require('electron'); clipboard.write({ text: String(d.text || ''), ...(d.html ? { html: String(d.html) } : {}) }); return true; });
-  ipcMain.handle('clipboard:read', () => { const { clipboard } = require('electron'); return { text: clipboard.readText(), html: clipboard.readHTML() }; });
+  // Pictures go through here too: navigator.clipboard needs a permission, and the window is refused every one (below).
+  // Electron 45's clipboard is asynchronous and takes ClipboardItems, like the web one.
+  ipcMain.handle('clipboard:write', async (_e, d = {}) => {
+    const { clipboard, ClipboardItem } = require('electron');
+    await clipboard.write([new ClipboardItem({ 'text/plain': String(d.text || ''), ...(d.html ? { 'text/html': String(d.html) } : {}) })]);
+    return true;
+  });
+  ipcMain.handle('clipboard:writeImage', async (_e, pngB64) => {
+    const { clipboard, ClipboardItem, nativeImage } = require('electron');
+    const png = Buffer.from(String(pngB64 || ''), 'base64');
+    if (nativeImage.createFromBuffer(png).isEmpty()) throw new Error('the picture is empty');
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
+    return true;
+  });
+  ipcMain.handle('clipboard:read', async () => {
+    const { clipboard } = require('electron');
+    const items = await clipboard.read();
+    const get = async (type) => { const it = items.find((i) => i.types.includes(type)); return it ? (await it.getType(type)).text() : ''; };
+    return { text: await get('text/plain'), html: await get('text/html') };
+  });
   ipcMain.handle('edit:role', (e, role) => { if (['copy', 'cut', 'paste'].includes(role)) e.sender[role](); });
   ipcMain.handle('shell:reveal', (_e, p) => { if (isAbsPath(p)) shell.showItemInFolder(p); });
   // Files browser (renderer files-browser.js): watch the added folders; the renderer lists them again on a change.
@@ -268,6 +325,16 @@ function main() {
   ipcMain.handle('shell:openPath', (_e, p) => {
     try { if (isAbsPath(p) && fs.statSync(p).isDirectory()) return shell.openPath(p); } catch { /* missing */ }
     return 'not a folder';
+  });
+  // Taskbar progress (null: none, -1: working, 0…1) and the notification of a finished job while VibeView is in the background.
+  ipcMain.handle('window:progress', (_e, f) => { if (win && !cli.smoke) win.setProgressBar(f == null ? -1 : f < 0 ? 2 : Math.min(1, Number(f) || 0)); });
+  ipcMain.handle('window:notify', (_e, title, body) => {
+    const { Notification } = require('electron');
+    if (!win || win.isFocused() || cli.smoke || !Notification.isSupported()) return false;
+    const n = new Notification({ title: String(title).slice(0, 100), body: String(body).slice(0, 300) });
+    n.on('click', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+    n.show(); win.flashFrame(true);
+    return true;
   });
   ipcMain.handle('shell:openLogs', () => shell.openPath(logDir));
   // Opens a job's text file with its default program, but only text-like job files (never executables or scripts).
@@ -292,6 +359,7 @@ function main() {
   ipcMain.handle('xtb:status', () => xtbInstall.status(app.getPath('appData')));
   ipcMain.handle('xtb:install', () => {
     if (xtbBusy) return xtbBusy;
+    if (neverOnline()) return { ok: false, error: OFFLINE_TEXT };
     const send = (p) => { if (win) win.webContents.send('xtb-install-progress', p); };
     xtbAbort = new AbortController();
     xtbBusy = xtbInstall.install({ net, appDataDir: app.getPath('appData'), onProgress: send, signal: xtbAbort.signal })
@@ -301,8 +369,8 @@ function main() {
   });
   ipcMain.handle('xtb:cancel', () => { if (xtbBusy) xtbAbort.abort(); });
   ipcMain.handle('xtb:uninstall', () => { if (xtbBusy) throw new Error('an xtb install is running'); return xtbInstall.uninstall(app.getPath('appData')); });
-  ipcMain.handle('settings:load', () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { return {}; } });
-  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object' || smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); atomicWrite(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
+  ipcMain.handle('settings:load', () => (settingsNow = readSettings()));
+  ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; settingsNow = s; if (smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); atomicWrite(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   // ----- window chrome (renderer titlebar.js): the title bar is ours, the native menus pop up from its text buttons -----
   ipcMain.handle('window:theme', (_e, { dark, source } = {}) => {
     if (['system', 'light', 'dark'].includes(source) && nativeTheme.themeSource !== source) nativeTheme.themeSource = source;   // acrylic tint follows it
@@ -350,7 +418,7 @@ function main() {
   crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun: unexpectedQuit, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
   crash.watch({ app, engine });
   // Update check (update-check.js, macOS 45c7706): daily at launch, Help ▸ Check for Updates…
-  updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged });
+  updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged, neverOnline });
   ipcMain.handle('crash:check', () => crash.checkAtLaunch(win));
   ipcMain.handle('crash:reportProblem', () => crash.reportProblem(win));
   ipcMain.handle('restore:info', () => {
@@ -366,8 +434,21 @@ function main() {
     try { if (!isAbsPath(p)) return 'missing'; const s = fs.statSync(p); return s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other'; } catch { return 'missing'; }
   }));
   ipcMain.handle('fs:size', (_e, p) => { try { if (!isAbsPath(p)) return null; const s = fs.statSync(p); return s.isFile() ? s.size : null; } catch { return null; } });
+  // Agents can: Ask me (agent-server.js). The question is the main process's own, so no page content can answer it.
+  async function askAgent(what, reason, stop) {
+    if (cli.smoke) return process.env.VIBEVIEW_AGENT_ANSWER === 'allow';
+    if (!win || what.length > 1500) return false;   // what can't be shown in full can't be agreed to
+    if (!win.isFocused()) win.flashFrame(true);
+    const shown = what.replace(/[^\P{C}\n]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);   // no invisible characters
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', title: 'VibeView', message: 'Allow the AI agent to do this?', detail: `${shown}\n\n${reason}`,
+      buttons: ['Allow Once', 'Don’t Allow'], defaultId: 1, cancelId: 1, noLink: true, signal: AbortSignal.any([stop, AbortSignal.timeout(100_000)]),
+    });
+    return r.response === 0;
+  }
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
-  const agents = new AgentBridge({ userDir, getWindow: () => win,
+  const agents = new AgentBridge({ userDir, logPath: cli.smoke ? null : path.join(logDir, 'agents.log'), approve: askAgent, getWindow: () => win,
+    stopCommands: () => { for (const id of agentCommands) engine.cancel(id); },
     // MolCommand AgentPolicy over the engine's command registry (aliases and prefixes); null when allowed.
     engineRefusal: async (line) => {
       try { return (await engine.request('command.agentRefusal', { line }))?.refusal || null; } catch (e) {
@@ -376,7 +457,7 @@ function main() {
       }
     },
     isRendererReady: () => rendererReady, ipcMain, appRoot: APP_ROOT, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, execPath: process.execPath });
-  ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors, createdAt: windowCreatedAt }));
+  ipcMain.handle('app:info', () => ({ material: useMaterial ? MATERIAL : null, filled: windowFilled(), version: app.getVersion(), smoke: !!cli.smoke, dev: cli.dev, platform: process.platform, darkMode: nativeTheme.shouldUseDarkColors, createdAt: windowCreatedAt }));
   // The renderer has painted the window chrome (title bar, sidebars, status bar): show the window now, so it never
   // appears empty or half-built. Smoke runs show theirs off-screen at load; VIBEVIEW_SMOKE_STARTUP=1 captures the page
   // at this moment next to the screenshot (<name>-startup.png).
@@ -427,7 +508,7 @@ function main() {
       .filter((a) => { try { const st = fs.statSync(a); return st.isFile() || st.isDirectory(); } catch { return false; } });   // folders: Files sidebar
     for (const f of files) openPath(f);
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
-    else if (app.isReady()) { setMarker(); createWindow(); agents.sync(); }   // was finishing jobs in the background
+    else if (app.isReady() && !starting) { setMarker(); createWindow(); agents.sync(); }   // was finishing jobs in the background
   });
 
   // ----- quitting ----- (macOS 9f6ec27 QuitGuard) With calculations running, the user chooses: stop them, let them
@@ -531,7 +612,7 @@ function main() {
       },
     });
     windowCreatedAt = Date.now();
-    win.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
+    win.loadURL(PAGE_URL);
     // In case the renderer never reports its chrome (a start-up error), show the window anyway.
     if (!cli.smoke) win.webContents.once('did-finish-load', () => setTimeout(() => { if (win && !win.isVisible()) win.show(); }, 4000));
     if (cli.smoke) {
@@ -548,6 +629,9 @@ function main() {
     // Windows is shutting down or the user signs out: no crash to report, but the documents can be restored.
     win.on('session-end', () => { setMarker('session-end'); marked = false; });
     const w = win;
+    const tellFilled = (filled) => { if (!w.isDestroyed()) w.webContents.send('window-filled', filled); };
+    for (const e of ['maximize', 'enter-full-screen']) win.on(e, () => tellFilled(true));
+    for (const e of ['unmaximize', 'leave-full-screen', 'restore']) win.on(e, () => tellFilled(windowFilled()));
     win.on('unresponsive', () => { w.__unresponsive = true; });
     win.on('responsive', () => { w.__unresponsive = false; });
     win.webContents.on('render-process-gone', async (_e, d) => {
@@ -585,17 +669,28 @@ function main() {
     }
   }
 
-  app.whenReady().then(() => {
-    app.setAppUserModelId('io.github.vibeview.windows');
+  let starting = true;   // no window yet, but one is on its way
+  app.whenReady().then(async () => {
+    // A development run has an id of its own, so Windows never takes its icon or shortcut for the installed app's.
+    app.setAppUserModelId(app.isPackaged ? 'io.github.vibeview.windows' : 'io.github.vibeview.windows.dev');
     // The renderer needs no camera, microphone, notifications, geolocation, …
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // On Windows file://host/… is another computer, which Windows would sign in to.
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (d, cb) => cb({ cancel: !!new URL(d.url).hostname }));
+    servePage(session.defaultSession, path.join(APP_ROOT, 'renderer'));
     engine.start();
     refreshMenu();
+    try {
+      const n = await moveStorage({ session: session.defaultSession, sessionDir: app.getPath('sessionData'), root: path.join(APP_ROOT, 'renderer'), WebContentsView, hadStorage });
+      if (n != null) engine.log(`browser storage: ${n} entries carried over from file://`);
+    } catch (e) { engine.log(`browser storage was not carried over: ${e.message}`); }
+    starting = false;
     createWindow();
     agents.sync();
   });
   app.on('quit', () => agents.stop());   // also after app.exit() (smoke runs): removes the token file
   app.on('window-all-closed', () => {
+    agents.closed();
     if (!background) { app.quit(); return; }
     agents.stop();   // an agent that needs the window starts VibeView again (second-instance)
     markCleanExit();

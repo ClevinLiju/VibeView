@@ -154,7 +154,7 @@ public enum SMILES {
                     else if sym.first!.isLowercase, ["se", "as", "te"].contains(two) { sym = two; j += 1 }
                 }
                 if sym.first!.isLowercase { aromatic = true }
-                guard let z = elementZ(sym) else { throw SMILESError.unknownElement(sym, position: i) }
+                guard let z = sym == "*" ? 0 : elementZ(sym) else { throw SMILESError.unknownElement(sym, position: i) }
                 var ats = 0
                 while j < body.count, body[j] == "@" { j += 1; ats += 1 }
                 // @TH1 / @TH2 are read as @ / @@; other chirality classes are ignored.
@@ -326,8 +326,14 @@ public enum SMILES {
     /// (flat or zero coordinates give none). `spec` (indices of `mol`, e.g. from `SMILES.parse`) is written instead of
     /// the geometry when given. Structures over 5000 atoms are written without stereo.
     public static func write(_ mol: Molecule, formalCharges: [Int]? = nil, stereo: Bool = true, spec: StereoSpec? = nil) -> String {
+        writeOrdered(mol, formalCharges: formalCharges, stereo: stereo, spec: spec).smiles
+    }
+
+    /// `write` plus the atom written at each position: atom k of the parsed string is atom `order[k]` of `mol`.
+    public static func writeOrdered(_ mol: Molecule, formalCharges: [Int]? = nil, stereo: Bool = true,
+                                    spec: StereoSpec? = nil) -> (smiles: String, order: [Int]) {
         let n = mol.atoms.count
-        guard n > 0 else { return "" }
+        guard n > 0 else { return ("", []) }
         let adj = mol.adjacency()
         var orderOf: [Int64: BondOrder] = [:]
         for b in mol.bonds { orderOf[Int64(b.a) << 32 | Int64(b.b)] = b.order }
@@ -494,6 +500,7 @@ public enum SMILES {
         // chains can't overflow the thread stack: 1 MB on Windows' main thread, less on worker threads).
         enum Step { case atom(Int), text(String) }
         var out = ""
+        var written: [Int] = []
         var steps: [Step] = []
         for (k, r) in roots.enumerated() {
             if k > 0 { out += "." }
@@ -504,6 +511,7 @@ public enum SMILES {
                     out += s
                 case .atom(let u):
                     out += atomString(u)
+                    written.append(u)
                     for (partner, d) in closeEvents[u] ?? [] { out += bondSymbol(u, partner) + digitString(d) }
                     for (partner, d) in openAt[u] { out += bondSymbol(u, partner) + digitString(d) }
                     // Pushed in reverse, so they pop as: "(" bond child … ")" for every child but the last.
@@ -518,7 +526,7 @@ public enum SMILES {
                 }
             }
         }
-        return out
+        return (out, written)
     }
 }
 

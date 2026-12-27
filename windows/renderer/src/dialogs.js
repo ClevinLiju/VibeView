@@ -13,6 +13,7 @@ const LOOKUP_SOURCES = [
   { id: 'auto', name: 'Auto', placeholder: 'Name, CAS, SMILES, CID, PDB ID, CHEMBL or DrugBank ID (e.g. caffeine, 50-78-2, 1CRN, CHEMBL25, DB00945)' },
   { id: 'pubchem', name: 'PubChem', placeholder: 'Name, CAS number, SMILES or CID (e.g. caffeine, 50-78-2, c1ccccc1, 2244)' },
   { id: 'pdb', name: 'RCSB PDB', placeholder: 'PDB ID or text (e.g. 1CRN, 4HHB, hemoglobin, lysozyme)' },
+  { id: 'alphafold', name: 'AlphaFold', placeholder: 'UniProt accession, entry name or protein name (e.g. P69905, HBA_HUMAN, insulin)' },
   { id: 'chembl', name: 'ChEMBL', placeholder: 'ChEMBL ID or name (e.g. CHEMBL25, imatinib)' },
   { id: 'drugbank', name: 'DrugBank', placeholder: 'DrugBank ID or drug name (e.g. DB00945, ibuprofen), resolved through PubChem' },
   { id: 'cactus', name: 'NCI CACTUS', placeholder: 'Name, CAS number or SMILES (NCI Chemical Identifier Resolver)' },
@@ -22,6 +23,7 @@ const SOURCE_FOOTER = {
   auto: 'Auto picks the database from the query: PDB IDs go to RCSB, CHEMBL… to ChEMBL, DB… to DrugBank (via PubChem); names search PubChem and the PDB.',
   pubchem: 'Structures come from PubChem (3D conformers).',
   pdb: 'Entries come from the RCSB Protein Data Bank and open as PDB / mmCIF documents.',
+  alphafold: 'Predicted models from the AlphaFold Protein Structure Database (Google DeepMind and EMBL-EBI, CC BY 4.0). The cartoon shows the confidence (pLDDT).',
   chembl: 'Records come from ChEMBL (EMBL-EBI); 3D coordinates from PubChem by InChIKey, or embedded from the ChEMBL molfile.',
   drugbank: 'DrugBank has no free API: DrugBank IDs are resolved through PubChem cross-references, and the structure comes from PubChem.',
   cactus: 'NCI CACTUS resolves names, CAS numbers and SMILES; it is slower than PubChem and sometimes unavailable.',
@@ -83,6 +85,7 @@ export function openLookup(app, initialQuery = '') {
       const ids = c.source === 'pubchem' || c.source === 'drugbank'
         ? [c.formula, c.molecularWeight ? `${Number(c.molecularWeight).toFixed(2)} g/mol` : null, c.cid ? `CID ${c.cid}` : null, c.casNumber ? `CAS ${c.casNumber}` : null, c.drugBankID && c.source !== 'drugbank' ? c.drugBankID : null]
         : c.source === 'pdb' ? [`PDB ${c.identifier}`]
+          : c.source === 'alphafold' ? [`UniProt ${c.identifier}`]
           : [c.formula, c.molecularWeight ? `${Number(c.molecularWeight).toFixed(2)} g/mol` : null];
       const link = c.webURL ? h('a.weblink', { href: c.webURL, target: '_blank', title: c.webURL, onclick: (e) => e.stopPropagation() }, 'web page ↗') : null;
       results.append(h('div.cand' + (i === chosen ? '.on' : ''), { onclick: () => { chosen = i; render(); }, ondblclick: () => { chosen = i; use('open'); } }, thumb,
@@ -90,7 +93,7 @@ export function openLookup(app, initialQuery = '') {
           h('div.cand-head', {}, h('b', { title: c.title }, c.title || c.iupacName || c.identifier), sourceBadge(c), link),
           h('div', {}, ids.filter(Boolean).join(' · ')),
           ...(c.details || []).map((d) => h('div.syn', { title: d }, d)),
-          c.iupacName && c.source !== 'pdb' ? h('div.syn', { title: c.iupacName }, c.iupacName) : null,
+          c.iupacName && !c.isMacromolecule ? h('div.syn', { title: c.iupacName }, c.iupacName) : null,
           c.canonicalSMILES ? h('div.syn', { title: c.canonicalSMILES, style: { fontFamily: 'var(--mono)' } }, c.canonicalSMILES) : null,
           (c.synonyms || []).length ? h('div.syn', { title: c.synonyms.join(', ') }, c.synonyms.slice(0, 6).join(', ')) : null)));
     });
@@ -141,16 +144,17 @@ export function openLookup(app, initialQuery = '') {
     const c = candidates[chosen]; if (!c) return;
     for (const b of [btnOpen, btnInsert, btnSketch]) b.disabled = true;
     try {
-      if (c.isMacromolecule && c.source === 'pdb' && how === 'open') {
+      const from = { pdb: 'the RCSB PDB', alphafold: 'AlphaFold DB' }[c.source];
+      if (c.isMacromolecule && from && how === 'open') {
         // Download the entry (.pdb, or .cif for large structures) and open it as a file: cartoon, chains, assemblies.
-        status.textContent = `Downloading ${c.identifier} from the RCSB PDB…`;
+        status.textContent = `Downloading ${c.identifier} from ${from}…`;
         const f = await request('lookup.download', { id: c.id });
         if (closed) return;   // Esc or ✕ while downloading: cancelled
         m.close();
         await app.openPath(f.path);
         return;
       }
-      status.textContent = c.source === 'pdb' ? `Downloading ${c.identifier}…` : 'Downloading the 3D structure…';
+      status.textContent = c.isMacromolecule ? `Downloading ${c.identifier}…` : 'Downloading the 3D structure…';
       const mol = await request('lookup.structure', { id: c.id, title: c.title });
       if (!mol.title) mol.title = c.title || '';
       if (closed) return;
@@ -348,7 +352,7 @@ export function openInstallXtb(app) {
       h('p', { style: { margin: '0 0 8px' } }, 'xtb (GFN-xTB from the Grimme group, LGPL-3.0) runs the quick geometry optimisations and the xtb jobs. VibeView can download the official Windows build from github.com/grimme-lab/xtb (about 38 MB), check its SHA-256 checksum, test it, and keep it in its own folder. Nothing else on the computer is changed.'),
       h('div', {}, h('b', {}, 'Used now: '), used || 'not found'),
       h('div', {}, h('b', {}, 'Installed by VibeView: '), st?.installed ? `${st.version ? 'xtb ' + st.version : 'present, but it does not run'} in ${st.folder}` : 'no'));
-    installBtn.textContent = st?.installed ? 'Reinstall latest' : 'Download and install';
+    installBtn.textContent = st?.installed ? 'Reinstall' : 'Download and install';
     removeBtn.hidden = !st?.installed;
   }
   const off = api.onXtbInstallProgress((p) => {

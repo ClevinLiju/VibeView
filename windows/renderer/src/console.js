@@ -28,7 +28,8 @@ export function buildConsole(app) {
   };
   print('VibeView console. Commands act on the active document; try "help".', 'dim');
 
-  // opts.prefix: echo marker (agent.js runs AI-agent lines as 'agent ›', kept out of the history).
+  // opts.prefix: echo marker (agent.js runs AI-agent lines as 'agent ›', kept out of the history); opts.agent: the agents'
+  // permission level, which the engine enforces.
   async function run(line, opts = {}) {
     if (!line.trim()) return;
     if (!opts.prefix) {
@@ -42,7 +43,7 @@ export function buildConsole(app) {
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {
-      const r = await request('command.execute', { docId: d.docId, line, ...orbitalState(d), chargeScheme: activeScheme(d) || undefined, // charges.js
+      const r = await request('command.execute', { docId: d.docId, line, ...(opts.agent ? { agent: opts.agent } : {}), ...orbitalState(d), chargeScheme: activeScheme(d) || undefined, // charges.js
         autoOptimise: !!app.autoOptimise?.on, autoOptimiseForceField: app.settings.autoOptimise?.forceField || 'surff' }); // auto-optimise.js
       for (const res of r.results || []) {
         for (const m of res.messages || []) print(m.text, m.level === 'error' ? 'error' : m.level === 'warning' ? 'warning' : m.level === 'success' ? 'success' : '');

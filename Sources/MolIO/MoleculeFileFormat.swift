@@ -14,6 +14,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case poscar, crystalCIF
     // GROMACS structure (several frames in a row make a trajectory; MDFormats.swift).
     case gro
+    // Docking: Tripos MOL2 and AutoDock PDBQT (DockingFormats.swift).
+    case mol2, pdbqt
 
     public var fileExtensions: [String] {
         switch self {
@@ -41,6 +43,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return ["vasp", "poscar"]
         case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
         case .gro: return ["gro"]
+        case .mol2: return ["mol2"]
+        case .pdbqt: return ["pdbqt"]
         }
     }
 
@@ -70,6 +74,8 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return "VASP POSCAR"
         case .crystalCIF: return "Crystal CIF"
         case .gro: return "GROMACS GRO"
+        case .mol2: return "Tripos MOL2"
+        case .pdbqt: return "AutoDock PDBQT"
         }
     }
 
@@ -77,7 +83,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     public var canWrite: Bool {
         switch self {
         case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint: return false
-        case .aimWavefunction: return false
+        case .aimWavefunction, .pdbqt: return false
         case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput: return false
         default: return true
         }
@@ -132,7 +138,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
 
     public static func detect(contents: String, fileName: String? = nil) -> MoleculeFileFormat? {
         if let n = fileName, POSCARFormat.matchesFileName((n as NSString).lastPathComponent), POSCARFormat.looksLikePOSCAR(contents) { return .poscar }
-        if let f = sniff(contents) { return f }
+        if let f = sniff(contents) {
+            // A PDBQT receptor has the records of a PDB file: only the name tells them apart.
+            if f == .pdb, let n = fileName, (n as NSString).pathExtension.lowercased() == "pdbqt" { return .pdbqt }
+            return f
+        }
         if let n = fileName {
             return format(forExtension: (n as NSString).pathExtension)
         }
@@ -146,7 +156,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         let head = String((contents.hasPrefix("\u{FEFF}") ? contents.dropFirst() : Substring(contents)).prefix(4096))
         let lines = splitLines(head)
         if head.contains("Entering Gaussian System") || head.contains("Gaussian, Inc.") { return .gaussianOutput }
+        if head.contains("@<TRIPOS>") { return .mol2 }
+        if head.contains("REMARK VINA RESULT:") || lines.contains("ROOT") && lines.contains(where: { $0.hasPrefix("ATOM") || $0.hasPrefix("HETATM") }) { return .pdbqt }
         if head.contains("* O   R   C   A *") || head.contains("O   R   C   A") { return .orcaOutput }
+        // The banner cut off, as some people do before they share an output
+        if head.contains("Program Version"), head.contains("-  RELEASE") { return .orcaOutput }
         if head.contains("Welcome to Q-Chem") || head.contains("Q-Chem, Inc.") { return .qchemOutput }
         if head.contains("x T B") || head.contains("* xtb version") { return .xtbOutput }
         if head.range(of: "[Molden Format]", options: .caseInsensitive) != nil { return .molden }

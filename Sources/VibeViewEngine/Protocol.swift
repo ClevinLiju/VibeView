@@ -169,14 +169,16 @@ enum JSONShapes {
         var atoms: [JSON] = []
         atoms.reserveCapacity(m.atoms.count)
         for a in m.atoms {
-            atoms.append(.object([
+            var o: [String: JSON] = [
                 "z": .number(Double(a.atomicNumber)),
                 "symbol": .string(Elements.symbol(a.atomicNumber)),
                 "pos": vec3(a.position),
                 "charge": .number(a.charge),
                 "label": a.label.map { .string($0) } ?? .null,
                 "color": a.customColor.map { .array([.number($0.x), .number($0.y), .number($0.z)]) } ?? .null,
-            ]))
+            ]
+            if let l = a.pseudoLabel { o["pseudoLabel"] = .string(l) }   // only on labelled atoms (R1, Ar…)
+            atoms.append(.object(o))
         }
         let bonds: [JSON] = m.bonds.map {
             .object(["a": .number(Double($0.a)), "b": .number(Double($0.b)), "order": .number($0.order.rawValue)])
@@ -205,6 +207,7 @@ enum JSONShapes {
             a.charge = ao["charge"]?.doubleValue ?? 0
             a.label = ao["label"]?.stringValue
             a.customColor = try AtomColorOps.color(ao["color"])
+            a.pseudoLabel = PseudoLabel.clean(ao["pseudoLabel"]?.stringValue)
             m.atoms.append(a)
         }
         for (k, bj) in (o["bonds"]?.arrayValue ?? []).enumerated() {

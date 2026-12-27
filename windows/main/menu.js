@@ -28,6 +28,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('&Export…', 'file.export', 'Ctrl+Shift+E'),
         c('Export &Image…', 'file.exportImage', 'Ctrl+E'),
         c('Export &Animation (GIF)…', 'file.exportAnimation'),
+        c('Export S&upporting Information…', 'file.supportingInfo'),
         c('Con&vert Gaussian .com to .gjf…', 'file.convertCom'),
         { type: 'separator' },
         c('&Close Document', 'file.close', 'Ctrl+W'),
@@ -77,6 +78,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
           c('Along −X', 'view.axis.-x'), c('Along −Y', 'view.axis.-y'), c('Along −Z', 'view.axis.-z'),
         ] },
         c('&Orthographic Projection', 'view.ortho', 'Ctrl+Shift+O'),
+        c('Colour-Blind-Safe Colours (on or off)', 'view.colourSafe'),
         // Atomic charges from the output (renderer charges.js); a scheme the file lacks says so.
         { label: 'C&harges', submenu: [
           c('&Colour by Charge', 'charges.colour'),

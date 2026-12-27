@@ -33,6 +33,9 @@ public enum QChemInput {
                 r.append(("SOLVENT_METHOD", sv.model == .smd ? "SMD" : "PCM"))
             }
             if spec.memoryMB > 0 { r.append(("MEM_TOTAL", String(spec.memoryMB))) }   // 0 = not set: Q-Chem's default
+            // The orbitals at the end of the output, with their basis set, so VibeView can draw them. Q-Chem needs both:
+            // with MOLDEN_FORMAT alone the Molden section holds only the atoms.
+            for k in ["PRINT_ORBITALS", "MOLDEN_FORMAT"] where !(spec.extraKeywords + [spec.extraInput]).contains(where: { $0.uppercased().contains(k) }) { r.append((k, "TRUE")) }
             if optionsForOpt && spec.tightOptimization {
                 r.append(("GEOM_OPT_TOL_GRADIENT", "15")); r.append(("GEOM_OPT_TOL_DISPLACEMENT", "60"))
                 r.append(("GEOM_OPT_TOL_ENERGY", "5"))

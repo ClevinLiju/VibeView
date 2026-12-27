@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('vibeview', {
   openLogsFolder: () => ipcRenderer.invoke('shell:openLogs'),
   openTextFile: (p) => ipcRenderer.invoke('shell:openTextFile', p),
   xtbStatus: () => ipcRenderer.invoke('xtb:status'),
+  setProgress: (f) => ipcRenderer.invoke('window:progress', f),
+  notifyUser: (title, body) => ipcRenderer.invoke('window:notify', title, body),
   installXtb: () => ipcRenderer.invoke('xtb:install'),
   cancelXtbInstall: () => ipcRenderer.invoke('xtb:cancel'),   // installXtb() then resolves with {ok: false, cancelled: true}
   uninstallXtb: () => ipcRenderer.invoke('xtb:uninstall'),
@@ -63,6 +65,7 @@ contextBridge.exposeInMainWorld('vibeview', {
   menuNames: () => ipcRenderer.invoke('menu:names'),
   popupMenu: (name, x, y) => ipcRenderer.invoke('menu:popup', name, x, y),
   setWindowTheme: (t) => ipcRenderer.invoke('window:theme', t),
+  onWindowFilled: (fn) => on('window-filled', fn),   // maximized or full screen: no glass (titlebar.js)
   appInfo: () => ipcRenderer.invoke('app:info'),
   restoreInfo: () => ipcRenderer.invoke('restore:info'),   // window-restore.js
   restoreClear: () => ipcRenderer.invoke('restore:clear'),
@@ -75,6 +78,7 @@ contextBridge.exposeInMainWorld('vibeview', {
   shellReady: () => ipcRenderer.send('renderer:shell-ready'),   // the window chrome is painted: show the window
   ready: () => ipcRenderer.send('renderer:ready'),
   clipboardWrite: (d) => ipcRenderer.invoke('clipboard:write', d),   // clipboard.js (fragments)
+  clipboardWriteImage: (pngB64) => ipcRenderer.invoke('clipboard:writeImage', pngB64),   // api.js copyImage
   clipboardRead: () => ipcRenderer.invoke('clipboard:read'),
   editRole: (role) => ipcRenderer.invoke('edit:role', role),
   smokeDone: (r) => ipcRenderer.invoke('smoke:done', r),
@@ -86,4 +90,7 @@ contextBridge.exposeInMainWorld('vibeview', {
   agentInfo: () => ipcRenderer.invoke('agent:info'),
   agentConfigure: (s) => ipcRenderer.invoke('agent:configure', s),
   onAgentStatus: (fn) => on('agent-status', fn),
+  onAgentCancel: (fn) => on('agent-cancel', fn),   // fn(reqId)
+  agentNote: (reqId, note) => ipcRenderer.send('agent:note', reqId, note),   // what a running request is doing
+  agentStopCommands: () => ipcRenderer.invoke('agent:stopCommands'),
 });

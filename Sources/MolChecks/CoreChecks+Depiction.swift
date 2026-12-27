@@ -82,6 +82,39 @@ extension Checks {
             let flat = d.flatMolecule(hydrogens: true)
             try expect(flat.atoms.count == 8 && flat.atoms.allSatisfy { $0.position.z == 0 })
         },
+        Check("depict.free-text labels") {
+            var m = try Molecule(smiles: "*c1ccc(*)cc1*")
+            let dummies = m.atoms.indices.filter { m.atoms[$0].atomicNumber == 0 }
+            m.atoms[dummies[0]].pseudoLabel = "R1"; m.atoms[dummies[1]].pseudoLabel = "CO2Et"
+            let d = Depictor.depict(m), g = StructureDrawing(d), svg = g.svg()
+            try expect(svg.contains(">R1</text>") && svg.contains(">CO2Et</text>") && svg.contains(">X</text>"), "labels in the SVG")
+            // No bond line starts or ends inside a label's text box.
+            let f = g.options.fontScale
+            for l in g.labels where l.pseudo {
+                for s in g.lines { for q in [s.a, s.b] {
+                    let v = q - l.at
+                    try expect(!(v.x > l.x0 * f && v.x < l.x1 * f && abs(v.y) < 0.36 * f), "bond under \(l.symbol)")
+                } }
+            }
+            try expect(StructureDrawing(d, options: .init(subscriptDigits: true)).svg().contains(">R<tspan"), "subscript option")
+            let x = d.cdxml(), mol = d.molfile2D()
+            try expect(x.contains("GenericNickname=\"R1\"") && x.contains(">CO2Et</s>") && x.contains(">X</s>"), "CDXML")
+            try expect(mol.contains(" R# ") && mol.contains("M  RGP  1   1   1\n") && mol.contains("\nCO2Et\n"), "2D molfile")
+            // Escaped in XML; dropped when the atom becomes an element.
+            m.atoms[dummies[2]].pseudoLabel = "<R'&>"
+            try expect(StructureDrawing(Depictor.depict(m)).svg().contains(">&lt;R'&amp;&gt;</text>"))
+            m.atoms[dummies[2]].atomicNumber = 9
+            try expect(m.atoms[dummies[2]].pseudoLabel == nil)
+            try expect(PseudoLabel.clean(" \n ") == nil && PseudoLabel.rGroup("R12") == 12 && PseudoLabel.rGroup("R01") == nil && PseudoLabel.rGroup("R'") == nil)
+        },
+        Check("smiles.bracketed placeholder and written order") {
+            let m = try Molecule(smiles: "[*]C([*+])O", addHydrogens: false)
+            try expect(m.atoms.map(\.atomicNumber) == [0, 6, 0, 8] && m.charge == 1)
+            let p = try Molecule(smiles: "OCC(*)c1ccccc1N")
+            let (s, order) = SMILES.writeOrdered(p)
+            let back = try SMILES.parse(s, addHydrogens: false).molecule
+            try expect(s == SMILES.write(p) && back.atoms.map(\.atomicNumber) == order.map { p.atoms[$0].atomicNumber }, "\(s) \(order)")
+        },
         Check("depict.cdxml and 2D molfile") {
             let d = try Depictor.depict(smiles: "[NH3+]CC(=O)[O-]")
             let x = d.cdxml()

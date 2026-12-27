@@ -2,6 +2,7 @@
 // rows, searchable. Viewer (scene defaults, Large structures ▸ Fast sphere drawing) and Results (orbital, density,
 // molecular surface and MD defaults: result-defaults.js); the other sections open their own dialogs.
 import { h, clear, modal, select, liveInput } from './dom.js';
+import { api } from './api.js';
 import {
   resultDefaults, setResultDefault, resetResultDefaults, RESULT_FACTORY,
   MD_SPEEDS, MD_BUDGETS, SURFACE_KINDS, SURFACE_COLOURINGS, SURFACE_MODES, GRID_QUALITIES, ORBITAL_MODES,
@@ -16,7 +17,7 @@ import { sliderValueField } from './slider-value.js';
 import { setLookMode, GLASS_OPACITY, ENCLOSED, GLASS_ENCLOSED } from './orbital-look.js';
 
 const SECTIONS = [
-  { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'window'] },
+  { id: 'appearance', title: 'Appearance', keywords: ['interface', 'theme', 'dark', 'light', 'system', 'sidebar', 'colour', 'color', 'tint', 'window', 'blind', 'deficiency', 'palette', 'contrast', 'accessibility'] },
   { id: 'viewer', title: 'Viewer', keywords: ['style', 'ball', 'stick', 'material', 'ambient', 'occlusion', 'axes', 'default', 'sphere', 'impostor', 'fast', 'large', 'gpu', 'shadow', 'outline', 'fog', 'depth', 'cueing', 'look', 'reset'] },
   { id: 'results', title: 'Results', keywords: ['orbital', 'isovalue', 'density', 'spin', 'esp', 'electrostatic', 'excited', 'nto', 'surface', 'probe', 'hydrophobicity', 'trajectory', 'md', 'playback', 'quality', 'grid', 'memory', 'frames', 'default'] },
   { id: 'general', title: 'General', keywords: ['start', 'startup', 'launch', 'reopen', 'restore', 'documents', 'empty', 'session', 'save', 'dialog', 'file', 'windows', 'export', 'crash', 'report', 'github', 'problem', 'bug', 'issue'] },
@@ -100,6 +101,9 @@ function appearancePage(app) {
   const tintRow = row('Sidebar colour', well, none, reset);
   tintRow.classList.add('sidebar-tint-row');
   return [
+    group('Colour vision',
+      check('Colour-blind-safe colours', app.viewport.options.colourSafe, (v) => app.viewport.setOptions({ colourSafe: v })),
+      caption('Protein and nucleic acid chains, rainbows, B-factors, charts and pass/fail marks in colours that stay apart with colour-vision deficiency. Element colours don’t change.')),
     group('Interface',
       row('Theme', ui),
       tintRow,
@@ -116,6 +120,9 @@ function generalPage(app) {
     group('Start',
       row('At start', start),
       caption('VibeView normally starts with an empty document. “Reopen last documents” brings back the documents that were open when it quit, with their view and unsaved changes. After a crash VibeView always offers to restore them.')),
+    group('Calculations',
+      check('Notify me when a calculation ends', app.settings.jobNotifications !== false, (v) => { app.settings.jobNotifications = v; app.saveSettingsSoon?.(); }),
+      caption('A Windows notification for calculations longer than 10 seconds, only while another window is in front.')),
     group('Files',
       check('Use Windows file dialogs for saving', app.settings.nativeSaveDialogs === true, (v) => { app.settings.nativeSaveDialogs = v; app.saveSettingsSoon?.(); }),
       caption('Save As, Save Session and every export normally use VibeView’s own Save dialog. Turn this on to use the standard Windows Save dialog instead. Opening files always uses the Windows dialog.')),
@@ -123,6 +130,9 @@ function generalPage(app) {
     group('Updates',
       check('Check for updates automatically', app.settings.checkForUpdates !== false, (v) => { app.settings.checkForUpdates = v; app.saveSettingsSoon?.(); }),
       caption('Once a day at launch VibeView asks GitHub whether a newer Windows release is out and offers to open its release page (nothing about you or your PC is sent, nothing is installed by itself). Help ▸ Check for Updates… checks now.')),
+    group('Confidential',
+      check('Never go online', app.settings.neverOnline === true, (v) => { app.settings.neverOnline = v; api.saveSettings(app.settings); }),
+      caption('For unpublished structures: VibeView then refuses name lookups, Identify, the update check and the xtb download, whoever asks. Links you click still open in your browser.')),
     group('Crashes',
       check('Offer to report crashes on GitHub', app.settings.offerCrashReports !== false, (v) => { app.settings.offerCrashReports = v; app.saveSettingsSoon?.(); }),
       caption('After VibeView quits unexpectedly (or its engine or window process crashes), the next start offers to open a GitHub issue with the version, Windows and a short log excerpt filled in, your user name and folders hidden. Nothing is sent until you submit it. Help ▸ Report a Problem… works any time.'),

@@ -49,6 +49,17 @@ extension SelfTest {
         let allow = await call("command.agentRefusal", ["line": "autoopt off; measure 1 2"])
         check("command.agentRefusal", refuse["result"]?["refusal"]?.stringValue?.contains("Full control") == true
               && allow["result"]?["refusal"]?.isNull == true, err(refuse) + err(allow))
+        let agentFile = NSTemporaryDirectory() + "vv-agent-\(UUID().uuidString)"
+        func agentRun(_ line: String, _ level: String) async -> JSON {
+            await call("command.execute", ["docId": .string(wId), "line": .string(line), "agent": .string(level)])
+        }
+        let as1 = await agentRun("info; save \"\(agentFile).xyz\"", "safe"), as2 = await agentRun("save \"\(agentFile).bat\" xyz", "full")
+        let as3 = await agentRun("save \"\(agentFile).xyz\"", "full"), as4 = await agentRun("info", "safe")
+        let wrote = FileManager.default.fileExists(atPath: agentFile + ".xyz"), wroteBat = FileManager.default.fileExists(atPath: agentFile + ".bat")
+        try? FileManager.default.removeItem(atPath: agentFile + ".xyz")
+        check("command.execute as an agent", as1["error"]?["code"]?.stringValue == "not_allowed" && !wroteBat && wrote
+              && as2["result"]?["results"]?.arrayValue?.first?["success"]?.boolValue == false
+              && as3["result"]?["results"]?.arrayValue?.first?["success"]?.boolValue == true && as4["result"] != nil, err(as1) + err(as2) + err(as3))
         let ov = await call("calc.orcaVersion", [:])
         check("calc.orcaVersion answers", ov["result"]?.objectValue?.keys.contains("major") == true, err(ov))
         let ao = await call("command.execute", ["docId": .string(wId), "line": "autoopt uff"])

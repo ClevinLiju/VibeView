@@ -8,9 +8,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 
-const REPO_API = 'https://api.github.com/repos/grimme-lab/xtb/releases/latest';
-const ASSET_RE = /^xtb-[\w.]+-windows-x86_64(?:-[\w]+)?\.zip$/i;
-// Used when the GitHub API can't be reached or the latest release has no Windows build (checked 2026-11-26).
+// The version VibeView was tested with and its checksum. Not "the latest release": a checksum published next to the file
+// catches a broken download, but not a release that somebody else replaced. (Checked 2026-12-27.)
 const PINNED = {
   version: '6.8.0',
   name: 'xtb-6.8.0-windows-x86_64-openblas.zip',
@@ -19,7 +18,6 @@ const PINNED = {
   size: 37581809,
 };
 const UA = 'VibeView-Windows';
-const QUERY_TIMEOUT_MS = 20_000;
 const STALL_TIMEOUT_MS = 60_000;   // no data for this long ends a download
 const CANCELLED = 'xtb was not installed (cancelled)';
 
@@ -51,41 +49,6 @@ async function status(appDataDir) {
   }
   if (!fs.existsSync(exe)) return { installed: false, path: null, version: null, folder: managedRoot(appDataDir) };
   return { installed: true, path: exe, version: await xtbVersion(exe), folder: managedRoot(appDataDir) };
-}
-
-const querySignal = (signal) => AbortSignal.any([AbortSignal.timeout(QUERY_TIMEOUT_MS), ...(signal ? [signal] : [])]);
-
-async function fetchJSON(net, url, signal) {
-  const r = await net.fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }, signal: querySignal(signal) });
-  if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
-  return r.json();
-}
-
-/** The asset to download: the latest release's Windows zip with its SHA-256 (API digest or .sha256 asset), else PINNED. */
-async function pickRelease(net, log, signal) {
-  try {
-    const rel = await fetchJSON(net, REPO_API, signal);
-    const asset = (rel.assets || []).find((a) => ASSET_RE.test(a.name));
-    if (!asset) { log(`the latest xtb release (${rel.tag_name}) has no Windows build; using ${PINNED.version}`); return PINNED; }
-    let sha = typeof asset.digest === 'string' && /^sha256:[0-9a-f]{64}$/i.test(asset.digest) ? asset.digest.slice(7).toLowerCase() : null;
-    if (!sha) {
-      const sumAsset = (rel.assets || []).find((a) => a.name === asset.name + '.sha256');
-      if (sumAsset) {
-        const r = await net.fetch(sumAsset.browser_download_url, { headers: { 'User-Agent': UA }, signal: querySignal(signal) });
-        if (r.ok) sha = (/[0-9a-f]{64}/i.exec(await r.text()) || [])[0]?.toLowerCase() || null;
-      }
-    }
-    if (!sha) {
-      if (asset.name === PINNED.name) return PINNED;
-      log(`no checksum published for ${asset.name}; using ${PINNED.version}`);
-      return PINNED;
-    }
-    return { version: String(rel.tag_name || '').replace(/^v/, ''), name: asset.name, url: asset.browser_download_url, sha256: sha, size: asset.size };
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    log(`could not query GitHub (${e.message}); using xtb ${PINNED.version}`);
-    return PINNED;
-  }
 }
 
 async function download(net, rel, file, onProgress, signal) {
@@ -161,7 +124,6 @@ function findStage(root, depth = 0) {
  * Throws with a readable message; a failed install leaves any previous copy in place.
  */
 async function install({ net, appDataDir, onProgress = () => {}, signal } = {}) {
-  const log = (message) => onProgress({ phase: 'note', message });
   const base = path.join(appDataDir, 'VibeView');
   fs.mkdirSync(base, { recursive: true });
   // Leftovers of an install that was cut off (only one runs at a time).
@@ -169,9 +131,7 @@ async function install({ net, appDataDir, onProgress = () => {}, signal } = {}) 
   const checkCancelled = () => { if (signal?.aborted) throw new Error(CANCELLED); };
   const work = fs.mkdtempSync(path.join(base, 'xtb-download-'));
   try {
-    onProgress({ phase: 'resolve', message: 'Finding the latest xtb release…' });
-    const rel = await pickRelease(net, log, signal);
-    checkCancelled();
+    const rel = PINNED;
     onProgress({ phase: 'download', received: 0, total: rel.size || 0, message: `Downloading ${rel.name}…` });
     const zip = path.join(work, 'xtb.zip');
     const got = await download(net, rel, zip, onProgress, signal);
@@ -224,4 +184,4 @@ function uninstall(appDataDir) {
   return { installed: false };
 }
 
-module.exports = { install, uninstall, status, managedExe, managedRoot, PINNED, ASSET_RE, _test: { findStage, pickRelease, unzip } };
+module.exports = { install, uninstall, status, managedExe, managedRoot, PINNED, _test: { findStage, unzip } };

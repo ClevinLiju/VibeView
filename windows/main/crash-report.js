@@ -297,7 +297,7 @@ class CrashReporting {
   /** Copies the full report and opens the pre-filled issue. */
   report(r) {
     const { clipboard, shell } = require('electron');
-    try { clipboard.writeText(fullReport(r)); } catch { /* no clipboard */ }
+    try { clipboard.writeText(fullReport(r)).catch(() => {}); } catch { /* no clipboard */ }
     shell.openExternal(crashIssueURL(r));
   }
 

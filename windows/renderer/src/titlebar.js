@@ -90,7 +90,11 @@ export function buildTitleBar(app) {
   app.on('ui-theme', syncTheme);
   syncTheme(document.documentElement.dataset.uiTheme === 'dark');
   // With a backdrop material (acrylic) the page leaves the window background see-through (styles.css :root.material).
-  api.appInfo?.().then((i) => { document.documentElement.classList.toggle('material', !!i?.material); }, () => {});
+  // Not while the window fills the screen: Electron can show the material as black there (main.js windowFilled).
+  let material = false, filled = false;
+  const renderMaterial = () => document.documentElement.classList.toggle('material', material && !filled);
+  api.onWindowFilled?.((f) => { filled = !!f; renderMaterial(); });
+  api.appInfo?.().then((i) => { material = !!i?.material; filled = !!i?.filled; renderMaterial(); }, () => {});
 
   // Alt alone opens File; Alt+the first letter of a menu opens that menu (as the native menu bar did).
   let altAlone = false;

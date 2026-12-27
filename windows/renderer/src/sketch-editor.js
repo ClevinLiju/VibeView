@@ -1,6 +1,6 @@
 // 2D sketch editor (macOS 0.5.2 DrawingPanel "Edit" mode: SketchModel.swift / SketchCanvas.swift), plus wedge and
 // hash bonds for stereo. Draw a molecule in 2D (atoms, single/double/triple bonds, wedges/hashes, elements, rings,
-// zig-zag chains, charges, erase, undo/redo, clean-up), then "Render 3D" builds it as the structure, a new document
+// zig-zag chains, charges, free-text labels (R1, Ar), erase, undo/redo, clean-up), then "Render 3D" builds it as the structure, a new document
 // or a layer. Hydrogens are implicit (normal valences), as in ChemDraw. Model units are bond lengths, y up.
 //
 // Engine: structure.fromSketch (live SMILES with @/@@ from the wedges and / \ from the drawn double bonds; build;
@@ -13,7 +13,7 @@ import { adoptBuilt, stereoText } from './smiles-build.js';
 const NS = 'http://www.w3.org/2000/svg';
 const ACCENT = '#3B82F6';
 const LABEL_COLOR = { 7: '#2F50F8', 8: '#E01F1F', 9: '#1FA01F', 17: '#1FA01F', 35: '#A52A2A', 53: '#6A1B9A', 15: '#E07000', 16: '#B8A000', 5: '#D67F00', 1: '#555555', 14: '#7A6A50' };
-const SYMBOLS = { 1: 'H', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 35: 'Br', 53: 'I' };
+const SYMBOLS = { 0: 'X', 1: 'H', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 35: 'Br', 53: 'I' };
 const ELEMENT_KEYS = { c: 6, n: 7, o: 8, s: 16, f: 9, p: 15, i: 53, h: 1, b: 35, l: 17 };   // b = Br, l = Cl (ChemDraw-like hotkeys)
 const PALETTE_ELEMENTS = [6, 7, 8, 16, 9, 17, 35, 53, 15, 1];
 const VALENCES = { 5: [3], 6: [4], 7: [3, 5], 8: [2], 15: [3, 5], 16: [2, 4, 6], 9: [1], 17: [1], 35: [1], 53: [1], 14: [4], 1: [1] };
@@ -33,6 +33,7 @@ const ICONS = {
   ring3: '<path d="M12 4.5l8 14H4z"/>',
   plus: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
   minus: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
+  label: '<path d="M5 18L9.5 6 14 18M6.6 14h5.8"/><path d="M18.5 5v14M16.5 5h4M16.5 19h4"/>',
   erase: '<path d="M8.5 19.5h11"/><path d="M4.6 14.6l8.5-8.5a2 2 0 0 1 2.8 0l2.9 2.9a2 2 0 0 1 0 2.8l-7.6 7.7H8.5l-3.9-3.9a.7.7 0 0 1 0-1z"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
@@ -60,6 +61,7 @@ const TOOLS = [
   { sep: true },
   { id: 'plus', icon: 'plus', title: 'Positive charge: click an atom (+)' },
   { id: 'minus', icon: 'minus', title: 'Negative charge: click an atom (−)' },
+  { id: 'label', icon: 'label', title: 'Label (T or Shift+L): click an atom and type any text, such as R1, Ar or X; an empty label removes it' },
   { id: 'erase', icon: 'erase', title: 'Erase (E): click an atom or bond (Delete removes the atom or bond under the pointer)' },
 ];
 
@@ -87,7 +89,7 @@ function freeDirections(p, neighbours, count) {
 }
 
 // ---------- the model ----------
-/** Sketch state: atoms {z, p:[x,y], q}, bonds {a, b, order, stereo: null|'wedge'|'hash'} (stereo narrow end = a). */
+/** Sketch state: atoms {z, p:[x,y], q, label?: free text, was?: the element before it was labelled}, bonds {a, b, order, stereo: null|'wedge'|'hash'} (stereo narrow end = a). */
 export class SketchModel {
   constructor() { this.atoms = []; this.bonds = []; this.undoStack = []; this.redoStack = []; }
   get isEmpty() { return !this.atoms.length; }
@@ -99,6 +101,14 @@ export class SketchModel {
   clear() { if (this.isEmpty) return; this.snapshot(); this.atoms = []; this.bonds = []; }
 
   addAtom(z, p) { this.atoms.push({ z, p: [p[0], p[1]], q: 0 }); return this.atoms.length - 1; }
+  setElement(i, z) { const a = this.atoms[i]; a.z = z; delete a.label; delete a.was; }
+  /** Free text on atom i makes it a generic atom (z 0); empty text gives the element back (X when there was none). */
+  setLabel(i, text) {
+    const a = this.atoms[i];
+    if (!text) return this.setElement(i, a.was ?? a.z);
+    if (a.z) a.was = a.z;
+    a.z = 0; a.label = text;
+  }
   bondIndex(a, b) { return this.bonds.findIndex((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)); }
   neighbours(i) { const out = []; for (const b of this.bonds) { if (b.a === i) out.push(b.b); else if (b.b === i) out.push(b.a); } return out; }
   hasMultiple(i) { return this.bonds.some((b) => (b.a === i || b.b === i) && b.order > 1); }
@@ -232,7 +242,7 @@ export class SketchModel {
   /** Engine payload. */
   payload() {
     return {
-      atoms: this.atoms.map((a) => ({ z: a.z, x: a.p[0], y: a.p[1], charge: a.q })),
+      atoms: this.atoms.map((a) => ({ z: a.z, x: a.p[0], y: a.p[1], charge: a.q, label: a.label })),
       bonds: this.bonds.map((b) => ({ a: b.a, b: b.b, order: b.order, stereo: b.stereo || undefined })),
     };
   }
@@ -245,7 +255,7 @@ export class SketchModel {
     let cx = 0, cy = 0; for (let i = 0; i < n; i++) { cx += r.atomX[i]; cy += r.atomY[i]; }
     cx /= n || 1; cy /= n || 1;
     this.snapshot();
-    this.atoms = r.atomZ.map((z, i) => ({ z, p: [(r.atomX[i] - cx) / s, -(r.atomY[i] - cy) / s], q: r.atomCharge?.[i] || 0 }));
+    this.atoms = r.atomZ.map((z, i) => ({ z, p: [(r.atomX[i] - cx) / s, -(r.atomY[i] - cy) / s], q: r.atomCharge?.[i] || 0, ...(r.atomLabel?.[i] ? { label: r.atomLabel[i] } : {}) }));
     this.bonds = [];
     const wedges = new Map((r.wedges || []).map(([k, from, kind]) => [k, { from, kind }]));
     for (let k = 0; k + 1 < r.bondAtoms.length; k += 2) {
@@ -347,10 +357,28 @@ export function openSketchEditor(app, opts = {}) {
   const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.append(e); return e; };
   function labelled(i) {
     const a = model.atoms[i];
-    return a.z !== 6 || a.q !== 0 || !model.neighbours(i).length;
+    return !!a.label || a.z !== 6 || a.q !== 0 || !model.neighbours(i).length;
+  }
+  const measure = document.createElement('canvas').getContext('2d');
+  /** Free-text label: runs away from the bonds with its first (or last) character on the atom, as in the 2D drawing
+   *  (StructureDrawing.labelExtent). x0/x1: its extent from the atom in px. */
+  function textBox(i, fs) {
+    const text = model.atoms[i].label, nb = model.neighbours(i);
+    const left = nb.length > 0 && nb.reduce((s, j) => s + model.atoms[j].p[0] - model.atoms[i].p[0], 0) > 0.25 * nb.length;
+    measure.font = `${fs}px Arial, Helvetica, sans-serif`;
+    const w = measure.measureText(text).width, ch = [...text], end = measure.measureText(left ? ch[ch.length - 1] : ch[0]).width / 2;
+    return left ? { left, x0: end - w, x1: end } : { left, x0: -end, x1: w - end };
+  }
+  /** Bond length (model units) hidden by the label of atom i toward u. */
+  function hidden(i, u, L, fs) {
+    if (!model.atoms[i].label) return 0.3;
+    const { x0, x1 } = textBox(i, fs), pad = 0.08;
+    const tx = Math.abs(u[0]) < 1e-6 ? Infinity : ((u[0] > 0 ? x1 : -x0) / scale + pad) / Math.abs(u[0]);
+    const ty = Math.abs(u[1]) < 1e-6 ? Infinity : ((fs * 0.4) / scale + pad) / Math.abs(u[1]);
+    return Math.min(tx, ty, L * 0.7);
   }
   function labelText(i) {
-    const a = model.atoms[i], hcount = a.z === 1 ? 0 : model.hydrogens(i);
+    const a = model.atoms[i], hcount = a.z === 1 || a.label ? 0 : model.hydrogens(i);
     const sym = SYMBOLS[a.z] || '?';
     const nb = model.neighbours(i);
     // H on the left when the bonds point right (HO–, H2N–)
@@ -363,9 +391,9 @@ export function openSketchEditor(app, opts = {}) {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     el('rect', { x: 0, y: 0, width: W, height: H, fill: '#ffffff' }, svg);
     const under = el('g', {}, svg);
-    const lw = Math.max(1.2, scale * 0.045);
+    const lw = Math.max(1.2, scale * 0.045), fs = Math.max(10, scale * 0.42);
     const bondsG = el('g', { stroke: '#111', 'stroke-width': lw, 'stroke-linecap': 'round' }, svg);
-    const labelsG = el('g', { 'font-family': 'Arial, Helvetica, sans-serif', 'font-size': Math.max(10, scale * 0.42), 'text-anchor': 'middle', 'dominant-baseline': 'central' }, svg);
+    const labelsG = el('g', { 'font-family': 'Arial, Helvetica, sans-serif', 'font-size': fs, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, svg);
     const over = el('g', {}, svg);
     // hover highlight
     if (hover?.atom != null && model.atoms[hover.atom]) {
@@ -382,7 +410,7 @@ export function openSketchEditor(app, opts = {}) {
       const e = sub(B, A), L = len(e); if (L < 1e-6) return;
       const u = mul(e, 1 / L), nrm = [-u[1], u[0]];
       // shorten at labelled atoms
-      const ta = lab[b.a] ? 0.3 : 0, tb = lab[b.b] ? 0.3 : 0;
+      const ta = lab[b.a] ? hidden(b.a, u, L, fs) : 0, tb = lab[b.b] ? hidden(b.b, mul(u, -1), L, fs) : 0;
       const a = add(A, mul(u, ta)), c = sub(B, mul(u, tb));
       const line = (p, q, extra = {}) => { const v1 = toView(p), v2 = toView(q); el('line', { x1: v1[0], y1: v1[1], x2: v2[0], y2: v2[1], ...extra }, bondsG); };
       if (b.order === 1 && b.stereo) {
@@ -413,12 +441,17 @@ export function openSketchEditor(app, opts = {}) {
       }
     });
     // labels
-    const fs = Math.max(10, scale * 0.42);
     model.atoms.forEach((a, i) => {
       if (!lab[i]) return;
       const v = toView(a.p);
       const { sym, hs, left, charge } = labelText(i);
       const color = LABEL_COLOR[a.z] || '#111';
+      if (a.label) {
+        const { left, x0, x1 } = textBox(i, fs);
+        el('text', { x: v[0] + (left ? x1 : x0), y: v[1], fill: color, 'text-anchor': left ? 'end' : 'start' }, labelsG).textContent = a.label;
+        if (charge) el('text', { x: v[0] + x1 + fs * 0.25, y: v[1] - fs * 0.5, fill: color, 'font-size': fs * 0.72 }, labelsG).textContent = charge;
+        return;
+      }
       const t = el('text', { x: v[0], y: v[1], fill: color }, labelsG);
       t.textContent = sym;
       if (hs) {
@@ -460,6 +493,29 @@ export function openSketchEditor(app, opts = {}) {
     for (const [id, b] of toolBtns) b.classList.toggle('on', id === t);
     for (const [z, b] of elBtns) b.classList.toggle('on', t === 'element' && z === element);
     ghost = null; render();
+  }
+
+  /** Text field over atom i: Enter or clicking away sets the label, Escape leaves it. */
+  function editLabel(i) {
+    const a = model.atoms[i], v = toView(a.p), old = a.label || '';
+    const input = h('input.sk-label-input', { type: 'text', maxLength: Math.max(8, old.length), spellcheck: false, value: old, placeholder: 'R1', 'aria-label': 'Atom label' });
+    input.style.left = `${(v[0] / W) * 100}%`; input.style.top = `${(v[1] / H) * 100}%`;
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const text = input.value.trim();
+      input.remove();
+      if (save && text !== old && model.atoms[i] === a) { model.snapshot(); model.setLabel(i, text); changed(); }
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation();   // Escape would close the editor
+      finish(e.key === 'Enter'); svg.focus();
+    });
+    input.addEventListener('blur', () => finish(true));
+    stage.append(input);
+    input.focus(); input.select();
   }
 
   // ---------- live SMILES ----------
@@ -547,8 +603,8 @@ export function openSketchEditor(app, opts = {}) {
         if (hit?.bond != null) return;
         model.snapshot();
         if (!hit) model.addAtom(element, p);
-        else if (model.atoms[hit.atom].z === element) model.grow(hit.atom, element);
-        else model.atoms[hit.atom].z = element;
+        else if (model.atoms[hit.atom].z === element && !model.atoms[hit.atom].label) model.grow(hit.atom, element);
+        else model.setElement(hit.atom, element);
         return changed();
       case 'bond1': case 'bond2': case 'bond3': {
         const o = bondOrderOfTool();
@@ -578,6 +634,9 @@ export function openSketchEditor(app, opts = {}) {
         if (hit?.atom == null) return;
         model.snapshot(); model.atoms[hit.atom].q += tool === 'plus' ? 1 : -1;
         return changed();
+      case 'label':
+        if (hit?.atom != null) editLabel(hit.atom);
+        return;
       case 'erase':
         if (!hit) return;
         model.snapshot();
@@ -589,7 +648,7 @@ export function openSketchEditor(app, opts = {}) {
 
   function dragEnd(a, b) {
     if (tool === 'chain') { model.commitChain(a, b); return changed(); }
-    if (ringSize() || ['plus', 'minus', 'erase'].includes(tool)) return click(a);
+    if (ringSize() || ['plus', 'minus', 'erase', 'label'].includes(tool)) return click(a);
     const order = bondOrderOfTool(), st = stereoOfTool();
     const z = newElement();
     const start = model.atomNear(a);
@@ -609,7 +668,7 @@ export function openSketchEditor(app, opts = {}) {
     const rs = ringSize();
     if (rs && !drag) { ghost = { ring: model.ringFor(rs, model.hit(p), p) }; return; }
     if (drag && tool === 'chain') { ghost = { chain: model.chainPoints(drag.start, p) }; return; }
-    if (drag && drag.moved && !ringSize() && !['plus', 'minus', 'erase'].includes(tool)) {
+    if (drag && drag.moved && !ringSize() && !['plus', 'minus', 'erase', 'label'].includes(tool)) {
       const s = model.atomNear(drag.start);
       const from = s >= 0 ? model.atoms[s].p : drag.start;
       if (s >= 0) { const e = model.snapEnd(s, p); ghost = e ? { bond: [from, e.p], newAtom: e.atom < 0 } : null; }
@@ -684,11 +743,17 @@ export function openSketchEditor(app, opts = {}) {
     // over an atom: element keys change it (ChemDraw-like); + / - charges
     if (hover?.atom != null && ELEMENT_KEYS[k] && !e.shiftKey) {
       e.preventDefault(); e.stopPropagation();
-      model.snapshot(); model.atoms[hover.atom].z = ELEMENT_KEYS[k]; return changed();
+      model.snapshot(); model.setElement(hover.atom, ELEMENT_KEYS[k]); return changed();
     }
     if (hover?.atom != null && (k === '+' || k === '-' || k === '=')) {
       e.preventDefault(); e.stopPropagation();
       model.snapshot(); model.atoms[hover.atom].q += k === '-' ? -1 : 1; return changed();
+    }
+    // T or Shift+L (L alone is chlorine): label the atom under the pointer, or pick the Label tool
+    if (k === 't' ? !e.shiftKey : k === 'l' && e.shiftKey) {
+      e.preventDefault(); e.stopPropagation();
+      if (hover?.atom != null) editLabel(hover.atom); else setTool('label');
+      return;
     }
     const toolKeys = { d: 'draw', '1': 'bond1', '2': 'bond2', '3': 'bond3', w: 'wedge', q: 'hash', e: 'erase' };
     if (toolKeys[k] && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); setTool(toolKeys[k]); }
@@ -715,7 +780,7 @@ export function openSketchEditor(app, opts = {}) {
 
 /**
  * Smoke test (VIBEVIEW_SMOKE_SKETCH): steps joined by ";": "smiles:<SMILES>", "structure", "tool:<id>",
- * "click:x,y", "drag:x1,y1,x2,y2", "hover:x,y", "element:<Z>", "render:<replace|new|layer>", "clean", "undo".
+ * "click:x,y", "drag:x1,y1,x2,y2", "hover:x,y", "element:<Z>", "label:x,y,text" (through the text field), "redo", "render:<replace|new|layer>", "clean", "undo".
  */
 export async function smokeSketch(app, spec, log) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -735,11 +800,18 @@ export async function smokeSketch(app, spec, log) {
     else if (cmd === 'hover') ed.hoverAt([nums[0], nums[1]]);
     else if (cmd === 'clean') await ed.cleanUp();
     else if (cmd === 'undo') ed.undo();
+    else if (cmd === 'redo') ed.redo();
+    else if (cmd === 'label') {
+      ed.setTool('label'); ed.click([nums[0], nums[1]]);
+      const input = document.querySelector('.sk-label-input');
+      if (input) { input.value = arg.split(',').slice(2).join(','); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }
+      ok = ok && !!input;
+    }
     else if (cmd === 'render') { await ed.render3D(arg || 'replace'); await wait(300); }
     await wait(150);
     await ed.refresh?.();
     const l = ed.live?.();
-    log(`sketch ${step}: atoms=${ed.model.atoms.length} bonds=${ed.model.bonds.length} smiles=${l?.smiles || '-'} ${l ? stereoText(l.stereo) : ''}`);
+    log(`sketch ${step}: atoms=${ed.model.atoms.length} bonds=${ed.model.bonds.length} labels=${ed.model.atoms.map((a) => a.label).filter(Boolean).join('|') || '-'} smiles=${l?.smiles || '-'} ${l ? stereoText(l.stereo) : ''}`);
   }
   return { ok };
 }

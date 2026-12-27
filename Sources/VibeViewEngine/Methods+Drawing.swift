@@ -29,6 +29,7 @@ extension Engine {
         var smiles: String?        // draw a SMILES instead of a document
         var pdbPath: String? = nil // PDB documents: residues tell polymer and water from ligands
         var frame = 0
+        var subscriptDigits = false   // free-text labels: R1 with a subscript 1
     }
 
     /// The prepared drawing (computed inside an Offload body: Depiction holds SIMD values).
@@ -48,11 +49,12 @@ extension Engine {
                                  ordersFromFile: true, explicitHydrogens: p.bool("explicitHydrogens", default: false),
                                  atomNumbers: p.bool("atomNumbers", default: false), colorByElement: p.bool("colorByElement", default: true),
                                  bondLength: min(80, max(8, p.optDouble("bondLength") ?? 30)), smiles: nil)
+        req.subscriptDigits = p.bool("subscriptDigits", default: false)
         if let s = p.optString("smiles") {
             req.smiles = s
         } else if p.has("docId") {
             let d = try await store.get(try p.docId())
-            req.ordersFromFile = d.format.map { [.pdb, .mol, .sdf, .cml].contains($0) } ?? true
+            req.ordersFromFile = d.format.map { [.pdb, .mol, .sdf, .mol2, .cml].contains($0) } ?? true
             if let k = p.optInt("frame"), let f = d.frame(k) { req.molecule = d.preparedFrame(f); req.frame = k } else { req.molecule = d.molecule }
             if d.format == .pdb { req.pdbPath = d.path }
             if req.molecule.title.isEmpty { req.molecule.title = d.displayTitle }
@@ -65,7 +67,7 @@ extension Engine {
     }
 
     /// `drawing.depict {docId | molecule | smiles, frame?, atoms?, selection?, explicitHydrogens?, atomNumbers?,
-    /// colorByElement?, bondLength?}` -> SVG + drawn atom positions (px, in the SVG's coordinates).
+    /// colorByElement?, subscriptDigits?, bondLength?}` -> SVG + drawn atom positions (px, in the SVG's coordinates).
     func drawingDepict(_ p: Params) async throws -> JSON {
         let req = try await drawingRequest(p)
         let input = AsyncCapture(Unchecked(req))
@@ -78,7 +80,7 @@ extension Engine {
                 "limit": Engine.drawingHeavyAtomLimit,
             ]
             guard let dep = pd.depiction else { return obj(out) }
-            let drawing = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers))
+            let drawing = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits))
             var o = StructureDrawing.SVGOptions()
             o.bondLength = r.bondLength
             o.colorByElement = r.colorByElement
@@ -102,6 +104,7 @@ extension Engine {
             out["bondAtoms"] = bondAtoms
             // For the sketch editor (sketch-editor.js "Edit"): drawn elements, charges, orders and wedges.
             out["atomZ"] = dep.molecule.atoms.map(\.atomicNumber)
+            out["atomLabel"] = dep.molecule.atoms.map { a -> JSON in a.pseudoLabel.map { .string($0) } ?? .null }
             out["atomCharge"] = dep.formalCharge
             out["bondOrders"] = dep.displayOrders.map { o -> Int in
                 switch o { case .single: return 1; case .double: return 2; case .triple: return 3; case .aromatic: return 4 }
@@ -129,13 +132,13 @@ extension Engine {
             if dep.molecule.title.isEmpty { dep.molecule.title = r.molecule.title }
             let text: String, ext: String, mime: String
             switch format {
-            case "cdxml": text = dep.cdxml(); ext = "cdxml"; mime = "chemical/x-cdxml"
+            case "cdxml": text = dep.cdxml(subscriptDigits: r.subscriptDigits); ext = "cdxml"; mime = "chemical/x-cdxml"
             case "mol": text = dep.molfile2D(); ext = "mol"; mime = "chemical/x-mdl-molfile"
             default:
                 var o = StructureDrawing.SVGOptions()
                 o.bondLength = r.bondLength
                 o.colorByElement = r.colorByElement
-                text = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers)).svg(o); ext = "svg"; mime = "image/svg+xml"
+                text = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits)).svg(o); ext = "svg"; mime = "image/svg+xml"
             }
             return obj(["status": "ok", "format": format, "text": text, "extension": ext, "mime": mime,
                         "subset": pd.subset, "message": pd.message, "smiles": pd.smiles])

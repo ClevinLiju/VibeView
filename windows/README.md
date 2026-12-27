@@ -29,7 +29,7 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
 
 `main/engine.js` looks, in order, at:
 
-1. `VIBEVIEW_ENGINE` (full path to an exe)
+1. `VIBEVIEW_ENGINE` (full path to an exe; development builds only, the installed app ignores it)
 2. `resources/engine/vibeview-engine.exe` in a packaged app
 3. `windows/engine/vibeview-engine.exe`
 4. the newest `vibeview-engine.exe` in any `..\.build*` scratch folder: `{debug,release}\`, the
@@ -73,16 +73,22 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
 
 ```
 main/            Electron main process
-  main.js        window, single-instance lock, IPC, dialogs, recent files, smoke test
+  main.js        window (glass on Windows 11; an opaque page while it is maximised or full screen, `window-filled`),
+                 single-instance lock, IPC, dialogs, recent files, smoke test
   engine.js      spawns the engine, matches responses by id, timeouts, cancel, restart, stderr log
   menu.js        File / Edit / View / Build / Calculate / Help menus (Help ▸ Report a Problem…)
   crash-report.js  crash detection (running.marker, crash-events.jsonl: renderer/GPU/engine crashes, local
                  minidumps) and the "report on GitHub" offer at the next start: a prefilled, scrubbed issue the
                  user reviews in the browser (nothing is sent automatically)
+  page-protocol.js  serves the page from app://vibeview/ (the renderer folder only), and copies the browser storage of the
+                 file:// page of 0.8.1 and earlier once
+  agent-server.js  the named pipe for AI agents: token, permission level and its end, cancellation (see ../AGENTS.md)
   preload.js     the narrow window.vibeview bridge (contextIsolation on, nodeIntegration off, sandbox on)
-  xtb-install.js Calculate > Install xtb…: downloads the official xtb Windows build (SHA-256 checked) to %APPDATA%\VibeView\xtb
+  xtb-install.js Calculate > Install xtb…: downloads the official xtb Windows build, a fixed version with its SHA-256 in the source, to %APPDATA%\VibeView\xtb
   atomic-write.js  writes a file next to its target and renames it, so a crash never leaves half a file
   com-convert.js File > Convert Gaussian .com to .gjf…: checks and copies (dev/com-convert-test.js); dialog in src/com-convert.js
+mcp/
+  vibeview-mcp.js  MCP server (stdio); vibeview.py: Python client. Both talk to agent-server.js and ship in resources\mcp
 renderer/
   index.html, styles.css, orbitals.css
   src/main.js        entry point and the smoke test
@@ -118,9 +124,11 @@ renderer/
   src/gif.js         GIF89a encoder: median-cut palette, optional dithering, LZW, changed-rectangle frames
   src/console.js     console with history and Tab completion (command.complete)
   src/palette.js     Ctrl+K command palette (fuzzy search)
+  src/live-view.js   running optimisations: step, energy curve and newest geometry over the 3D view; taskbar progress
   src/dialogs.js     name lookup, calculation setup, xtb settings, image export, job log, about
   src/elements*.js   element table (Jmol colours, covalent and vdW radii) from MolCore
 dev/mock-engine.js   protocol subset for UI work without the Swift build
+dev/agent-bridge-test.js, dev/mcp-test.js   the agent bridge without the app, and end to end
 build/make-icon.js   builds the app icon from build/icon-master.png (same as macOS)
 scripts/build.js     esbuild bundling
 ```
@@ -155,7 +163,10 @@ installer with desktop and Start-menu shortcuts, a portable zip, file associatio
 `.xyz .pdb .mol .sdf .cml .gjf .log .out .fchk .cube .molden .vibeview`, and `engine/**` copied to
 `resources/engine/`.
 
-electron-builder needs `winCodeSign-2.6.0` (rcedit). Its archive contains macOS symlinks that 7-Zip can't create
-without Developer Mode or administrator rights, so `scripts\windows\build.ps1` pre-extracts it into
-`%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\` and skips only those symlink errors. If you run `npm run dist`
-directly on a normal account, run `build.ps1 -SkipEngine -SkipNpmInstall` once first.
+The `electronFuses` in it turn off `NODE_OPTIONS` and `--inspect` in `VibeView.exe` and make it refuse an altered `app.asar`.
+`GrantFileProtocolExtraPrivileges` is off too: the page comes from `app://`, not `file://`. A development run has the app id
+`io.github.vibeview.windows.dev`, so Windows never gives its shortcut or icon to the installed app.
+`RunAsNode` stays on: `vibeview-mcp` runs as `VibeView.exe` in Node mode.
+
+`.github/workflows/windows.yml` builds and tests every push to `windows-port`. A `windows-v*` tag also makes a draft release
+with the installer, the zip, `SHA256SUMS.txt` and a provenance attestation; publish it on GitHub after looking at it.

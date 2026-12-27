@@ -3,7 +3,7 @@
 // atom numbers, explicit hydrogens and colour options). Selected atoms are highlighted.
 // Engine: drawing.depict / drawing.export (Methods+Drawing.swift). Ported from the macOS DrawingPanel (flat view).
 import { h, clear, toast, modal } from './dom.js';
-import { api, request, copyText } from './api.js';
+import { api, request, copyText, copyImage as copyPNG } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
@@ -22,7 +22,7 @@ function graphKey(d) {
   const m = d?.molecule;
   if (!m) return '';
   let s = `${d.docId}|${m.charge}|${m.atoms.length}|`;
-  for (const a of m.atoms) s += a.z + ',';
+  for (const a of m.atoms) s += a.z + (a.pseudoLabel ? `'${a.pseudoLabel}'` : '') + ',';
   for (const b of m.bonds) s += `${b.a}-${b.b}-${b.order};`;
   return s;
 }
@@ -82,8 +82,8 @@ async function exportAs(app, d, format, opts = {}) {
   } catch (e) { toast(`Could not save the 2D structure: ${e.message}`, { kind: 'error' }); }
 }
 
-/** PNG of an SVG string at `scale`× (white background), for the clipboard. */
-function svgToPngBlob(svgText, scale = 2) {
+/** PNG (base64) of an SVG string at `scale`× (white background), for the clipboard. */
+function svgToPngBase64(svgText, scale = 2) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -92,7 +92,7 @@ function svgToPngBlob(svgText, scale = 2) {
       const g = c.getContext('2d');
       g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       g.drawImage(img, 0, 0, c.width, c.height);
-      c.toBlob((b) => (b ? resolve(b) : reject(new Error('no image'))), 'image/png');
+      resolve(c.toDataURL('image/png').split(',')[1]);
     };
     img.onerror = () => reject(new Error('the SVG could not be rendered'));
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
@@ -222,7 +222,7 @@ export function toggleDrawingSection(app, { show = false } = {}) {
 export function openEnlarged(app) {
   const d = app.active;
   if (!d) return null;
-  const opts = { atomNumbers: false, explicitHydrogens: false, colorByElement: true };
+  const opts = { atomNumbers: false, explicitHydrogens: false, colorByElement: true, subscriptDigits: false };
   let current = null;
   const stage = h('div.d2-stage');
   const smiles = h('div.d2-big-smiles.selectable.mono');
@@ -248,8 +248,7 @@ export function openEnlarged(app) {
   const copyImage = async () => {
     if (!current?.svg) return;
     try {
-      const blob = await svgToPngBlob(current.svg, 3);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      await copyPNG(await svgToPngBase64(current.svg, 3));
       app.status('2D structure copied as an image');
     } catch (e) { toast(`Could not copy the image: ${e.message}`, { kind: 'warn' }); }
   };
@@ -259,7 +258,8 @@ export function openEnlarged(app) {
     msg,
     h('div.d2-big-row', {}, check('Atom numbers', 'atomNumbers', 'Number the atoms as in the 3D structure'),
       check('Explicit H', 'explicitHydrogens', 'Draw every hydrogen as its own atom instead of folding them into labels'),
-      check('Colour', 'colorByElement', 'Colour heteroatom labels by element')));
+      check('Colour', 'colorByElement', 'Colour heteroatom labels by element'),
+      check('Subscript trailing digits', 'subscriptDigits', 'Draw the digits at the end of your own labels as subscripts (R1 as R₁)')));
   const footer = [
     h('button.btn', { title: 'Copy the drawing as a PNG picture (paste into Word, PowerPoint…)', onclick: copyImage }, 'Copy image'),
     h('button.btn', { onclick: () => { if (current?.svg) { copyText(current.svg); app.status('SVG copied'); } } }, 'Copy SVG'),

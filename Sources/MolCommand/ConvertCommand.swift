@@ -27,6 +27,7 @@ extension CommandRegistry {
             }
             format = f; dest = u
         }
+        try inv.context.checkWrite(dest ?? src.deletingPathExtension().appendingPathExtension(format.rawValue))
         do {
             let out = try FileConversion.convert(src, to: format, destination: dest)
             return CommandOutput("wrote \(out.url.lastPathComponent): \(out.frameCount) frame\(out.frameCount == 1 ? "" : "s"), \(out.atomCount) atoms",

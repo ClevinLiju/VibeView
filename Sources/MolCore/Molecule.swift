@@ -8,13 +8,17 @@ public typealias Vec3 = SIMD3<Double>
 
 public struct Atom: Identifiable, Hashable, Sendable, Codable {
     public var id: Int                 // stable index within its Molecule
-    public var atomicNumber: Int
+    /// Changing the element drops a `pseudoLabel`.
+    public var atomicNumber: Int { didSet { if atomicNumber != oldValue { pseudoLabel = nil } } }
     public var position: Vec3          // Ångström, Cartesian
     public var charge: Double = 0      // partial charge (e.g. Mulliken), if known
     public var label: String? = nil    // e.g. Gaussian fragment / PDB atom name
     /// Display colour chosen by the user (sRGB 0...1), overriding the element colour; nil = element colour.
     /// Kept on the atom so it follows edits (deletions renumber atoms); not written to chemistry file formats.
     public var customColor: SIMD3<Double>? = nil
+    /// Free text drawn in 2D instead of the element symbol ("R1", "Ar"), normally on a generic atom (atomicNumber 0).
+    /// Separate from `label`, which program inputs and PDB files write. PseudoLabel.swift.
+    public var pseudoLabel: String? = nil
 
     public init(id: Int, atomicNumber: Int, position: Vec3) {
         self.id = id

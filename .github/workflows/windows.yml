@@ -1,0 +1,127 @@
+name: windows
+
+# The Windows port: checks, self-test, agent bridge test and installer on every push. A windows-v* tag also makes a draft
+# release with checksums and a provenance attestation, which the owner publishes. Local equivalent: scripts\windows\build.ps1
+on:
+  push:
+    branches: [windows-port]
+    tags: ['windows-v*']
+  pull_request:
+    branches: [windows-port]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      SWIFT_VERSION: '6.4.3'
+      NODE_VERSION: '22.12.0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@581df1ffa3f3e786ddc73ff37364ee231f9644c5 # v0.3.0
+        with:
+          branch: swift-${{ env.SWIFT_VERSION }}-release
+          tag: ${{ env.SWIFT_VERSION }}-RELEASE
+          build_arch: amd64
+
+      - name: Visual Studio developer environment
+        run: scripts\windows\vsdevenv.ps1 -ExportGitHubEnv
+
+      # Not for tags: what is released is built from the sources alone.
+      - name: Cache SwiftPM build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            .build-win
+            .build-ship
+          key: spm-win-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.swift', 'Sources/**') }}
+          restore-keys: spm-win-${{ env.SWIFT_VERSION }}-
+
+      - name: Checks
+        run: swift run -c release --scratch-path .build-win molscope-check
+
+      - name: Stage engine and run its self-test
+        run: scripts\windows\stage-engine.ps1 -Configuration release -ScratchPath .build-ship
+
+      - name: Set up Node
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build installer
+        run: |
+          $version = ''
+          if ($env:GITHUB_REF -like 'refs/tags/windows-v*') { $version = $env:GITHUB_REF_NAME -replace '^windows-v', '' }
+          scripts\windows\build.ps1 -SkipEngine -Version $version
+
+      - name: Known vulnerabilities in the build tools
+        run: npm audit --audit-level=high
+        working-directory: windows
+        continue-on-error: true
+
+      # Needs a window and WebGL, which a runner may not give: reported, but no reason to fail the build.
+      - name: Agent bridge test
+        shell: bash
+        working-directory: windows
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          VIBEVIEW_PIPE: vibeview-ci
+        run: |
+          VIBEVIEW_AGENTS=1 VIBEVIEW_SMOKE_AGENT=100 node_modules/electron/dist/electron.exe . \
+            --smoke-test ../Sources/MolChecks/TestData/io/mol_ethanol.mol --screenshot ../.scratch/ci/app.png &
+          sleep 15
+          node dev/mcp-test.js ../.scratch/ci --smiles
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: VibeView-windows
+          path: |
+            windows/dist/VibeView-Setup-*.exe
+            windows/dist/VibeView-*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/windows-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: VibeView-windows
+          path: dist
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum VibeView-* | tee SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/VibeView-*
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft --latest=false \
+            --title "VibeView ${GITHUB_REF_NAME#windows-v} for Windows" --generate-notes

@@ -293,6 +293,13 @@ public enum ProgramRunner {
                         timeout: TimeInterval?, throwOnFailure: Bool,
                         onStart: (@Sendable () -> Void)? = nil,
                         onChunk: @escaping @Sendable (Bool, Data) -> Void) async throws -> ProcessOutput {
+        #if os(Windows)
+        // Windows hands batch files to cmd.exe, which would run what follows an "&" in a file name.
+        if ["bat", "cmd"].contains(executable.pathExtension.lowercased()),
+           let bad = arguments.first(where: { $0.contains { "&|<>^%!\"\r\n".contains($0) } }) {
+            throw ComputeError.processFailed(code: -1, stderr: "\(executable.lastPathComponent) is a batch file, which can't safely be given '\(bad)': rename the file, or choose the program's .exe")
+        }
+        #endif
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments

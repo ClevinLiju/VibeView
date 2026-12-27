@@ -20,7 +20,7 @@
 param(
     [ValidateSet('release', 'debug')]
     [string]$Configuration = 'release',
-    [string]$ScratchPath = '.build-win',
+    [string]$ScratchPath = '.build-ship',
     [string]$Version = '',
     [switch]$SkipEngine,
     [switch]$SkipNpmInstall
@@ -118,37 +118,6 @@ try {
         }
         if ($LASTEXITCODE -ne 0) { Stop-WithError "npm install failed (exit $LASTEXITCODE)" }
     }
-    # electron-builder needs winCodeSign (rcedit, to stamp the icon and version into VibeView.exe). Its
-    # archive holds two macOS symlinks, and 7-Zip can't create symlinks without Developer Mode or admin
-    # rights, so electron-builder's own extraction fails on a normal account. Pre-extract it here,
-    # ignoring only those symlink errors; electron-builder then finds the folder and skips the download.
-    $wcsVersion = 'winCodeSign-2.6.0'   # matches electron-builder 25.x
-    $wcsDir = Join-Path $env:LOCALAPPDATA "electron-builder\Cache\winCodeSign\$wcsVersion"
-    if ($env:ELECTRON_BUILDER_CACHE) { $wcsDir = Join-Path $env:ELECTRON_BUILDER_CACHE "winCodeSign\$wcsVersion" }
-    if (-not (Test-Path (Join-Path $wcsDir 'rcedit-x64.exe'))) {
-        Write-Step "Preparing $wcsVersion"
-        $sevenZip = Join-Path $WinDir 'node_modules\7zip-bin\win\x64\7za.exe'
-        if (-not (Test-Path $sevenZip)) { Stop-WithError "$sevenZip is missing; run without -SkipNpmInstall" }
-        $archive = Join-Path $env:TEMP "$wcsVersion.7z"
-        $url = "https://github.com/electron-userland/electron-builder-binaries/releases/download/$wcsVersion/$wcsVersion.7z"
-        try {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
-        } catch { Stop-WithError "could not download $url ($($_.Exception.Message))" }
-        $tmp = "$wcsDir.tmp"
-        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # 7za writes the symlink errors to stderr
-        try { $out = & $sevenZip x -bd -y $archive "-o$tmp" 2>&1 | Out-String } finally { $ErrorActionPreference = $eap }
-        $realErrors = @($out -split "`r?`n" | Where-Object { $_ -match '^ERROR:' -and $_ -notmatch 'symbolic link' })
-        if (-not (Test-Path (Join-Path $tmp 'rcedit-x64.exe')) -or $realErrors.Count -gt 0) {
-            Stop-WithError "extracting $wcsVersion failed:`n$out"
-        }
-        if (Test-Path $wcsDir) { Remove-Item $wcsDir -Recurse -Force }
-        Move-Item $tmp $wcsDir
-        Remove-Item $archive -Force -ErrorAction SilentlyContinue
-        Write-Host "    $wcsDir"
-    }
-
     Write-Step 'npm run dist'
     # Arguments after `--` go to electron-builder. Never let it publish on its own (CI attaches the
     # installer to the release itself).

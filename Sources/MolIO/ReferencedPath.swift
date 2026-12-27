@@ -22,6 +22,17 @@ public enum ReferencedPath {
         return host.isEmpty ? "a device" : host
     }
 
+    /// Paths on other computers anywhere in a program's input (Gaussian %oldchk and @file, ORCA %moinp, xtb --input…).
+    public static func networkPaths(in text: String) -> [String] {
+        var out: [String] = []
+        for t in text.split(whereSeparator: { $0.isWhitespace || "=\"',;()<>@".contains($0) })
+        where (t.first == "\\" || t.first == "/") && t.contains(where: { $0 != "\\" && $0 != "/" }) {
+            let p = String(t)
+            if networkHost(p) != nil, !out.contains(p) { out.append(p) }
+        }
+        return out
+    }
+
     /// Whether the file (or folder) `source` may lead to `path` without asking.
     public static func isTrusted(_ path: String, namedBy source: String?) -> Bool {
         guard let host = networkHost(path) else { return true }
@@ -49,6 +60,11 @@ public enum InputPrograms {
             }
         case .orca:
             for (name, pattern) in [("ExtOpt", "\\bextopt\\b"), ("ProgExt", "\\bprogext\\b"), ("Sys_Cmd", "\\bsys_cmd\\b"), ("%Compound file", "%\\s*compound\\s*\"")]
+            where has(text, pattern) { add(name) }
+        case .xtb:
+            // The command line: methods that hand the work to another program.
+            for (name, pattern) in [("--driver", "(^|\\s)--driver\\b"), ("--orca", "(^|\\s)--orca\\b"), ("--mopac", "(^|\\s)--mopac\\b"),
+                                    ("--tm", "(^|\\s)--(tm|turbomole)\\b"), ("--oniom", "(^|\\s)--oniom\\b")]
             where has(text, pattern) { add(name) }
         default: break
         }

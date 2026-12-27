@@ -4,7 +4,9 @@ import PackageDescription
 // Release builds of molscope-check: MolChecks uses `@testable import` for some modules, which only resolves
 // when those modules are compiled with -enable-testing (debug builds do that automatically). Without this,
 // `swift build -c release` fails with "unable to resolve Swift module dependency to a compatible module".
-let testable: [SwiftSetting] = [.unsafeFlags(["-enable-testing"], .when(configuration: .release))]
+// VIBEVIEW_SHIP=1 leaves it out, for the engine that ships: it costs some optimisation. molscope-check needs it.
+let shipping = Context.environment["VIBEVIEW_SHIP"] == "1"
+let testable: [SwiftSetting] = shipping ? [] : [.unsafeFlags(["-enable-testing"], .when(configuration: .release))]
 
 // Portable core plus the headless engine for the Windows app (windows/). See docs/WINDOWS.md.
 var targets: [Target] = [

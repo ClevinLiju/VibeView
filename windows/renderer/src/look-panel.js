@@ -6,9 +6,10 @@
 //
 // Every control edits the viewport options live; the app saves them (settings.view) as the defaults for new windows
 // and sessions carry them (renderOptions). This module owns the popover's contents; the pill owns where it sits.
-import { h, select, segmented, liveInput } from './dom.js';
+import { h, clear, select, segmented, liveInput } from './dom.js';
 import { LOOK_DEFAULTS, LOOK_RANGES, isDefaultLook } from './look-settings.js';
-import { CARTOON_COLORS, CARTOON_ASSEMBLY } from './cartoon.js';
+import { CARTOON_COLORS, CARTOON_ASSEMBLY, cartoonColourMode, residueBFactors } from './cartoon.js';
+import { PLDDT_BANDS, bFactorColour } from './colour-palette.js';
 import { sliderValueField } from './slider-value.js';
 
 /** What may be typed beside a slider that allows more than it spans (macOS DisplayPopover). */
@@ -89,8 +90,22 @@ export function buildDisplayControls(app) {
     ...toggle('Two-colour bonds', 'splitBondColors', 'Each half of a bond in its atom\'s colour'));
 
   // Proteins (cartoon only)
-  const proteins = section('Proteins',
-    picker('Cartoon colours', CARTOON_COLORS, 'cartoonColoring', 'auto'),
+  // What the B-factor and confidence colours mean, or that the file has no such values.
+  const key = h('div.dp-row.dp-key');
+  refreshers.push(() => {
+    const data = vp.cartoon?.data, wanted = o().cartoonColoring;
+    const values = residueBFactors(data), mode = data ? cartoonColourMode(data, o(), vp.cartoon.drawn) : null;
+    clear(key);
+    if (data && !values && (wanted === 'bfactor' || wanted === 'plddt')) key.append('This file has no B-factors: the automatic colours are shown.');
+    else if (mode === 'plddt') key.append(...PLDDT_BANDS.map((b) => h('span.dp-band', {}, h('i', { style: { background: '#' + b.colour.toString(16).padStart(6, '0') } }), b.label)));
+    else if (mode === 'bfactor') {
+      const stops = [0, 0.5, 1].map((t) => '#' + bFactorColour(t, o()).getHexString());
+      key.append(values.lo.toFixed(0), h('i.dp-ramp', { style: { background: `linear-gradient(to right, ${stops.join(', ')})` } }), `${values.hi.toFixed(0)} Å²`);
+    }
+    key.hidden = !key.childNodes.length;
+  });
+  const proteins = section('Proteins, DNA and RNA',
+    picker('Cartoon colours', CARTOON_COLORS, 'cartoonColoring', 'auto', { title: 'Auto: one colour per chain, a rainbow for a single chain, the confidence for predicted models' }), key,
     picker('Show', CARTOON_ASSEMBLY, 'cartoonAssembly', 'assembly', {
       title: 'PDB files: the biological assembly (REMARK 350, as on rcsb.org) or every chain of the file (asymmetric unit)',
       onPick: (v) => { set({ cartoonAssembly: v }); vp.fit(); },

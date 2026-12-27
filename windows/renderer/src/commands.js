@@ -21,6 +21,7 @@ import { runChargeCommand } from './charges.js';
 import { analyseWavefunction } from './wavefunction.js';
 import { showDensity } from './densities.js';
 import { runCellCommand } from './unit-cell.js';
+import { openSupportingInfo } from './supporting-info.js';
 
 export const CATALOG = [
   { id: 'file.new', title: 'New document', category: 'File', key: 'Ctrl+N' },
@@ -35,6 +36,7 @@ export const CATALOG = [
   { id: 'file.exportImage', title: 'Export image…', category: 'File', key: 'Ctrl+E', keywords: 'png screenshot picture' },
   { id: 'file.export', title: 'Export… (structure formats, image, animation, data)', category: 'File', key: 'Ctrl+Shift+E', keywords: 'xyz sdf pdb mol cml molden cube gjf inp csv jpeg' },
   { id: 'file.exportAnimation', title: 'Export animation (GIF / video)…', category: 'File', keywords: 'gif webm mp4 movie trajectory vibration spin' },
+  { id: 'file.supportingInfo', title: 'Export supporting information… (coordinates, energies, level of theory)', category: 'File', keywords: 'si esi paper publication cartesian table csv gibbs enthalpy zpe imaginary frequencies' },
   { id: 'file.exportConsoleHelp', title: 'Export from the console (export image|gif|mp4|csv|structure)…', category: 'File', keywords: 'command line tiff dpi transparent publication 4k' },
   { id: 'file.convertCom', title: 'Convert Gaussian .com to .gjf…', category: 'File', keywords: 'gaussian input rename com gjf drop' },
   { id: 'file.close', title: 'Close document', category: 'File', key: 'Ctrl+W' },
@@ -81,6 +83,7 @@ export const CATALOG = [
   { id: 'view.axis.x', title: 'View along X', category: 'View' },
   { id: 'view.axis.y', title: 'View along Y', category: 'View' },
   { id: 'view.axis.z', title: 'View along Z', category: 'View' },
+  { id: 'view.colourSafe', title: 'Colour-blind-safe colours (on or off)', category: 'View', keywords: 'palette deficiency deuteranopia protanopia accessibility color' },
   { id: 'view.ortho', title: 'Toggle orthographic projection', category: 'View', key: 'Ctrl+Shift+O' },
   { id: 'view.labels.none', title: 'Labels: none', category: 'View' },
   { id: 'view.labels.element', title: 'Labels: element', category: 'View' },
@@ -153,6 +156,7 @@ export function installCommands(app) {
     'file.exportImage': () => openExportImage(app),
     'file.export': (arg) => openExport(app, arg?.tab || 'structure', arg || {}),
     'file.exportAnimation': (arg) => openExport(app, 'animation', arg || {}),
+    'file.supportingInfo': () => openSupportingInfo(app),   // supporting-info.js
     'file.exportConsoleHelp': () => { if (!app.settings.panels.console) togglePanel('console'); app.consoleRun?.('help export'); },
     'file.convertCom': () => openComConvert(app),   // com-convert.js
     'file.close': () => app.closeDoc(),
@@ -196,6 +200,7 @@ export function installCommands(app) {
     'build.fromSMILES': (s) => openFromSMILES(app, typeof s === 'string' ? s : ''),   // smiles-build.js
     'build.sketch': (o) => openSketchEditor(app, o && typeof o === 'object' ? o : {}),   // sketch-editor.js
     'view.fit': () => vp().fit(),
+    'view.colourSafe': () => { const on = !vp().options.colourSafe; vp().setOptions({ colourSafe: on }); app.status(`Colour-blind-safe colours ${on ? 'on' : 'off'}`); },
     'view.ortho': () => vp().setOptions({ projection: vp().options.projection === 'orthographic' ? 'perspective' : 'orthographic' }),
     'view.hydrogens': () => vp().setOptions({ showHydrogens: !vp().options.showHydrogens }),
     'view.hydrogenBonds': () => vp().setOptions({ showHydrogenBonds: !vp().options.showHydrogenBonds }),

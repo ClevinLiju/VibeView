@@ -22,6 +22,7 @@
   --ok: #1f8a4c;
   --warn: #b26a00;
   --err: #c42b2b;
+  --measured: #c2570c;   /* a measured spectrum over a computed one */
   --hover: rgba(0, 0, 0, 0.05);
   --shadow: 0 8px 28px rgba(15, 20, 30, 0.18), 0 1px 3px rgba(15, 20, 30, 0.12);
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace;
@@ -67,6 +68,7 @@
   --text-2: #adb1ba;
   --text-3: #8a8e98;
   --accent: #5b8ef5;
+  --measured: #f2a35e;
   --accent-soft: rgba(91, 142, 245, 0.18);
   --hover: rgba(255, 255, 255, 0.06);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -272,7 +274,7 @@ button { cursor: default; }
 .tab-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .pane { flex: 1; min-width: 0; overflow: auto; padding: 10px 12px; }
 .pane.fixed { flex: none; border-right: 1px solid var(--border); }
-.pane.chart { display: flex; flex-direction: column; overflow: hidden; }
+.pane.chart { display: flex; flex-direction: column; overflow: hidden auto; }
 .chart-canvas { flex: 1; min-height: 120px; width: 100%; display: block; }
 .chart-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; font-size: 12px; }
 .chart-tools input[type="range"] { width: 110px; }
@@ -923,6 +925,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .sk-modal .sk-stage { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #ffffff; }
 .sk-modal .sk-canvas { display: block; width: 100%; height: auto; outline: none; cursor: crosshair; touch-action: none; }
 .sk-modal .sk-hint-wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; max-width: 420px; text-align: center; }
+.sk-modal .sk-label-input { position: absolute; transform: translate(-50%, -50%); width: 86px; height: 26px; padding: 0 6px; text-align: center; font: 14px Arial, Helvetica, sans-serif; color: #111; background: #fff; border: 1.5px solid var(--accent); border-radius: 5px; outline: none; }
 .sk-modal .sk-hint-wrap[hidden] { display: none; }
 .sk-modal .sk-hint { font-size: 12.5px; color: #7d818b; line-height: 1.45; }
 .sk-modal .sk-hint-wrap .btn { pointer-events: auto; }
@@ -1321,3 +1324,73 @@ input.sv-field[type="text"] { flex: none; width: 46px; height: 22px; padding: 1p
 .com-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12.5px; }
 .com-row .com-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .com-row.bad .com-name { color: var(--err); }
+
+/* Live view of a running optimisation (live-view.js) */
+.live-card { position: absolute; left: 12px; bottom: 12px; z-index: 5; max-width: 240px; padding: 8px 10px; border-radius: 10px; background: var(--panel); color: inherit; font-size: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }
+.live-card[hidden] { display: none; }
+.live-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-text { color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* A measured spectrum over the computed one (experimental-spectrum.js) */
+.measured-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 1 1 auto; min-width: 0; }
+.measured-tools .measured-key { flex: none; width: 16px; height: 3px; border-radius: 2px; background: var(--measured); }
+.measured-tools .measured-name { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.measured-tools .measured-note { color: var(--warn); }
+.measured-tools .measured-note:empty { display: none; }
+
+/* Export Supporting Information (supporting-info.js) */
+.si { display: flex; gap: 14px; height: min(62vh, 600px); }
+.si-side { width: 270px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.si-docs { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-ctl); padding: 6px 8px; }
+.si-docs label.check { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+.si-docs span { min-width: 0; overflow-wrap: anywhere; }
+.si-docs small { display: block; color: var(--text-2); }
+.si-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.si-preview { flex: 1; width: 100%; resize: none; white-space: pre; font-family: var(--mono); font-size: 11.5px; }
+
+/* Key of the B-factor and confidence colours (look-panel.js) */
+.dp-key { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; font-size: 11px; color: var(--text-2); }
+.dp-key .dp-band { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.dp-key .dp-band i { width: 10px; height: 10px; border-radius: 2px; }
+.dp-key .dp-ramp { width: 90px; height: 8px; border-radius: 2px; }
+
+/* Colour-blind-safe colours (colour-palette.js): good/bad as blue and orange instead of green and red. */
+:root[data-palette="safe"] { --ok: #0067a3; --warn: #8a6100; --err: #b84a00; --measured: #b84a00; }
+:root[data-palette="safe"][data-ui-theme="dark"] { --ok: #56b4e9; --warn: #f0c75e; --err: #ff8a3d; --measured: #ff9e4a; }
+
+/* Windows high contrast (contrast themes). The browser puts the theme's colours on text, borders and backgrounds and
+   drops shadows; what is left is to give the colour variables (used by the canvases and SVG icons) the theme's colours,
+   and to mark what was told apart only by a background or a shadow. */
+@media (forced-colors: active) {
+  :root, :root[data-ui-theme="dark"], :root[data-palette="safe"], :root[data-palette="safe"][data-ui-theme="dark"] {
+    --bg: Canvas; --chrome: Canvas; --panel: Canvas; --panel-2: Canvas; --section-head: Canvas; --raised: Canvas; --menu-solid: Canvas;
+    --glass-bg: Canvas; --glass-bg-strong: Canvas; --window-solid: Canvas; --window-tint: Canvas; --group-bg: Canvas; --ctl-bg: Canvas; --seg-track: Canvas;
+    --text: CanvasText; --text-2: CanvasText; --text-3: CanvasText;
+    --border: GrayText; --border-strong: CanvasText; --divider: CanvasText; --glass-border: CanvasText; --glass-edge: CanvasText; --ctl-border: CanvasText;
+    --accent: Highlight; --accent-text: HighlightText; --accent-soft: Highlight; --row-selected: Highlight; --row-hover: transparent; --hover: transparent;
+    --ok: CanvasText; --warn: CanvasText; --err: LinkText; --measured: LinkText;
+  }
+  *, *::before, *::after { backdrop-filter: none !important; }
+  .modal, .display-pop, .pill-menu, .vp-pill, .live-card, .opening-card, .toast, .segmented { border: 1px solid CanvasText; }
+  /* Chosen items: the theme's selection colours. */
+  .segmented button.on, .seg-tabs > button.tab.on, .settings-nav-item.on, .completions div.on, .palette .item.on, .pill-btn.on, .joblist button.on,
+  .sk-modal .sk-tool.on, .sk-modal .sk-el.on, .ptp-grp.on, .path-chip.on, .orb-wide-btn.on, .sym-item.on, .fb-row.current, .sd-place.on, .sd-row.on,
+  .ed-ts.on, .coll-tr.on, table.list tr.on td, #library.lib-mac .frag.on, #inspector .rs-switch .segmented button.on, #inspector .rs-inspector .segmented button.on,
+  .display-pop .segmented.dp-seg button.on {
+    forced-color-adjust: none; background: Highlight; color: HighlightText;
+  }
+  .segmented button.on *, .fb-row.current *, .sd-row.on *, .settings-nav-item.on *, .palette .item.on *, .path-chip.on * { color: HighlightText; }
+  .doc-tab.on, .tabs button.tab.on, .cand.on, .style-card.on, .coll-card.on, #library .lib-tile.on, .egp-item.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; }
+  .btn.primary, .btn.primary *, .notif-badge { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .btn.primary:disabled { background: Canvas; color: GrayText; }
+  /* The scene keeps the background picked for it: labels and atoms are drawn to stand out on that one. */
+  #viewport, #viewport * { forced-color-adjust: none; }
+  /* Switches: a filled track when on. */
+  input.vv-switch[type="checkbox"] { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
+  input.vv-switch[type="checkbox"]::before { background: CanvasText; }
+  input.vv-switch[type="checkbox"]:checked { background: Highlight; }
+  input.vv-switch[type="checkbox"]:checked::before { background: HighlightText; }
+  /* Colours that are information keep themselves: swatches, keys, periodic table, colour wells. */
+  .measured-key, .dp-key i, .dp-well, input[type="color"], .ptable .el, .ptp-el { forced-color-adjust: none; }
+}

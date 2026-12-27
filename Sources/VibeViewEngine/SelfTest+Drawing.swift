@@ -63,6 +63,21 @@ extension SelfTest {
         let tl = await call("drawing.depict", ["docId": .string(chainDoc)])
         check("drawing: too large without a ligand", tl["result"]?["status"]?.stringValue == "tooLarge" && tl["result"]?["svg"] == nil, err(tl))
 
+        // Free-text labels: sketch → 3D document → drawing, MOL text and back, undo.
+        let sk = await call("structure.fromSketch", ["atoms": [["z": 0, "x": 0, "y": 0, "label": "Ar"], ["z": 6, "x": 1, "y": 0], ["z": 8, "x": 1.5, "y": 0.9],
+                                                               ["z": 0, "x": 1.5, "y": -0.9, "label": "R1"]],
+                                                     "bonds": [["a": 0, "b": 1], ["a": 1, "b": 2, "order": 2], ["a": 1, "b": 3]],
+                                                     "build": true, "target": "new"])
+        let skId = sk["result"]?["summary"]?["docId"]?.stringValue ?? ""
+        let skSvg = (await call("drawing.depict", ["docId": .string(skId)]))["result"]?["svg"]?.stringValue ?? ""
+        check("drawing: sketch labels reach the document", skSvg.contains(">Ar</text>") && skSvg.contains(">R1</text>"), err(sk))
+        let labels = { (j: JSON) in Set((j["atoms"]?.arrayValue ?? []).compactMap { $0["pseudoLabel"]?.stringValue }) }
+        let skMol = (await call("drawing.export", ["docId": .string(skId), "format": "mol"]))["result"]?["text"]?.stringValue ?? ""
+        let re = await call("doc.openText", ["text": .string(skMol), "fileName": "labels.mol"])
+        let reId = re["result"]?["docId"]?.stringValue ?? ""
+        let reMol = (await call("doc.molecule", ["docId": .string(reId)]))["result"] ?? .null
+        check("drawing: labels survive a molfile", labels(reMol) == ["Ar", "R1"], err(re))
+
         let none = await call("drawing.depict", [:])
         check("drawing: needs docId, molecule or smiles", none["error"]?["code"]?.stringValue == "bad_request", err(none))
     }

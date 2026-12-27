@@ -47,6 +47,9 @@ export async function copyText(text) {
   }
 }
 
+/** Puts a PNG (base64) on the system clipboard as a picture, through the main process; throws when it fails. */
+export const copyImage = (pngB64) => bridge.clipboardWriteImage(pngB64);
+
 /**
  * Long, cancellable engine request shown as an activity in the status bar (activity.js): label, progress from the
  * engine's `request.progress` events (see docs/WINDOWS_PROTOCOL.md), elapsed time and Cancel. Rejects like

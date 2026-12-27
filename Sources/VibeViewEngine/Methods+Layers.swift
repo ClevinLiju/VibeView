@@ -90,7 +90,7 @@ enum LayerOps {
     /// Most structures one file adds as separate layers (conformer ensembles; macOS maxLayerFrames).
     static let maxFrames = 60
     /// Formats whose several structures are an ensemble (one layer each). Others add their final geometry.
-    static let ensembleFormats: Set<MoleculeFileFormat> = [.xyz, .sdf, .pdb]
+    static let ensembleFormats: Set<MoleculeFileFormat> = [.xyz, .sdf, .pdb, .pdbqt, .mol2]
 
     struct Options {
         var atoms: AlignmentAtoms = .heavy
@@ -137,7 +137,7 @@ enum LayerOps {
                 return (name, Preparation.prepared(m, perceiveOrders: false))
             }
         }
-        let m = file.format == .pdb ? (file.molecules.first ?? file.molecule) : file.molecule
+        let m = Preparation.opensOnFirst.contains(file.format) ? (file.molecules.first ?? file.molecule) : file.molecule
         return [(base, Preparation.prepared(m, perceiveOrders: false))]
     }
 }
