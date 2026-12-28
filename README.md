@@ -8,6 +8,12 @@ VibeView is a molecular builder and viewer for computational chemistry on Window
 
 Licensed under the MIT License (see `LICENSE`).
 
+## What's new in 0.9.1
+
+- **Choose the folder on the cluster for each job:** in Calculation Setup, type its path or browse the cluster's folders. The folder may already exist: files in it are never overwritten, and a job that can't be sent leaves it as it was.
+- **Orbitals of more Gaussian outputs:** a checkpoint with another name is found by the output's `%chk` line, and used only if its atoms and energy are the output's. When there are no orbitals, **Choose Checkpoint…** takes any `.chk` or `.fchk`, and **Compute Orbitals…** sets up a single point at the same geometry. For a `.chk` that `formchk` can't read here, such as one from a cluster, VibeView now says what to do.
+- **Fixed:** the View menu closed at once and could change the style by itself on smaller screens (styles and interface size are now in submenus). **Convert To** in the Files panel opened in the corner of the window, partly out of sight; it now opens beside its row.
+
 ## What's new in 0.9.0
 
 - **More programs:** outputs of **VASP** (OUTCAR, vasprun.xml), **Quantum ESPRESSO** (pw.x), **CP2K**, **Psi4**, **MOPAC** (.out, .arc) and **Turbomole** (also `coord`, `gradient` and `control`): geometry steps with their cells, energies, vibrations, charges and orbital energies, where the file has them. Files without an extension are recognised by name and content; choose All files in the Open dialog to see them.
