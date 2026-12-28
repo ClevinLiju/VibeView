@@ -121,6 +121,9 @@ Two pills float over the 3D view. The **display pill** (top left) holds the styl
 ### Proteins
 
 - Cartoons from the file's helix/sheet records or a simplified DSSP; ligand bond orders are worked out.
+- **Sequence** (View ▸ Show Sequence, or `sequence`): the letters of every chain with its helices and strands, residues missing from the model and modified ones marked. Click or drag to select residues in 3D, find a motif (`GXG`, `[ST]XX[DE]`) or a residue number, copy or save FASTA.
+- **Biological assemblies** (Inspector ▸ Biomolecule, or `assembly 1`): builds the assembly the file describes from its symmetry operations; `assembly asu` goes back to the coordinates in the file.
+- **2D ligand diagram** (View ▸ Ligand Diagram…, or `ligand diagram HEM`): the ligand's skeletal drawing with the residues around it and its hydrogen bonds, salt bridges, metal, stacking and hydrophobic contacts, with distances. Drag the residues, list the contacts, export PDF, PNG or CSV.
 - **DNA and RNA** are drawn as a ribbon through the backbone with a rung for each base.
 - **Colour by B factor or by AlphaFold confidence** (pLDDT; predicted models use it from the start), with a colour key on the view.
 - Chains get their own colours, ligand carbons take their chain's colour, and waters are small spheres.
@@ -185,7 +188,7 @@ The inspector shows the point group and lists its elements. Tick any combination
 
 ## Results
 
-**Reads** Gaussian, ORCA, Q-Chem, xtb, NWChem, GAMESS, GAMESS-UK, DIRAC, Molden, fchk, AIM `.wfn`/`.wfx`, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL and SDF (V2000 and V3000), MOL2, PDBQT and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, MOL2, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
+**Reads** Gaussian, ORCA, Q-Chem, xtb, NWChem, GAMESS, GAMESS-UK, DIRAC, VASP (OUTCAR, vasprun.xml), Quantum ESPRESSO, CP2K, Psi4, MOPAC, Turbomole (outputs, `control`, `coord`, `gradient`), Molden, fchk, AIM `.wfn`/`.wfx`, cube, XYZ (extended XYZ cells too), PDB, PDBx/mmCIF, crystal CIF, VASP POSCAR/CONTCAR, GROMACS GRO, MOL and SDF (V2000 and V3000), MOL2, PDBQT and CML, plus XTC, TRR, DCD and AMBER trajectories. Same-named companion files (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. **Writes** XYZ, PDB, MOL, SDF, MOL2, CML, CIF, POSCAR, GRO and Gaussian, ORCA and Q-Chem inputs; any readable file converts to these from the Files sidebar or with `convert`.
 
 ### Orbitals
 
@@ -234,7 +237,13 @@ With a wavefunction loaded, Summary ▸ **Wavefunction** works out the electron 
 
 Pick a mode, or click its peak, and the molecule vibrates (on the GPU, so rotation stays smooth). IR (%T or absorbance), Raman and UV-Vis with Gaussian, Lorentzian, Voigt or pseudo-Voigt line shapes. Optimisations play back with per-step forces and an energy chart. **Relaxed scans and IRCs** (ORCA and Gaussian) get a profile chart against the scanned bond, angle or dihedral, or the reaction coordinate, with the TS or highest point marked and the barriers from each end; step through the points to see each geometry, copy the data as CSV, or use a geometry. **Follow Orbitals Along the Path** (under the chart, or `orbital path [xtb|orca|gaussian]`) runs a single point at each point: **with xtb** (fast, up to 60 points sampled evenly), or **with ORCA or Gaussian** at a level of theory you choose (it starts from the document's own; 15 points by default), queued in the Job Queue where each run can be watched or cancelled, with the orbitals converted afterwards (orca_2mkl, formchk). It then takes each point's intrinsic bond orbitals and matches them from point to point by overlap, keeping their phase. The orbitals that change most are the ones taking part in the reaction: they are kept on the view in their own colours and follow the point slider, so bonds can be watched breaking and forming (after G. Knizia and J. E. M. N. Klein, *Angew. Chem. Int. Ed.* **54**, 5518 (2015)). The ⋯ menu lists every orbital with how much it changes. Each choice needs its program; a missing one says "not installed" when you point at it. ORCA IRC paths read their geometries from `<job>_IRC_Full_trj.xyz`; Gaussian scans and IRCs take them from the log, and a Gaussian scan without a summary table is plotted against the ModRedundant coordinate measured on each point.
 
-**Measured spectra:** the Measured… button in the Vibrations and UV-Vis tabs draws your own IR, Raman or UV-Vis spectrum over the calculated one, from a JCAMP-DX file (`.dx`, `.jdx`) or two columns of numbers (`.csv`, `.txt`), scaled to the same height if you like.
+**Circular dichroism:** outputs with rotational or rotatory strengths get **VCD** next to IR and Raman, and **ECD** next to UV-Vis (length or velocity gauge, an energy shift, and the mirror image for the other enantiomer).
+
+**Conformer averages:** with conformers of one molecule open in several windows, **Average…** in the Vibrations, UV-Vis and NMR tabs draws their Boltzmann-weighted spectrum, by G or by E, with each conformer's own spectrum behind it. It refuses to mix different molecules, stereoisomers, charges or levels of theory, and says why.
+
+Every spectrum zooms (pinch, ⌘-scroll, drag across a range, double-click for all of it) and exports as PNG, PDF or CSV.
+
+**Measured spectra:** the Measured… button in the Vibrations and UV-Vis tabs draws your own IR, Raman, VCD, UV-Vis or ECD spectrum over the calculated one, from a JCAMP-DX file (`.dx`, `.jdx`) or two columns of numbers (`.csv`, `.txt`), scaled to the same height if you like.
 
 **Thermochemistry:** the Thermo tab gives ZPE, H, S and G at any temperature, pressure or 1 mol/L standard state, frequency scale, and with or without quasi-RRHO entropies. When conformers of the same molecule are open in other windows it lists their relative free energies and Boltzmann populations. File ▸ Export ▸ **Supporting Information…** writes the coordinates, energies, level of theory and imaginary frequencies of the open calculations as one text for a paper, or as a CSV table.
 
@@ -252,7 +261,7 @@ Select a state in the UV-Vis tab to see its main orbital pairs (HOMO → LUMO 98
 
 ### NMR
 
-Outputs with NMR shieldings (Gaussian `NMR`, with `spinspin` for couplings; ORCA `NMR` with the SSCC block) open on the **NMR** tab. Shifts are δ = σ_ref − σ, using reference shieldings computed at the same level (B3LYP/def2-SVP and B3LYP/pcSseg-1 are built in, picked from the output's level of theory), generic values, a typed σ_ref, or the output of a reference calculation such as TMS (From File…). Equivalent nuclei (rotating methyls, or all constitutionally equivalent atoms) are averaged, and computed J couplings split the signals into first-order multiplets at a chosen spectrometer frequency. The spectrum reads right to left and zooms in on a signal; click a peak or a row to select its nuclei, show δ as labels on the atoms, or copy or export the table as CSV. The console has `nmr`, `nmr C` and `nmr labels`.
+Outputs with NMR shieldings (Gaussian `NMR`, with `spinspin` for couplings; ORCA `NMR` with the SSCC block) open on the **NMR** tab. Shifts are δ = σ_ref − σ, using reference shieldings computed at the same level (B3LYP/def2-SVP and B3LYP/pcSseg-1 are built in, picked from the output's level of theory), generic values, a typed σ_ref, or the output of a reference calculation such as TMS (From File…). Equivalent nuclei (rotating methyls, or all constitutionally equivalent atoms) are averaged, and computed J couplings to ¹H, ¹⁹F and ³¹P split the signals into first-order multiplets at a chosen spectrometer frequency, named over the peaks (dd, J = 7.2, 2.7 Hz), with integrals under ¹H spectra. The spectrum reads right to left and zooms in on a signal; click a peak or a row to select its nuclei, show δ as labels on the atoms, or copy or export the table as CSV. The console has `nmr`, `nmr C` and `nmr labels`.
 
 ![NMR tab for ethanol: ¹H spectrum, shift table and δ labels on the atoms](docs/screenshots/window-nmr.png)
 

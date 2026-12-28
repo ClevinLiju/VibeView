@@ -63,6 +63,8 @@ public struct CalculationInfo: Sendable, Codable, Equatable {
     public var memoryPerCoreMB: Int?
     /// Wall time of the whole run, seconds.
     public var wallTimeSeconds: Double?
+    /// What the energies are when they are not the program's plain total energy, e.g. "heat of formation" (MOPAC).
+    public var energyLabel: String?
     public init() {}
 
     /// Compact "method/basis" label, e.g. "B3LYP-D3BJ/def2-SVP".
@@ -89,6 +91,8 @@ public struct CalculationExtras: Sendable, Codable, Equatable {
     public var programVersion: String?
     /// Final single-point/total energy, Hartree (may differ from `energies.last`, e.g. with dispersion).
     public var finalEnergy: Double?
+    /// Excitation energy (Hartree) contained in `finalEnergy` (ORCA's TD-DFT adds that of its `iroot`); nil when none is.
+    public var excitationInFinalEnergy: Double? = nil
     /// Atomic charges by scheme name: "Mulliken", "Loewdin", "Hirshfeld", "NBO", "CM5", "APT", "ChelpG".
     public var charges: [String: [Double]] = [:]
     /// Atomic spin populations by scheme name (open shell).

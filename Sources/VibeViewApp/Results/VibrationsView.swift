@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import MolCore
 import MolAnalysis
 import MolIO
@@ -8,12 +7,16 @@ struct VibrationsView: View {
     @ObservedObject var editor: EditorModel
     let result: CalculationResult
 
-    enum Kind: String, CaseIterable, Identifiable { case ir = "IR", raman = "Raman"; var id: String { rawValue } }
+    enum Kind: String, CaseIterable, Identifiable { case ir = "IR", raman = "Raman", vcd = "VCD"; var id: String { rawValue } }
 
     @State private var kind: Kind = .ir
     @StateObject private var display = SpectrumDisplayStore.vibrational()
     @State private var scale = 1.0
     @State private var scaleText = "1.000"
+    @State private var window: ClosedRange<Double>?
+    /// VCD of the other enantiomer.
+    @State private var mirror = false
+    @ObservedObject private var averaging = ConformerAveraging.shared
 
     private struct Row: Identifiable {
         var id: Int; var mode: NormalMode
@@ -22,37 +25,97 @@ struct VibrationsView: View {
     private var rows: [Row] { result.normalModes.enumerated().map { Row(id: $0.offset, mode: $0.element) } }
     private var hasRaman: Bool { result.normalModes.contains { $0.ramanActivity != nil } }
 
-    private var sticks: [SpecStick] {
-        result.normalModes.enumerated().compactMap { i, m in
+    private var hasVCD: Bool { result.hasVCD }
+    private var kinds: [Kind] { [.ir] + (hasRaman ? [.raman] : []) + (hasVCD ? [.vcd] : []) }
+    /// Whether a result has the kind of spectrum on show.
+    private func has(_ r: CalculationResult) -> Bool {
+        switch kind {
+        case .ir: !r.normalModes.isEmpty
+        case .raman: r.normalModes.contains { $0.ramanActivity != nil }
+        case .vcd: r.hasVCD
+        }
+    }
+
+    private func spectrum(_ r: CalculationResult) -> (curve: [SpecPoint], sticks: [PlotStick]) {
+        if kind == .vcd {
+            let s = SpectrumBuilder.vcd(modes: r.normalModes, scale: scale, profile: display.settings.profile, range: 0...4000, pointCount: 2400, enantiomer: mirror)
+            return (s.points.map { SpecPoint(x: $0.x, y: $0.y) }, s.sticks.map { PlotStick(x: $0.x, height: $0.height, index: $0.sourceIndex, label: $0.label ?? "") })
+        }
+        let sticks = r.normalModes.enumerated().compactMap { i, m -> SpecStick? in
             let h = kind == .ir ? m.irIntensity : (m.ramanActivity ?? 0)
             guard h > 0 else { return nil }
             return SpecStick(x: abs(m.frequency) * scale, height: h, index: i)
         }
+        return (SpectrumMath.broaden(sticks, profile: display.settings.profile, from: 0, to: 4000, count: 2400),
+                sticks.map { PlotStick(x: $0.x, height: $0.height, index: $0.index, label: "mode \($0.index + 1)") })
+    }
+
+    /// The plot (of this file, or the mean of the open conformers) and the axes a measured spectrum is fitted to.
+    private func plot(_ outcome: ConformerAveraging.Outcome) -> (data: SpectrumPlotData, axes: MeasuredSpectrum.ChartAxes) {
+        let percentT = showsTransmittance
+        var d = SpectrumPlotData(xName: "Wavenumber (cm⁻¹)", yName: "", full: 0...4000, reversed: true)
+        switch kind {
+        case .ir: d.yName = percentT ? "Transmittance (%)" : "IR intensity (km/mol)"
+        case .raman: d.yName = "Raman activity (Å⁴/amu)"
+        case .vcd: d.yName = "Δε (10⁻³ L mol⁻¹ cm⁻¹)"
+        }
+        if case .mean(let m, let editors) = outcome {
+            let all = editors.map { (name: $0.tableName, own: $0 === editor, s: spectrum($0.result ?? result)) }
+            d.behind = all.map { .init(name: $0.name, points: $0.s.curve) }
+            d.curve = ConformerAveraging.mean(all.map(\.s.curve), m.weights)
+            d.sticks = zip(all, m.weights).enumerated().flatMap { k, a in
+                a.0.s.sticks.map { var s = $0; s.height *= a.1; s.conformer = a.0.own ? nil : k; return s }
+            }
+            d.legend = ConformerAveraging.legend(m)
+        } else { (d.curve, d.sticks) = spectrum(result) }
+
+        let top = max(d.curve.map { abs($0.y) }.max() ?? 0, d.sticks.map { abs($0.height) }.max() ?? 0, 1e-9)
+        if percentT {
+            // Beer–Lambert, scaled so the strongest band (curve or stick) reaches 15 %T; one scale for the mean and its conformers.
+            let t = TransmittanceScale(maxIntensity: top, minimumPercent: 15)
+            func turn(_ p: [SpecPoint]) -> [SpecPoint] { p.map { SpecPoint(x: $0.x, y: t.percent($0.y)) } }
+            d.curve = turn(d.curve)
+            for k in d.behind.indices { d.behind[k].points = turn(d.behind[k].points) }
+            for k in d.sticks.indices { d.sticks[k].height = t.percent(d.sticks[k].height) }
+            d.base = 100; d.yRange = 0...105
+        }
+        let axes = MeasuredSpectrum.ChartAxes(xUnit: .wavenumber, range: 0...4000, y: percentT ? .percentT : kind == .vcd ? .deltaEpsilon(1000) : .linear,
+                                              top: percentT ? -log10(0.15) : top)
+        if let o = editor.measuredSpectra[measuredKind] { d.measured = o.points(axes) ?? []; d.measuredIsPeaks = o.spectrum.isPeakList }
+        return (d, axes)
     }
 
     var body: some View {
+        let outcome = averaging.outcome(editor, has)
+        let (data, axes) = plot(outcome)
         SplitRow(fixed: .trailing, key: "vibeview.panel.vibrationTable", width: 380, range: 280...640) {
             VStack(spacing: 6) {
-                spectrumControls
-                MeasuredSpectrumBar(editor: editor, kind: measuredKind, axes: axes(computed.maxY))
-                spectrumChart
+                spectrumControls(data)
+                HStack(spacing: 10) {
+                    MeasuredSpectrumBar(editor: editor, kind: measuredKind, axes: axes)
+                    ConformerAverageButton(editor: editor, has: has)
+                }
+                AverageRefusal(outcome: outcome)
+                SpectrumPlot(data: data, window: $window, selected: editor.activeModeIndex) { if $0.conformer == nil { editor.activeModeIndex = $0.index } }
+                    .frame(minHeight: 120)
                 playbackControls
             }
             .padding(10).frame(minWidth: 320)
         } trailing: {
             modeTable
         }
+        .onAppear { if let k = AppEnv.value("SPECTRUM").flatMap({ Kind(rawValue: $0.uppercased()) }), kinds.contains(k) { kind = k } }
         .onDisappear { editor.activeModeIndex = nil }
     }
 
     /// IR in %Transmittance (the default) rather than absorbance; Raman is always intensity.
     private var showsTransmittance: Bool { kind == .ir && display.settings.transmittance }
 
-    private var spectrumControls: some View {
+    private func spectrumControls(_ data: SpectrumPlotData) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                if hasRaman {
-                    Picker("", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
+                if kinds.count > 1 {
+                    Picker("", selection: $kind) { ForEach(kinds) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 } else {
                     Text("IR spectrum").font(.headline)
@@ -65,74 +128,22 @@ struct VibrationsView: View {
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                     .help("Transmittance T = 100·10^(−k·I), k chosen so the strongest band reaches 15 %T; or the absorbance-like intensity")
                 }
+                if kind == .vcd {
+                    Toggle("Mirror image", isOn: $mirror).toggleStyle(.checkbox).font(.caption)
+                        .help("The spectrum of the other enantiomer: every sign turned round. The structure stays as it is")
+                }
                 Text("Scale").font(.caption).foregroundStyle(.secondary)
                 TextField("", text: $scaleText)
                     .frame(width: 56).textFieldStyle(.roundedBorder).monospacedDigit()
                     .onSubmit { if let v = Double(scaleText), v > 0.2, v < 2 { scale = v } else { scaleText = String(format: "%.3f", scale) } }
                 Spacer(minLength: 0)
+                SpectrumPlotTools(editor: editor, data: data, window: $window, kind: kind.rawValue.lowercased())
             }
             LineShapeControls(profile: $display.settings.profile, unit: "cm⁻¹", range: 1...100, format: "%.0f")
         }
     }
 
-    private var measuredKind: MeasuredSpectrum.Kind { kind == .ir ? .ir : .raman }
-    private var computed: (curve: [SpecPoint], maxY: Double) {
-        let s = sticks
-        let raw = SpectrumMath.broaden(s, profile: display.settings.profile, from: 0, to: 4000)
-        return (raw, max(raw.map(\.y).max() ?? 0, s.map(\.height).max() ?? 0, 1e-9))
-    }
-    /// The strongest computed band sits at 15 %T, an absorbance of −log₁₀ 0.15.
-    private func axes(_ maxY: Double) -> MeasuredSpectrum.ChartAxes {
-        .init(xUnit: .wavenumber, range: 0...4000, y: showsTransmittance ? .percentT : .linear, top: showsTransmittance ? -log10(0.15) : maxY)
-    }
-
-    private var spectrumChart: some View {
-        let s = sticks
-        let (raw, maxY) = computed
-        let overlay = editor.measuredSpectra[measuredKind]
-        let measured = overlay?.points(axes(maxY)) ?? []
-        let percentT = showsTransmittance
-        // %T: Beer–Lambert mapping scaled so the strongest band (curve or stick) reaches 15 %T.
-        let tScale = TransmittanceScale(maxIntensity: maxY, minimumPercent: 15)
-        let curve = percentT ? raw.map { SpecPoint(x: $0.x, y: tScale.percent($0.y)) } : raw
-        let base = percentT ? 100.0 : 0.0
-        func tip(_ st: SpecStick) -> Double { percentT ? tScale.percent(st.height) : st.height }
-        return Chart {
-            ForEach(curve) { p in
-                LineMark(x: .value("Wavenumber", -p.x), y: .value("Intensity", p.y), series: .value("Series", "computed"))
-                    .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 1.3))
-            }
-            ForEach(s) { st in
-                RuleMark(x: .value("Wavenumber", -st.x), yStart: .value("", base), yEnd: .value("", tip(st)))
-                    .foregroundStyle(st.index == editor.activeModeIndex ? Color.orange : Color.secondary.opacity(0.55))
-                    .lineStyle(StrokeStyle(lineWidth: st.index == editor.activeModeIndex ? 3 : 1.2))
-            }
-            MeasuredMarks(points: measured, isPeaks: overlay?.spectrum.isPeakList ?? false, xSign: -1, base: base)
-        }
-        .chartXScale(domain: -4000...0)
-        .chartYScale(domain: percentT ? 0...105 : 0...(max(maxY, measured.map(\.y).max() ?? 0) * 1.08))
-        .chartXAxis {
-            AxisMarks(values: .stride(by: 500)) { v in
-                AxisGridLine(); AxisTick()
-                AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(-d))") } }
-            }
-        }
-        .chartXAxisLabel("Wavenumber (cm⁻¹)")
-        .chartYAxisLabel(percentT ? "Transmittance (%)" : (kind == .ir ? "IR intensity (km/mol)" : "Raman activity (Å⁴/amu)"))
-        .chartOverlay { proxy in
-            GeometryReader { geo in
-                Rectangle().fill(.clear).contentShape(Rectangle())
-                    .onTapGesture(coordinateSpace: .local) { loc in
-                        guard let plot = proxy.plotFrame else { return }
-                        let x = loc.x - geo[plot].origin.x
-                        if let v: Double = proxy.value(atX: x), let hit = SpectrumMath.nearest(s, to: -v) {
-                            editor.activeModeIndex = hit.index
-                        }
-                    }
-            }
-        }
-        .frame(minHeight: 120)
-    }
+    private var measuredKind: MeasuredSpectrum.Kind { switch kind { case .ir: .ir; case .raman: .raman; case .vcd: .vcd } }
 
     private var playbackControls: some View {
         HStack(spacing: 10) {
@@ -154,8 +165,9 @@ struct VibrationsView: View {
             }.width(min: 60, ideal: 74)
             TableColumn("Sym.") { r in Text(r.mode.symmetry ?? "–").foregroundStyle(.secondary) }.width(min: 36, ideal: 50)
             TableColumn("IR") { r in Text(String(format: "%.2f", r.mode.irIntensity)).monospacedDigit() }.width(min: 44, ideal: 56)
-            TableColumn("Raman") { r in
-                Text(r.mode.ramanActivity.map { String(format: "%.2f", $0) } ?? "–").monospacedDigit()
+            // VCD on show: the rotational strength (10⁻⁴⁴ esu² cm²) in this column.
+            TableColumn(kind == .vcd ? "R (VCD)" : "Raman") { r in
+                Text((kind == .vcd ? r.mode.rotationalStrength : r.mode.ramanActivity).map { String(format: "%.2f", $0) } ?? "–").monospacedDigit()
             }.width(min: 44, ideal: 56)
         }
     }

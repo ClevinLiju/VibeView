@@ -102,6 +102,10 @@ struct ProgramOutputData {
 
     static func sameGeometry(_ a: Molecule, _ b: Molecule, tolerance: Double = 1e-5) -> Bool {
         guard a.atoms.count == b.atoms.count, !a.atoms.isEmpty else { return false }
+        // The same atoms in another cell are another structure (a cell relaxation of a crystal with one atom).
+        if let p = a.cell, let q = b.cell {
+            for (u, v) in [(p.a, q.a), (p.b, q.b), (p.c, q.c)] where simd_length(u - v) > tolerance { return false }
+        }
         for (p, q) in zip(a.atoms, b.atoms) {
             if p.atomicNumber != q.atomicNumber { return false }
             let d = p.position - q.position
@@ -157,6 +161,12 @@ public enum ProgramOutputs {
         case .diracOutput: return try DiracOutput.parse(text).result
         case .gamessOutput: return try GamessOutput.parse(text).result
         case .nwchemOutput: return try NWChemOutput.parse(text).result
+        case .vaspOutput: return try VaspOutput.parse(text).result
+        case .espressoOutput: return try EspressoOutput.parse(text).result
+        case .cp2kOutput: return try CP2KOutput.parse(text).result
+        case .psi4Output: return try Psi4Output.parse(text).result
+        case .mopacOutput: return try MopacOutput.parse(text).result
+        case .turbomoleOutput: return try TurbomoleOutput.parse(text).result
         default: throw MolIOError.unsupported("\(format.displayName) is not a program output handled here")
         }
     }

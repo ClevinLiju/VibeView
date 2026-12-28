@@ -70,6 +70,7 @@ extension NSDocumentController {
     /// `vv_openDocument` runs the original.
     @objc dynamic func vv_openDocument(withContentsOf url: URL, display displayDocument: Bool,
                                        completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
+        PreparsedFiles.noteFolder(of: url)
         let started = MainActor.assumeIsolated {
             BackgroundOpening.open(url, controller: self, completion: completionHandler) { [self] in
                 self.vv_openDocument(withContentsOf: url, display: displayDocument, completionHandler: completionHandler)
@@ -86,6 +87,21 @@ enum PreparsedFiles {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var store: [Key: Result<LoadedFile, any Error>] = [:]
 
+    nonisolated(unsafe) private static var folders: [Key: URL] = [:]
+
+    /// Remembers where a file about to be opened is: Turbomole and CP2K keep parts of a run in files next to it, and the
+    /// document isn't told its folder.
+    static func noteFolder(of url: URL) {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return }
+        lock.lock(); defer { lock.unlock() }
+        folders[Key(name: url.lastPathComponent, bytes: size)] = url.deletingLastPathComponent()
+    }
+    static func takeFolder(fileName: String?, bytes: Int) -> URL? {
+        guard let fileName else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return folders.removeValue(forKey: Key(name: fileName, bytes: bytes))
+    }
+
     /// The extension `MoleculeDocument` passes to `IOBridge` for this file name.
     static func documentExtension(forFileName name: String) -> String {
         let e = (name as NSString).pathExtension
@@ -100,7 +116,8 @@ enum PreparsedFiles {
         let t0 = CFAbsoluteTimeGetCurrent()
         // The readers report to `progress` (the card's bar) and stop with CancellationError when it is cancelled.
         let r = ParseProgress.$current.withValue(progress) {
-            Result { try IOBridge.read(data: data, ext: documentExtension(forFileName: name), fileName: name) }
+            Result { try IOBridge.read(data: data, ext: documentExtension(forFileName: name), fileName: name,
+                                       directory: url.deletingLastPathComponent()) }
         }
         debugLog(String(format: "background read %@ in %.0f ms%@", name, (CFAbsoluteTimeGetCurrent() - t0) * 1000,
                         progress.isCancelled ? " (cancelled)" : ""))

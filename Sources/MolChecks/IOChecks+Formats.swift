@@ -835,7 +835,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 26)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx, NWChem, GAMESS, GAMESS-UK, DIRAC, MOL2, PDBQT
+            try expect(MoleculeFileFormat.allCases.count == 33)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx, NWChem, GAMESS, GAMESS-UK, DIRAC, MOL2, PDBQT, VASP, Quantum ESPRESSO, CP2K, Psi4, MOPAC, Turbomole output and data
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })

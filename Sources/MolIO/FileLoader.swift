@@ -35,7 +35,7 @@ public enum MolecularFileLoader {
         guard let f = MoleculeFileFormat.detect(contents: text, fileName: url.lastPathComponent) ?? MoleculeFileFormat.detect(url: url) else {
             throw MolIOError.unsupported("unrecognized file format: \(url.lastPathComponent)")
         }
-        var out = try load(text: text, format: f)
+        var out = try load(text: f == .turbomoleData ? TurbomoleData.inlined(text, directory: url.deletingLastPathComponent()) : text, format: f)
         if f == .xtbOutput, out.molecules.first?.atoms.isEmpty ?? true {
             // xtb writes the geometry to separate files next to the log
             let dir = url.deletingLastPathComponent()
@@ -48,6 +48,8 @@ public enum MolecularFileLoader {
                 out.result = r
             }
         }
+        // CP2K writes the steps to <project>-pos-1.xyz: without them converting or aligning would take the starting structure.
+        if f == .cp2kOutput { out.companions = CompanionFiles.mergeCP2K(into: &out, primaryURL: url) }
         return out
     }
 
@@ -144,9 +146,13 @@ public enum MolecularFileLoader {
         case .aimWavefunction:
             let w = try AIMWavefunctionFile.parse(text)
             return try done([w.molecule], result: w.result, wf: w.wavefunction)
-        case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput:
+        case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput, .vaspOutput,
+             .espressoOutput, .cp2kOutput, .psi4Output, .mopacOutput, .turbomoleOutput:
             let r = try ProgramOutputs.parse(text, format: f)   // ProgramOutputCommon.swift
             return try done(r.steps, result: r)
+        case .turbomoleData:
+            let t = try TurbomoleData.parse(text)
+            return try done(t.frames, result: t.result)
         }
     }
 

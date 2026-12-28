@@ -495,7 +495,7 @@ extension CommandRegistry {
 }
 
 /// Run on the main actor with the console's editor.
-private func onEditor(_ inv: CommandInvocation, _ body: @MainActor (EditorModel) throws -> CommandOutput) throws -> CommandOutput {
+func onEditor(_ inv: CommandInvocation, _ body: @MainActor (EditorModel) throws -> CommandOutput) throws -> CommandOutput {
     try MainActor.assumeIsolated {
         guard let ctx = inv.context as? AppCommandContext, let e = ctx.editorRef else { throw CommandError("this command needs a document window") }
         return try body(e)

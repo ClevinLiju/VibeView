@@ -356,6 +356,10 @@ struct VibeViewCommands: Commands {
             Button((editor?.showDrawing ?? false) ? "Hide 2D Drawing" : "Show 2D Drawing & SMILES") { editor?.showDrawing.toggle() }
                 .keyboardShortcut("d", modifiers: [.command, .option])
                 .disabled(editor == nil)
+            Button((editor?.showSequence ?? false) ? "Hide Sequence" : "Show Sequence") { editor?.showSequence.toggle() }
+                .disabled(!hasAtoms)
+            Button("Ligand Diagram…") { if let editor { LigandDiagramWindow.show(editor) } }
+                .disabled(!hasAtoms)
             Button((editor?.showLayers ?? false) ? "Hide Layers" : "Show Layers") { editor?.showLayers.toggle() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(editor == nil)

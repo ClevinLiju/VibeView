@@ -29,7 +29,7 @@ public struct ThermoConditions: Sendable, Equatable, Codable {
     /// the frequencies belong to.
     public func evaluate(_ r: CalculationResult, geometry: Molecule) -> ThermoResult? {
         guard !r.normalModes.isEmpty, !geometry.atoms.isEmpty, temperature > 0, effectivePressure > 0,
-              let e = r.thermochemistry?.electronicEnergy ?? r.extras?.finalEnergy ?? r.energies.last else { return nil }
+              let e = r.groundStateEnergy else { return nil }
         let input = ThermoInput(molecule: geometry, frequencies: r.normalModes.map(\.frequency), electronicEnergy: e, multiplicity: geometry.multiplicity)
         return Thermochemistry.compute(input, temperature: temperature, pressure: effectivePressure, frequencyScale: frequencyScale,
                                        quasiRRHO: quasiRRHO ? QuasiRRHO() : nil)
@@ -45,6 +45,16 @@ public enum BoltzmannPopulations {
         let rel = gibbs.map { ($0 - lowest) * PhysConst.hartreeToKcalMol }
         let w = rel.map { exp(-$0 / rt) }, sum = w.reduce(0, +)
         return zip(rel, w).map { ($0, $1 / sum) }
+    }
+}
+
+extension CalculationResult {
+    /// The electronic energy that belongs to the frequencies, else the last one; of the ground state also for an ORCA TD-DFT
+    /// output, whose final energy is that of the excited root.
+    public var groundStateEnergy: Double? {
+        if let e = extras?.thermochemistry?.electronicEnergy { return e }
+        if let e = extras?.finalEnergy { return e - (extras?.excitationInFinalEnergy ?? 0) }
+        return energies.last
     }
 }
 
@@ -79,7 +89,7 @@ public enum SupportingInformation {
             let thermo = conditions.evaluate(r, geometry: geometry)
             let final = r.extras?.finalEnergy ?? r.energies.last
             // E of the frequency calculation, so that E, ZPE, H and G belong together.
-            energy = thermo?.electronicEnergy ?? final
+            energy = thermo?.electronicEnergy ?? r.groundStateEnergy
             zpe = thermo?.zeroPointEnergy; enthalpy = thermo?.sumH; gibbs = thermo?.sumG
             frequencyCount = r.normalModes.count
             imaginary = r.normalModes.map(\.frequency).filter { $0 < 0 }.sorted()
@@ -89,11 +99,18 @@ public enum SupportingInformation {
             else if thermo == nil { missing.append("ZPE, H, G (could not be computed from the frequencies)") }
             if !r.normalTermination { notes.append("the calculation did not end normally") }
             if r.extras?.optimizationConverged == false { notes.append("the geometry optimisation did not converge") }
-            if frequencyCount > 0, let energy, let final, abs(final - energy) > 1e-5 {
+            if frequencyCount > 0, r.extras?.excitationInFinalEnergy == nil, let energy, let final, abs(final - energy) > 1e-5 {
                 notes.append(String(format: "the last energy in the file, %.6f Hartree, is not the one of the frequency calculation", final))
             }
-            if energy == final, !r.excitedStates.isEmpty, program?.lowercased().contains("orca") == true {
+            if energy == final, r.extras?.excitationInFinalEnergy == nil, !r.excitedStates.isEmpty, program?.lowercased().contains("orca") == true {
                 notes.append("an excited-state calculation: ORCA’s final energy includes the excitation energy of the state it follows, so check that E is the ground state’s")
+            }
+            if let x = r.extras?.excitationInFinalEnergy, let final, let energy, abs(final - x - energy) < 1e-8 {
+                notes.append(String(format: "E is the ground state's: ORCA's final energy, %.6f Hartree, includes the excitation energy of the state it follows", final))
+            }
+            if let label = info?.energyLabel, energy == final { notes.append("E is the \(label)") }
+            if frequencyCount > 0, geometry.cell != nil {
+                notes.append("a periodic cell: H and G treat its contents as one ideal-gas molecule, which means nothing for a solid")
             }
             if edited { notes.append("the structure was edited after the file was read: the coordinates may not belong to the energy") }
             if (r.extras?.profile?.points.count ?? 0) > 1 { notes.append("a scan or reaction path: energy and coordinates are of its last point") }

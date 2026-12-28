@@ -25,8 +25,9 @@ public enum IOBridgeError: Error, LocalizedError {
 }
 
 public enum IOBridge {
-    /// Read any supported file. `ext` is a hint; the content is sniffed when it is ambiguous.
-    public static func read(data: Data, ext: String, fileName: String? = nil) throws -> LoadedFile {
+    /// Read any supported file. `ext` is a hint; the content is sniffed when it is ambiguous. `directory`: where the file
+    /// is, for formats that keep parts in other files (Turbomole's control).
+    public static func read(data: Data, ext: String, fileName: String? = nil, directory: URL? = nil) throws -> LoadedFile {
         // Binary MD trajectories hold no atoms: the window finds the topology next to the file once it knows its URL.
         if MDTrajectoryFormat.forExtension(ext) != nil || fileName.map({ MDTrajectoryFormat.forExtension(($0 as NSString).pathExtension) != nil }) == true {
             return LoadedFile(molecule: Molecule(title: ((fileName ?? "") as NSString).deletingPathExtension), result: nil)
@@ -34,9 +35,19 @@ public enum IOBridge {
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             throw IOBridgeError.parse("not a text file")
         }
-        let format = MoleculeFileFormat.detect(contents: String(text.prefix(4096)), fileName: fileName)
+        // Some programs echo the input before their banner (NWChem) or print pages of settings first (CP2K).
+        let format = MoleculeFileFormat.detect(contents: String(text.prefix(65536)), fileName: fileName)
             ?? MoleculeFileFormat.format(forExtension: ext)
         do {
+            // CP2K keeps the steps of a run in <project>-pos-1.xyz: without them this would be the starting structure.
+            if format == .cp2kOutput, let directory, let fileName,
+               let f = try? MolecularFileLoader.load(url: directory.appendingPathComponent(fileName)), f.companions.contains(where: \.used),
+               let r = f.result, let last = r.steps.last {
+                return try finish(LoadedFile(molecule: last, result: r), format: format)
+            }
+            if format == .turbomoleData, let directory {
+                return try finish(try read(text: TurbomoleData.inlined(text, directory: directory), format: format, ext: ext), format: format)
+            }
             return try finish(try read(text: text, format: format, ext: ext), format: format)
         } catch let e as MolIOError {
             throw IOBridgeError.parse(e.description)
@@ -63,7 +74,7 @@ public enum IOBridge {
 
     public static func read(url: URL) throws -> LoadedFile {
         let data = try Data(contentsOf: url)
-        return try read(data: data, ext: url.pathExtension, fileName: url.lastPathComponent)
+        return try read(data: data, ext: url.pathExtension, fileName: url.lastPathComponent, directory: url.deletingLastPathComponent())
     }
 
     private static func read(text: String, format: MoleculeFileFormat?, ext: String) throws -> LoadedFile {
@@ -127,9 +138,15 @@ public enum IOBridge {
             let r = try ParseProgress.phase(0...(orbitals ? 0.45 : 1)) { try QChemOutput.parse(text).result }
             let wf = orbitals ? try ParseProgress.phase(0.45...1) { try QChemOutputOrbitals.read(text)?.wavefunction } : nil
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: wf)
-        case .nwchemOutput, .gamessOutput, .gamessUKOutput, .diracOutput:
+        case .nwchemOutput, .gamessOutput, .gamessUKOutput, .diracOutput, .vaspOutput, .espressoOutput, .cp2kOutput, .psi4Output,
+             .mopacOutput, .turbomoleOutput:
             let r = try ProgramOutputs.parse(text, format: format)
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
+        case .turbomoleData:
+            let t = try TurbomoleData.parse(text)
+            guard let last = t.frames.last else { throw IOBridgeError.empty }
+            if let r = t.result { return LoadedFile(molecule: last, result: r) }
+            return t.frames.count > 1 ? multiFrame(t.frames) : LoadedFile(molecule: last, result: nil)
         case .orcaInput:
             return LoadedFile(molecule: try OrcaInputFile.parse(text).molecule, result: nil)
         case .qchemInput:
@@ -186,9 +203,12 @@ public enum IOBridge {
             if perceiveOrders && m.atoms.count < 2000 && m.cell == nil { m.perceiveBondOrders() }
         } else if hasUnbondedHeavyAtoms(m) {
             // Partial connectivity, e.g. a PDB whose CONECT records cover only HETATM groups:
-            // keep every stated bond (orders included) and add the perceived ones that are missing.
+            // keep every stated bond (orders included) and add the perceived ones of atoms that have none. Two atoms with
+            // bonds of their own are left alone: the reader knows better (the oxygens of a carboxylate are close, not bonded).
             var stated = Set(m.bonds.map { Int64($0.a) << 32 | Int64($0.b) })
-            for b in m.perceivedBonds() where stated.insert(Int64(b.a) << 32 | Int64(b.b)).inserted {
+            var bonded = [Bool](repeating: false, count: m.atoms.count)
+            for b in m.bonds { bonded[b.a] = true; bonded[b.b] = true }
+            for b in m.perceivedBonds() where !(bonded[b.a] && bonded[b.b]) && stated.insert(Int64(b.a) << 32 | Int64(b.b)).inserted {
                 m.bonds.append(b)
             }
         }

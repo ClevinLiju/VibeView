@@ -15,6 +15,7 @@ struct MainWindowView: View {
     // Sizes of the side and bottom panels (remembered).
     @AppStorage("vibeview.panel.drawingWidth") private var drawingWidth: Double = 380
     @AppStorage("vibeview.panel.resultsHeight") private var resultsHeight: Double = 300
+    @AppStorage("vibeview.panel.sequenceHeight") private var sequenceHeight: Double = 170
     @AppStorage("vibeview.panel.consoleHeight") private var consoleHeight: Double = 180
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
@@ -46,6 +47,10 @@ struct MainWindowView: View {
                         PanelDivider(axis: .vertical) { d in drawingWidth = min(max(drawingWidth - d, 300), 760) }
                         DrawingPanel(editor: editor).frame(width: drawingWidth)
                     }
+                }
+                if editor.showSequence {
+                    PanelDivider(axis: .horizontal) { d in sequenceHeight = min(max(sequenceHeight - d, 90), 520) }
+                    SequencePanel(editor: editor).frame(height: sequenceHeight)
                 }
                 // Without a result the panel holds only the Coordinates tab, shown on request (View ▸ Show Coordinates).
                 if editor.showResults && (editor.result != nil || editor.md != nil || (editor.resultsTab == .zmatrix && !editor.molecule.atoms.isEmpty)) {

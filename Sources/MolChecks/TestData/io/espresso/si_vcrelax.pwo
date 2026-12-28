@@ -1,0 +1,191 @@
+
+     Program PWSCF v.6.8 starts on 12Jan2022 at 10:15:22 
+
+     bravais-lattice index     =            2
+     lattice parameter (alat)  =      10.2000  a.u.
+     number of atoms/cell      =            2
+     number of electrons       =         8.00
+     kinetic-energy cutoff     =      40.0000  Ry
+     Exchange-correlation= PBESOL
+
+     celldm(1)=  10.200000  celldm(2)=   0.000000  celldm(3)=   0.000000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (  -0.500000   0.000000   0.500000 )  
+               a(2) = (   0.000000   0.500000   0.500000 )  
+               a(3) = (  -0.500000   0.500000   0.000000 )  
+
+     atomic species   valence    mass     pseudopotential
+        Si             4.00    28.08600     Si( 1.00)
+
+   Cartesian axes
+
+     site n.     atom                  positions (alat units)
+         1           Si  tau(   1) = (   0.0000000   0.0000000   0.0000000  )
+         2           Si  tau(   2) = (  -0.2500000   0.2500000   0.2500000  )
+
+     number of k points=    10
+
+     Self-consistent Calculation
+
+     End of self-consistent calculation
+
+     highest occupied, lowest unoccupied level (ev):     6.2500    6.8000
+
+!    total energy              =     -22.63000000 Ry
+     estimated scf accuracy    <       0.00000001 Ry
+
+     convergence has been achieved in   6 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+
+     Total force =     0.000000     Total SCF correction =     0.000000
+
+     BFGS Geometry Optimization
+     number of scf cycles    =   1
+     number of bfgs steps    =   0
+
+     new unit-cell volume =    281.54060 a.u.^3 
+
+CELL_PARAMETERS (alat= 10.20000000)
+  -0.510000000   0.000000000   0.510000000
+   0.000000000   0.510000000   0.510000000
+  -0.510000000   0.510000000   0.000000000
+
+ATOMIC_POSITIONS (crystal)
+Si            0.0000000000        0.0000000000        0.0000000000
+Si            0.2500000000        0.2500000000        0.2500000000
+
+
+
+     Self-consistent Calculation
+
+     End of self-consistent calculation
+
+     highest occupied, lowest unoccupied level (ev):     6.2500    6.8000
+
+!    total energy              =     -22.64000000 Ry
+     estimated scf accuracy    <       0.00000001 Ry
+
+     convergence has been achieved in   6 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+
+     Total force =     0.000000     Total SCF correction =     0.000000
+
+     number of scf cycles    =   2
+     number of bfgs steps    =   1
+
+     new unit-cell volume =    285.70124 a.u.^3 
+
+CELL_PARAMETERS (alat= 10.20000000)
+  -0.512500000   0.000000000   0.512500000
+   0.000000000   0.512500000   0.512500000
+  -0.512500000   0.512500000   0.000000000
+
+ATOMIC_POSITIONS (crystal)
+Si            0.0000000000        0.0000000000        0.0000000000
+Si            0.2500000000        0.2500000000        0.2500000000
+
+
+
+     Self-consistent Calculation
+
+     End of self-consistent calculation
+
+     highest occupied, lowest unoccupied level (ev):     6.2500    6.8000
+
+!    total energy              =     -22.64120000 Ry
+     estimated scf accuracy    <       0.00000001 Ry
+
+     convergence has been achieved in   6 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+
+     Total force =     0.000000     Total SCF correction =     0.000000
+
+     bfgs converged in   3 scf cycles and   2 bfgs steps
+     (criteria: energy <  1.0E-04 Ry, force <  1.0E-03 Ry/Bohr, cell <  5.0E-01 kbar)
+
+     End of BFGS Geometry Optimization
+
+     Final enthalpy =      -22.6412000000 Ry
+Begin final coordinates
+     new unit-cell volume =    285.70124 a.u.^3 
+
+CELL_PARAMETERS (alat= 10.20000000)
+  -0.512500000   0.000000000   0.512500000
+   0.000000000   0.512500000   0.512500000
+  -0.512500000   0.512500000   0.000000000
+
+ATOMIC_POSITIONS (crystal)
+Si            0.0000000000        0.0000000000        0.0000000000
+Si            0.2500000000        0.2500000000        0.2500000000
+End final coordinates
+
+
+
+     A final scf calculation at the relaxed structure.
+     The G-vectors are recalculated for the final unit cell
+     Results may differ from those at the preceding step.
+
+     bravais-lattice index     =            2
+     lattice parameter (alat)  =      10.2000  a.u.
+     number of atoms/cell      =            2
+     number of electrons       =         8.00
+     kinetic-energy cutoff     =      40.0000  Ry
+     Exchange-correlation= PBESOL
+
+     celldm(1)=  10.200000  celldm(2)=   0.000000  celldm(3)=   0.000000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (  -0.512500   0.000000   0.512500 )  
+               a(2) = (   0.000000   0.512500   0.512500 )  
+               a(3) = (  -0.512500   0.512500   0.000000 )  
+
+     atomic species   valence    mass     pseudopotential
+        Si             4.00    28.08600     Si( 1.00)
+
+   Cartesian axes
+
+     site n.     atom                  positions (alat units)
+         1           Si  tau(   1) = (   0.0000000   0.0000000   0.0000000  )
+         2           Si  tau(   2) = (  -0.2562500   0.2562500   0.2562500  )
+
+     number of k points=    10
+
+     Self-consistent Calculation
+
+     End of self-consistent calculation
+
+     highest occupied, lowest unoccupied level (ev):     6.2500    6.8000
+
+!    total energy              =     -22.64131000 Ry
+     estimated scf accuracy    <       0.00000001 Ry
+
+     convergence has been achieved in   6 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+
+     Total force =     0.000000     Total SCF correction =     0.000000
+
+     PWSCF        :     12.50s CPU     1m 3.25s WALL
+
+
+   This run was terminated on:  10:16:25  12Jan2022            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

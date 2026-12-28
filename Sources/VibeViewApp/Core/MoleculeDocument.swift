@@ -38,7 +38,7 @@ public struct MolFormat: Sendable, Hashable {
 
     public static let all: [MolFormat] = [
         MolFormat(name: "Gaussian Input", type: .gaussianInput, extensions: ["com", "gjf"], canWrite: true),
-        MolFormat(name: "Calculation Output", type: .gaussianOutput, extensions: ["log", "out", "gamout", "gukout", "diracout"], canWrite: false),
+        MolFormat(name: "Calculation Output", type: .gaussianOutput, extensions: ["log", "out", "gamout", "gukout", "diracout", "nwout", "outcar", "pwo", "pwout", "cp2kout", "psi4out", "mopout", "arc", "tmout"], canWrite: false),
         MolFormat(name: "Formatted Checkpoint", type: .formattedCheckpoint, extensions: ["fchk", "fch"], canWrite: false),
         MolFormat(name: "Cube", type: .cubeFile, extensions: ["cube", "cub"], canWrite: false),
         MolFormat(name: "XYZ", type: .xyzFile, extensions: ["xyz"], canWrite: true),
@@ -92,8 +92,9 @@ public struct MoleculeDocument: FileDocument {
         let ext = fmt?.ext ?? ((configuration.file.filename ?? "") as NSString).pathExtension
         let t0 = CFAbsoluteTimeGetCurrent()
         // Big files were already read on a background thread while the "Opening …" panel showed (OpeningProgress).
+        let folder = PreparsedFiles.takeFolder(fileName: configuration.file.filename, bytes: data.count)
         let loaded = try PreparsedFiles.take(fileName: configuration.file.filename, bytes: data.count)?.get()
-            ?? IOBridge.read(data: data, ext: ext, fileName: configuration.file.filename)
+            ?? IOBridge.read(data: data, ext: ext, fileName: configuration.file.filename, directory: folder)
         if AppEnv.isSet("PERF") {
             let line = "document read: \(configuration.file.filename ?? "?") (\(data.count) bytes, \(loaded.molecule.atoms.count) atoms) in \(String(format: "%.1f ms", (CFAbsoluteTimeGetCurrent() - t0) * 1000))"
             let at = Date()

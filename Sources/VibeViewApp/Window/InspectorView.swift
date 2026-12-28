@@ -42,6 +42,10 @@ struct InspectorView: View {
                 } else {
                     SummarySection(editor: editor)
                 }
+                if BiomoleculeSection.applies(editor) {
+                    Divider().padding(.vertical, 4)
+                    BiomoleculeSection(editor: editor)
+                }
                 if !editor.chargeSchemes.isEmpty {
                     Divider().padding(.vertical, 4)
                     ChargesSection(editor: editor)

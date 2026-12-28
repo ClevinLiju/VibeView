@@ -95,11 +95,31 @@ public struct ElectrostaticPotential: Sendable {
         pairs = terms
     }
 
-    /// From a wavefunction: total density from occupied MOs (alpha + beta).
+    /// From a wavefunction: total density from occupied MOs (alpha + beta). Core electrons that an effective core potential
+    /// or a valence-only method leaves out are taken off the nuclear charges.
     public init(wavefunction wf: Wavefunction) {
         let basis = AnalysisBasis(wf.basis)
         let P = WavefunctionSurfaces.densityMatrix(wf, spin: .total)
-        self.init(basis: basis, densityMatrix: P, nuclearCharges: wf.atomicNumbers.map(Double.init), nuclearPositions: wf.nuclearPositions)
+        let cores = WavefunctionAnalysis.missingCores(wf, molecularCharge: nil)
+        self.init(basis: basis, densityMatrix: P, nuclearCharges: zip(wf.atomicNumbers, cores).map { Double($0 - $1) },
+                  nuclearPositions: wf.nuclearPositions)
+    }
+
+    /// Lowest and highest of `values` at the vertices of a density surface. Vertices within 0.3 Å of a nucleus don't count:
+    /// with an effective core potential the valence density has a hole there, and the surface a speck around the nucleus,
+    /// where the potential says nothing about the molecule. (No outer surface comes that close, except around a bare proton:
+    /// then all vertices count.)
+    public func extremes(_ values: [Double], atAngstrom points: [SIMD3<Float>]) -> (min: Double, max: Double)? {
+        let limit2 = pow(0.3 * PhysConst.angstromToBohr, 2)
+        var lo = Double.infinity, hi = -Double.infinity
+        for (v, p) in zip(values, points) {
+            let r = SIMD3<Double>(p) * PhysConst.angstromToBohr
+            if nuclei.contains(where: { simd_length_squared($0.1 - r) < limit2 }) { continue }
+            lo = Swift.min(lo, v); hi = Swift.max(hi, v)
+        }
+        if lo <= hi { return (lo, hi) }
+        guard let a = values.min(), let b = values.max() else { return nil }
+        return (a, b)
     }
 
     /// Hermite expansion coefficients E^{ij}_t for one Cartesian direction, flattened [i][j][t] with t ≤ la+lb.

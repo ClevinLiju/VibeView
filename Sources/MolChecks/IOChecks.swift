@@ -6,7 +6,8 @@ import MolIO
 extension Checks {
     static let ioCore: [Check] = ioCommon + ioGaussianInput + ioGaussianOutput + ioFormats + ioOrca + ioXTB + ioMolden + ioQChem + ioFchkAndSetup + ioDetect + ioRunInfo + ioRunInfo2 + ioCompanions + ioPDBOrders + ioZMatrixTable + ioPDBProtein + ioGaussianInputCheck + ioMMCIF + ioOptTrajectory + ioCrystal + ioClipboard + ioCharges + ioMD + ioDemon + ioXYZText + ioNWChem + ioProfile + ioPreview + ioSearch + ioGuessedOrders + ioFuzz + ioGaussianResave
     /// Added after 0.8.0; in a list of its own because one long chain of + is too much for the type checker.
-    static let ioMore: [[Check]] = [ioDocking, ioQChemOrbitals, ioPrograms]
+    static let ioMore: [[Check]] = [ioDocking, ioQChemOrbitals, ioPrograms, ioPolymer,
+                                      ioVasp, ioEspresso, ioCP2K, ioPsi4, ioMopac, ioTurbomole]
     static let io: [Check] = ioCore + ioMore.flatMap { $0 }
 
     static let ioCommon: [Check] = [

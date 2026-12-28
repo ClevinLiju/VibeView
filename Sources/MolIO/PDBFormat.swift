@@ -30,6 +30,8 @@ public struct PDBAtomRecord: Sendable, Codable, Equatable, Hashable {
     public var element: String
     public var formalCharge: Int
     public var isHetero: Bool
+    /// Position in the full sequence of the chain (mmCIF label_seq_id); nil for ligands, waters and PDB files.
+    public var labelSeq: Int? = nil
     public init(serial: Int, name: String, altLoc: String = "", resName: String = "UNL", chainID: String = "A",
                 resSeq: Int = 1, iCode: String = "", occupancy: Double = 1.0, tempFactor: Double = 0.0,
                 element: String = "", formalCharge: Int = 0, isHetero: Bool = false) {
@@ -50,7 +52,26 @@ public struct PDBAssembly: Sendable, Codable, Equatable, Hashable {
     }
     public var id: String
     public var parts: [Part]
+    /// Number of molecules in words as the author and the software (PISA, PQS) give it: "tetrameric".
+    public var authorState: String? = nil
+    public var softwareState: String? = nil
+    public var software: String? = nil
     public init(id: String, parts: [Part]) { self.id = id; self.parts = parts }
+
+    /// "tetramer (author and PISA)", "monomer (author), dimer (PISA)"; empty when the file says nothing.
+    public var details: String {
+        func noun(_ s: String) -> String {
+            let l = s.lowercased()
+            return l.hasSuffix("meric") ? String(l.dropLast(2)) : l
+        }
+        let tool = software.flatMap { $0.isEmpty ? nil : $0 } ?? "software"
+        switch (authorState.map(noun), softwareState.map(noun)) {
+        case let (a?, s?): return a == s ? "\(a) (author and \(tool))" : "\(a) (author), \(s) (\(tool))"
+        case let (a?, nil): return "\(a) (author)"
+        case let (nil, s?): return "\(s) (\(tool))"
+        default: return ""
+        }
+    }
 
     public static let identity: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
     public static func isIdentity(_ op: [Double]) -> Bool {
@@ -188,6 +209,12 @@ public enum PDBFormat {
                 flushAssembly()
                 cur = PDBAssembly(id: body.dropFirst(12).trimmingCharacters(in: .whitespaces), parts: [])
                 lastWasChains = false
+            } else if body.hasPrefix("AUTHOR DETERMINED BIOLOGICAL UNIT:") {
+                cur?.authorState = body.dropFirst(34).trimmingCharacters(in: .whitespaces)
+            } else if body.hasPrefix("SOFTWARE DETERMINED QUATERNARY STRUCTURE:") {
+                cur?.softwareState = body.dropFirst(41).trimmingCharacters(in: .whitespaces)
+            } else if body.hasPrefix("SOFTWARE USED:") {
+                cur?.software = body.dropFirst(14).trimmingCharacters(in: .whitespaces)
             } else if let r = body.range(of: "APPLY THE FOLLOWING TO CHAINS:") {
                 if !lastWasChains { flushPart() }
                 chains += chainList(body[r.upperBound...])

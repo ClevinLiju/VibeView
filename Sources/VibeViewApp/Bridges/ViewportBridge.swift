@@ -136,17 +136,34 @@ final class ViewportSync {
         editor.$fileURL.removeDuplicates().sink { [weak self] url in self?.loadProteinRecords(url) }.store(in: &bag)
     }
 
+    /// The records of the opened file, and the assembly the renderer's were made for.
+    private(set) var fileRecords: PDBProteinRecords?
+    private var recordsAssembly: String?
+
+    /// The records of `m`: the file's, or those of the assembly it is.
+    func records(for m: Molecule) -> PDBProteinRecords? {
+        guard let f = fileRecords else { return renderer.proteinRecords }   // a trajectory's topology
+        return m.assembly.flatMap { f.assembled($0) } ?? f
+    }
+
     private func loadProteinRecords(_ url: URL?) {
         // A trajectory document takes its residues from the structure file found next to it.
         let url = url.map { MDTrajectoryFormat.isTrajectory($0) ? (MDTrajectoryLoader.findTopology(for: $0) ?? $0) : $0 }
         guard let url, ["pdb", "ent", "cif", "mmcif"].contains(url.pathExtension.lowercased()) else {
+            fileRecords = nil; recordsAssembly = nil
             if renderer.proteinRecords != nil { renderer.proteinRecords = nil }
             return
         }
         Task.detached(priority: .userInitiated) {
             guard let data = try? Data(contentsOf: url) else { return }
             let rec = PDBProteinRecords.parseAny(String(decoding: data, as: UTF8.self))
-            await MainActor.run { [weak self] in self?.renderer.proteinRecords = rec }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                fileRecords = rec
+                recordsAssembly = shownMolecule.assembly
+                renderer.proteinRecords = records(for: shownMolecule)
+                editor?.recordsRevision += 1
+            }
         }
     }
 
@@ -170,7 +187,10 @@ final class ViewportSync {
         } else {
             let fit = !didFit || shownMolecule.atoms.isEmpty
             if !browsing { ed.applyAutoStyle() }
-            renderer.setMolecule(m, fitCamera: false)
+            if fileRecords != nil, m.assembly != recordsAssembly {
+                recordsAssembly = m.assembly
+                renderer.setMolecule(m, records: records(for: m))
+            } else { renderer.setMolecule(m, fitCamera: false) }
             // The structure's periodic cell (crystals, POSCAR) is drawn and counted in the fit below.
             if renderer.options.unitCell != m.cell { renderer.options.unitCell = m.cell }
             ed.focusLabel = nil

@@ -193,6 +193,7 @@ extension CommandRegistry {
             })
         }
         r.registerFeatureCommands()
+        r.registerProteinCommands()
         return r
     }
 }

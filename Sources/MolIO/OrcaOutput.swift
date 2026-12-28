@@ -41,6 +41,9 @@ public struct OrcaExcitedState: Sendable, Codable, Equatable {
     public var wavelengthNM: Double?
     public var oscillatorStrength: Double?
     public var transitions: [OrcaTransition]
+    /// Rotatory strengths, 1e-40 cgs (erg·esu·cm/G).
+    public var rotatoryLength: Double? = nil
+    public var rotatoryVelocity: Double? = nil
 }
 
 extension OrcaOutput {
@@ -81,6 +84,8 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
     public var geometries: [Molecule] = []
     public var energies: [Double] = []
     public var finalEnergy: Double?
+    /// "DE(CIS) = … Eh (Root 1)", when the final energy is that of an excited state.
+    public var excitationInFinalEnergy: Double?
     public var optimizationCycles: [OrcaOptimizationCycle] = []
     public var optimizationConverged: Bool?
     /// All 3N frequencies including translation/rotation zeros.
@@ -172,6 +177,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             guard let f = s.oscillatorStrength else { continue }
             var e = ExcitedState(energyEV: s.energyEV, wavelengthNM: s.wavelengthNM ?? (s.energyEV > 0 ? 1239.84193 / s.energyEV : 0), oscillatorStrength: f)
             e.multiplicity = s.multiplicity
+            e.rotatoryLength = s.rotatoryLength; e.rotatoryVelocity = s.rotatoryVelocity
             e.amplitudes = Self.amplitudes(s.transitions, unrestricted: excitedStates.contains { $0.transitions.contains { $0.from.hasSuffix("b") } })
             ex.append(e)
         }
@@ -180,6 +186,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         x.program = "orca"
         x.programVersion = programVersion
         x.finalEnergy = finalEnergy
+        x.excitationInFinalEnergy = excitationInFinalEnergy
         if !mullikenCharges.isEmpty { x.charges["Mulliken"] = mullikenCharges }
         if !loewdinCharges.isEmpty { x.charges["Loewdin"] = loewdinCharges }
         if !hirshfeldCharges.isEmpty { x.charges["Hirshfeld"] = hirshfeldCharges }
@@ -251,6 +258,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
         var statesFromSpectrum = false        // EOM/STEOM-CCSD, CASSCF, NEVPT2, spin flip: states known from the spectrum only
         var spectrumRows: [String: (nm: Double?, f: Double, ev: Double?)] = [:]
         var energyForStepPending = false
+        var rootExcitation: Double? = nil     // DE(CIS) since the last final energy
         var thermo = ThermochemistrySummary()
         var haveThermo = false
         var vibCount = 0
@@ -328,8 +336,10 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
             }
             if line.hasPrefix("FINAL SINGLE POINT ENERGY"), let v = tokens(line).last.flatMap({ Double($0) }) {
                 out.finalEnergy = v
+                out.excitationInFinalEnergy = rootExcitation; rootExcitation = nil
                 if energyForStepPending { out.energies.append(v); energyForStepPending = false }
             }
+            if line.fastContains("(Root "), trimmed(i).hasPrefix("DE("), let v = eh(String(line)) { rootExcitation = v }
             if line.fastContains("Geometry convergence|") {
                 // header, "Item ..." row, dashes, items..., dashes
                 var k = i + 1
@@ -518,6 +528,20 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 i = k; continue
             }
 
+            // VCD: "Mode  Freq (1/cm)  VCD-Intensity (1E-44*esu^2*cm^2)"
+            if header(i, "VCD SPECTRUM CALCULATION") {
+                var k = i + 2, rows = 0
+                while k < L.count {
+                    let t = tokens(L[k])
+                    if t.count == 3, let idx = Int(t[0].hasSuffix(":") ? t[0].dropLast() : t[0]), Double(t[1]) != nil, let r = Double(t[2]) {
+                        if out.allNormalModes.indices.contains(idx) { out.allNormalModes[idx].rotationalStrength = r }
+                        rows += 1
+                    } else if rows > 0 || k > i + 40 { break }
+                    k += 1
+                }
+                i = k; continue
+            }
+
             // Excited states
             if (trimmed(i).hasPrefix("TD-DFT/TDA EXCITED STATES") || trimmed(i).hasPrefix("TD-DFT EXCITED STATES")) && i + 1 < L.count && L[i + 1].hasPrefix("---") {
                 lastStatesMult = trimmed(i).fastContains("TRIPLET") ? 3 : 1
@@ -610,6 +634,47 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                         return off(a) < off(b)
                     }
                     if let r = r0 { out.excitedStates[n].wavelengthNM = r.nm; out.excitedStates[n].oscillatorStrength = r.f }
+                }
+                i = k; continue
+            }
+            // Rotatory strengths. ORCA ≤ 5: "CD SPECTRUM" (length) with State, cm⁻¹, nm, R; ORCA 6 and 7: "CD SPECTRUM VIA
+            // TRANSITION ELECTRIC (length) | VELOCITY DIPOLE MOMENTS" with "0-1A -> 1-1A", eV, cm⁻¹, nm, R. The spin-orbit
+            // corrected and full semi-classical tables have other states or formulas and are left alone.
+            if line.fastContains("CD SPECTRUM"), i + 1 < L.count, L[i + 1].hasPrefix("---"),
+               case let title = trimmed(i).hasPrefix("SPIN FLIP ") ? trimmed(i).dropFirst(10) : Substring(trimmed(i)),
+               title == "CD SPECTRUM" || title.hasPrefix("CD SPECTRUM VIA TRANSITION") {
+                let velocity = title.fastContains("VELOCITY")
+                var k = i + 1
+                var rows: [String: (r: Double, ev: Double)] = [:]
+                var first: Substring? = nil
+                while k < L.count {
+                    let t = tokens(L[k])
+                    if t.isEmpty { if first != nil { break }; k += 1; continue }
+                    guard t[0].first?.isNumber ?? false else { k += 1; continue }
+                    var mult = lastStatesMult, label = t[0], c = 1   // c: the first number after the label
+                    if t.count > 3, t[1] == "->" {
+                        let parts = t[2].split(separator: "-")
+                        label = parts.first ?? ""
+                        if parts.count > 1, let m = Int(parts[1].prefix { $0.isNumber }) { mult = m }
+                        c = 3
+                        if first == nil { first = t[0] }
+                        guard t[0] == first else { k += 1; continue }   // rows from another initial state (CASSCF)
+                    } else { first = t[0] }
+                    let at = c == 3 ? 6 : 3
+                    if let idx = Int(label), t.count > at, let r = parseFortranDouble(t[at]), let e = Double(t[c]) {
+                        rows["\(mult)-\(idx)"] = (r, c == 3 ? e : e / 8065.543937)
+                    }
+                    k += 1
+                }
+                // The same two numberings as in the absorption table; the energy must fit as well.
+                var rank: [Int: Int] = [:]
+                for n in out.excitedStates.indices {
+                    let st = out.excitedStates[n]
+                    rank[st.multiplicity, default: 0] += 1
+                    let hit = [rank[st.multiplicity]!, st.index].compactMap { rows["\(st.multiplicity)-\($0)"] }
+                        .min { abs($0.ev - st.energyEV) < abs($1.ev - st.energyEV) }
+                    guard let hit, abs(hit.ev - st.energyEV) < 0.01 else { continue }
+                    if velocity { out.excitedStates[n].rotatoryVelocity = hit.r } else { out.excitedStates[n].rotatoryLength = hit.r }
                 }
                 i = k; continue
             }

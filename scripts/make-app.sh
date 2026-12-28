@@ -66,7 +66,7 @@ uti() { # uti desc conforms exts...
 # name | uti | role | conforms | extensions  (must match Sources/VibeViewApp/Core/MoleculeDocument.swift)
 FORMATS=(
   "Gaussian Input|io.github.clevinliju.vibeview.gaussian-input|Editor|public.plain-text|com gjf"
-  "Calculation Output|io.github.clevinliju.vibeview.gaussian-output|Viewer|public.plain-text|log out gamout gukout diracout"
+  "Calculation Output|io.github.clevinliju.vibeview.gaussian-output|Viewer|public.plain-text|log out gamout gukout diracout nwout outcar pwo pwout cp2kout psi4out mopout arc tmout"
   "ORCA Input|io.github.clevinliju.vibeview.orca-input|Viewer|public.plain-text|inp"
   "Molden File|io.github.clevinliju.vibeview.molden|Viewer|public.plain-text|molden"
   "AIM Wavefunction|io.github.clevinliju.vibeview.aim-wavefunction|Viewer|public.plain-text|wfn wfx"

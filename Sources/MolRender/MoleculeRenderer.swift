@@ -36,7 +36,13 @@ public struct PickEvent: Sendable {
     /// PDB records of the file the molecule came from (residue names, chains, HELIX/SHEET). Optional: without them
     /// the cartoon perceives the backbone from bonds and computes the secondary structure (simplified DSSP).
     public var proteinRecords: PDBProteinRecords? {
-        didSet { protein = nil; if options.style == .cartoon { refreshAtomMask(); rebuildAll() } }
+        didSet { protein = nil; if options.style == .cartoon, !adoptingRecords { refreshAtomMask(); rebuildAll() } }
+    }
+    private var adoptingRecords = false
+    /// New records together with the molecule they belong to: drawn once.
+    public func setMolecule(_ m: Molecule, records: PDBProteinRecords?) {
+        adoptingRecords = true; proteinRecords = records; adoptingRecords = false
+        setMolecule(m)
     }
     /// Protein analysis of the current molecule (computed when the cartoon style is first needed).
     public private(set) var protein: ProteinStructure?

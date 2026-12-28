@@ -1,6 +1,6 @@
 import Foundation
 
-/// A measured IR, Raman or UV-Vis spectrum read from JCAMP-DX (.dx, .jdx) or two-column text (.csv, .txt, .tsv), to
+/// A measured IR, Raman, UV-Vis or circular dichroism spectrum read from JCAMP-DX (.dx, .jdx) or two-column text (.csv, .txt, .tsv), to
 /// draw over a computed one. Points are in ascending x.
 public struct MeasuredSpectrum: Sendable, Equatable {
     public enum XUnit: String, Sendable, CaseIterable, Codable, Identifiable {
@@ -11,9 +11,12 @@ public struct MeasuredSpectrum: Sendable, Equatable {
     /// What the y values are.
     public enum YKind: String, Sendable, CaseIterable, Codable, Identifiable {
         case percentT, fractionT, absorbance, epsilon, logEpsilon, intensity
+        // Circular dichroism. [θ] in deg cm² dmol⁻¹ is 3298.2·Δε.
+        case deltaEpsilon, molarEllipticity, mdeg, deltaA
         public var id: String { rawValue }
         public var title: String {
-            switch self { case .percentT: "%T"; case .fractionT: "T (0–1)"; case .absorbance: "Absorbance"; case .epsilon: "ε"; case .logEpsilon: "log ε"; case .intensity: "Intensity" }
+            switch self { case .percentT: "%T"; case .fractionT: "T (0–1)"; case .absorbance: "Absorbance"; case .epsilon: "ε"; case .logEpsilon: "log ε"; case .intensity: "Intensity"
+                case .deltaEpsilon: "Δε"; case .molarEllipticity: "[θ]"; case .mdeg: "mdeg"; case .deltaA: "ΔA" }
         }
         /// A value as absorbance or intensity (what adds up and scales linearly).
         public func linear(_ v: Double) -> Double {
@@ -21,12 +24,20 @@ public struct MeasuredSpectrum: Sendable, Equatable {
             case .percentT: -log10(max(v / 100, 1e-4))
             case .fractionT: -log10(max(v, 1e-4))
             case .logEpsilon: pow(10, v)
+            case .molarEllipticity: v / 3298.2
             default: v
             }
         }
     }
     /// The computed spectrum it goes over.
-    public enum Kind: String, Sendable { case ir, raman, uvvis }
+    public enum Kind: String, Sendable {
+        case ir, raman, vcd, uvvis, ecd
+        public var isDichroism: Bool { self == .vcd || self == .ecd }
+        /// What the y values of such a file can be.
+        public var yKinds: [YKind] {
+            isDichroism ? [.deltaEpsilon, .molarEllipticity, .mdeg, .deltaA, .intensity] : [.percentT, .fractionT, .absorbance, .epsilon, .logEpsilon, .intensity]
+        }
+    }
 
     public var x: [Double], y: [Double]
     /// nil: the file doesn't say (see `guessUnits`).
@@ -89,9 +100,13 @@ public struct MeasuredSpectrum: Sendable, Equatable {
     /// Fills in units the file doesn't give from the numbers.
     public func guessUnits(for kind: Kind) -> (xUnit: XUnit, yKind: YKind, guessed: Bool) {
         let x0 = x.first ?? 0, x1 = x.last ?? 0
-        let unit = xUnit ?? (kind == .uvvis ? (x1 < 20 ? .electronVolt : x1 > 3500 ? .wavenumber : .nanometre)
+        let unit = xUnit ?? (kind == .uvvis || kind == .ecd ? (x1 < 20 ? .electronVolt : x1 > 3500 ? .wavenumber : .nanometre)
                                             : (kind == .ir && x1 <= 60 && x0 > 0 ? .micrometre : .wavenumber))
         let what: YKind
+        // The same column titles mean other things in a CD file ("A" is ΔA), and the CD kinds mean nothing elsewhere.
+        var yKind = self.yKind
+        if let k = yKind, !kind.yKinds.contains(k) { yKind = kind.isDichroism ? (k == .epsilon ? .deltaEpsilon : k == .absorbance ? .deltaA : nil) : nil }
+        if yKind == nil, kind.isDichroism { return (unit, kind == .vcd ? .deltaA : .mdeg, true) }
         if let yKind { what = yKind } else if kind == .raman { what = .intensity } else {
             let sorted = y.sorted(), lo = sorted.first ?? 0, hi = sorted.last ?? 0
             if kind == .uvvis { what = hi > 50 ? .epsilon : .absorbance } else {
@@ -115,6 +130,11 @@ public struct MeasuredSpectrum: Sendable, Equatable {
     }
 
     static func yKind(label t: String, values: [Double]) -> YKind? {
+        if matches(t, #"mdeg|milli\s*deg"#) { return .mdeg }
+        if matches(t, #"\[\s*(θ|theta)\s*\]|molar\s*ellip|deg\W*cm"#) { return .molarEllipticity }
+        if matches(t, #"(Δ|∆|delta|\bd)\s*[-_]?\s*(ε|eps)"#) { return .deltaEpsilon }
+        if matches(t, #"(Δ|∆|delta)\s*[-_]?\s*(a\b|abs)"#) { return .deltaA }
+        if matches(t, #"ellip|\bcd\b"#) { return .mdeg }
         if matches(t, #"trans|%\s*t\b|^\s*t\s*$|\bt\s*[\[(]?\s*%"#) { return (values.filter(\.isFinite).max() ?? 0) > 2 ? .percentT : .fractionT }
         if matches(t, #"log\w*[\s.(]*(ε|e\b|eps|molar|abs|ext)"#) { return .logEpsilon }
         if matches(t, #"ε|epsilon|extinction|molar\s*abs|m-1\s*cm-1|l\s*/?\s*\(?mol"#) { return .epsilon }
@@ -163,7 +183,11 @@ public struct MeasuredSpectrum: Sendable, Equatable {
             if v.count >= 2, let a = v[0], let b = v[1] {
                 s.x.append(a); s.y.append(b)
                 columns = max(columns, v.compactMap { $0 }.count)
-            } else if s.x.isEmpty { header.append(f) } else { skipped += 1 }
+            } else if s.x.isEmpty {
+                // Titles have blanks of their own: "nm,[θ] (deg cm2 dmol-1)" is two of them.
+                let plain = !raw.contains { ";\t\"".contains($0) } && raw.contains(",")
+                header.append(plain ? raw.split(separator: ",", omittingEmptySubsequences: false) : f)
+            } else { skipped += 1 }
         }
         guard s.x.count >= 2 else { throw fail("no two columns of numbers found; the file needs x and y values on each line") }
         if columns > 2 { s.notes.append("\(columns) columns in the file: the first two are used.") }
@@ -334,28 +358,34 @@ public struct MeasuredSpectrum: Sendable, Equatable {
 
     /// The axes of the chart it goes on. `top`: the strongest computed band (as absorbance, −log₁₀ T, for %T).
     public struct ChartAxes: Sendable, Equatable {
-        public enum Y: Sendable { case percentT, epsilon, linear }
+        public enum Y: Sendable, Equatable {
+            case percentT, epsilon, linear
+            /// Circular dichroism: the plotted units per L mol⁻¹ cm⁻¹. Signs stay, and the strongest band up or down counts.
+            case deltaEpsilon(Double)
+        }
         public var xUnit: XUnit, range: ClosedRange<Double>, y: Y, top: Double
         public init(xUnit: XUnit, range: ClosedRange<Double>, y: Y, top: Double) { self.xUnit = xUnit; self.range = range; self.y = y; self.top = top }
         /// Whether "as measured" means something on this axis: %T from T or absorbance, ε from ε or log ε.
         public func fitsMeasured(_ k: YKind) -> Bool {
-            switch y { case .percentT: [.percentT, .fractionT, .absorbance].contains(k); case .epsilon: [.epsilon, .logEpsilon].contains(k); case .linear: false }
+            switch y { case .percentT: [.percentT, .fractionT, .absorbance].contains(k); case .epsilon: [.epsilon, .logEpsilon].contains(k)
+            case .deltaEpsilon: [.deltaEpsilon, .molarEllipticity].contains(k); case .linear: false }
         }
     }
 
     /// The spectrum in the axes of a chart: ascending x inside the range, nil when nothing lies there. `match`: the
     /// strongest band in the range is scaled to the strongest computed one; `height`: an extra factor.
     public func fitted(xUnit: XUnit, yKind: YKind, match: Bool = true, height: Double = 1, to axes: ChartAxes) -> [(x: Double, y: Double)]? {
-        var pts: [(x: Double, y: Double)] = [], top = 0.0
+        var pts: [(x: Double, y: Double)] = [], top = 0.0, unit = 1.0, signed = false
+        if case .deltaEpsilon(let u) = axes.y { unit = u; signed = true }
         for i in x.indices {
             guard let v = Self.convert(x[i], from: xUnit, to: axes.xUnit), axes.range.contains(v) else { continue }
             let q = yKind.linear(y[i])
             guard q.isFinite else { continue }
-            pts.append((v, q)); top = max(top, q)
+            pts.append((v, q)); top = max(top, signed ? abs(q) : q)
         }
         guard !pts.isEmpty else { return nil }
         if let a = pts.first, let b = pts.last, a.x > b.x { pts.reverse() }
-        let k = ((match || !axes.fitsMeasured(yKind)) && top > 0 ? (axes.top > 0 ? axes.top : 1) / top : 1) * height
+        let k = ((match || !axes.fitsMeasured(yKind)) && top > 0 ? (axes.top > 0 ? axes.top : 1) / top : unit) * height
         return pts.map { ($0.x, axes.y == .percentT ? 100 * pow(10, -$0.y * k) : $0.y * k) }
     }
 

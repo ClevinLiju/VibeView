@@ -7,13 +7,14 @@ extension EditorModel {
     /// Look for same-named companion files next to `url` (MolIO `loadWithCompanions`) and merge what they add:
     /// a wavefunction (orbital surfaces), normal modes, optimization frames, orbital energies. The primary file wins.
     func loadCompanions(for url: URL, allowFormchk: Bool = true) {
+        let isCP2K = result?.extras?.program == "CP2K"   // its steps are in a file named after the project, not after the output
         let formchkOn = allowFormchk && JobQueue.gaussianFormchkEnabled
         let gaussian = JobQueue.shared.resolveExecutable(.gaussian)
         Task.detached(priority: .utility) {
             // Nothing that could be a companion next to the file: don't read a big output a second time.
             let dir = url.deletingLastPathComponent()
             let irc = dir.appendingPathComponent(url.deletingPathExtension().lastPathComponent + "_IRC_Full_trj.xyz")
-            if CompanionFiles.candidates(for: url).isEmpty, !CompanionFiles.isXTBRunDirectory(dir),
+            if !isCP2K, CompanionFiles.candidates(for: url).isEmpty, !CompanionFiles.isXTBRunDirectory(dir),
                !FileManager.default.fileExists(atPath: irc.path) {
                 await MainActor.run { self.companions = [] }
                 return
@@ -67,6 +68,13 @@ extension EditorModel {
             return
         }
         var changed = false
+        if r.extras?.program == "CP2K", companions.contains(where: { $0.used && $0.role == .trajectory }), extra.steps.count > r.steps.count {
+            // Normally joined while opening; here for windows macOS restored, which open without a folder.
+            r = extra
+            r.steps = IOBridge.preparedSteps(extra.steps)
+            result = r
+            return
+        }
         if r.normalModes.isEmpty && !extra.normalModes.isEmpty { r.normalModes = extra.normalModes; changed = true }
         if r.orbitals.isEmpty && !extra.orbitals.isEmpty { r.orbitals = extra.orbitals; changed = true }
         if r.steps.count <= 1 && extra.steps.count > 1 { r.steps = IOBridge.preparedSteps(extra.steps); changed = true }

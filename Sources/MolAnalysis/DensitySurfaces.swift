@@ -102,9 +102,10 @@ public enum DensitySurface {
             i = j
         }
         mesh.vertexScalars = values.map(Float.init)
+        let outer = esp.extremes(values, atAngstrom: mesh.vertices)
         let range = espRange ?? ESPColorMap.symmetricRange(values)
         ESPColorMap.colorize(&mesh, range: range)
-        return Output(meshes: [mesh], espRange: range, espMin: values.min(), espMax: values.max(), gridPoints: points)
+        return Output(meshes: [mesh], espRange: range, espMin: outer?.min, espMax: outer?.max, gridPoints: points)
     }
 }
 

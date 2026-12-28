@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import AppKit
 import UniformTypeIdentifiers
 import MolIO
@@ -73,7 +72,7 @@ struct MeasuredSpectrumBar: View {
                     Text(o.wrappedValue.fileName).font(.caption).lineLimit(1).truncationMode(.middle).help(o.wrappedValue.spectrum.title)
                     Picker("x", selection: o.xUnit) { ForEach(MeasuredSpectrum.XUnit.allCases) { Text($0.title).tag($0) } }
                         .labelsHidden().fixedSize().help("Unit of the file's x values")
-                    Picker("y", selection: o.yKind) { ForEach(MeasuredSpectrum.YKind.allCases) { Text($0.title).tag($0) } }
+                    Picker("y", selection: o.yKind) { ForEach(kind.yKinds) { Text($0.title).tag($0) } }
                         .labelsHidden().fixedSize().help("What the file's y values are")
                     if axes.fitsMeasured(o.wrappedValue.yKind) {
                         Toggle("Match height", isOn: o.match).toggleStyle(.checkbox).font(.caption)
@@ -101,23 +100,4 @@ struct MeasuredSpectrumBar: View {
     }
 
     static let colour = Color(red: 0.85, green: 0.35, blue: 0.55)
-}
-
-/// The measured curve (or peaks) as chart marks; `xSign` −1 on the reversed wavenumber axis.
-struct MeasuredMarks: ChartContent {
-    let points: [SpecPoint]
-    let isPeaks: Bool
-    var xSign = 1.0
-    var base = 0.0
-    var body: some ChartContent {
-        ForEach(points) { p in
-            if isPeaks {
-                RuleMark(x: .value("Measured", xSign * p.x), yStart: .value("", base), yEnd: .value("", p.y))
-                    .foregroundStyle(MeasuredSpectrumBar.colour.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1.4))
-            } else {
-                LineMark(x: .value("Measured", xSign * p.x), y: .value("Intensity", p.y), series: .value("Series", "measured"))
-                    .foregroundStyle(MeasuredSpectrumBar.colour).lineStyle(StrokeStyle(lineWidth: 1.2))
-            }
-        }
-    }
 }

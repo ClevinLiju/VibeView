@@ -46,6 +46,8 @@ enum AppCommandCatalog {
             c("inspector", e.showInspector ? "Hide Inspector" : "Show Inspector", "sidebar.right", "View", "⌥⌘I") { e.showInspector.toggle() },
             c("library", e.showLibrary ? "Hide Library" : "Show Library", "sidebar.left", "View", "⌥⌘L") { e.showLibrary.toggle() },
             c("results", e.showResults ? "Hide Results" : "Show Results", "chart.xyaxis.line", "View", "⌥⌘R", enabled: e.result != nil) { e.showResults.toggle() },
+            c("sequence", e.showSequence ? "Hide Sequence" : "Show Sequence", "textformat.abc", "View", kw: ["protein", "dna", "rna", "fasta", "residue", "motif", "chain"], enabled: has) { e.showSequence.toggle() },
+            c("liganddiagram", "Ligand Diagram…", "circle.hexagongrid", "View", kw: ["interactions", "protein", "binding site", "hydrogen bond", "contacts", "2d"], enabled: has) { LigandDiagramWindow.show(e) },
             c("shortcuts", "Keyboard Shortcuts", "keyboard", "App", "⌘/", kw: ["keys", "help", "hotkeys"]) { openWindow(id: "shortcuts") },
             c("copy.xyz", "Copy Structure (XYZ)", "doc.on.doc", "Edit", kw: ["clipboard", "coordinates"], enabled: !e.molecule.atoms.isEmpty) { e.copyStructure() },
             c("copy.smiles", "Copy SMILES", "doc.on.doc", "Edit", kw: ["clipboard"], enabled: !e.molecule.atoms.isEmpty) { e.copySMILES() },

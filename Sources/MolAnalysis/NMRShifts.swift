@@ -331,54 +331,153 @@ public struct NMRLine: Sendable, Equatable {
     public init(delta: Double, intensity: Double, signal: Int) { self.delta = delta; self.intensity = intensity; self.signal = signal }
 }
 
+/// One coupling of a signal: `count` equivalent partner nuclei with the same J.
+public struct NMRSplitting: Sendable, Equatable {
+    /// Hz, with its sign.
+    public var j: Double
+    public var count: Int
+    /// The partner: an index into `NMRShiftTable.signals`.
+    public var partner: Int
+}
+
+/// A signal with its first-order pattern.
+public struct NMRMultiplet: Sendable, Equatable {
+    public var signal: Int
+    /// Largest |J| first.
+    public var splittings: [NMRSplitting]
+    public var lines: [NMRLine]
+    /// "s", "d", "t", "q", "dd", "dt" … , "m" for more than four different couplings.
+    public var pattern: String
+    /// |J| in Hz, one per letter of `pattern`, largest first.
+    public var constants: [Double]
+    /// "d, J = 7.2 Hz"
+    public var label: String {
+        constants.isEmpty || pattern == "m" ? pattern
+            : pattern + ", J = " + constants.map { String(format: "%.1f", $0) }.joined(separator: ", ") + " Hz"
+    }
+}
+
 public enum NMRSpectrum {
     /// Sticks for one element: one line per signal, or first-order multiplets when `couplings` are given.
+    public static func lines(_ table: NMRShiftTable, element: Int, couplings: [NMRCoupling] = [], protonMHz: Double = 400,
+                             minimumJ: Double = 0.5, molecule: Molecule? = nil, protonDecoupled: Bool = true) -> [NMRLine] {
+        multiplets(table, element: element, couplings: couplings, protonMHz: protonMHz, minimumJ: minimumJ,
+                   molecule: molecule, protonDecoupled: protonDecoupled).flatMap(\.lines)
+    }
+
+    /// First-order (weak coupling) patterns of the signals of one element: n equivalent partners with the same J give n + 1
+    /// lines with binomial intensities, and several couplings multiply. Second-order effects (roofing, extra lines when
+    /// Δν is not much larger than J, magnetic inequivalence within a signal) are not in it.
     /// - Parameters:
-    ///   - couplings: J (Hz) between atoms; homonuclear couplings of the observed element split its signals
-    ///     (n equivalent partners with the same J give n+1 lines, binomial intensities). Couplings inside one
-    ///     group of equivalent nuclei have no first-order effect and are ignored. Rare isotopes (¹³C, ¹⁵N, ²⁹Si …,
-    ///     abundance < 50 %) are not split: their homonuclear couplings are invisible at natural abundance, and
-    ///     heteronuclear couplings (e.g. to ¹H) are assumed decoupled.
+    ///   - couplings: J (Hz) between atoms. The partners are nuclei with spin ½ that nearly every molecule has (¹H, ¹⁹F, ³¹P):
+    ///     couplings to rare isotopes (¹³C, ¹⁵N, ²⁹Si …) only give satellites. Couplings inside one signal don't show.
+    ///   - protonDecoupled: nuclei other than ¹H are observed without their couplings to ¹H (the usual ¹³C{¹H} spectrum).
     ///   - protonMHz: spectrometer ¹H frequency, converts Hz to ppm with the nucleus' Ξ.
     ///   - minimumJ: |J| below this (Hz) is ignored.
-    public static func lines(_ table: NMRShiftTable, element: Int, couplings: [NMRCoupling] = [], protonMHz: Double = 400,
-                             minimumJ: Double = 0.5) -> [NMRLine] {
+    ///   - molecule: its bonds tell equivalent partners at different distances apart (ortho and meta H of a para-substituted
+    ///     ring are one signal, but couple with their own J); J is averaged over partners the same number of bonds away.
+    public static func multiplets(_ table: NMRShiftTable, element: Int, couplings: [NMRCoupling] = [], protonMHz: Double = 400,
+                                  minimumJ: Double = 0.5, molecule: Molecule? = nil, protonDecoupled: Bool = true) -> [NMRMultiplet] {
         let idx = table.signals(element: element).filter { table.signals[$0].delta != nil }
-        let iso = NMRIsotope.forElement(element)
-        let mhz = iso.frequencyMHz(protonMHz: protonMHz)
-        guard !couplings.isEmpty, mhz > 0, iso.abundance >= 0.5 else {
-            return idx.map { NMRLine(delta: table.signals[$0].delta!, intensity: Double(table.signals[$0].count), signal: $0) }
+        let mhz = NMRIsotope.forElement(element).frequencyMHz(protonMHz: protonMHz)
+        func singlet(_ s: Int) -> NMRMultiplet {
+            let g = table.signals[s]
+            return NMRMultiplet(signal: s, splittings: [], lines: [NMRLine(delta: g.delta!, intensity: Double(g.count), signal: s)], pattern: "s", constants: [])
         }
+        let partners = table.signals.indices.filter {
+            let z = table.signals[$0].element
+            return [1, 9, 15].contains(z) && !(z == 1 && element != 1 && protonDecoupled)
+        }
+        guard !couplings.isEmpty, mhz > 0, !partners.isEmpty else { return idx.map(singlet) }
         var jmap: [Int64: Double] = [:]
         for c in couplings { jmap[Int64(c.a) << 32 | Int64(c.b)] = c.j }
         func j(_ a: Int, _ b: Int) -> Double? { jmap[Int64(min(a, b)) << 32 | Int64(max(a, b))] }
-        var out: [NMRLine] = []
-        for s in idx {
+        let adj = molecule.map { NMREquivalence.bonds($0).adjacency() }
+
+        return idx.map { s in
             let sig = table.signals[s]
-            // offsets in Hz with relative weights
-            var pattern: [(Double, Double)] = [(0, 1)]
-            for t in idx where t != s {
-                let other = table.signals[t]
-                var sum = 0.0, n = 0
-                for a in sig.atoms { for b in other.atoms { if let v = j(a, b) { sum += v; n += 1 } } }
-                guard n > 0 else { continue }
-                let jAvg = sum / Double(n)
-                guard abs(jAvg) >= minimumJ else { continue }
-                let k = other.count
+            let bondsAway = adj.map { a in Dictionary(uniqueKeysWithValues: sig.atoms.map { ($0, distances(from: $0, in: a)) }) }
+            var splittings: [NMRSplitting] = []
+            for t in partners where t != s {
+                // Partners by their distance in bonds (0 without bonds): mean J, and how many of them one nucleus sees.
+                var sums: [Int: (sum: Double, pairs: Int, all: Int)] = [:]
+                for a in sig.atoms { for b in table.signals[t].atoms {
+                    let away = bondsAway.flatMap { d in d[a].flatMap { $0.indices.contains(b) ? $0[b] : nil } } ?? 0
+                    var v = sums[away] ?? (0, 0, 0)
+                    v.all += 1
+                    if let x = j(a, b) { v.sum += x; v.pairs += 1 }
+                    sums[away] = v
+                } }
+                for away in sums.keys.sorted() {
+                    let v = sums[away]!
+                    guard v.pairs > 0, abs(v.sum / Double(v.pairs)) >= minimumJ else { continue }
+                    let count = max(1, Int((Double(v.all) / Double(sig.count)).rounded()))
+                    splittings.append(NMRSplitting(j: v.sum / Double(v.pairs), count: count, partner: t))
+                }
+            }
+            guard !splittings.isEmpty else { return singlet(s) }
+            splittings.sort { abs($0.j) > abs($1.j) }
+            var pattern: [(Double, Double)] = [(0, 1)]   // offsets in Hz with relative weights
+            for c in splittings {
                 var next: [(Double, Double)] = []
+                next.reserveCapacity(pattern.count * (c.count + 1))
                 for (off, w) in pattern {
-                    for m in 0...k {
-                        let c = binomial(k, m)
-                        next.append((off + (Double(m) - Double(k) / 2) * jAvg, w * c / pow(2, Double(k))))
+                    for m in 0...c.count {
+                        next.append((off + (Double(m) - Double(c.count) / 2) * c.j, w * binomial(c.count, m) / pow(2, Double(c.count))))
                     }
                 }
                 pattern = merge(next)
             }
-            for (off, w) in pattern {
-                out.append(NMRLine(delta: sig.delta! + off / mhz, intensity: w * Double(sig.count), signal: s))
+            let (name, constants) = describe(splittings)
+            return NMRMultiplet(signal: s, splittings: splittings,
+                                lines: pattern.map { NMRLine(delta: sig.delta! + $0.0 / mhz, intensity: $0.1 * Double(sig.count), signal: s) },
+                                pattern: name, constants: constants)
+        }
+    }
+
+    /// The pattern's name and constants. Couplings within 0.3 Hz of each other count as equal (a CH between two CH₃ groups
+    /// with J = 6.8 and 6.9 Hz reads as a septet).
+    static func describe(_ splittings: [NMRSplitting]) -> (String, [Double]) {
+        var groups: [(sum: Double, count: Int)] = []
+        for c in splittings {
+            let j = abs(c.j)
+            if let g = groups.last, abs(g.sum / Double(g.count) - j) <= 0.3 {
+                groups[groups.count - 1] = (g.sum + j * Double(c.count), g.count + c.count)
+            } else { groups.append((j * Double(c.count), c.count)) }
+        }
+        let names = ["d", "t", "q", "quint", "sext", "sept", "oct", "non"]
+        let constants = groups.map { $0.sum / Double($0.count) }
+        guard groups.count <= 4, groups.allSatisfy({ $0.count <= names.count }) else { return ("m", constants) }
+        return (groups.map { names[$0.count - 1] }.joined(), constants)
+    }
+
+    /// Pairs of coupled signals of one element whose shift difference is less than ten times their J: their real pattern is
+    /// not first order at this field.
+    public static func stronglyCoupled(_ multiplets: [NMRMultiplet], in table: NMRShiftTable, element: Int, protonMHz: Double) -> [(a: Int, b: Int, ratio: Double)] {
+        let mhz = NMRIsotope.forElement(element).frequencyMHz(protonMHz: protonMHz)
+        var out: [(a: Int, b: Int, ratio: Double)] = []
+        for m in multiplets {
+            for c in m.splittings where c.partner > m.signal && table.signals[c.partner].element == element {
+                guard let x = table.signals[m.signal].delta, let y = table.signals[c.partner].delta else { continue }
+                let ratio = abs(x - y) * mhz / abs(c.j)
+                if ratio < 10, !out.contains(where: { $0.a == m.signal && $0.b == c.partner }) { out.append((m.signal, c.partner, ratio)) }
             }
         }
         return out
+    }
+
+    /// Number of bonds from `start` to every atom (−1: not connected).
+    static func distances(from start: Int, in adj: [[Int]]) -> [Int] {
+        var d = [Int](repeating: -1, count: adj.count)
+        guard adj.indices.contains(start) else { return d }
+        d[start] = 0
+        var front = [start]
+        while !front.isEmpty {
+            var next: [Int] = []
+            for i in front { for j in adj[i] where d[j] < 0 { d[j] = d[i] + 1; next.append(j) } }
+            front = next
+        }
+        return d
     }
 
     /// Lorentzian curve (peak-height normalised per line, so with equal widths the area is proportional to the
@@ -429,12 +528,16 @@ public enum NMRSpectrum {
         return r
     }
 
-    /// Merges lines closer than 1e-6 Hz.
+    /// Merges lines closer than 0.01 Hz (far below any line width) at their mean position, which also keeps the number of
+    /// lines of a signal with many couplings small.
     static func merge(_ p: [(Double, Double)]) -> [(Double, Double)] {
         let s = p.sorted { $0.0 < $1.0 }
         var out: [(Double, Double)] = []
         for x in s {
-            if let l = out.last, abs(l.0 - x.0) < 1e-6 { out[out.count - 1].1 += x.1 } else { out.append(x) }
+            if let l = out.last, abs(l.0 - x.0) < 0.01 {
+                let w = l.1 + x.1
+                out[out.count - 1] = (w > 0 ? (l.0 * l.1 + x.0 * x.1) / w : l.0, w)
+            } else { out.append(x) }
         }
         return out
     }

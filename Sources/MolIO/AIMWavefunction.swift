@@ -185,7 +185,7 @@ public struct AIMWavefunctionFile: Sendable {
         }
         guard !f.mos.isEmpty else { throw err(.wfn, "no MOs") }
         if f.mos.count != nMO { /* trust what was read; some writers count differently */ }
-        // " THE  HF ENERGY =    -74.963023163253 THE VIRIAL(-V/T)=   2.00503378"
+        // " THE  HF ENERGY =    -74.963630821849 THE VIRIAL(-V/T)=   2.00517896"
         while i < lines.count {
             let u = lines[i].uppercased()
             if u.contains("ENERGY ="), let r = u.range(of: "ENERGY =") {

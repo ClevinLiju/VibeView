@@ -86,10 +86,12 @@ enum QuickLookRenderer {
             if r.steps.count > 1 { details.append(("Geometries", "\(r.steps.count)")) }
             if !r.normalModes.isEmpty { details.append(("Frequencies", "\(r.normalModes.count) modes")) }
             details.append(("Termination", r.normalTermination ? "Normal" : "Not normal / incomplete"))
-        case .gamessOutput?, .gamessUKOutput?, .diracOutput?:
+        case .turbomoleData?:
+            m = try TurbomoleData.parse(text).frames.last ?? Molecule()
+        case .gamessOutput?, .gamessUKOutput?, .diracOutput?, .vaspOutput?, .espressoOutput?, .cp2kOutput?, .psi4Output?, .mopacOutput?, .turbomoleOutput?:
             let r = try ProgramOutputs.parse(text, format: fmt!)
             m = r.steps.last ?? Molecule()
-            details.append(("Program", fmt == .gamessOutput ? "GAMESS" : fmt == .gamessUKOutput ? "GAMESS-UK" : "DIRAC"))
+            details.append(("Program", fmt!.displayName.replacingOccurrences(of: " Output", with: "")))
             if let e = r.energies.last { details.append(("Final energy", String(format: "%.6f Eh", e))) }
             if r.steps.count > 1 { details.append(("Geometries", "\(r.steps.count)")) }
             if !r.normalModes.isEmpty { details.append(("Frequencies", "\(r.normalModes.count) modes")) }

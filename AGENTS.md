@@ -75,6 +75,9 @@ layer align [heavy|all] superpose every layer on the structure (Kabsch) and show
 layer list | show N | hide N | opacity N|all|0 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
 convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/mol2/cml/cif/vasp/com/inp/qcin (next to it, never overwrites)
+sequence [show|hide|find <motif|number>|fasta [chain]]   the chains' letters; find selects the residues
+assembly [list|asu|<id>]   build a biological assembly from the file's symmetry operations; asu goes back
+ligand [list | diagram [<name>] | close]   2D diagram of a ligand and its contacts
 cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
 supercell 2 | 2 2 1     repeat the periodic cell
 select <atoms>          color <atoms> <colour>  style ball|stick|spacefill|wire|cartoon
@@ -151,7 +154,7 @@ Use full Xcode's toolchain. The Command Line Tools lack SwiftUI's macro plugins,
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build                          # app, checks and MCP server
-swift run vibeview-check             # all checks (~990); pass a substring to filter: swift run vibeview-check depict
+swift run vibeview-check             # all checks (~1060); pass a substring to filter: swift run vibeview-check depict
 swift run vibeview-check live        # network checks (PubChem etc.), only when asked for by name
 scripts/make-app.sh [out-dir]        # release VibeView.app (bundles vibeview-mcp, Quick Look), ad-hoc signed
 ```
@@ -178,6 +181,7 @@ XCTest isn't used. Checks are plain closures in `Sources/MolChecks/*Checks*.swif
 | `VIBEVIEW_RESTORE_DIR=dir` | Keeps the window-restore sessions in `dir` instead of `~/Library/Application Support/VibeView/Restore`. Use it for tests so they don't touch the real ones. |
 | `VIBEVIEW_RESTORE_AUTO=restore\|skip` | Answers the "didn't quit normally" question without showing it. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stderr. |
+| `VIBEVIEW_SPECTRUM=raman\|vcd\|ecd` | The spectrum the Vibrations and UV-Vis tabs start with. `VIBEVIEW_AVERAGE=1` starts with the open conformers averaged. For snapshots. |
 | `VIBEVIEW_MDRATE=1` | Writes `MDRATE <n>` to stderr once a second while an MD trajectory plays: frames actually shown per second. |
 | `VIBEVIEW_UPDATE_AUTO=print` | Checks GitHub for a newer release at launch and writes the result to stderr instead of asking. `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version. |
 | `VIBEVIEW_DEBUG_IO=1` | Logs file opening to stderr. |
@@ -192,14 +196,14 @@ through `vibeview-mcp`, then look at the snapshot PNG.
 
 | Module | Contents |
 |---|---|
-| `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`), MD frames (`MDTrajectory.swift`: whole molecules, alignment, RMSD). Foundation + simd only: it is also compiled into the Quick Look extension. |
-| `MolIO` | The calculation setup (`CalcSetup`: input files for Gaussian, ORCA, Q-Chem and xtb, one model for the sheet, the job queue and Convert To). Every file format (Gaussian, ORCA, Q-Chem, xtb, NWChem, GAMESS, GAMESS-UK and DIRAC with `ProgramOutputCommon.swift`, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), orbitals from printed MO coefficients (`GaussianLogOrbitals.swift`, `OrcaOutputOrbitals.swift`, basis library `StandardBasisLibrary.swift`), NMR shieldings/couplings (`NMROutputParsing.swift`), pasted-text detection (`ClipboardStructure.swift`) measured spectra (`MeasuredSpectrum.swift`), the steps of a running optimisation (`OptimizationSteps.swift`), programs an input would start (`InputPrograms.swift`) and drop routing (`DropKind.swift`). |
+| `MolCore` | Molecule model (with an optional periodic `cell`, `UnitCell.swift`), SMILES read/write, rings, bond orders/Kekulé, geometry/Kabsch, **2D depiction** (`Depiction2D.swift`), **skeletal drawing + SVG** (`StructureDrawing.swift`), **alignment/RMSD with atom matching** (`Alignment.swift`), ligand contacts and their 2D layout (`LigandInteractions.swift`, `LigandDiagramLayout.swift`), MD frames (`MDTrajectory.swift`: whole molecules, alignment, RMSD). Foundation + simd only: it is also compiled into the Quick Look extension. |
+| `MolIO` | The calculation setup (`CalcSetup`: input files for Gaussian, ORCA, Q-Chem and xtb, one model for the sheet, the job queue and Convert To). Every file format (Gaussian, ORCA, Q-Chem, xtb, NWChem, GAMESS, GAMESS-UK, DIRAC, Psi4, MOPAC and Turbomole with `ProgramOutputCommon.swift`, VASP, Quantum ESPRESSO and CP2K with `PeriodicOutputCommon.swift`, Molden, fchk, AIM .wfn/.wfx, cube, XYZ, PDB, mmCIF, crystal CIF and POSCAR in `CrystalFormats.swift`, MOL/SDF, CML, GRO and the XTC/TRR/DCD/mdcrd trajectories in `MDFormats.swift`), orbitals from printed MO coefficients (`GaussianLogOrbitals.swift`, `OrcaOutputOrbitals.swift`, basis library `StandardBasisLibrary.swift`), NMR shieldings/couplings (`NMROutputParsing.swift`), pasted-text detection (`ClipboardStructure.swift`) measured spectra (`MeasuredSpectrum.swift`), the steps of a running optimisation (`OptimizationSteps.swift`), programs an input would start (`InputPrograms.swift`) and drop routing (`DropKind.swift`), biological assemblies (`BiologicalAssembly.swift`) and stated sequences (`PolymerSequence.swift`). |
 | `MolBuild` | Editing operations, fragments, UFF cleanup, **SMILES → 3D** (`SMILES3D.swift`), copied groups pasted over an atom (`ClipboardFragment.swift`). |
-| `MolAnalysis` | Orbitals, densities (big grids on the GPU in `GPUOrbitalGrid.swift`; `VIBEVIEW_GPU_GRIDS=0` turns it off) and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), population analysis and bond orders (`WavefunctionAnalysis.swift`, `AOIntegrals.swift`), ESP-mapped density (`DensitySurfaces.swift`), NMR shifts and multiplets (`NMRShifts.swift`), spectra, thermochemistry, supporting information (`SupportingInformation.swift`) and results as JSON (`ResultsJSON.swift`), protein and nucleic-acid analysis. |
+| `MolAnalysis` | Orbitals, densities (big grids on the GPU in `GPUOrbitalGrid.swift`; `VIBEVIEW_GPU_GRIDS=0` turns it off) and excited-state NTOs (`ExcitedStateDensities.swift`), molecular surfaces (`MolecularSurface.swift`), population analysis and bond orders (`WavefunctionAnalysis.swift`, `AOIntegrals.swift`), ESP-mapped density (`DensitySurfaces.swift`), NMR shifts and multiplets (`NMRShifts.swift`, `NMRCurve.swift`), conformer averages (`ConformerEnsemble.swift`, `ConformerMean.swift`), sequences (`StructureSequence.swift`), ligand diagrams (`LigandDiagram.swift`), spectra, thermochemistry, supporting information (`SupportingInformation.swift`) and results as JSON (`ResultsJSON.swift`), protein and nucleic-acid analysis. |
 | `MolRender` | SceneKit renderer: styles, picking, labels, isosurfaces, export, **overlay layers** (`OverlayLayers.swift`), GPU sphere impostors for big structures (`AtomImpostors.swift`), CPU ray tracer for exports (`RayTracer.swift`, scene from the view in `RayTraceExport.swift`). |
 | `MolCompute` | Program lookup (`ProgramLocator`), process running, xtb runner, database lookups (PubChem, RCSB, ChEMBL…), structure → name (`PubChemIdentify.swift`), the Never go online switch (`OnlineAccess.swift`; send every request through `portableData`). |
 | `MolCommand` | Command-line language: tokenizer, registry, standard commands. |
-| `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |
+| `VibeViewApp` | SwiftUI app. `Drawing/` is the 2D/SMILES panel, `Layers/` the layers panel and logic, `Proteins/` the sequence panel, assemblies and the ligand diagram window, `Agents/` the MCP socket and settings, `Console/FeatureCommands.swift` the `smiles`/`draw`/`layer`/`rmsd` commands. |
 | `VibeViewMCP` | `vibeview-mcp`. Foundation only. |
 
 ### Conventions

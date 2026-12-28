@@ -140,6 +140,14 @@ public final class EditorModel: ObservableObject {
     /// Atoms used to align layers onto the structure.
     @Published var layerAlignAtoms: AlignmentAtoms = .heavy
     @Published var showLayers = false
+    /// Sequence panel under the 3D view.
+    @Published var showSequence = false { willSet { if newValue != showSequence { refitOnResize = true } } }
+    /// Text for the panel to look for (the `sequence find` command).
+    @Published var sequenceFind: String?
+    /// Counts up when the residue records of the file have been read.
+    @Published var recordsRevision = 0
+    @Published var assemblyBusy = false
+    var sequenceCache: (key: String, value: StructureSequence)?
     /// Focused residue in the 3D view ("Water · HOH 301 · A"); nil when nothing is focused.
     @Published var focusLabel: String?
     /// Inspector ▸ Symmetry: which detected point-group elements are drawn (indices into the detected elements).

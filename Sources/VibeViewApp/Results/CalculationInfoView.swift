@@ -21,6 +21,7 @@ struct CalculationInfoRows {
         add("Solvation", i.solvationLabel)
         add("Reference", i.reference)
         if let c = i.charge, let m = i.multiplicity { add("Charge / mult.", "\(c) / \(m) (\(Self.spinName(m)))") }
+        add("Energy shown", i.energyLabel)
         add("Electrons", i.electrons.map(String.init))
         add("Basis functions", i.basisFunctions.map(String.init))
         add("Approximations", i.approximations.isEmpty ? nil : i.approximations.joined(separator: ", "))
@@ -34,7 +35,9 @@ struct CalculationInfoRows {
         guard let p = result.extras?.program else { return nil }
         let name = ["orca": "ORCA", "gaussian": "Gaussian", "qchem": "Q-Chem", "xtb": "xtb", "demon": "deMon", "nwchem": "NWChem", "gamess": "GAMESS",
                     "gamessuk": "GAMESS-UK", "dirac": "DIRAC"][p] ?? p
-        return [name, result.extras?.programVersion].compactMap { $0 }.joined(separator: " ")
+        guard let version = result.extras?.programVersion else { return name }
+        // Gaussian's version text begins with the program's name.
+        return version.lowercased().hasPrefix(name.lowercased()) ? version : name + " " + version
     }
 
     /// One line for the collapsed card: "B3LYP/def2-SVP · SMD (water) · ORCA 6.1.1".

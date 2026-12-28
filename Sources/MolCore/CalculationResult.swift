@@ -11,6 +11,8 @@ public struct NormalMode: Sendable, Codable, Equatable {
     /// Round 2 (additive, optional): reduced mass (amu) and force constant (mDyne/Å) when printed.
     public var reducedMass: Double? = nil
     public var forceConstant: Double? = nil
+    /// Rotational strength (VCD), 1e-44 esu²·cm², when printed.
+    public var rotationalStrength: Double? = nil
 
     public init(frequency: Double, irIntensity: Double, ramanActivity: Double? = nil, symmetry: String? = nil, displacements: [Vec3]) {
         self.frequency = frequency
@@ -49,6 +51,9 @@ public struct ExcitedState: Sendable, Codable, Equatable {
     /// Main orbital-pair amplitudes (occupied → virtual) as printed by the program, when present. Programs only
     /// print the larger ones (Gaussian |c| > 0.1, ORCA weight > 0.01), which is enough for hole/electron pictures.
     public var amplitudes: [ExcitationAmplitude]? = nil
+    /// Rotatory strengths (ECD), 1e-40 erg·esu·cm/G (cgs), in the length and the velocity gauge, when printed.
+    public var rotatoryLength: Double? = nil
+    public var rotatoryVelocity: Double? = nil
 
     public init(energyEV: Double, wavelengthNM: Double, oscillatorStrength: Double) {
         self.energyEV = energyEV

@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import MolIO
 import MolCore
 
 // Protein residues, backbone atoms and secondary structure for the cartoon view.
@@ -57,12 +58,20 @@ public struct PDBProteinRecords: Sendable {
         public var position: Vec3
         /// B factor, or the confidence (pLDDT) in a predicted model.
         public var tempFactor: Double = 0
+        /// Position in the chain's full sequence (mmCIF); nil in PDB files and for ligands and waters.
+        public var labelSeq: Int? = nil
+        /// Whether the atom belongs to its chain's polymer; nil when the file doesn't say (PDB).
+        public var polymer: Bool? = nil
     }
     /// One array per MODEL.
     public var models: [[AtomRecord]]
     public var ranges: [SecondaryStructureRange]
     /// A predicted model (AlphaFold, ESMFold): the B factor column holds the confidence (pLDDT, 0–100).
     public var predicted: Bool
+    /// What the file says about its chains: full sequences, molecule names, modified residues.
+    public var polymers = PolymerInfo()
+    /// Biological assemblies the file describes.
+    public var assemblies: [PDBAssembly] = []
 
     public init(models: [[AtomRecord]], ranges: [SecondaryStructureRange], predicted: Bool = false) {
         self.models = models; self.ranges = ranges; self.predicted = predicted
@@ -115,7 +124,10 @@ public struct PDBProteinRecords: Sendable {
         }
         if !cur.isEmpty { models.append(cur) }
         let predicted = text.prefix(4096).range(of: "ALPHAFOLD|ESMFOLD|PLDDT", options: [.regularExpression, .caseInsensitive]) != nil
-        return PDBProteinRecords(models: models, ranges: ranges, predicted: predicted)
+        var out = PDBProteinRecords(models: models, ranges: ranges, predicted: predicted)
+        out.polymers = PolymerInfo.parsePDB(text)
+        out.assemblies = PDBFormat.parseAssemblies(text)
+        return out
     }
 }
 
@@ -269,6 +281,12 @@ public enum ProteinAnalysis {
             if hits * 2 < sample.count { return { $0 } }
         }
         return { byPos[posKey(m.atoms[$0].position)] }
+    }
+
+    /// The chain of every atom; nil for atoms the records don't have (added later, or moved).
+    public static func chains(of m: Molecule, records: [PDBProteinRecords.AtomRecord]) -> [String?] {
+        let match = recordMatcher(m, records: records)
+        return m.atoms.indices.map { match($0).map { records[$0].chainID } }
     }
 
     static let nucleotideNames: Set<String> = ["A", "C", "G", "U", "T", "I", "DA", "DC", "DG", "DT", "DU", "DI",
@@ -573,7 +591,6 @@ public enum ProteinAnalysis {
     }
 }
 
-import MolIO
 
 public extension PDBProteinRecords {
     /// Records from PDB or PDBx/mmCIF text (mmCIF atom_site rows and struct_conf / struct_sheet_range ranges).
@@ -581,13 +598,40 @@ public extension PDBProteinRecords {
         guard MMCIFFormat.looksLikeMMCIF(text), let f = try? MMCIFFormat.parse(text) else { return parse(text) }
         let models = zip(f.pdb.models, f.pdb.atomRecords).map { m, recs in
             zip(m.atoms, recs).map { a, r in
-                AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, position: a.position, tempFactor: r.tempFactor)
+                AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, position: a.position, tempFactor: r.tempFactor,
+                           labelSeq: r.labelSeq, polymer: r.labelSeq != nil)
             }
         }
         let ranges = f.secondary.compactMap { s -> SecondaryStructureRange? in
             guard let c = s.kind.first, let ss = SecondaryStructure(rawValue: c) else { return nil }
             return SecondaryStructureRange(chain: s.chain, startSeq: s.startSeq, startICode: s.startICode, endSeq: s.endSeq, endICode: s.endICode, ss: ss)
         }
-        return PDBProteinRecords(models: models, ranges: ranges, predicted: text.contains("_ma_qa_metric"))
+        var out = PDBProteinRecords(models: models, ranges: ranges, predicted: text.contains("_ma_qa_metric"))
+        out.polymers = f.polymers
+        out.assemblies = f.pdb.assemblies
+        return out
+    }
+
+    /// The records of a biological assembly: every copy of a chain under its own name ("A-2"), in the order of the atoms
+    /// `AssemblyBuilder.build` makes. nil when the file has no such assembly.
+    func assembled(_ id: String) -> PDBProteinRecords? {
+        guard let a = assemblies.first(where: { $0.id == id }), let atoms = models.first else { return nil }
+        let plan = AssemblyBuilder.plan(a, present: Set(atoms.map(\.chainID)))
+        let e = AssemblyBuilder.expand(positions: atoms.map(\.position), chains: atoms.map(\.chainID), plan: plan)
+        var out = self
+        out.models = [e.atoms.map { p in
+            var r = atoms[p.source]
+            r.chainID = plan.copies[p.copy].name; r.position = p.position
+            return r
+        }]
+        out.ranges = []
+        out.polymers.sequences = [:]; out.polymers.unresolved = [:]; out.polymers.descriptions = [:]
+        for c in plan.copies {
+            out.ranges += ranges.filter { $0.chain == c.chain }.map { var r = $0; r.chain = c.name; return r }
+            out.polymers.sequences[c.name] = polymers.sequences[c.chain]
+            out.polymers.unresolved[c.name] = polymers.unresolved[c.chain]
+            out.polymers.descriptions[c.name] = polymers.descriptions[c.chain]
+        }
+        return out
     }
 }

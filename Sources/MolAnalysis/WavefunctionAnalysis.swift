@@ -163,7 +163,7 @@ public struct WavefunctionAnalysis: Sendable {
         let Pb = WavefunctionSurfaces.densityMatrix(wf, spin: .beta)
         let P = zip(Pa, Pb).map { $0 + $1 }
         let open = nA != nB
-        let ecp = ecpCores(wf.atomicNumbers, electrons: nA + nB, molecularCharge: options.molecularCharge)
+        let ecp = missingCores(wf, molecularCharge: options.molecularCharge)
         let Zeff = zip(wf.atomicNumbers, ecp).map { Double($0 - $1) }
 
         // Mulliken.
@@ -315,6 +315,20 @@ public struct WavefunctionAnalysis: Sendable {
         let h = frontier.compactMap(\.homo).max(), l = frontier.compactMap(\.lumo).min()
         guard let h, let l else { return nil }
         return l - h
+    }
+
+    /// Core electrons per atom that the wavefunction leaves out: those of effective core potentials (`ecpCores`), or every
+    /// core with a valence-only method (xtb), when the electron count says so.
+    static func missingCores(_ wf: Wavefunction, molecularCharge: Int?) -> [Int] {
+        let electrons = wf.alphaElectrons + wf.betaElectrons
+        let ecp = ecpCores(wf.atomicNumbers, electrons: electrons, molecularCharge: molecularCharge)
+        if ecp.contains(where: { $0 > 0 }) { return ecp }
+        let cores = wf.atomicNumbers.map(IntrinsicOrbitals.standardCore), sum = cores.reduce(0, +)
+        let missing = wf.atomicNumbers.reduce(0, +) - electrons
+        guard sum > 0 else { return ecp }
+        // Without the charge: the cores exactly, or an ion with many of them (never a small all-electron cation).
+        let valenceOnly = molecularCharge.map { missing - $0 == sum } ?? (missing == sum || (sum >= 10 && abs(missing - sum) <= 2))
+        return valenceOnly ? cores : ecp
     }
 
     /// Core electrons replaced by effective core potentials. Wavefunction files rarely say, so this compares the
