@@ -212,7 +212,8 @@ extension Checks {
         let lines = [NMRLine(delta: 7.2634, intensity: 1, signal: 0), NMRLine(delta: 1.10007, intensity: 3, signal: 1), NMRLine(delta: 1.12, intensity: 1, signal: 2)]
         let range = -1.0...13.0, w = 0.0008
         let x = NMRSpectrum.positions([lines], fwhm: w, range: range), y = NMRSpectrum.curve(lines, fwhm: w, at: x)
-        try expect(zip(x, x.dropFirst()).allSatisfy { $0 <= $1 } && x.first == -1 && x.count < 1800, "\(x.count) points")
+        try expect(x == x.sorted(), "positions out of order")
+        try expect(x.first == -1 && x.count < 1800, "\(x.count) points")
         for l in lines {
             let top = zip(x, y).filter { abs($0.0 - l.delta) < w }.map(\.1).max() ?? 0
             try expect(top > 0.98 * l.intensity && top < 1.02 * l.intensity, "\(l.delta): \(top)")

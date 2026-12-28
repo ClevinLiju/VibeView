@@ -155,15 +155,28 @@ public enum SupportingInformation {
         let head = ["Name", "Formula", "Charge", "Multiplicity", "Level of theory", "Solvation", "Program", "E (Eh)", "ZPE (Eh)", "H (Eh)", "G (Eh)",
                     "Imaginary frequencies", "Imaginary (cm-1)", "T (K)", "Standard state", "Frequency scale", "Entropy", "Missing", "Notes"]
         func num(_ v: Double?) -> String { v.map { String(format: "%.8f", $0) } ?? "" }
-        let rows = entries.map { e -> [String] in
-            let thermo = e.gibbs != nil ? [ThermoConditions.number(c.temperature), c.molar ? "1 mol/L" : "\(ThermoConditions.number(c.pressure)) atm",
-                                           ThermoConditions.number(c.frequencyScale), c.quasiRRHO ? "quasi-RRHO" : "RRHO"] : ["", "", "", ""]
-            return [e.name, e.formula, "\(e.charge)", "\(e.multiplicity)", e.level ?? "", e.solvation ?? "", e.program ?? "",
-                    num(e.energy), num(e.zpe), num(e.enthalpy), num(e.gibbs), e.frequencyCount == 0 ? "" : "\(e.imaginary.count)",
-                    e.imaginary.map { String(format: "%.1f", $0) }.joined(separator: " ")] + thermo
-                + [e.missing.joined(separator: "; "), e.notes.joined(separator: "; ")]
+        // Built step by step: one expression for the row is too much for Xcode 26.3's type checker.
+        var settings = ["", "", "", ""]
+        settings[0] = ThermoConditions.number(c.temperature)
+        settings[1] = c.molar ? "1 mol/L" : "\(ThermoConditions.number(c.pressure)) atm"
+        settings[2] = ThermoConditions.number(c.frequencyScale)
+        settings[3] = c.quasiRRHO ? "quasi-RRHO" : "RRHO"
+        var rows: [[String]] = [head]
+        for e in entries {
+            var row: [String] = [e.name, e.formula, String(e.charge), String(e.multiplicity)]
+            row.append(e.level ?? "")
+            row.append(e.solvation ?? "")
+            row.append(e.program ?? "")
+            for v in [e.energy, e.zpe, e.enthalpy, e.gibbs] { row.append(num(v)) }
+            row.append(e.frequencyCount == 0 ? "" : String(e.imaginary.count))
+            row.append(e.imaginary.map { String(format: "%.1f", $0) }.joined(separator: " "))
+            row.append(contentsOf: e.gibbs != nil ? settings : ["", "", "", ""])
+            row.append(e.missing.joined(separator: "; "))
+            row.append(e.notes.joined(separator: "; "))
+            rows.append(row)
         }
         func cell(_ s: String) -> String { s.contains { "\",\r\n".contains($0) } ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
-        return "\u{FEFF}" + ([head] + rows).map { $0.map(cell).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+        let lines: [String] = rows.map { $0.map(cell).joined(separator: ",") }
+        return "\u{FEFF}" + lines.joined(separator: "\r\n") + "\r\n"
     }
 }

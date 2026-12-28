@@ -164,10 +164,14 @@ public struct LigandDiagram: Sendable {
 
     public var csv: String {
         func cell(_ s: String) -> String { s.contains(where: { ",\"\n".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
-        return (["Interaction,Residue,Residue atoms,Ligand atoms,Distance (Å),Angle (°),Detail"] + contacts.map { c in
-            [Self.title(c.contact.kind), nodes[c.node].label, c.partnerNames.joined(separator: " "), c.ligandNames.joined(separator: " "),
-             String(format: "%.3f", c.contact.distance), c.contact.angle.map { String(format: "%.1f", $0) } ?? "", Self.role(c.contact)].map(cell).joined(separator: ",")
-        }).joined(separator: "\n") + "\n"
+        var lines = ["Interaction,Residue,Residue atoms,Ligand atoms,Distance (Å),Angle (°),Detail"]
+        for c in contacts {
+            let angle: String = c.contact.angle.map { String(format: "%.1f", $0) } ?? ""
+            let row: [String] = [Self.title(c.contact.kind), nodes[c.node].label, c.partnerNames.joined(separator: " "),
+                                 c.ligandNames.joined(separator: " "), String(format: "%.3f", c.contact.distance), angle, Self.role(c.contact)]
+            lines.append(row.map(cell).joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 }
 
