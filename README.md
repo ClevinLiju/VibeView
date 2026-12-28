@@ -8,7 +8,7 @@ VibeView is a molecular builder and viewer for computational chemistry on Window
 
 Licensed under the MIT License (see `LICENSE`).
 
-## What's new in 0.9.0 (in the source, not released yet)
+## What's new in 0.9.0
 
 - **More programs:** outputs of **VASP** (OUTCAR, vasprun.xml), **Quantum ESPRESSO** (pw.x), **CP2K**, **Psi4**, **MOPAC** (.out, .arc) and **Turbomole** (also `coord`, `gradient` and `control`): geometry steps with their cells, energies, vibrations, charges and orbital energies, where the file has them. Files without an extension are recognised by name and content; choose All files in the Open dialog to see them.
 - **ECD and VCD spectra** from Gaussian and ORCA: length or velocity gauge, mirror image, energy shift, and your measured spectrum on top.

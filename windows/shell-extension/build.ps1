@@ -46,15 +46,18 @@ $numbers = @(($Version -replace '^v', '' -replace '[^0-9.].*$', '').Split('.') |
 New-Item -ItemType Directory -Force $Bin, $Obj | Out-Null
 Remove-Item (Join-Path $Bin 'vibeview-explorer.dll') -ErrorAction SilentlyContinue
 
-# The tools run in their own cmd, with their own environment: the caller's (x64, for Swift) stays as it is.
+# The tools run in their own cmd, with their own environment: the caller's (for Swift) stays as it is. When the caller's is
+# already the right one it is used: loading it twice can make PATH longer than cmd allows (GitHub's build servers).
+$loaded = $env:VSCMD_ARG_TGT_ARCH -eq $Arch -and $env:INCLUDE -and (Get-Command cl.exe -ErrorAction SilentlyContinue)
 $dll = Join-Path $Bin 'vibeview-explorer.dll'
 $common = '/nologo /c /MP /std:c++20 /permissive- /utf-8 /O2 /MT /EHsc /GS /sdl /guard:cf /W4 /WX /DUNICODE /D_UNICODE /DNDEBUG /D_WIN32_WINNT=0x0A00 /DNTDDI_VERSION=0x0A000006'
 $cet = if ($Arch -eq 'x64') { '/CETCOMPAT' } else { '' }
-$lines = @(
-    '@echo off',
-    'chcp 65001 > nul',
+$lines = @('@echo off', 'chcp 65001 > nul')
+if (-not $loaded) { $lines += @(
     "set `"PATH=%PATH%;$(Split-Path $vswhere)`"",       # VsDevCmd runs vswhere by name
-    "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=$Arch -host_arch=$machine -no_logo || exit /b 1",
+    "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=$Arch -host_arch=$machine -no_logo || exit /b 1"
+) }
+$lines += @(
     "cd /d `"$Obj`" || exit /b 1",
     "rc /nologo /DVV_VERSION=$($numbers -join ',') `"/DVV_VERSION_TEXT=\`"$($numbers[0..2] -join '.')\`"`" /fo version.res `"$Here\src\vibeview-explorer.rc`" || exit /b 1",
     "cl $common `"$Here\src\*.cpp`" || exit /b 1",
