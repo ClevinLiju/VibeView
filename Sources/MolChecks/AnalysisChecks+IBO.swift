@@ -165,7 +165,11 @@ extension Checks {
             try expect(v.count == 4 + 4 + 1 + 1, "valence minimal basis: \(v.count)")
             for ia in [a, v] {
                 for i in 0..<ia.occupiedCount {
-                    let n = (0..<ia.count).reduce(0.0) { $0 + ia.occupied[$1 * ia.occupiedCount + i] * ia.occupied[$1 * ia.occupiedCount + i] }
+                    var n = 0.0
+                    for k in 0..<ia.count {
+                        let q = ia.occupied[k * ia.occupiedCount + i]
+                        n += q * q
+                    }
                     try expectClose(n, 1, tol: 1e-8)
                 }
             }

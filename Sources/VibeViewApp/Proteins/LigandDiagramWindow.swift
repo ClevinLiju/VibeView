@@ -181,7 +181,7 @@ struct LigandDiagramCanvas: View {
         // The ligand over the lines, at its own size.
         let size = CGSize(width: diagram.drawing.size.x * LigandDiagram.scale, height: diagram.drawing.size.y * LigandDiagram.scale)
         StructureCanvas.render(diagram.drawing, style: DrawingStyle(foreground: ink), in: &ctx, size: size,
-                               fixed: (LigandDiagram.scale, (diagram.drawing.minPoint + diagram.drawing.maxPoint) / 2))
+                               fixed: (scale: CGFloat(LigandDiagram.scale), center: (diagram.drawing.minPoint + diagram.drawing.maxPoint) / 2))
         for (p, c) in dots { ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(c)) }
         for t in texts {
             ctx.fill(Path(CGRect(x: t.at.x - t.size.width / 2 - 2, y: t.at.y - 7, width: t.size.width + 4, height: 14)), with: .color(.white.opacity(0.88)))
