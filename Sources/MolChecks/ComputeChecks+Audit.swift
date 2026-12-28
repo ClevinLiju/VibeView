@@ -9,8 +9,9 @@ import WinSDK
 extension Checks {
     private static let cmd = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\System32\\cmd.exe")
 
-    /// `cmd /c ping` waits about `seconds` without a console.
-    private static func sleeper(_ seconds: Int) -> [String] { ["/d", "/c", "ping -n \(seconds + 1) 127.0.0.1 >nul"] }
+    /// `cmd /c ping` waits about `seconds` without a console. The full path, here and below: cmd finds no program
+    /// by name when PATH is longer than 8191 characters, as it can be on a build server.
+    private static func sleeper(_ seconds: Int) -> [String] { ["/d", "/c", "%SystemRoot%\\System32\\ping.exe -n \(seconds + 1) 127.0.0.1 >nul"] }
 
     /// Ids of running processes whose command line holds `mark`.
     private static func running(_ mark: String) throws -> [String] {
@@ -77,7 +78,7 @@ extension Checks {
             let mark = String(Int.random(in: 100_000_000...999_999_999))
             let script = FileManager.default.temporaryDirectory.appendingPathComponent("vv-\(mark).cmd")
             // The batch file starts another shell, which starts ping (its -w carries the mark).
-            try "@echo off\r\ncmd /d /c \"ping -n 60 -w \(mark) 127.0.0.1 >nul & rem \(mark)\"\r\n".write(to: script, atomically: true, encoding: .utf8)
+            try "@echo off\r\ncmd /d /c \"%SystemRoot%\\System32\\ping.exe -n 60 -w \(mark) 127.0.0.1 >nul & rem \(mark)\"\r\n".write(to: script, atomically: true, encoding: .utf8)
             defer { try? FileManager.default.removeItem(at: script) }
             for ms in [0, 1, 5, 20, 60, 150, 400] {
                 let e = computeAsyncError(timeout: 30) {

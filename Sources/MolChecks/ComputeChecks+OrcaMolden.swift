@@ -231,7 +231,7 @@ extension Checks {
             defer { try? FileManager.default.removeItem(at: dir) }
             let n = 40 + Int.random(in: 0..<50)   // unique ping count = marker in the command line
             let marker = "-n \(n) -w 1001"
-            let bat = "@echo off\r\necho begin\r\ncmd /d /c start \"\" /b ping \(marker) 127.0.0.1\r\nping -n 60 127.0.0.1 >nul\r\necho never\r\n"
+            let bat = "@echo off\r\necho begin\r\ncmd /d /c start \"\" /b %SystemRoot%\\System32\\ping.exe \(marker) 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 60 127.0.0.1 >nul\r\necho never\r\n"
             try bat.write(to: dir.appendingPathComponent("outer.bat"), atomically: true, encoding: .utf8)
             let cmd = URL(fileURLWithPath: (ProgramLocator.environmentValue("ComSpec") ?? "C:\\Windows\\System32\\cmd.exe"))
             let t0 = Date()
@@ -262,7 +262,7 @@ extension Checks {
             defer { try? FileManager.default.removeItem(at: dir) }
             let n = 100 + Int.random(in: 0..<50)
             let marker = "-n \(n) -w 1002"
-            let bat = "@echo off\r\necho begin\r\nstart \"\" /b ping \(marker) 127.0.0.1\r\necho done\r\n"
+            let bat = "@echo off\r\necho begin\r\nstart \"\" /b %SystemRoot%\\System32\\ping.exe \(marker) 127.0.0.1\r\necho done\r\n"
             try bat.write(to: dir.appendingPathComponent("leave.bat"), atomically: true, encoding: .utf8)
             let cmd = URL(fileURLWithPath: (ProgramLocator.environmentValue("ComSpec") ?? "C:\\Windows\\System32\\cmd.exe"))
             let t0 = Date()
