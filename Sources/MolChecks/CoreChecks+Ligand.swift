@@ -162,7 +162,9 @@ extension Checks {
         let bonds = d.molecule.bonds.map { ($0.a, $0.b) }
         let t0 = Date()
         let at = LigandDiagramLayout.place(nodes, atoms: d.points, bonds: bonds)
-        try expect(Date().timeIntervalSince(t0) < 5)
+        // 0.04 s optimised; an unoptimised build on a CI machine needs over 5 s.
+        let seconds = Date().timeIntervalSince(t0)
+        try expect(seconds < 20, "too slow: \(seconds) s")
         for i in 0..<30 {
             for j in 0..<i { try expect(abs(at[i].x - at[j].x) >= 2.4 + 0.2 || abs(at[i].y - at[j].y) >= 0.66 + 0.2, "labels \(i) and \(j)") }
             for p in d.points { try expect(abs(p.x - at[i].x) > 1.2 || abs(p.y - at[i].y) > 0.33, "label \(i) on an atom") }
