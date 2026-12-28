@@ -1,7 +1,7 @@
 import Foundation
 
 // `--selftest` checks for Summary ▸ Wavefunction (Methods+WfnAnalysis.swift): population analysis, bond orders and
-// dipole of the inline water .wfn (TestData/io/wfn/w1.wfn, HF/STO-3G; Gaussian 16 dipole −1.7253 D along z), the
+// dipole of the inline water .wfn (TestData/io/wfn/w1.wfn, HF/STO-3G; dipole −1.7204 D along z), the
 // charges added as schemes, and the console `wfn`, `name` and `density mep`. With --data: the ORCA formaldehyde
 // Molden file (Mulliken charges and Mayer C–O bond order as ORCA prints them).
 
@@ -32,8 +32,8 @@ extension SelfTest {
         check("wfn: Mulliken, Löwdin and Becke charges sum to zero, O negative",
               mul.count == 3 && low.count == 3 && becke.count == 3 && abs(mul.reduce(0, +)) < 1e-4 && abs(low.reduce(0, +)) < 1e-4
               && abs(becke.reduce(0, +)) < 5e-3 && mul[0] < 0 && low[0] < 0 && abs(mul[1] - mul[2]) < 1e-6, err(a))
-        check("wfn: dipole as Gaussian (−1.7253 D along z)", dip.count == 3 && abs(dip[2] + 1.7253) < 2e-3
-              && abs(dip[0]) < 1e-4 && abs((r?["dipoleTotalDebye"]?.doubleValue ?? 0) - 1.7253) < 2e-3, err(a))
+        check("wfn: dipole (−1.7204 D along z)", dip.count == 3 && abs(dip[2] + 1.7204) < 2e-3
+              && abs(dip[0]) < 1e-4 && abs((r?["dipoleTotalDebye"]?.doubleValue ?? 0) - 1.7204) < 2e-3, err(a))
         let bonds = r?["bonds"]?.arrayValue ?? []
         check("wfn: two O–H bonds, Mayer ≈ 1", bonds.filter { ($0["mayer"]?.doubleValue ?? 0) > 0.8 }.count == 2
               && bonds.allSatisfy { $0["a"]?.intValue == 0 } && bonds.first?["wiberg"]?.doubleValue != nil, err(a))

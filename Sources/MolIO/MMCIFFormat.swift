@@ -8,6 +8,7 @@ import MolCore
 //   - _struct_conf (helices) and _struct_sheet_range (strands);
 //   - _pdbx_struct_assembly_gen + _pdbx_struct_oper_list (biological assemblies, including "(1-60)" ranges and
 //     "(X0)(1-60)" products);
+//   - the full sequences, molecule names and modified residues (PolymerInfo, PolymerSequence.swift);
 //   - _struct.title, _cell and _symmetry.
 // The result is the same `PDBFile` that `PDBFormat.parse` produces (one conformer per residue unless keepAltLocs),
 // so documents, cartoons and assemblies behave the same for both formats. Small-molecule CIF (fractional
@@ -27,6 +28,7 @@ public struct MMCIFSecondaryRange: Sendable, Codable, Equatable, Hashable {
 public struct MMCIFFile: Sendable, Equatable {
     public var pdb: PDBFile
     public var secondary: [MMCIFSecondaryRange]
+    public var polymers = PolymerInfo()
     public var title: String
     public var entryID: String
 }
@@ -253,7 +255,56 @@ public enum MMCIFFormat {
         var f = PDBFile(models: models, cell: cell(cats), atomRecords: records,
                         assemblies: assemblies(cats, labelToAuth: site.labelToAuth, labelOrder: site.labelOrder))
         f.droppedAltLocAtoms = dropped
-        return MMCIFFile(pdb: f, secondary: secondary(cats), title: title, entryID: entry)
+        return MMCIFFile(pdb: f, secondary: secondary(cats), polymers: polymers(cats, labelToAuth: site.labelToAuth, entry: entry), title: title, entryID: entry)
+    }
+
+    private static func polymers(_ cats: [String: Category], labelToAuth: [String: String], entry: String) -> PolymerInfo {
+        var out = PolymerInfo()
+        out.entryID = entry
+        if let c = cats["_pdbx_poly_seq_scheme"], c["mon_id"] != nil, c["seq_id"] != nil {
+            var last: [String: String] = [:]
+            for r in 0..<rows(c) {
+                guard let mon = value(c, "mon_id", r), let id = value(c, "seq_id", r) else { continue }
+                let label = value(c, "asym_id", r) ?? ""
+                let chain = value(c, "pdb_strand_id", r) ?? labelToAuth[label] ?? label
+                guard last[chain] != id else { continue }   // microheterogeneity: the first residue
+                last[chain] = id
+                out.sequences[chain, default: []].append(StatedResidue(name: mon, seq: (value(c, "pdb_seq_num", r) ?? value(c, "auth_seq_num", r)).flatMap { Int($0) },
+                                                                       iCode: value(c, "pdb_ins_code", r) ?? ""))
+            }
+        } else if let c = cats["_entity_poly_seq"], let p = cats["_entity_poly"] {
+            var byEntity: [String: [StatedResidue]] = [:], last: [String: String] = [:]
+            for r in 0..<rows(c) {
+                guard let e = value(c, "entity_id", r), let mon = value(c, "mon_id", r), let n = value(c, "num", r), last[e] != n else { continue }
+                last[e] = n
+                byEntity[e, default: []].append(StatedResidue(name: mon))
+            }
+            for r in 0..<rows(p) {
+                guard let e = value(p, "entity_id", r), let s = byEntity[e] else { continue }
+                for chain in (value(p, "pdbx_strand_id", r) ?? "").split(separator: ",") { out.sequences[chain.trimmingCharacters(in: .whitespaces)] = s }
+            }
+        }
+        var names: [String: String] = [:]
+        if let e = cats["_entity"] { for r in 0..<rows(e) { if let id = value(e, "id", r), let d = value(e, "pdbx_description", r) { names[id] = d } } }
+        if let p = cats["_entity_poly"] {
+            for r in 0..<rows(p) {
+                guard let e = value(p, "entity_id", r), let d = names[e] else { continue }
+                for chain in (value(p, "pdbx_strand_id", r) ?? "").split(separator: ",") { out.descriptions[chain.trimmingCharacters(in: .whitespaces)] = d }
+            }
+        }
+        if let c = cats["_chem_comp"] {
+            for r in 0..<rows(c) {
+                guard let id = value(c, "id", r) else { continue }
+                if let n = value(c, "name", r) { out.compounds[id] = n }
+                if let p = value(c, "mon_nstd_parent_comp_id", r), !p.contains(",") { out.parents[id] = p }
+            }
+        }
+        if let c = cats["_pdbx_struct_mod_residue"] {
+            for r in 0..<rows(c) {
+                if let id = value(c, "label_comp_id", r) ?? value(c, "auth_comp_id", r), let p = value(c, "parent_comp_id", r), p != id, !p.contains(",") { out.parents[id] = p }
+            }
+        }
+        return out
     }
 
     private static func readAtomSite(_ lx: inout Lexer, items: [String], into s: inout AtomSite) throws {
@@ -301,12 +352,14 @@ public enum MMCIFFormat {
             var a = Atom(id: n, atomicNumber: zn, position: Vec3(x, y, z))
             a.label = name.isEmpty ? nil : name
             s.atoms[model]!.append(a)
-            s.recs[model]!.append(PDBAtomRecord(
+            var rec = PDBAtomRecord(
                 serial: val(.id).flatMap { Int($0) } ?? (n + 1), name: name, altLoc: val(.alt) ?? "",
                 resName: val(.authComp) ?? val(.labelComp) ?? "UNL", chainID: chain,
                 resSeq: (val(.authSeq) ?? val(.labelSeq)).flatMap { Int($0) } ?? 0, iCode: val(.ins) ?? "",
                 occupancy: val(.occ).flatMap(Double.init) ?? 1.0, tempFactor: val(.b).flatMap(Double.init) ?? 0,
-                element: IOElements.symbol(zn), formalCharge: fc, isHetero: (val(.group) ?? "ATOM").uppercased() == "HETATM"))
+                element: IOElements.symbol(zn), formalCharge: fc, isHetero: (val(.group) ?? "ATOM").uppercased() == "HETATM")
+            rec.labelSeq = val(.labelSeq).flatMap { Int($0) }
+            s.recs[model]!.append(rec)
         }
     }
 
@@ -420,6 +473,15 @@ public enum MMCIFFormat {
                 out[k].parts.append(.init(chains: chains, operators: mats))
             } else {
                 out.append(PDBAssembly(id: aid, parts: [.init(chains: chains, operators: mats)]))
+            }
+        }
+        if let c = cats["_pdbx_struct_assembly"] {
+            for r in 0..<rows(c) {
+                guard let id = value(c, "id", r), let k = out.firstIndex(where: { $0.id == id }), let state = value(c, "oligomeric_details", r) else { continue }
+                let by = (value(c, "details", r) ?? "").lowercased()
+                if by.contains("author") { out[k].authorState = state }
+                if by.contains("software") { out[k].softwareState = state; out[k].software = value(c, "method_details", r) }
+                if out[k].authorState == nil, out[k].softwareState == nil { out[k].softwareState = state; out[k].software = by }   // "complete icosahedral assembly"
             }
         }
         _ = labelOrder

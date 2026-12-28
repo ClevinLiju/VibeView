@@ -15,6 +15,9 @@
     5. Runs `vibeview-engine.exe --version` and `--selftest` from the staged folder with PATH reduced to
        the Windows system directories, so a missing DLL shows up here and not on a user's machine.
 
+    Builds for the processor it runs on: x64, or ARM64 on an ARM64 computer (Swift has no ARM64 runtime DLLs in its x64
+    installer, and only there the self-test can run). Every staged file is checked to be for that processor.
+
     Works in Windows PowerShell 5.1 and PowerShell 7. Needs only the Swift toolchain (dumpbin is used
     as a cross-check when Visual Studio is found, but is not required).
 
@@ -108,6 +111,19 @@ function Get-PEImports {
 }
 
 # --- Toolchain discovery ------------------------------------------------------------------------
+function Get-PEMachine([string]$Path) {
+    <# "x64", "arm64" or the machine field in hex. #>
+    $s = [IO.File]::OpenRead($Path)
+    try {
+        $r = New-Object IO.BinaryReader $s
+        $s.Position = 0x3C; $s.Position = $r.ReadInt32() + 4
+        $m = $r.ReadUInt16()
+    } finally { $s.Dispose() }
+    if ($m -eq 0x8664) { return 'x64' }
+    if ($m -eq 0xAA64) { return 'arm64' }
+    return '0x{0:X4}' -f $m
+}
+
 function Find-SwiftRuntimeDir {
     <# The directory holding swiftCore.dll: first on PATH (what `swift build` links against), then the
        default per-user / machine install locations. #>
@@ -131,7 +147,7 @@ function Find-SwiftRuntimeDir {
 function Find-VisualStudio {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $vswhere)) { return $null }
-    $p = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $p = & $vswhere -latest -products * -requires (Get-VCToolsComponent) -property installationPath
     if ($p) { return ($p | Select-Object -First 1) }
     return $null
 }
@@ -141,7 +157,7 @@ function Find-MsvcRedistDir([string]$vs) {
     $root = Join-Path $vs 'VC\Redist\MSVC'
     if (-not (Test-Path $root)) { return $null }
     foreach ($v in (Get-ChildItem $root -Directory | Sort-Object Name -Descending)) {
-        $crt = Get-ChildItem (Join-Path $v.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $crt = Get-ChildItem (Join-Path $v.FullName (Get-MachineArch)) -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($crt) { return $crt.FullName }
     }
     return $null
@@ -150,7 +166,7 @@ function Find-MsvcRedistDir([string]$vs) {
 function Find-Dumpbin([string]$vs) {
     if (-not $vs) { return $null }
     $d = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
-        ForEach-Object { Join-Path $_.FullName 'bin\Hostx64\x64\dumpbin.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        ForEach-Object { Join-Path $_.FullName "bin\Host$(Get-MachineArch)\$(Get-MachineArch)\dumpbin.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
     return $d
 }
 
@@ -231,7 +247,7 @@ $vs = Find-VisualStudio
 if ($msvc.Count -gt 0) {
     Write-Step "MSVC runtime imports: $(($msvc.Values | Sort-Object) -join ', ')"
     if ($NoMsvcRuntime) {
-        Write-Host "    not bundled (-NoMsvcRuntime): target machines need the Visual C++ 2015-2022 x64 redistributable" -ForegroundColor Yellow
+        Write-Host "    not bundled (-NoMsvcRuntime): target machines need the Visual C++ 2015-2022 redistributable" -ForegroundColor Yellow
     } else {
         $redist = Find-MsvcRedistDir $vs
         foreach ($name in ($msvc.Values | Sort-Object)) {
@@ -261,6 +277,12 @@ Write-Host "    UCRT (api-ms-win-crt-*, ucrtbase.dll) is part of Windows 10/11 a
 if ($unresolved.Count -gt 0) {
     Stop-WithError ("unresolved DLL imports:`n    " + (($unresolved.Values | Sort-Object) -join "`n    "))
 }
+
+# One DLL for another processor stops the engine from starting.
+$arch = Get-MachineArch
+$foreign = @(Get-ChildItem $OutDir -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object { $m = Get-PEMachine $_.FullName; if ($m -ne $arch) { "$($_.Name) ($m)" } })
+if ($foreign.Count -gt 0) { Stop-WithError "not built for ${arch}: $($foreign -join ', ')" }
+Write-Host "    all files are for $arch"
 
 # Cross-check with dumpbin when Visual Studio is present (informational).
 $dumpbin = Find-Dumpbin $vs

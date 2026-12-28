@@ -6,6 +6,9 @@
 
 export const X_UNITS = [['cm-1', 'cm⁻¹'], ['nm', 'nm'], ['um', 'µm'], ['eV', 'eV']];
 export const Y_KINDS = [['percentT', '%T'], ['fractionT', 'T (0–1)'], ['absorbance', 'Absorbance'], ['epsilon', 'ε'], ['logEpsilon', 'log ε'], ['intensity', 'Intensity']];
+/** What the y values of a circular dichroism spectrum can be. [θ] in deg cm² dmol⁻¹ is 3298.2·Δε. */
+export const CD_KINDS = [['deltaEpsilon', 'Δε'], ['molarEllipticity', '[θ]'], ['mdeg', 'mdeg'], ['deltaA', 'ΔA'], ['intensity', 'Other']];
+const isCD = (kind) => kind === 'ecd' || kind === 'vcd';
 
 const EV_CM = 8065.543937;
 
@@ -43,17 +46,20 @@ export function decodeText(buffer) {
 
 function extent(a) { let lo = Infinity, hi = -Infinity; for (const v of a) { if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; }
 
-/** Fills in unknown units from the numbers. `kind`: 'ir' | 'raman' | 'uvvis'. Returns {xUnit, yKind, guessed: bool}. */
+/** Fills in unknown units from the numbers. `kind`: 'ir' | 'raman' | 'vcd' | 'uvvis' | 'ecd'. Returns {xUnit, yKind, guessed: bool}. */
 export function guessUnits(s, kind) {
   let { xUnit, yKind } = s;
+  // The same column titles mean other things in a CD file ("A" is ΔA) and the CD kinds mean nothing elsewhere.
+  if (yKind && CD_KINDS.some(([v]) => v === yKind) !== isCD(kind) && yKind !== 'intensity') yKind = isCD(kind) ? { epsilon: 'deltaEpsilon', absorbance: 'deltaA' }[yKind] || null : null;
   const guessed = !xUnit || !yKind;
   const [x0, x1] = extent(s.x);
   if (!xUnit) {
-    if (kind === 'uvvis') xUnit = x1 < 20 ? 'eV' : x1 > 3500 ? 'cm-1' : 'nm';
+    if (kind === 'uvvis' || kind === 'ecd') xUnit = x1 < 20 ? 'eV' : x1 > 3500 ? 'cm-1' : 'nm';
     else xUnit = kind === 'ir' && x1 <= 60 && x0 > 0 ? 'um' : 'cm-1';
   }
   if (!yKind) {
     if (kind === 'raman') yKind = 'intensity';
+    else if (isCD(kind)) yKind = kind === 'vcd' ? 'deltaA' : 'mdeg';
     else if (kind === 'uvvis') yKind = extent(s.y)[1] > 50 ? 'epsilon' : 'absorbance';
     else {
       // The baseline is where most points are: near the top for transmittance, near the bottom for absorbance.
@@ -76,6 +82,11 @@ function xUnitOf(label) {
 function yKindOf(label, values) {
   const t = String(label || '');
   const top = values.length ? extent([...values].filter(Number.isFinite))[1] : 0;
+  if (/mdeg|milli\s*deg/i.test(t)) return 'mdeg';
+  if (/\[\s*(θ|theta)\s*\]|molar\s*ellip|deg\W*cm/i.test(t)) return 'molarEllipticity';
+  if (/(Δ|∆|delta|\bd)\s*[-_]?\s*(ε|eps)/i.test(t)) return 'deltaEpsilon';
+  if (/(Δ|∆|delta)\s*[-_]?\s*(a\b|abs)/i.test(t)) return 'deltaA';
+  if (/ellip|\bcd\b/i.test(t)) return 'mdeg';
   if (/trans|%\s*t\b|^\s*t\s*$|\bt\s*[[(]?\s*%/i.test(t)) return top > 2 ? 'percentT' : 'fractionT';
   if (/log\w*[\s.(]*(ε|e\b|eps|molar|abs|ext)/i.test(t)) return 'logEpsilon';
   if (/ε|epsilon|extinction|molar\s*abs|m-1\s*cm-1|l\s*\/?\s*\(?mol/i.test(t)) return 'epsilon';
@@ -279,29 +290,30 @@ export function readJCAMP(text) {
 const logOf = (t) => -Math.log10(Math.max(t, 1e-4));
 /** A value as absorbance or intensity (what adds up and scales linearly). */
 export function linearY(v, yKind) {
-  return yKind === 'percentT' ? logOf(v / 100) : yKind === 'fractionT' ? logOf(v) : yKind === 'logEpsilon' ? 10 ** v : v;
+  return yKind === 'percentT' ? logOf(v / 100) : yKind === 'fractionT' ? logOf(v) : yKind === 'logEpsilon' ? 10 ** v : yKind === 'molarEllipticity' ? v / 3298.2 : v;
 }
 
-/** Whether "as measured" means something on this axis: %T from T or absorbance, ε from ε or log ε. */
-export const measuredFits = (yKind, view) => (view.percentT ? ['percentT', 'fractionT', 'absorbance'] : view.epsilon ? ['epsilon', 'logEpsilon'] : []).includes(yKind);
+/** Whether "as measured" means something on this axis: %T from T or absorbance, ε from ε or log ε, Δε from Δε or [θ]. */
+export const measuredFits = (yKind, view) => (view.percentT ? ['percentT', 'fractionT', 'absorbance'] : view.epsilon ? ['epsilon', 'logEpsilon'] : view.deltaEpsilon ? ['deltaEpsilon', 'molarEllipticity'] : []).includes(yKind);
 
 /**
  * The spectrum in the axes of a chart. view: {xUnit, range: [lo, hi], percentT: bool, epsilon: bool, top: strongest computed
- * band (absorbance −log10 T for %T)}; match: scale the strongest band in the range to it; height: extra factor.
+ * band (absorbance −log10 T for %T), deltaEpsilon: 0 or the plotted units per L mol⁻¹ cm⁻¹ (circular dichroism: the strongest
+ * band up or down counts, and signs stay)}; match: scale the strongest band in the range to it; height: extra factor.
  * Returns {x, y} (only finite points) or null when nothing lies in the range.
  */
 export function fitSpectrum(s, { xUnit, yKind, match = true, height = 1 }, view) {
-  const x = [], a = [];
+  const x = [], a = [], unit = view.deltaEpsilon || 1;
   let top = 0, inside = 0;
   for (let i = 0; i < s.x.length; i++) {
     const v = convertX(s.x[i], xUnit, view.xUnit);
     const q = linearY(s.y[i], yKind);
     if (v == null || !Number.isFinite(q)) continue;
     x.push(v); a.push(q);
-    if (v >= view.range[0] && v <= view.range[1]) { inside++; if (q > top) top = q; }
+    if (v >= view.range[0] && v <= view.range[1]) { inside++; const size = view.deltaEpsilon ? Math.abs(q) : q; if (size > top) top = size; }
   }
   if (!inside) return null;
-  const k = (match || !measuredFits(yKind, view)) && top > 0 ? (view.top > 0 ? view.top : 1) / top : 1;
+  const k = (match || !measuredFits(yKind, view)) && top > 0 ? (view.top > 0 ? view.top : 1) / top : unit;
   const y = a.map((q) => (view.percentT ? 100 * 10 ** (-q * k * height) : q * k * height));
   return { x, y };
 }

@@ -64,13 +64,15 @@ enum SecondaryStructure {
         var assembly: PDBAssembly? = nil
         var nucleotides: [Residue] = [], predicted = false
         var fileRecords: [AtomRecord]? = nil   // residue groups (Methods+ResidueGroups.swift)
-        if let path = pdbPath, let parsed = PDBCache.shared.get(path) {
+        var recordOf: [Int] = []   // record of every atom, -1 without one
+        if let path = pdbPath, let parsed = PDBCache.shared.get(path, assembly: m.assembly) {
             ranges = parsed.ranges
-            assembly = parsed.assemblies.first
+            if m.assembly == nil { assembly = parsed.assemblies.first }   // an assembly built as atoms has nothing left to draw
             if !parsed.models.isEmpty {
                 fileRecords = parsed.models[min(model, parsed.models.count - 1)]
-                (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: fileRecords!)
-                nucleotides = nucleotideResidues(m, records: fileRecords!)
+                recordOf = recordOfAtoms(m, fileRecords!)
+                (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: fileRecords!, recordOf: recordOf)
+                nucleotides = nucleotideResidues(m, records: fileRecords!, recordOf: recordOf)
                 if !residues.isEmpty || !nucleotides.isEmpty { residueSource = "file"; predicted = parsed.predicted }
             }
         }
@@ -163,11 +165,8 @@ enum SecondaryStructure {
         // Mean B factor (or confidence) of every residue, from the records of its atoms.
         var bFactors: JSON = .null
         if residueSource == "file", let recs = fileRecords, recs.contains(where: { $0.b != 0 }) {
-            var byPos: [Int64: Double] = [:]
-            byPos.reserveCapacity(recs.count)
-            for a in recs { byPos[posKey(a.position)] = a.b }
             bFactors = .array(residues.map { r in
-                let v = r.atoms.compactMap { byPos[posKey(m.atoms[$0].position)] }.filter(\.isFinite)
+                let v = r.atoms.compactMap { recordOf[$0] >= 0 ? recs[recordOf[$0]].b : nil }.filter(\.isFinite)
                 return .number(v.isEmpty ? 0 : ((v.reduce(0, +) / Double(v.count)) * 100).rounded() / 100)
             })
         }
@@ -205,21 +204,20 @@ enum SecondaryStructure {
             "polymerAtoms": polymer.indices.filter { polymer[$0] },
             "waterAtoms": isWater.indices.filter { isWater[$0] },
             "helixCount": helices, "strandCount": strands,
-            "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, residues: proteinResidues),
-            "glycans": fileRecords.map { glycans(m, records: $0) } ?? JSON.null,
+            "groups": residueGroups(m, records: residueSource == "file" ? fileRecords : nil, recordOf: recordOf, residues: proteinResidues),
+            "glycans": fileRecords.map { glycans(m, records: $0, recordOf: recordOf) } ?? JSON.null,
         ])
     }
 
     /// 3D-SNFG symbols of the sugars (macOS 6dae04d GlycanSymbols / MolRender GlycanLayer; drawn by the renderer's
     /// glycan-layer.js on the cartoon): `{residues: [{name, resName, chain, seq, shape, color: [r,g,b], center, normal,
     /// axis, atoms}], links: [[i, j]]}` with positions from the molecule (records matched by position), null without sugars.
-    static func glycans(_ m: Molecule, records: [AtomRecord]) -> JSON {
-        var byPos: [Int64: Int] = [:]
-        for (k, a) in records.enumerated() where GlycanSymbols.table[a.resName] != nil { byPos[posKey(a.position)] = k }
-        guard !byPos.isEmpty else { return .null }
+    static func glycans(_ m: Molecule, records: [AtomRecord], recordOf: [Int]) -> JSON {
+        guard records.contains(where: { GlycanSymbols.table[$0.resName] != nil }) else { return .null }
         var atoms: [Int] = [], names: [String] = [], resNames: [String] = [], chains: [String] = [], seqs: [Int] = [], pos: [Vec3] = []
         for (i, a) in m.atoms.enumerated() {
-            guard let k = byPos[posKey(a.position)] else { continue }
+            let k = recordOf[i]
+            guard k >= 0, GlycanSymbols.table[records[k].resName] != nil else { continue }
             let r = records[k]
             atoms.append(i); names.append(r.name); resNames.append(r.resName); chains.append(r.chainID); seqs.append(r.resSeq); pos.append(a.position)
         }
@@ -246,11 +244,39 @@ enum SecondaryStructure {
     }
 
     /// The ATOM/HETATM columns this method needs (read without the full PDBFormat parse, which is much slower).
-    struct AtomRecord { var name: String; var resName: String; var chainID: String; var resSeq: Int; var iCode: String; var position: Vec3; var b = 0.0 }
+    struct AtomRecord {
+        var name: String; var resName: String; var chainID: String; var resSeq: Int; var iCode: String; var position: Vec3; var b = 0.0
+        /// Part of the chain's polymer: before its TER record (PDB), with a place in the sequence (mmCIF). Nil: the file doesn't say.
+        var polymer: Bool? = nil
+        var labelSeq: Int? = nil
+    }
+
+    /// The record of every atom (-1: none). Atoms opened from the file and not added to or deleted since are its records in
+    /// order, wherever they have been moved to; otherwise they are found by their coordinates.
+    static func recordOfAtoms(_ m: Molecule, _ records: [AtomRecord]) -> [Int] {
+        if m.atoms.count == records.count, zip(m.atoms, records).allSatisfy({ $0.label == $1.name }) { return Array(records.indices) }
+        var byPos: [Int64: Int] = [:]
+        byPos.reserveCapacity(records.count)
+        for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
+        return m.atoms.map { byPos[posKey($0.position)] ?? -1 }
+    }
 
     static func readAtomRecords(_ text: String) -> [[AtomRecord]] {
         var models: [[AtomRecord]] = []
-        var cur: [AtomRecord] = []
+        var cur: [AtomRecord] = [], alt: [(label: String, occupancy: Double)] = [], ends: [String: Int] = [:]
+        func finishModel() {
+            if !cur.isEmpty {
+                for k in cur.indices { if let e = ends[cur[k].chainID] { cur[k].polymer = k < e } }
+                // The conformer the document shows (PDBFormat.parse).
+                if alt.contains(where: { !$0.label.isEmpty }) {
+                    cur = PDBFormat.preferredAltLocs(zip(cur, alt).map { r, a in
+                        PDBAtomRecord(serial: 0, name: "", altLoc: a.label, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, occupancy: a.occupancy)
+                    }).map { cur[$0] }
+                }
+                models.append(cur)
+            }
+            cur = []; alt = []; ends = [:]
+        }
         func field(_ b: ArraySlice<UInt8>, _ from: Int, _ to: Int) -> String {
             let lo = b.startIndex + from - 1, hi = min(b.startIndex + to, b.endIndex)
             guard lo < hi else { return "" }
@@ -272,19 +298,19 @@ enum SecondaryStructure {
                       let z = Double(field(b, 47, 54)) else { continue }
                 cur.append(AtomRecord(name: field(b, 13, 16), resName: field(b, 18, 20), chainID: field(b, 22, 22),
                                       resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z), b: Double(field(b, 61, 66)) ?? 0))
+                alt.append((field(b, 17, 17), Double(field(b, 55, 60)) ?? 1))
+            } else if rec == "TER", let last = cur.last {
+                ends[last.chainID] = cur.count
             } else if rec == "ENDMDL" || rec == "END" {
-                if !cur.isEmpty { models.append(cur); cur = [] }
+                finishModel()
                 if rec == "END" { break }
             }
         }
-        if !cur.isEmpty { models.append(cur) }
+        finishModel()
         return models
     }
 
-    static func fromRecords(_ m: Molecule, records: [AtomRecord]) -> ([Residue], [Int], [String?], [Int]) {
-        var byPos: [Int64: Int] = [:]
-        byPos.reserveCapacity(records.count)
-        for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
+    static func fromRecords(_ m: Molecule, records: [AtomRecord], recordOf: [Int]) -> ([Residue], [Int], [String?], [Int]) {
         // Residues are runs of consecutive records with the same chain/number/insertion code/name (the PDB convention),
         // so repeated chain IDs (large assemblies) stay apart.
         var run = [Int](repeating: 0, count: records.count)
@@ -301,7 +327,8 @@ enum SecondaryStructure {
         var waters: [Int] = []
         var atomChain = [String?](repeating: nil, count: m.atoms.count)
         for (i, a) in m.atoms.enumerated() {
-            guard let k = byPos[posKey(a.position)] else { continue }
+            let k = recordOf[i]
+            guard k >= 0 else { continue }
             let rec = records[k]
             atomChain[i] = rec.chainID
             if waterNames.contains(rec.resName.uppercased()) { waters.append(i); continue }
@@ -338,16 +365,13 @@ enum SecondaryStructure {
 
     /// DNA and RNA: residues with the sugar's C4', C3' and C1' that are standard nucleotides or linked to a neighbour
     /// (modified bases such as 2MG); a lone ATP or NAD stays a ligand.
-    static func nucleotideResidues(_ m: Molecule, records: [AtomRecord]) -> [Residue] {
+    static func nucleotideResidues(_ m: Molecule, records: [AtomRecord], recordOf: [Int]) -> [Residue] {
         struct Key: Hashable { var chain: String, seq: Int, iCode: String, name: String }
         struct Unit { var residue: Residue; var p = -1, o3 = -1, n1 = -1, n3 = -1, n9 = -1 }
         guard records.contains(where: { $0.name == "C4'" || $0.name == "C4*" }) else { return [] }
-        var byPos: [Int64: Int] = [:]
-        byPos.reserveCapacity(records.count)
-        for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
         var at: [Key: Int] = [:], units: [Unit] = []
-        for (i, a) in m.atoms.enumerated() {
-            guard let k = byPos[posKey(a.position)] else { continue }
+        for (i, k) in recordOf.enumerated() {
+            guard k >= 0 else { continue }
             let r = records[k]
             let key = Key(chain: r.chainID, seq: r.resSeq, iCode: r.iCode, name: r.resName)
             let g: Int
@@ -629,10 +653,49 @@ final class PDBCache: @unchecked Sendable {
         var assemblies: [PDBAssembly] = []
         /// A predicted model: the B factor column holds the confidence (pLDDT, 0–100).
         var predicted = false
+        var polymers = PolymerInfo()
+
+        /// The records of an assembly built as atoms (AssemblyBuilder), with the copies' chain names.
+        func expanded(_ a: PDBAssembly) -> Entry {
+            var out = self
+            guard let records = models.first else { return out }
+            let plan = AssemblyBuilder.plan(a, present: Set(records.map(\.chainID)))
+            let e = AssemblyBuilder.expand(positions: records.map(\.position), chains: records.map(\.chainID), plan: plan)
+            out.models = [e.atoms.map { p in var r = records[p.source]; r.position = p.position; r.chainID = plan.copies[p.copy].name; return r }]
+            out.ranges = plan.copies.flatMap { c in ranges.filter { $0.chain == c.chain }.map { var g = $0; g.chain = c.name; return g } }
+            out.polymers.sequences = [:]; out.polymers.unresolved = [:]; out.polymers.descriptions = [:]
+            for c in plan.copies {
+                out.polymers.sequences[c.name] = polymers.sequences[c.chain]
+                out.polymers.unresolved[c.name] = polymers.unresolved[c.chain]
+                out.polymers.descriptions[c.name] = polymers.descriptions[c.chain]
+            }
+            return out
+        }
     }
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
+
+    /// The file's records, or those of one of its assemblies.
+    func get(_ path: String, assembly: String?) -> Entry? {
+        guard let base = get(path) else { return nil }
+        guard let id = assembly, let a = base.assemblies.first(where: { $0.id == id }) else { return base }
+        let key = "\(path)|\(id)"
+        lock.lock()
+        if let e = entries[key], e.stamp == base.stamp { lock.unlock(); return e }
+        lock.unlock()
+        let e = base.expanded(a)
+        lock.lock(); keep(e, key); lock.unlock()
+        return e
+    }
+
+    /// Call with the lock held.
+    private func keep(_ e: Entry, _ key: String) {
+        entries[key] = e
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > 4 { entries[order.removeFirst()] = nil }
+    }
 
     func get(_ path: String) -> Entry? {
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
@@ -649,25 +712,23 @@ final class PDBCache: @unchecked Sendable {
             let models = zip(f.pdb.models, f.pdb.atomRecords).map { m, recs in
                 zip(m.atoms, recs).map { a, r in
                     SecondaryStructure.AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq,
-                                                  iCode: r.iCode, position: a.position, b: r.tempFactor)
+                                                  iCode: r.iCode, position: a.position, b: r.tempFactor,
+                                                  polymer: f.polymers.sequences.isEmpty ? nil : r.labelSeq != nil, labelSeq: r.labelSeq)
                 }
             }
             let ranges = f.secondary.map {
                 SecondaryStructure.FileRange(chain: $0.chain, startSeq: $0.startSeq, startICode: $0.startICode, endSeq: $0.endSeq,
                                              endICode: $0.endICode, ss: Character($0.kind))
             }
-            e = Entry(stamp: stamp, models: models, ranges: ranges, assemblies: f.pdb.assemblies, predicted: text.contains("_ma_qa_metric"))
+            e = Entry(stamp: stamp, models: models, ranges: ranges, assemblies: f.pdb.assemblies, predicted: text.contains("_ma_qa_metric"),
+                      polymers: f.polymers)
         } else {
             e = Entry(stamp: stamp, models: SecondaryStructure.readAtomRecords(text), ranges: SecondaryStructure.parseRanges(text),
                       assemblies: PDBFormat.parseAssemblies(text),
-                      predicted: text.prefix(4096).range(of: "ALPHAFOLD|ESMFOLD|PLDDT", options: [.regularExpression, .caseInsensitive]) != nil)
+                      predicted: text.prefix(4096).range(of: "ALPHAFOLD|ESMFOLD|PLDDT", options: [.regularExpression, .caseInsensitive]) != nil,
+                      polymers: PolymerInfo.parsePDB(text))
         }
-        lock.lock()
-        entries[path] = e
-        order.removeAll { $0 == path }
-        order.append(path)
-        while order.count > 4 { entries[order.removeFirst()] = nil }
-        lock.unlock()
+        lock.lock(); keep(e, path); lock.unlock()
         return e
     }
 }

@@ -519,7 +519,7 @@ export function buildMDTab(app, d, body) {
   const off = c.on(sync);
   const onKey = (e) => {
     if (app.active !== d || !body.isConnected || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); c.toggle(); }
+    if (e.key === ' ' && !e.defaultPrevented && (e.target === document.body || e.target === app.viewport.renderer.domElement)) { e.preventDefault(); c.toggle(); }
   };
   window.addEventListener('keydown', onKey);
   sync();

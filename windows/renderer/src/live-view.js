@@ -100,7 +100,7 @@ export function installLiveView(app) {
   let shown;
   const progress = () => {
     const a = app.activity?.items.at(-1);
-    const f = a?.fraction ?? (a || [...app.jobs.values()].some((j) => !j.done) ? -1 : null);
+    const f = a?.fraction ?? (a || [...app.jobs.values()].some((j) => !j.done && !j.remote) ? -1 : null);
     const v = f == null || f < 0 ? f : Math.round(f * 50) / 50;
     if (v !== shown) { shown = v; api.setProgress?.(v).catch(() => {}); }
   };

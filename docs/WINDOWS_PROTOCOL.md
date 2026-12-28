@@ -254,6 +254,8 @@ is either a clarification of something the table leaves open, or an additive fie
   is the − lobe, and either can be empty (`vertexCount` 0). There's an optional `maxTriangles` (400000). Extras: `energyEV`,
   `occupation`, `timings`, `gridPoints`, `source: "wavefunction"|"cube"`. Without a wavefunction, an orbital cube named
   `MO <n+1>` is used.
+- Orbital and density surfaces compute the grid only where the surface runs (`MolAnalysis.SurfaceBand`; same mesh as from the full
+  grid) and keep it, so that another isovalue adds a few blocks at most. Full grids: `enclosedFraction`, cube files, charges.
 - `analysis.densitySurface`: `isovalue` defaults to 0.02 (total) / 0.004 (spin) / 0.002 (`esp: true`), in e/Bohr³ (macOS Settings ▸ Results factory
   values). The file's density matrix is used when it has one (fchk `Total/Spin SCF Density`), else the occupied MOs; a closed
   shell answers `kind: "spin"` with not_found "Closed shell: …". `kind: "spin"` returns two
@@ -712,6 +714,19 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
 - PDB files written by VibeView keep a total charge or multiplicity in
   `REMARK 999 VIBEVIEW CHARGE AND MULTIPLICITY <charge> <multiplicity>`, and read it back.
 
+**More program outputs** (MolIO `VaspOutput`, `EspressoOutput`, `CP2KOutput`, `Psi4Output`, `MopacOutput`, `TurbomoleOutput`,
+`PeriodicOutputCommon`; all read only, found by content)
+- `vaspOutput` (OUTCAR, vasprun.xml), `espressoOutput` (pw.x), `cp2kOutput`, `psi4Output`, `mopacOutput` (.out and .arc),
+  `turbomoleOutput` (dscf, ridft, ricc2, statpt, aoforce) and `turbomoleData` (the "$" groups of `coord`, `gradient` and
+  `control`, whose `file=` groups are read from the same folder). Steps carry their own `cell`.
+- `energies` are Hartree throughout. When a program's number isn't a plain total energy, `doc.result` `info.rows` has a row
+  "Energy shown" (`CalculationInfo.energyLabel`): VASP energy(sigma->0), pw.x with smearing, MOPAC's heat of formation.
+- VASP eigenvectors are mass-weighted and become Cartesian displacements; with Born charges in the OUTCAR the IR intensities
+  follow from them. The three translations of the cell are left out. MOPAC and pw.x runs have no IR intensities here.
+- CP2K keeps later structures in `<project>-pos-1.xyz` (and cells in `<project>-1.cell`): companions, merged by every reader of the
+  file (opening, converting, aligning) when they are in the same folder. Without them only the starting structure is shown and a message names the missing file.
+- Psi4 frequencies by finite differences: only the reference geometry is kept, not the displaced ones.
+
 **Periodic structures** (agent "crystals", macOS 412ed36; MolCore `UnitCell.swift`, MolIO `CrystalFormats.swift`, engine
 `Methods+Crystal.swift`, MolCommand `CrystalCommand.swift`, renderer `unit-cell.js`):
 - Formats: `crystalCIF` (small-molecule CIF, symmetry operations expanded, told apart from PDBx/mmCIF by content:
@@ -951,3 +966,70 @@ fragments are a front-end setting (`pinnedFragments`).
 - Q-Chem inputs written by VibeView have `PRINT_ORBITALS TRUE` and `MOLDEN_FORMAT TRUE`, unless the additional keywords set them.
 - Molden files: the reader finds out whether the contraction coefficients are for normalized primitives (Q-Chem, Molpro,
   Psi4, PySCF) or include the normalization (ORCA), from the norms of the s and p functions.
+
+### Circular dichroism, multiplets and conformer averages (engine `Methods+Spectra.swift`, `Methods+Ensemble.swift`; MolAnalysis `Spectra.swift`, `ConformerEnsemble.swift`)
+- `doc.result` excited states have `rotatoryLength` and `rotatoryVelocity` (1e-40 erg·esu·cm/G, null when not printed);
+  `analysis.modes` modes have `rotationalStrength` (1e-44 esu²·cm²). `doc.summary` has `hasECD` and `hasVCD` (some strength is at least 0.01 in these units; achiral molecules print numerical noise). Read from Gaussian
+  (`td`, `freq=VCD`) and ORCA (CD tables of all versions, VCD table).
+- `analysis.spectrum` kinds `vcd` (`scale`, `enantiomer: bool`; y Δε in 1e-3 L mol⁻¹ cm⁻¹) and `ecd` (`axis`, `gauge: "length"|"velocity"`,
+  `enantiomer`; y Δε in L mol⁻¹ cm⁻¹; the reply has `gauge` and `gauges`). `uvvis` and `ecd` take `shift` (eV, −5 to 5, added to every
+  state). Both use R = 2.2965e-39 cgs · ∫Δε/ν dν. No rotatory strengths: `not_found`.
+- `ensemble = {docIds: [id], basis?: "auto"|"G"|"E", temperature?, pressure?, frequencyScale?, quasiRRHO?}` (two or more open
+  documents). `analysis.populations {…ensemble}` → `{basis, temperature, rows: [{docId, name, energy, relativeKcal, population, level,
+  imaginary, energyFrom}], notes: [str]}`. "auto" is G when all have frequencies, else E. A document without the energy it needs takes
+  that of an open document with the same geometry (RMSD below 0.02 Å; `energyFrom` is its name). Different molecules, stereoisomers,
+  charges, multiplicities or levels of theory are `bad_request` with a sentence for the user.
+- `analysis.spectrum {…, ensemble}` (ir, raman, vcd, uvvis, ecd): the population-weighted mean; its sticks have `conformer` (position in
+  `docIds`), and the reply adds `ensemble` (as `analysis.populations`) and `conformers: [{docId, yB64}]` on the same x. For %T the
+  intensities are averaged and one Beer–Lambert scale is used for all.
+- `analysis.nmr {…, ensemble}`: shieldings and couplings averaged nucleus by nucleus (fast exchange), so all files need the same atom
+  order. Every `spectra` entry has `multiplets: [{signal, pattern, constants, label}]` ("dt, J = 15.7, 6.9 Hz"; first order, ¹³C and
+  other nuclei decoupled from ¹H) and `strong: [{a, b, ratio}]`, the pairs of signals with Δν < 10 J.
+
+### Sequences, biological assemblies and ligand diagrams (engine `Methods+ProteinSequence`, `+ProteinAssembly`, `+ProteinLigand`; MolIO `PolymerSequence`, `BiologicalAssembly`; MolCore `LigandInteractions`, `LigandDiagramLayout`)
+- `protein.sequence {docId}` → `{atomCount, entry, chains, ligands, waters}`. A chain: `{id, kind: "protein"|"dna"|"rna"|"hybrid", name
+  (COMPND / _entity), full, letters, names, seq, iCode (null: none), group, residue, ss, modified: [i]}`, one entry per residue in
+  every list; `letters` and `ss` are strings (`-`: no atoms). `group` indexes `groups` of `analysis.secondaryStructure` and `residue`
+  its residue arrays; -1 without. `full`: the file states the sequence (SEQRES, `_pdbx_poly_seq_scheme`), so residues with `group` -1
+  are its unresolved ones; otherwise every number skipped at a chain break is a `·` (at most 60). `ligands: [{group, name, compound,
+  chain, seq, iCode, atoms}]`, `waters: [{chain, count, groups}]`.
+- `protein.assemblies {docId}` → `{current, fileAtoms, limit, large, assemblies: [{id, details, chains, copies, atoms}]}`;
+  `protein.setAssembly {docId, id | null}` → `{summary, molecule, message}` builds one from the atoms on the screen, or goes back to
+  those of the file (one undo step; `molecule` null: it was shown already). Over `limit` (200,000) atoms: `bad_request` with the count.
+  The front end asks above `large`. Copies are named `A-2`, `A-3`; an atom on a symmetry axis is kept once; the only new bonds are
+  disulfides between copies. Molecules carry `assembly` (null: the file's own atoms), and `analysis.secondaryStructure` then gives
+  `assembly: null` and the copies as chains of their own. Console `assembly [list|asu|<id>]` answers `view.assembly: {id}`.
+- `protein.ligandDiagram {docId, group? | name? | prefer?: [atom], waters?: bool}` → `{status: "ok"|"none"|"tooLarge", message, ligand,
+  choices, drawing: {svg, width, height, scale, atoms}, nodes, contacts, view, criteria}`. A contact: `{kind: covalent | metal |
+  saltBridge | hydrogenBond | halogenBond | stacking | cationPi | hydrophobic, node, ligandAtoms, ligandNames, partnerAtoms,
+  partnerNames, distance, angle, detail, x, y}`. The criteria are PLIP's defaults (LigandInteractions.Criteria); `angle` of a hydrogen
+  bond is null when its hydrogen turns freely and is not in the file. Coordinates are px, y down, in the frame of `drawing.svg`.
+- Front end: `sequence [show|hide|fasta [chain]|find <motif>]` and `ligand list | ligand diagram [name] | ligand close`
+  (sequence-viewer.js, ligand-diagram.js). Smoke runs: `VIBEVIEW_SMOKE_SEQUENCE`, `VIBEVIEW_SMOKE_ASSEMBLY`, `VIBEVIEW_SMOKE_LIGAND`.
+
+### Calculations on a cluster over SSH (engine `ClusterService`, `Methods+Clusters`; MolCompute `ClusterConfig`, `ClusterTemplate`, `ClusterScripts`, `ClusterQueue`, `SSHClient`)
+- `cluster.list` → `{clusters, jobs, sshInstalled, sshMissing, keyHint, placeholders: [{name, meaning}]}`. A cluster: `{id, name, host, user, port,
+  scheduler: "slurm"|"pbspro"|"torque", folder, binPath, cores, memoryMB, wallTime, partition, account, modules: {program: str}, templates:
+  {program: str}, hostKeyNames}`. A job: `{jobId: "c-…", clusterId, clusterName, remoteId, folder, directory, program, task, title, inputFile,
+  outputFile, state, active, reason, sent, checked, started, ended, fetched, cancelAsked, log}` (times in ms); `state` is `unconfirmed` (the
+  connection broke while it was sent), `queued`, `running`, `finished`, `failed`, `cancelled` or `lost`. Kept in
+  `%APPDATA%\VibeView\Clusters` (`clusters.json`, `jobs.json`, `known_hosts`). They are not in `jobs.list`: closing VibeView doesn’t stop them.
+- `cluster.hosts` → `{hosts}` (names after `Host` in the ssh config); `cluster.templates {scheduler}` → `{scripts: {program: str}}`;
+  `cluster.save {cluster}` → `{cluster}`; `cluster.delete {clusterId}` (`bad_request` while its jobs are in the queue).
+- `cluster.test {cluster}` → `{ok, steps: [{name: "login"|"scheduler"|"folder", ok, text}], scheduler (found), code, hostKey: {type, fingerprint,
+  names}|null}`. `hostKey` comes with `code: "host_key_unknown"`; `cluster.acceptHostKey {fingerprint}` → `{name}` takes only a key that was
+  returned before and writes it to VibeView’s own known_hosts; `cluster.forgetHostKey {names}` removes keys from that file only.
+- `cluster.prepare {clusterId, …calc.run, resources?: {cores, memoryMB, wallTime, partition, account, modules}, script?}` → `{script, resources,
+  name, files, warnings}`; `cluster.submit {…, resources, script}` → `{job, warnings, repairs}` sends `inputText` and `script` as they are
+  (`needs_approval` as in `calc.run`). `calc.preview` and `calc.checkInput` take `remote: true` (the Gaussian of this computer doesn’t matter).
+- `cluster.poll {clusterId}` → `{jobs, trouble}`, one connection for all open jobs of the cluster; new lines of their outputs come as
+  `job.log` events (`stream: "file"`). `cluster.cancel {jobId}` → `{job}`. `cluster.fetch {jobId}` → `{job, docId, summary, ok, error, files,
+  left: [{name, size}]}`. `cluster.forget {jobId}` only takes it off the list.
+- Error codes: `host_key_unknown`, `host_key_changed`, `host_key_other`, `login_refused`, `unreachable`, `ssh_config`, `connection_lost`,
+  `connection_failed`, `no_shell`, `no_scheduler`, `remote_folder`, `remote_write`, `submit_refused`, `cancel_failed`, `no_output`, `bad_answer`.
+- ssh is `C:\Windows\System32\OpenSSH\ssh.exe` with `BatchMode=yes` and `StrictHostKeyChecking=yes`; arguments are a list, the commands go through
+  standard input to `/bin/sh -s`. The key of an unknown host is read by a second connection with every way to log in turned off.
+  The connecting methods are in `ONLINE_METHODS` (main.js), so `Never go online` refuses them; no agent tool or console command leads to any.
+- Development builds only: `VIBEVIEW_SSH` (another ssh program), `VIBEVIEW_SSH_CONFIG`, `VIBEVIEW_CLUSTERS_DIR`. The engine itself can play a cluster:
+  `vibeview-engine --fake-cluster <folder> slurm|pbspro|torque <output file>`, then `VIBEVIEW_SSH=<engine>` and `VIBEVIEW_FAKE_SSH=<folder>`; its jobs
+  move on each time they are asked about. Smoke hook: `VIBEVIEW_SMOKE_DIALOG=cluster:{"cluster": {…}, "stop": "key"|"tested"|"offline"|"settings"|"setup"|"queued"|"running"|"jobs"}`.

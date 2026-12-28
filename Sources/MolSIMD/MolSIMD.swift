@@ -37,7 +37,7 @@ import Foundation
 // MARK: - Scalar support
 
 /// Floating-point scalar usable in MolSIMD matrices / quaternions (Double and Float).
-public protocol MolSIMDReal: BinaryFloatingPoint, SIMDScalar, Sendable {
+public protocol MolSIMDReal: BinaryFloatingPoint, SIMDScalar, Sendable where SIMD4Storage: Sendable {
     static func _molSin(_ x: Self) -> Self
     static func _molCos(_ x: Self) -> Self
     static func _molAcos(_ x: Self) -> Self

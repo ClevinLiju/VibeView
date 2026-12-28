@@ -5,14 +5,14 @@ import MolIO
 import MolAnalysis
 
 // Orbitals from AIM wavefunction files (.wfn/.wfx) and from MO coefficients printed in program outputs.
-// Fixtures in TestData/io/wfn/ are real Gaussian 09 (Rev. A.02) runs of the same water / OH geometry:
-//   w1  HF/STO-3G           pop=full gfinput output=wfn  (.log, .wfn, .fchk from formchk)
-//   w2  B3LYP/6-31G(d)      Cartesian d (6D)              (.log, .wfn, .fchk)
+// Fixtures in TestData/io/wfn/ (README.md there): water and OH from a small Hartree-Fock program of our own, written in
+// the layouts of Gaussian's files:
+//   w1  HF/STO-3G           pop=full gfinput output=wfn  (.log, .wfn, .wfx, .fchk)
+//   w2  HF/6-31G(d)         Cartesian d (6D)              (.log, .wfn, .fchk)
 //   w3  HF/cc-pVTZ          pure d and f (5D, 7F)          (.log, .wfn, .fchk)
 //   w4  UHF/6-31G(d) OH     doublet, alpha + beta          (.log, .wfn, .fchk)
 //   w5  HF/6-31G(d)         pop=full WITHOUT gfinput       (.log, .fchk): basis rebuilt from StandardBasisLibrary
-//   w1.wfx                  w1.wfn rewritten in the AIMAll wfx layout (same numbers)
-// Logs are trimmed after the population analysis (Density Matrix / Mulliken blocks removed).
+//   w11 HF/6-31G(d)         pop=regular: 10 orbitals       (.log)
 // Set VIBEVIEW_WFN_EXTRA to a folder with more <name>.log/.wfn/.fchk triples to compare those too.
 
 func wfnURL(_ n: String) -> URL { testDataURL("io/wfn/" + n) }
@@ -117,11 +117,11 @@ extension Checks {
             let f = try AIMWavefunctionFile.read(url: wfnURL("w1.wfn"))
             try expect(f.kind == .wfn && f.nuclei.count == 3 && f.primitives.count == 21 && f.mos.count == 5)
             try expect(f.nuclei.map(\.atomicNumber) == [8, 1, 1])
-            try expectClose(f.totalEnergy ?? 0, -74.963023163253, tol: 1e-9)
-            try expectClose(f.mos[0].energy, -20.241863, tol: 1e-6)
+            try expectClose(f.totalEnergy ?? 0, -74.963630821849, tol: 1e-9)
+            try expectClose(f.mos[0].energy, -20.242557, tol: 1e-6)
             let m = f.molecule
             try expect(m.charge == 0 && m.multiplicity == 1)
-            try expectClose(m.atoms[1].position.y, 1.43090063 * bohrToAngstrom, tol: 1e-7)
+            try expectClose(m.atoms[1].position.y, 1.43619185 * bohrToAngstrom, tol: 1e-7)
             let wf = try expectWavefunction(f.wavefunction)
             try expect(wf.alpha.occupiedCount == 5 && wf.beta == nil && wf.betaElectrons == 5)
             // 21 primitives: O s×6 (6 distinct exponents), O p×3 exponents, H s×3 each → 6 + 9 + 3 + 3 functions

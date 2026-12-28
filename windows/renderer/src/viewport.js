@@ -18,6 +18,7 @@ import { aromaticRings, aromaticBondLines, drawsCircles, ringCircle, bondKey, CI
 import { LookEffects } from './look-effects.js'; // fog, shadows, depth blur, outline (Display ▸ Effects)
 import { LOOK_DEFAULTS, aoMapping, lookOf } from './look-settings.js';
 import { surfaceMaterial, tintSurface } from './orbital-look.js'; // orbital and density lobes
+import { decodeArray } from './dom.js';
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -353,6 +354,9 @@ export function kekuleDisplayOrders(mol) {
   return orders;
 }
 
+/** Windows ▸ Accessibility ▸ Visual effects ▸ Animation effects is off: no glide after a drag, no eased zoom. */
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export class Viewport {
   constructor(container, overlayCanvas) {
     this.container = container;
@@ -465,7 +469,8 @@ export class Viewport {
     // other effect on half-float linear targets, so the ping-pong targets keep it for anything drawn into them.
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) t.isXRRenderTarget = true;
     this.renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(new MSAAScenePass(this.renderPass));
+    this.scenePass = new MSAAScenePass(this.renderPass);
+    this.composer.addPass(this.scenePass);
     // Ground-truth AO with a depth-aware Poisson denoise: smooth contact shadows (macOS SSAO radius 1.4 Å).
     const makeAO = (samples) => {
       // (The AO passes' own G-buffer targets are not flagged: normals and depth must not be tone mapped.)
@@ -709,6 +714,7 @@ export class Viewport {
     const S = this.cam.samples, now = performance.now();
     this.cam.samples = [];
     if (!S.length || now - S[S.length - 1].t > 50) return; // the pointer had stopped before release
+    if (reducedMotion()) return;
     let dx = 0, dy = 0;
     for (const s of S) { dx += s.dx; dy += s.dy; }
     const span = Math.max(16, now - S[0].t) / 1000;
@@ -722,6 +728,7 @@ export class Viewport {
   /** Eased zoom (mouse wheel, touchpad, +/- keys): factor < 1 zooms in. Successive calls compound the goal. */
   zoomBy(factor) {
     if (!(factor > 0) || !Number.isFinite(factor)) return;
+    if (reducedMotion()) { this.zoom(factor); return; }
     this.cam.zoomGoal = this.clampDistance((this.cam.zoomGoal ?? this.distance) * factor);
     this.dirty = true;
   }
@@ -1227,6 +1234,7 @@ export class Viewport {
     }
     const mol = this.molecule;
     if (!mol) { this.dirty = true; return; }
+    this.cartoon.highlight(); // the ribbon of selected residues (cartoon.js)
     const addSpheres = (indices, mat, scale) => {
       const list = indices.filter((i) => i < this.positions.length && (this.atomVisible(i) || this.cartoon.isPickable(i)));
       if (!list.length) return;
@@ -1240,7 +1248,7 @@ export class Viewport {
     };
     addSpheres([...this.selection], this.highlightMat, 1.25);
     addSpheres(this.pendingPicks, this.pickMat, 1.35);
-    if (this.hover?.kind === 'atom') addSpheres([this.hover.index], this.hoverMat, 1.3);
+    if (this.hover?.kind === 'atom') addSpheres(this.hover.atoms || [this.hover.index], this.hoverMat, 1.3);
     if (this.hover?.kind === 'bond') {
       const b = mol.bonds[this.hover.index];
       if (b) {
@@ -1320,7 +1328,7 @@ export class Viewport {
   setHover(h) {
     const same = (h?.kind === this.hover?.kind) && (h?.index === this.hover?.index);
     if (same) return;
-    this.hover = h ? { kind: h.kind, index: h.index } : null;
+    this.hover = h ? { kind: h.kind, index: h.index, atoms: h.atoms } : null;   // atoms: a whole residue (sequence-viewer.js)
     this.updateHighlights();
   }
 
@@ -1333,9 +1341,26 @@ export class Viewport {
   clearSurfaces(id = null) {
     for (const c of [...this.surfaces.children]) {
       if (id !== '*' && (c.userData.id ?? null) !== id) continue;
-      this.surfaces.remove(c); c.geometry?.dispose(); c.material?.dispose();
+      this.surfaces.remove(c); c.geometry?.dispose();
+      if (c.material) this.keepSurfaceShader(c.material);
     }
     this.dirty = true;
+  }
+  /** Disposes a surface's material when the next one goes: three.js drops a shader program with the last material that
+   *  uses it, so that every new surface would compile its shader again. */
+  keepSurfaceShader(material) { this.lastSurfaceMaterial?.dispose(); this.lastSurfaceMaterial = material; }
+  /** Compiles the shader of surfaces in `look` before the first one is asked for (about half a second, in the background). */
+  warmSurfaces(look) {
+    if (this.surfaces.children.length || this.lastSurfaceMaterial) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const mat = surfaceMaterial(look, 1, { dark: isDarkBackground(this.backgroundColor()) });
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.scenePass.target);   // the shader depends on what it draws into
+    this.renderer.compile(mat.isPointsMaterial ? new THREE.Points(g, mat) : new THREE.Mesh(g, mat), this.camera, this.scene);
+    this.renderer.setRenderTarget(before);
+    this.keepSurfaceShader(mat);
   }
   /** Ids of the surfaces kept beside the current one (orbitals.js). */
   keptSurfaceIds() { return new Set(this.surfaces.children.map((c) => c.userData.id).filter((id) => id != null)); }
@@ -1344,17 +1369,16 @@ export class Viewport {
    * (materials: orbital-look.js). `id`: a surface that stays when the current one is replaced (kept orbitals).
    */
   addSurfaces(meshes, look, tag = 'surface', id = null) {
-    const dec = (b64, Type) => { const bin = atob(b64); const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return new Type(buf.buffer); };
     const dark = isDarkBackground(this.backgroundColor());
     for (const m of meshes) {
       if (!m.positionsB64 || !m.vertexCount) continue;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(dec(m.positionsB64, Float32Array), 3));
-      if (m.normalsB64) g.setAttribute('normal', new THREE.BufferAttribute(dec(m.normalsB64, Float32Array), 3));
-      if (m.indicesB64) g.setIndex(new THREE.BufferAttribute(dec(m.indicesB64, Uint32Array), 1));
+      g.setAttribute('position', new THREE.BufferAttribute(decodeArray(m.positionsB64, Float32Array), 3));
+      if (m.normalsB64) g.setAttribute('normal', new THREE.BufferAttribute(decodeArray(m.normalsB64, Float32Array), 3));
+      if (m.indicesB64) g.setIndex(new THREE.BufferAttribute(decodeArray(m.indicesB64, Uint32Array), 1));
       if (!m.normalsB64) g.computeVertexNormals();
       let vc = false;
-      if (m.colorsB64) { g.setAttribute('color', new THREE.BufferAttribute(dec(m.colorsB64, Float32Array), 4)); vc = true; }
+      if (m.colorsB64) { g.setAttribute('color', new THREE.BufferAttribute(decodeArray(m.colorsB64, Float32Array), 4)); vc = true; }
       const mat = surfaceMaterial(look, m.sign, { vertexColors: vc, dark });
       const obj = mat.isPointsMaterial ? new THREE.Points(g, mat) : new THREE.Mesh(g, mat);
       if (mat.transparent) obj.renderOrder = 3;

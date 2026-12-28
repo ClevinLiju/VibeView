@@ -87,7 +87,21 @@ enum SelfTest {
         func all() -> [String] { lock.lock(); defer { lock.unlock() }; return lines }
     }
 
-    static func run(dataDirectory data: String?) async -> Bool {
+    /// What one process runs (--part): the self-test takes minutes in one go, mostly fuzzing.
+    enum Part: Equatable {
+        case all, main
+        case fuzz(share: Int, of: Int)   // share counts from 0
+
+        init?(_ text: String?) {
+            guard let text else { self = .all; return }
+            if text == "main" { self = .main; return }
+            let n = text.hasPrefix("fuzz:") ? text.dropFirst(5).split(separator: "/").compactMap { Int($0) } : []
+            guard n.count == 2, n[1] > 0, (1...n[1]).contains(n[0]) else { return nil }
+            self = .fuzz(share: n[0] - 1, of: n[1])
+        }
+    }
+
+    static func run(dataDirectory data: String?, part: Part = .all) async -> Bool {
         setvbuf(stdout, nil, _IONBF, 0)   // a trap must not swallow the lines before it
         // Nothing here may write to the user's folders, or to the folder the test was started from.
         let fm = FileManager.default
@@ -130,10 +144,24 @@ enum SelfTest {
         }
         func err(_ r: JSON) -> String { r["error"].map { $0.serialized() } ?? "" }
 
+        if case .fuzz(let share, let of) = part {
+            await runFuzz(check: check, dataDirectory: dataDirectory, share: share, of: of)
+            UserFolders.sandbox = nil
+            let added = userFiles().filter { !Set(before).contains($0) }
+            UserFolders.sandbox = sandbox
+            check("the user's folders are untouched", added.isEmpty, added.prefix(5).joined(separator: ", "))
+            print("selftest: \(passed) passed, \(failed) failed")
+            return failed == 0
+        }
+
         // JSON codec
         let tricky = "Å µ “quotes” \\ / \n\t 😀"
         let rt = (try? JSON.parse(JSON.string(tricky).serialized()))?.stringValue
         check("json.roundtrip", rt == tricky)
+        // Text without anything to escape is written in one piece: each character that needs escaping must prevent that.
+        let escapes = ["": "", "Zm9v+/A=": "Zm9v+/A=", "Å 😀": "Å 😀", "a\"b": "a\\\"b", "a\\": "a\\\\", "\n": "\\n", "a\u{1}": "a\\u0001", "\u{1F}": "\\u001f",
+                       "é\u{2028}": "é\\u2028", "\u{2029}x": "\\u2029x", "€ →": "€ →"]
+        check("json.escapes", escapes.allSatisfy { JSON.string($0.key).serialized() == "\"" + $0.value + "\"" })
 
         let info = await call("engine.info")
         check("engine.info", info["result"]?["protocol"]?.intValue == protocolVersion, info["result"]?["platform"]?.stringValue ?? err(info))
@@ -238,6 +266,7 @@ enum SelfTest {
 
         await runFeatures(call: call, check: check, err: err, waterXYZ: waterXYZ)
         await runProtein(call: call, check: check, err: err)
+        await runProteinSequence(call: call, check: check, err: err, dataDirectory: dataDirectory)
         await runMisc(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Misc.swift
         await runJobs(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Jobs.swift
         await runCalcText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+CalcText.swift
@@ -264,10 +293,12 @@ enum SelfTest {
         await runDensity(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Density.swift (densities, excited states)
         await runWfnAnalysis(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+WfnAnalysis.swift (Summary ▸ Wavefunction, `wfn`, `name`)
         await runNMR(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+NMR.swift (NMR tab, `nmr`)
+        await runSpectra(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Spectra.swift (ECD, VCD, conformer averages)
+        await runClusters(check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Clusters.swift (calculations over SSH, made-up server)
         await runXYZText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+XYZText.swift (Coordinates tab ▸ XYZ)
 
         await runAudit(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Audit.swift
-        await runFuzz(check: check, dataDirectory: dataDirectory)     // SelfTest+Fuzz.swift (bad parameters to every method)
+        if part == .all { await runFuzz(check: check, dataDirectory: dataDirectory) }     // SelfTest+Fuzz.swift (bad parameters to every method)
         UserFolders.sandbox = nil
         let added = userFiles().filter { !Set(before).contains($0) }
         UserFolders.sandbox = sandbox

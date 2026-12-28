@@ -105,10 +105,17 @@ window and writes `windows\dist\smoke.png`. See `windows\README.md` for the full
 ## Running the checks
 
 ```powershell
-swift build --product molscope-check
-swift run molscope-check            # all checks; the last line is "<passed>/<ran> checks passed"
-swift run molscope-check compute.   # only names containing "compute."
+scripts\windows\check.ps1 -SelfTest           # build once, then all checks and the self-test in parallel
+scripts\windows\check.ps1 -Filter io.,core.    # only checks whose names contain one of these
+swift run molscope-check compute. --jobs 4     # the same by hand; the last line is "<passed>/<ran> checks passed"
 ```
+
+`check.ps1` keeps one warm build in `.build-fast`: optimised, but compiled file by file (debug layout with `-O`), which uses all
+processors and recompiles only what an edit touches. Release builds compile each module as one piece and are several times slower. Any number of terminals can ask at the same time: one build runs, and
+the requests that were waiting for it share it. The programs run from a copy in `.build-fast\run\`, so they never block the
+next build. `molscope-check --jobs N` spreads the checks over N processes (each takes the next one that is free; checks that
+measure time run last, alone), `--times` lists the slowest, and `vibeview-engine --selftest --part main|fuzz:K/N` runs a part
+of the self-test.
 
 Areas, by name prefix: `core.`, `io.`, `command.`, `analysis.`, `compute.` and `build.`. There are no
 `render.` checks on Windows. Checks that need external programs (`compute.xtb.live`, ...) or the
@@ -152,23 +159,29 @@ electron-builder then produces:
   file associations.
 - `VibeView-<version>-x64.zip`: a portable build.
 
+**ARM64.** The scripts build for the processor they run on, so the same commands on an ARM64 computer (Snapdragon) give
+`VibeView-<version>-arm64-installer.exe` and `VibeView-<version>-arm64.zip`. That needs the ARM64 Swift toolchain and the "MSVC ARM64
+build tools" component. An x64 computer cannot make them: the ARM64 Swift runtime DLLs come only with the ARM64 toolchain, and the
+engine's self-test has to run. GitHub builds both (`windows-11-arm`). xtb has no ARM64 build: the x64 one runs in Windows' emulation.
+
 Neither is code-signed yet, so SmartScreen warns on the first run.
 
 ### CI
 
-The `windows` job in `.github/workflows/build.yml` runs on `windows-latest`, next to the macOS `build`
-job. It installs the swift.org toolchain with `compnerd/gha-setup-swift`. Every action is pinned by
-commit SHA, and the Swift version comes from `SWIFT_VERSION` (currently 6.4.3, the same as local
-builds). The job then loads the MSVC environment with `scripts\windows\vsdevenv.ps1 -ExportGitHubEnv`
-and runs `swift build`, `swift run molscope-check`, the engine `--selftest`, `stage-engine.ps1`, Node
-setup and `build.ps1 -SkipEngine`. It uploads the installer and zip as the `VibeView-windows` artifact.
+`.github/workflows/windows.yml` runs on every push to `windows-port`. Two jobs run side by side on `windows-latest`, because the
+checks and the shipped engine are different compiles (see `VIBEVIEW_SHIP` in `Package.swift`): `checks` runs
+`molscope-check --jobs 4`; `build` runs `stage-engine.ps1` with its self-test, `build.ps1 -SkipEngine` and the agent bridge test,
+and uploads the installer and the zip as `VibeView-windows-x64` and `-arm64` (the ARM64 half is allowed to fail). Every action is pinned by commit SHA, and the Swift
+version comes from `SWIFT_VERSION` (the same as local builds). Pushes reuse a cached build; tags compile from the sources alone.
 
-On `v*` tags, the tag without its `v` becomes the installer version, and the job attaches
-`VibeView-Setup-<version>.exe` to the GitHub release. The zip is only in the artifact. Whichever job
-finishes first creates the release, and the other adds its file to it.
+On a `windows-v*` tag, once the checks and the x64 build have passed, a third job makes a draft release (not marked Latest) with the installer, the
+zip, their checksums and a provenance attestation.
 
 ## Swift-on-Windows pitfalls (read before writing async or recursive code)
 
+- **Swift 6 language mode.** All modules are compiled in it (`Package.swift`), so data races between threads are compile errors.
+  Where memory is shared on purpose (parallel loops that write to separate parts of one buffer) it is marked
+  `nonisolated(unsafe)` with the reason beside it.
 - **SIMD values and async code.** Swift 6.4.3 on Windows x64 miscompiles async code that moves inline
   SIMD vectors (`Vec3` = `SIMD3<Double>`, and structs that contain one, such as `GridSpec` and
   `VolumeGrid`). The process crashes with "Access violation at 0xffffffffffffffff", usually inside
@@ -184,8 +197,10 @@ finishes first creates the release, and the other adds its file to it.
 
 ## Known limitations compared with macOS
 
-- **No Quick Look.** Explorer has no thumbnail or preview handler for structure files yet. File
-  associations open them in VibeView.
+- **Quick Look is File Explorer here.** `windows/shell-extension/` is a small C++ DLL (no engine, no Swift) with a thumbnail provider
+  and a preview handler; `explorer.nsh` registers it for the current user in the installer and removes it again. Text outputs
+  (`.log`, `.out`, `.inp`, `.com`) are left to Windows. `windows\shell-extension\build.ps1 -Test` builds and tests it without registering
+  anything; `test\registration-test.ps1` installs it for real and runs only on GitHub's build servers.
 - **Rendering** is three.js (WebGL) instead of SceneKit. Image and movie export and the GPU vibration
   path are implemented differently, and the macOS render checks don't apply.
 - **No macOS conveniences.** There is no Reveal in Finder (Show in Explorer is used instead), no Open in

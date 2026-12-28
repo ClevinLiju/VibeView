@@ -5,6 +5,7 @@ import { saveFileDialog } from './save-dialog.js';
 import { escapeHTML } from './app.js';
 import { identifyActive, openByName } from './naming.js';
 import { openCalcSetup as openCalcSetupForXtb } from './calc-setup.js';
+import { clusterJobRow, jobBadge } from './clusters.js';
 import { xtbOutputSection, xtbRunParams } from './xtb-output.js';
 import logoURL from '../../build/logo.png';   // 192 px app logo (build/make-icon.js)
 
@@ -449,6 +450,7 @@ export function openJobLog(app, focusJob, opts = {}) {
     files = null;
     if (j) {
       try { files = await request('job.files', { jobId: j.jobId, directory: j.directory || null }); } catch { files = null; }
+      if (files && j.remote) Object.assign(files, { inputFile: j.remote.inputFile, outputFile: j.remote.outputFile, errorFile: j.remote.inputFile.replace(/\.[^.]+$/, '') + '.stderr.txt' });
     }
     fillViews();
   }
@@ -487,19 +489,22 @@ export function openJobLog(app, focusJob, opts = {}) {
   const info = h('span', { style: { fontSize: '12px', color: 'var(--text-2)' } });
   let current = focusJob || [...app.jobs.keys()].pop() || null;
   const reveal = h('button.btn.small', { onclick: () => { const j = app.jobs.get(current); if (j?.directory) api.openPath(j.directory); } }, 'Open folder');
-  const cancel = h('button.btn.small', { onclick: async () => { try { await request('calc.cancel', { jobId: current }); } catch (e) { app.error('Cancel failed', e); } } }, 'Stop job');
+  const cancel = h('button.btn.small', { onclick: async () => { const j = app.jobs.get(current); if (j?.remote) { app.clusters.cancel(j); return; } try { await request('calc.cancel', { jobId: current }); } catch (e) { app.error('Cancel failed', e); } } }, 'Stop job');
+  const remote = clusterJobRow(app, () => app.jobs.get(current));   // clusters.js
   const renderList = () => {
+    remote.update();
     clear(list);
     if (!app.jobs.size) list.append(h('div.empty', {}, 'No jobs yet'));
     for (const j of [...app.jobs.values()].reverse()) {
       list.append(h('button' + (j.jobId === current ? '.on' : ''), { onclick: async () => { current = j.jobId; renderList(); await loadFiles(); renderLog(true); } },
         h('div', { style: { fontWeight: 600, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, j.title),
-        h('span.badge' + (j.done ? (j.ok ? '.ok' : '.err') : ''), {}, j.done ? (j.ok ? 'done' : 'failed') : 'running')));
+        h('span.badge' + (j.done ? (j.ok ? '.ok' : '.err') : ''), {}, j.remote ? jobBadge(j) : j.done ? (j.ok ? 'done' : 'failed') : 'running')));
     }
   };
   const renderLog = async (reload = false) => {
     const j = app.jobs.get(current);
     clearTimeout(pollT);
+    remote.update();
     if (!j) { pre.textContent = ''; info.textContent = ''; return; }
     const q = searchIn.value.trim().toLowerCase();
     // Split the raw line, then escape each piece: replacing in escaped text would also match inside "&lt;".
@@ -536,8 +541,8 @@ export function openJobLog(app, focusJob, opts = {}) {
     }
     pre.innerHTML = html;
     const where = view === 'log' ? (j.directory || '') : (currentFile()?.path || '');
-    info.textContent = `${where}${q ? ` · ${hits} matching lines` : ''}${j.done ? ` · exit ${j.exitCode}` : ''}${files?.inputEdited ? ' · input edited by hand' : ''}`;
-    cancel.disabled = j.done;
+    info.textContent = `${where}${q ? ` · ${hits} matching lines` : ''}${j.done && !j.remote ? ` · exit ${j.exitCode}` : ''}${files?.inputEdited ? ' · input edited by hand' : ''}`;
+    cancel.disabled = j.done || (!!j.remote && (!j.remote.remoteId || j.remote.cancelAsked));
     if (follow.checked && !q) pre.scrollTop = pre.scrollHeight;
     else if (q) pre.querySelector('mark')?.scrollIntoView({ block: 'center' });
   };
@@ -545,7 +550,7 @@ export function openJobLog(app, focusJob, opts = {}) {
   const offLog = app.on('job-log', (j) => { if (j.jobId === current) { clearTimeout(offLog.t); offLog.t = setTimeout(renderLog, 60); } });
   const offJob = app.on('job', async (j) => { renderList(); if (j?.jobId === current) await loadFiles(); renderLog(true); });
   const offJobs = app.on('jobs', () => { renderList(); });
-  const dlg = modal('Job Log', h('div.joblog', {}, list, h('div.jobview', {}, h('div.tools', {}, viewSel, searchIn, streamSel, h('label.check', {}, follow, 'Follow'), h('span', { style: { flex: 1 } }), openExt, openOut, reveal, cancel), pre, h('div', { style: { padding: '4px 10px', borderTop: '1px solid var(--border)' } }, info))),
+  const dlg = modal('Job Log', h('div.joblog', {}, list, h('div.jobview', {}, h('div.tools', {}, viewSel, searchIn, streamSel, h('label.check', {}, follow, 'Follow'), h('span', { style: { flex: 1 } }), openExt, openOut, reveal, cancel), remote.row, pre, h('div', { style: { padding: '4px 10px', borderTop: '1px solid var(--border)' } }, info))),
     { width: 1060, onClose: () => { clearTimeout(pollT); offLog(); offJob(); offJobs(); } });
   renderList(); fillViews(); renderLog();
   loadFiles().then(() => renderLog(true));

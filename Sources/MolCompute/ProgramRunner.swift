@@ -287,10 +287,11 @@ public enum ProgramRunner {
         }
     }
 
-    /// Core runner: `onChunk(isStdout, data)` is called on a background queue for every chunk read.
+    /// Core runner: `onChunk(isStdout, data)` is called on a background queue for every chunk read. Without `keepOutput`
+    /// standard output is only handed on, not collected (files coming from a cluster can be large).
     static func runCore(executable: URL, arguments: [String], workingDirectory: URL?,
                         environment: [String: String]?, stdin: String?,
-                        timeout: TimeInterval?, throwOnFailure: Bool,
+                        timeout: TimeInterval?, throwOnFailure: Bool, keepOutput: Bool = true,
                         onStart: (@Sendable () -> Void)? = nil,
                         onChunk: @escaping @Sendable (Bool, Data) -> Void) async throws -> ProcessOutput {
         #if os(Windows)
@@ -346,7 +347,7 @@ public enum ProgramRunner {
                         while true {
                             let d = h.availableData
                             if d.isEmpty { break }
-                            state.withLock { if isOut { state.out.append(d) } else { state.err.append(d) } }
+                            state.withLock { if !isOut { state.err.append(d) } else if keepOutput { state.out.append(d) } }
                             onChunk(isOut, d)
                         }
                         group.leave()
@@ -396,7 +397,8 @@ public enum ProgramRunner {
                     try? inPipe.fileHandleForWriting.close()
                 }
                 // Dropped when the program ends (it would keep the captured output until the time is up).
-                let watchdog = DispatchWorkItem {
+                // (A work item may be started and cancelled from any thread; Dispatch does not mark it Sendable.)
+                nonisolated(unsafe) let watchdog = DispatchWorkItem {
                     let late = state.withLock { () -> Bool in
                         #if os(Windows)
                         if state.exitCode != nil { return false }   // it has exited; only its output is still being read

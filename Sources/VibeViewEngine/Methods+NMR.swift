@@ -9,11 +9,14 @@ import MolCommand
 // J couplings. The science is in MolAnalysis/NMRShifts.swift; the front end draws the Lorentzian curve itself.
 //
 //   analysis.nmr {docId, referenceId?, reference?: {"<Z>": σ_ref}, equivalence?: none|methyl|topological,
-//                 multiplets?: bool, protonMHz?}
+//                 multiplets?: bool, protonMHz?,
+//                 ensemble?: {docIds, basis?, …}: σ and J of every nucleus averaged over the conformers (Methods+Ensemble.swift)}
 //     -> {hasNMR, levelOfTheory, method, couplingCount, atomsMatch, elements: [{element, symbol, label, referenceCompound,
 //         xi, abundance}], referenceSets: [{id, title, note, values}], bestReferenceId, referenceId, reference: {"<Z>": σ},
 //         equivalence, signals: [{index, element, atoms, sigma, delta, count}], entries: [{atom, element, sigma, delta,
-//         signal}], spectra: {"<Z>": {lines: [{delta, intensity, signal}], range: [lo, hi]}}}
+//         signal}], spectra: {"<Z>": {lines: [{delta, intensity, signal}], range: [lo, hi], multiplets: [{signal, pattern,
+//         constants, label}], strong: [{a, b, ratio}]}}, ensemble?}. `strong`: pairs of signals with Δν < 10 J, whose real
+//         pattern is not first order.
 //   analysis.nmrReference {path} -> {id, title, note, values, levelOfTheory, count}: the mean σ per element of a
 //     reference calculation (e.g. TMS at the same level), for use as `reference`.
 //
@@ -54,9 +57,14 @@ enum NMRPayload {
 extension Engine {
     func analysisNMR(_ p: Params) async throws -> JSON {
         let d = try await store.get(try p.docId())
-        guard let n = d.result?.nmr, !n.shieldings.isEmpty else {
+        guard var n = d.result?.nmr, !n.shieldings.isEmpty else {
             return obj(["hasNMR": false, "elements": [JSON](), "signals": [JSON](), "entries": [JSON](),
                         "referenceSets": NMRReferenceSet.builtIn.map(NMRPayload.setJSON), "spectra": JSON.object([:])])
+        }
+        var ensemble: Ensemble? = nil
+        if let e = p.optObject("ensemble") {
+            let r = try await averagedNMR(d, e)
+            n = r.data; ensemble = r.ensemble
         }
         let best = NMRReferenceSet.bestMatch(levelOfTheory: n.levelOfTheory)
         let refID = p.optString("referenceId")
@@ -81,10 +89,16 @@ extension Engine {
         let t = NMRShiftTable(shieldings: n.shieldings, molecule: NMRPayload.molecule(d, n), reference: values, equivalence: eq)
         var spectra: [String: JSON] = [:]
         for z in n.elements {
-            let lines = NMRSpectrum.lines(t, element: z, couplings: multiplets ? n.couplings : [], protonMHz: mhz)
+            let m = NMRSpectrum.multiplets(t, element: z, couplings: multiplets ? n.couplings : [], protonMHz: mhz,
+                                           molecule: NMRPayload.molecule(d, n))
+            let lines = m.flatMap(\.lines)
             let r = NMRSpectrum.defaultRange(element: z, lines: lines)
             spectra[String(z)] = obj(["lines": JSON.array(lines.map { obj(["delta": $0.delta, "intensity": $0.intensity, "signal": $0.signal]) }),
-                                      "range": [r.lowerBound, r.upperBound]])
+                                      "range": [r.lowerBound, r.upperBound],
+                                      "multiplets": JSON.array(m.map { obj(["signal": $0.signal, "pattern": $0.pattern, "constants": $0.constants, "label": $0.label]) }),
+                                      "strong": JSON.array(NMRSpectrum.stronglyCoupled(m, in: t, element: z, protonMHz: mhz).map {
+                                          obj(["a": $0.a, "b": $0.b, "ratio": $0.ratio])
+                                      })])
         }
         return obj([
             "hasNMR": true, "levelOfTheory": n.levelOfTheory, "method": n.method, "couplingCount": n.couplings.count,
@@ -103,8 +117,34 @@ extension Engine {
             "entries": JSON.array(t.entries.map { e in
                 obj(["atom": e.atomIndex, "element": e.element, "sigma": e.sigma, "delta": e.delta, "signal": e.signal])
             }),
-            "spectra": JSON.object(spectra),
+            "spectra": JSON.object(spectra), "ensemble": ensemble?.json,
         ])
+    }
+
+    /// The shieldings and couplings averaged over the conformers of `e`, in the atom order of `d`.
+    private func averagedNMR(_ d: EngineDocument, _ e: Params) async throws -> (data: NMRData, ensemble: Ensemble) {
+        var ensemble = try await resolveEnsemble(e)
+        let docs = ensemble.members.map(\.doc)
+        var sets: [NMRData] = []
+        for m in docs {
+            guard let n = m.result?.nmr, !n.shieldings.isEmpty else { throw RPCError.notFound("\(m.displayTitle) has no NMR shieldings") }
+            // Averages are per nucleus, so atom 5 has to be the same atom in every file.
+            guard let g = NMRPayload.molecule(m, n), let own = d.result?.nmr.flatMap({ NMRPayload.molecule(d, $0) }),
+                  ConformerEnsemble.sameAtomOrder(own, g) else {
+                throw RPCError.badRequest("\(m.displayTitle) lists its atoms in another order than \(d.displayTitle), so their shieldings can't be averaged atom by atom")
+            }
+            sets.append(n)
+        }
+        try Engine.requireOneLevel(docs, what: "shieldings", notes: &ensemble.notes)
+        ensemble.notes = ensemble.notes.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        if Set(sets.map(\.couplings.isEmpty)).count > 1 {
+            ensemble.notes.append("Only some of the conformers have J couplings, so the mean has none.")
+            for k in sets.indices { sets[k].couplings = [] }
+        }
+        guard let mean = ConformerEnsemble.average(sets, weights: ensemble.weights) else {
+            throw RPCError.badRequest("the conformers have no shieldings in common")
+        }
+        return (mean, ensemble)
     }
 
     func analysisNMRReference(_ p: Params) async throws -> JSON {

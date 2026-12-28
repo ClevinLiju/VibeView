@@ -4,9 +4,8 @@ import MolIO
 import MolSIMD
 
 /// Evaluates basis functions, molecular orbitals and densities on points or grids.
-/// Basis functions are computed in batches along grid lines (vectorized `vvexp`), orbitals are formed
-/// with BLAS (`cblas_dgemm`; a blocked, zero-skipping Swift kernel where Accelerate is unavailable, see
-/// `PortableLA`), and grid slabs run concurrently via `DispatchQueue.concurrentPerform`.
+/// Grids are cut into small blocks and scattered points into compact batches, on all cores: each computes only the
+/// shells that reach it and forms the orbitals with one packed product (BasisBatch.swift, DenseKernels.swift).
 public struct OrbitalEvaluator: Sendable {
     public let basis: AnalysisBasis
     let shells: [PreparedShell]
@@ -27,7 +26,8 @@ public struct OrbitalEvaluator: Sendable {
 
     // MARK: Point evaluation
 
-    /// Basis-function values at `n` points (Bohr), written point-major into `out[n * functionCount]`.
+    /// Basis-function values at `n` points (Bohr), written point-major into `out[n * functionCount]`: the plain version,
+    /// for a few points and as the reference of the checks.
     func basisValues(_ px: UnsafePointer<Double>, _ py: UnsafePointer<Double>, _ pz: UnsafePointer<Double>, n: Int,
                      out: UnsafeMutablePointer<Double>, scratch: UnsafeMutablePointer<Double>) {
         let nbf = functionCount
@@ -133,76 +133,84 @@ public struct OrbitalEvaluator: Sendable {
 
     /// Evaluates `field` on `grid` (Å). Returns `nil` if `isCancelled` became true.
     public func evaluate(_ field: Field, on grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
-        let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2]
-        let nbf = functionCount
-        var values = [Float](repeating: 0, count: nx * ny * nz)
+        var values = [Float](repeating: 0, count: grid.pointCount)
+        let kernel = FieldKernel(field, functions: functionCount)
+        guard kernel.count > 0, !values.isEmpty else { return grid.volumeGrid(values: values) }
+        let blocks = GridBlocks(grid, edges: Self.blockEdges)
+        guard evaluate(kernel, on: grid, blocks, only: Array(0..<blocks.count), into: &values, isCancelled: isCancelled, progress: progress) else { return nil }
+        return grid.volumeGrid(values: values)
+    }
+
+    /// Points per block along each axis.
+    static let blockEdges = [8, 8, 4]
+
+    /// Fills the blocks `list` of `values` (the whole grid, x slowest). False when cancelled: some blocks are missing then.
+    func evaluate(_ kernel: FieldKernel, on grid: GridSpec, _ blocks: GridBlocks, only list: [Int], into values: inout [Float],
+                  isCancelled: (@Sendable () -> Bool)?, progress: GridProgress?) -> Bool {
+        let ny = grid.counts[1], nz = grid.counts[2]
         let b2a = PhysConst.angstromToBohr
         let o = grid.origin * b2a, a0 = grid.axes[0] * b2a, a1 = grid.axes[1] * b2a, a2 = grid.axes[2] * b2a
-
-        // Coefficient matrix C (nbf × ncol) and weights.
-        var cmat: [Double] = [], weights: [Double] = [], ncol = 0
-        var pmat: [Double] = []
-        switch field {
-        case .orbital(let c):
-            precondition(c.count == nbf, "coefficient count \(c.count) != basis functions \(nbf)")
-            cmat = c; ncol = 1; weights = [1]
-        case .orbitalDensity(let orbs, let w):
-            let keep = orbs.indices.filter { $0 < w.count && w[$0] != 0 }
-            ncol = keep.count
-            cmat = [Double](repeating: 0, count: nbf * ncol)
-            for (col, i) in keep.enumerated() { for mu in 0..<nbf { cmat[mu * ncol + col] = orbs[i][mu] } }
-            weights = keep.map { w[$0] }
-        case .densityMatrix(let p):
-            precondition(p.count == nbf * nbf)
-            pmat = p; ncol = nbf
-        }
-        let isOrbital: Bool = { if case .orbital = field { return true }; return false }()
-        let isPmat = !pmat.isEmpty
-        guard ncol > 0 else { return grid.volumeGrid(values: values) }
-        progress?.begin(nx)
+        progress?.begin(list.count)
 
         let cancelled = ManagedAtomicFlag()
+        let pool = WorkerPool { (batch: BasisBatch(self, capacity: blocks.capacity), work: FieldKernel.Work(kernel, capacity: blocks.capacity)) }
         values.withUnsafeMutableBufferPointer { vbuf in
-            let vptr = vbuf.baseAddress!
-            DispatchQueue.concurrentPerform(iterations: nx) { i in
+            nonisolated(unsafe) let vptr = vbuf.baseAddress!   // each block of the grid is written by one thread, which is waited for
+            parallelLoop(list.count, cost: list.count * blocks.capacity * functionCount) { t in
                 if cancelled.value { return }
                 if let isCancelled, isCancelled() { cancelled.set(); return }
                 defer { progress?.step() }
-                let n = nz
-                var xs = [Double](repeating: 0, count: n), ys = xs, zs = xs
-                var bvals = [Double](repeating: 0, count: n * nbf)
-                var scratch = [Double](repeating: 0, count: 7 * n)
-                var prod = [Double](repeating: 0, count: n * ncol)
-                for j in 0..<ny {
-                    let start = o + Double(i) * a0 + Double(j) * a1
-                    for k in 0..<n { let p = start + Double(k) * a2; xs[k] = p.x; ys[k] = p.y; zs[k] = p.z }
-                    bvals.withUnsafeMutableBufferPointer { bb in scratch.withUnsafeMutableBufferPointer { sb in
-                        basisValues(xs, ys, zs, n: n, out: bb.baseAddress!, scratch: sb.baseAddress!)
+                let (ri, rj, rk) = blocks.ranges(list[t])
+                pool.use { w in
+                    let b = w.batch
+                    var n = 0
+                    for i in ri { for j in rj {
+                        let start = o + Double(i) * a0 + Double(j) * a1
+                        for k in rk { let p = start + Double(k) * a2; b.x[n] = p.x; b.y[n] = p.y; b.z[n] = p.z; n += 1 }
                     } }
-                    let rowBase = vptr + (i * ny + j) * nz
-                    let mat = isPmat ? pmat : cmat
-                    // prod (n × ncol) = B (n × nbf) · M (nbf × ncol)
-                    PortableLA.gemm(m: n, n: ncol, k: nbf, bvals, mat, &prod)
-                    if isOrbital {
-                        for k in 0..<n { rowBase[k] = Float(prod[k]) }
-                    } else if isPmat {
-                        for k in 0..<n {
-                            var s = 0.0
-                            for mu in 0..<nbf { s += prod[k * nbf + mu] * bvals[k * nbf + mu] }
-                            rowBase[k] = Float(s)
-                        }
-                    } else {
-                        for k in 0..<n {
-                            var s = 0.0
-                            for c in 0..<ncol { let v = prod[k * ncol + c]; s += weights[c] * v * v }
-                            rowBase[k] = Float(s)
-                        }
+                    b.evaluate(count: n)
+                    withUnsafeTemporaryAllocation(of: Double.self, capacity: n) { out in
+                        let f = out.baseAddress!
+                        kernel.evaluate(b, count: n, w.work, into: f)
+                        n = 0
+                        for i in ri { for j in rj {
+                            let row = vptr + (i * ny + j) * nz
+                            for k in rk { row[k] = Float(f[n]); n += 1 }
+                        } }
                     }
                 }
             }
         }
-        if cancelled.value { return nil }
-        return grid.volumeGrid(values: values)
+        return !cancelled.value
+    }
+
+    /// The field at scattered points (Bohr), given so that every `chunk` consecutive ones lie close together.
+    func evaluate(_ kernel: FieldKernel, atBohr points: [Vec3], chunk: Int, isCancelled: (@Sendable () -> Bool)?, progress: GridProgress?) -> [Float]? {
+        var values = [Float](repeating: 0, count: points.count)
+        guard kernel.count > 0, !points.isEmpty else { return values }
+        let chunks = (points.count + chunk - 1) / chunk
+        progress?.begin(chunks)
+        let cancelled = ManagedAtomicFlag()
+        let pool = WorkerPool { (batch: BasisBatch(self, capacity: chunk), work: FieldKernel.Work(kernel, capacity: chunk)) }
+        values.withUnsafeMutableBufferPointer { vbuf in
+            nonisolated(unsafe) let vptr = vbuf.baseAddress!   // each chunk of points is written by one thread, which is waited for
+            parallelLoop(chunks, cost: points.count * functionCount) { t in
+                if cancelled.value { return }
+                if let isCancelled, isCancelled() { cancelled.set(); return }
+                defer { progress?.step() }
+                let first = t * chunk, n = min(points.count, first + chunk) - first
+                pool.use { w in
+                    let b = w.batch
+                    for p in 0..<n { let q = points[first + p]; b.x[p] = q.x; b.y[p] = q.y; b.z[p] = q.z }
+                    b.evaluate(count: n)
+                    withUnsafeTemporaryAllocation(of: Double.self, capacity: n) { out in
+                        kernel.evaluate(b, count: n, w.work, into: out.baseAddress!)
+                        for p in 0..<n { vptr[first + p] = Float(out[p]) }
+                    }
+                }
+            }
+        }
+        return cancelled.value ? nil : values
     }
 
     /// Async wrapper that honours Swift task cancellation.

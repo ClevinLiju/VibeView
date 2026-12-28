@@ -1,154 +1,33 @@
- Entering Gaussian System, Link 0=C:\G09W\g09.exe
- Input=w3.gjf
- Output=w3.log
- Initial command:
- C:\G09W\l1.exe .\gxx.inp w3.log /scrdir=.\
- Entering Link 1 = C:\G09W\l1.exe PID=     35340.
-  
- Copyright (c) 1988,1990,1992,1993,1995,1998,2003,2009, Gaussian, Inc.
-                  All Rights Reserved.
-  
- This is part of the Gaussian(R) 09 program.  It is based on
- the Gaussian(R) 03 system (copyright 2003, Gaussian, Inc.),
- the Gaussian(R) 98 system (copyright 1998, Gaussian, Inc.),
- the Gaussian(R) 94 system (copyright 1995, Gaussian, Inc.),
- the Gaussian 92(TM) system (copyright 1992, Gaussian, Inc.),
- the Gaussian 90(TM) system (copyright 1990, Gaussian, Inc.),
- the Gaussian 88(TM) system (copyright 1988, Gaussian, Inc.),
- the Gaussian 86(TM) system (copyright 1986, Carnegie Mellon
- University), and the Gaussian 82(TM) system (copyright 1983,
- Carnegie Mellon University). Gaussian is a federally registered
- trademark of Gaussian, Inc.
-  
- This software contains proprietary and confidential information,
- including trade secrets, belonging to Gaussian, Inc.
-  
- This software is provided under written license and may be
- used, copied, transmitted, or stored only in accord with that
- written license.
-  
- The following legend is applicable only to US Government
- contracts under FAR:
-  
-                    RESTRICTED RIGHTS LEGEND
-  
- Use, reproduction and disclosure by the US Government is
- subject to restrictions as set forth in subparagraphs (a)
- and (c) of the Commercial Computer Software - Restricted
- Rights clause in FAR 52.227-19.
-  
- Gaussian, Inc.
- 340 Quinnipiac St., Bldg. 40, Wallingford CT 06492
-  
-  
- ---------------------------------------------------------------
- Warning -- This program may not be used in any manner that
- competes with the business of Gaussian, Inc. or will provide
- assistance to any competitor of Gaussian, Inc.  The licensee
- of this program is prohibited from giving any competitor of
- Gaussian, Inc. access to this program.  By using this program,
- the user acknowledges that Gaussian, Inc. is engaged in the
- business of creating and licensing software in the field of
- computational chemistry and represents and warrants to the
- licensee that it is not a competitor of Gaussian, Inc. and that
- it will not use this program in any manner prohibited above.
- ---------------------------------------------------------------
-  
-
- Cite this work as:
- Gaussian 09, Revision A.02,
- M. J. Frisch, G. W. Trucks, H. B. Schlegel, G. E. Scuseria, 
- M. A. Robb, J. R. Cheeseman, G. Scalmani, V. Barone, B. Mennucci, 
- G. A. Petersson, H. Nakatsuji, M. Caricato, X. Li, H. P. Hratchian, 
- A. F. Izmaylov, J. Bloino, G. Zheng, J. L. Sonnenberg, M. Hada, 
- M. Ehara, K. Toyota, R. Fukuda, J. Hasegawa, M. Ishida, T. Nakajima, 
- Y. Honda, O. Kitao, H. Nakai, T. Vreven, J. A. Montgomery, Jr., 
- J. E. Peralta, F. Ogliaro, M. Bearpark, J. J. Heyd, E. Brothers, 
- K. N. Kudin, V. N. Staroverov, R. Kobayashi, J. Normand, 
- K. Raghavachari, A. Rendell, J. C. Burant, S. S. Iyengar, J. Tomasi, 
- M. Cossi, N. Rega, J. M. Millam, M. Klene, J. E. Knox, J. B. Cross, 
- V. Bakken, C. Adamo, J. Jaramillo, R. Gomperts, R. E. Stratmann, 
- O. Yazyev, A. J. Austin, R. Cammi, C. Pomelli, J. W. Ochterski, 
- R. L. Martin, K. Morokuma, V. G. Zakrzewski, G. A. Voth, 
- P. Salvador, J. J. Dannenberg, S. Dapprich, A. D. Daniels, 
- O. Farkas, J. B. Foresman, J. V. Ortiz, J. Cioslowski, 
- and D. J. Fox, Gaussian, Inc., Wallingford CT, 2009.
- 
+ Entering Gaussian System, Link 0=g09
  ******************************************
  Gaussian 09:  IA32W-G09RevA.02 11-Jun-2009
-                01-Dec-2026 
  ******************************************
- %chk=w3.chk
  -----------------------------------------
  #p hf/cc-pvtz pop=full gfinput output=wfn
  -----------------------------------------
- 1/38=1/1;
- 2/12=2,17=6,18=5,40=1/2;
- 3/5=16,6=1,11=9,16=1,24=10,25=1,30=1/1,2,3;
- 4//1;
- 5/5=2,38=5/2;
- 6/7=3,28=1/1;
- 99/5=1,6=100,9=1/99;
- Leave Link    1 at Tue Dec 01 21:28:53 2026, MaxMem=          0 cpu:       0.0
- (Enter C:\G09W\l101.exe)
- ----------------
- water hf cc-pvtz
- ----------------
- Symbolic Z-matrix:
+ ---------------------------------------------------------------
+ water HF/cc-pVTZ (own Hartree-Fock program, not a Gaussian run)
+ ---------------------------------------------------------------
  Charge =  0 Multiplicity = 1
- O                     0.        0.        0.1173 
- H                     0.        0.7572   -0.4692 
- H                     0.       -0.7572   -0.4692 
- 
- NAtoms=      3 NQM=      3 NQMF=      0 NMic=      0 NMicF=      0 NTot=      3.
-                    Isotopes and Nuclear Properties:
- (Nuclear quadrupole moments (NQMom) in fm**2, nuclear magnetic moments (NMagM)
-  in nuclear magnetons)
-
-  Atom         1           2           3
- IAtWgt=          16           1           1
- AtmWgt=  15.9949146   1.0078250   1.0078250
- NucSpn=           0           1           1
- AtZEff=   0.0000000   0.0000000   0.0000000
- NQMom=    0.0000000   0.0000000   0.0000000
- NMagM=    0.0000000   2.7928460   2.7928460
- Leave Link  101 at Tue Dec 01 21:28:53 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l202.exe)
                           Input orientation:                          
  ---------------------------------------------------------------------
  Center     Atomic      Atomic             Coordinates (Angstroms)
  Number     Number       Type             X           Y           Z
  ---------------------------------------------------------------------
-      1          8           0        0.000000    0.000000    0.117300
-      2          1           0        0.000000    0.757200   -0.469200
-      3          1           0        0.000000   -0.757200   -0.469200
+      1          8           0        0.000000    0.000000    0.118000
+      2          1           0        0.000000    0.760000   -0.472000
+      3          1           0        0.000000   -0.760000   -0.472000
  ---------------------------------------------------------------------
-                    Distance matrix (angstroms):
-                    1          2          3
-     1  O    0.000000
-     2  H    0.957776   0.000000
-     3  H    0.957776   1.514400   0.000000
- Stoichiometry    H2O
- Framework group  C2V[C2(O),SGV(H2)]
- Deg. of freedom     2
- Full point group                 C2V     NOp   4
- Largest Abelian subgroup         C2V     NOp   4
- Largest concise Abelian subgroup C2      NOp   2
                          Standard orientation:                         
  ---------------------------------------------------------------------
  Center     Atomic      Atomic             Coordinates (Angstroms)
  Number     Number       Type             X           Y           Z
  ---------------------------------------------------------------------
-      1          8           0        0.000000    0.000000    0.117300
-      2          1           0        0.000000    0.757200   -0.469200
-      3          1           0        0.000000   -0.757200   -0.469200
+      1          8           0        0.000000    0.000000    0.118000
+      2          1           0        0.000000    0.760000   -0.472000
+      3          1           0        0.000000   -0.760000   -0.472000
  ---------------------------------------------------------------------
- Rotational constants (GHZ):    820.7510136    437.3013788    285.2945967
- Leave Link  202 at Tue Dec 01 21:28:53 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l301.exe)
  Standard basis: CC-pVTZ (5D, 7F)
- Ernie: Thresh=  0.10000D-02 Tol=  0.10000D-05 Strict=F.
- Ernie:  3 primitive shells out of 42 were deleted.
  AO basis set in the form of general basis input (Overlap normalization):
       1 0
  S   7 1.00       0.000000000000
@@ -218,199 +97,12 @@
       0.1057000000D+01  0.1000000000D+01
  ****
 
- There are    23 symmetry adapted basis functions of A1  symmetry.
- There are     7 symmetry adapted basis functions of A2  symmetry.
- There are    11 symmetry adapted basis functions of B1  symmetry.
- There are    17 symmetry adapted basis functions of B2  symmetry.
- Integral buffers will be    262144 words long.
- Raffenetti 1 integral format.
- Two-electron integral symmetry is turned on.
-    58 basis functions,    86 primitive gaussians,    65 cartesian basis functions
+    58 basis functions,    79 primitive gaussians,    65 cartesian basis functions
      5 alpha electrons        5 beta electrons
-       nuclear repulsion energy         9.1895337225 Hartrees.
- IExCor=    0 DFT=F Ex=HF Corr=None ExCW=0 ScaHFX=  1.000000
- ScaDFX=  1.000000  1.000000  1.000000  1.000000 ScalE2=  1.000000  1.000000
- IRadAn=      0 IRanWt=     -1 IRanGd=            0 ICorTp=0
- NAtoms=    3 NActive=    3 NUniq=    2 SFac= 1.69D+00 NAtFMM=   80 NAOKFM=F Big=F
- Leave Link  301 at Tue Dec 01 21:28:53 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l302.exe)
- NPDir=0 NMtPBC=     1 NCelOv=     1 NCel=       1 NClECP=     1 NCelD=      1
-         NCelK=      1 NCelE2=     1 NClLst=     1 CellRange=     0.0.
- One-electron integrals computed using PRISM.
- One-electron integral symmetry used in STVInt
- NBasis=    58 RedAO= T  NBF=    23     7    11    17
- NBsUse=    58 1.00D-06 NBFU=    23     7    11    17
- Leave Link  302 at Tue Dec 01 21:28:54 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l303.exe)
- DipDrv:  MaxL=1.
- Leave Link  303 at Tue Dec 01 21:28:54 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l401.exe)
- Harris functional with IExCor=  205 diagonalized for initial guess.
- ExpMin= 1.03D-01 ExpMax= 1.53D+04 ExpMxC= 5.22D+02 IAcc=1 IRadAn=         1 AccDes= 0.00D+00
- HarFok:  IExCor=  205 AccDes= 0.00D+00 IRadAn=         1 IDoV= 1
- ScaDFX=  1.000000  1.000000  1.000000  1.000000
- FoFCou: FMM=F IPFlag=           0 FMFlag=      100000 FMFlg1=           0
-         NFxFlg=           0 DoJE=T BraDBF=F KetDBF=T FulRan=T
-         Omega=  0.000000  0.000000  1.000000  0.000000  0.000000 ICntrl=     500 IOpCl=  0
-         NMat0=    1 NMatS0=    1 NMatT0=    0 NMatD0=    1 NMtDS0=    0 NMtDT0=    0
-         I1Cent=           4 NGrid=           0.
- Petite list used in FoFCou.
- Harris En= -76.1565754544855    
- Initial guess orbital symmetries:
-       Occupied  (A1) (A1) (B2) (A1) (B1)
-       Virtual   (A1) (B2) (B2) (A1) (A1) (B1) (B2) (A1) (A2) (B1)
-                 (A1) (B2) (B2) (A1) (B1) (A2) (B2) (A1) (A1) (A1)
-                 (B2) (B1) (A1) (A2) (B1) (B2) (B2) (A1) (A2) (B2)
-                 (B1) (A1) (A2) (A1) (B1) (B2) (B2) (A1) (A1) (B2)
-                 (B1) (A1) (B1) (A2) (A1) (B1) (B2) (A1) (A2) (A1)
-                 (B2) (B2) (A1)
- The electronic state of the initial guess is 1-A1.
- Leave Link  401 at Tue Dec 01 21:28:54 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l502.exe)
- Closed shell SCF:
- Requested convergence on RMS density matrix=1.00D-08 within 128 cycles.
- Requested convergence on MAX density matrix=1.00D-06.
- Requested convergence on             energy=1.00D-06.
- No special actions if energy rises.
- Using DIIS extrapolation, IDIIS=  1040.
- Integral symmetry usage will be decided dynamically.
- Keep R1 ints in memory in canonical form, NReq=4273262.
- IEnd=       31663 IEndB=       31663 NGot=    33554432 MDV=    31242087
- LenX=    31242087 LenY=    31237421
- Symmetry not used in FoFDir.
- MinBra= 0 MaxBra= 3 Meth= 1.
- IRaf=       0 NMat=   1 IRICut=       1 DoRegI=T DoRafI=F ISym2E= 0 JSym2E=0.
+       nuclear repulsion energy         9.1482100043 Hartrees.
 
- Cycle   1  Pass 1  IDiag  1:
- E= -75.9660119922717    
- DIIS: error= 7.95D-02 at cycle   1 NSaved=   1.
- NSaved= 1 IEnMin= 1 EnMin= -75.9660119922717     IErMin= 1 ErrMin= 7.95D-02
- ErrMax= 7.95D-02 EMaxC= 1.00D-01 BMatC= 2.01D-01 BMatP= 2.01D-01
- IDIUse=3 WtCom= 2.05D-01 WtEn= 7.95D-01
- Coeff-Com:  0.100D+01
- Coeff-En:   0.100D+01
- Coeff:      0.100D+01
- Gap=     0.527 Goal=   None    Shift=    0.000
- GapD=    0.527 DampG=2.000 DampE=0.500 DampFc=1.0000 IDamp=-1.
- RMSDP=3.57D-03 MaxDP=6.66D-02              OVMax= 1.26D-01
-
- Cycle   2  Pass 1  IDiag  1:
- E= -76.0236507553272     Delta-E=       -0.057638763055 Rises=F Damp=F
- DIIS: error= 4.68D-02 at cycle   2 NSaved=   2.
- NSaved= 2 IEnMin= 2 EnMin= -76.0236507553272     IErMin= 2 ErrMin= 4.68D-02
- ErrMax= 4.68D-02 EMaxC= 1.00D-01 BMatC= 5.57D-02 BMatP= 2.01D-01
- IDIUse=3 WtCom= 5.32D-01 WtEn= 4.68D-01
- Coeff-Com:  0.318D+00 0.682D+00
- Coeff-En:   0.152D+00 0.848D+00
- Coeff:      0.240D+00 0.760D+00
- Gap=     0.673 Goal=   None    Shift=    0.000
- RMSDP=1.87D-03 MaxDP=3.88D-02 DE=-5.76D-02 OVMax= 5.73D-02
-
- Cycle   3  Pass 1  IDiag  1:
- E= -76.0550443349390     Delta-E=       -0.031393579612 Rises=F Damp=F
- DIIS: error= 1.31D-02 at cycle   3 NSaved=   3.
- NSaved= 3 IEnMin= 3 EnMin= -76.0550443349390     IErMin= 3 ErrMin= 1.31D-02
- ErrMax= 1.31D-02 EMaxC= 1.00D-01 BMatC= 3.37D-03 BMatP= 5.57D-02
- IDIUse=3 WtCom= 8.69D-01 WtEn= 1.31D-01
- Coeff-Com: -0.299D-01 0.167D+00 0.863D+00
- Coeff-En:   0.000D+00 0.000D+00 0.100D+01
- Coeff:     -0.260D-01 0.145D+00 0.881D+00
- Gap=     0.643 Goal=   None    Shift=    0.000
- RMSDP=3.73D-04 MaxDP=6.33D-03 DE=-3.14D-02 OVMax= 1.40D-02
-
- Cycle   4  Pass 1  IDiag  1:
- E= -76.0570974919645     Delta-E=       -0.002053157025 Rises=F Damp=F
- DIIS: error= 1.37D-03 at cycle   4 NSaved=   4.
- NSaved= 4 IEnMin= 4 EnMin= -76.0570974919645     IErMin= 4 ErrMin= 1.37D-03
- ErrMax= 1.37D-03 EMaxC= 1.00D-01 BMatC= 2.91D-05 BMatP= 3.37D-03
- IDIUse=3 WtCom= 9.86D-01 WtEn= 1.37D-02
- Coeff-Com:  0.642D-02-0.672D-01-0.212D+00 0.127D+01
- Coeff-En:   0.000D+00 0.000D+00 0.000D+00 0.100D+01
- Coeff:      0.633D-02-0.662D-01-0.209D+00 0.127D+01
- Gap=     0.646 Goal=   None    Shift=    0.000
- RMSDP=7.12D-05 MaxDP=1.10D-03 DE=-2.05D-03 OVMax= 2.06D-03
-
- Cycle   5  Pass 1  IDiag  1:
- E= -76.0571261247279     Delta-E=       -0.000028632763 Rises=F Damp=F
- DIIS: error= 2.38D-04 at cycle   5 NSaved=   5.
- NSaved= 5 IEnMin= 5 EnMin= -76.0571261247279     IErMin= 5 ErrMin= 2.38D-04
- ErrMax= 2.38D-04 EMaxC= 1.00D-01 BMatC= 5.87D-07 BMatP= 2.91D-05
- IDIUse=3 WtCom= 9.98D-01 WtEn= 2.38D-03
- Coeff-Com:  0.338D-03 0.315D-02 0.547D-03-0.251D+00 0.125D+01
- Coeff-En:   0.000D+00 0.000D+00 0.000D+00 0.000D+00 0.100D+01
- Coeff:      0.337D-03 0.314D-02 0.545D-03-0.250D+00 0.125D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=1.84D-05 MaxDP=2.56D-04 DE=-2.86D-05 OVMax= 6.22D-04
-
- Cycle   6  Pass 1  IDiag  1:
- E= -76.0571273197347     Delta-E=       -0.000001195007 Rises=F Damp=F
- DIIS: error= 3.17D-05 at cycle   6 NSaved=   6.
- NSaved= 6 IEnMin= 6 EnMin= -76.0571273197347     IErMin= 6 ErrMin= 3.17D-05
- ErrMax= 3.17D-05 EMaxC= 1.00D-01 BMatC= 1.19D-08 BMatP= 5.87D-07
- IDIUse=1 WtCom= 1.00D+00 WtEn= 0.00D+00
- Coeff-Com: -0.210D-03 0.955D-03 0.443D-02 0.188D-01-0.285D+00 0.126D+01
- Coeff:     -0.210D-03 0.955D-03 0.443D-02 0.188D-01-0.285D+00 0.126D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=3.38D-06 MaxDP=5.32D-05 DE=-1.20D-06 OVMax= 1.20D-04
-
- Cycle   7  Pass 1  IDiag  1:
- E= -76.0571273522140     Delta-E=       -0.000000032479 Rises=F Damp=F
- DIIS: error= 4.90D-06 at cycle   7 NSaved=   7.
- NSaved= 7 IEnMin= 7 EnMin= -76.0571273522140     IErMin= 7 ErrMin= 4.90D-06
- ErrMax= 4.90D-06 EMaxC= 1.00D-01 BMatC= 5.64D-10 BMatP= 1.19D-08
- IDIUse=1 WtCom= 1.00D+00 WtEn= 0.00D+00
- Coeff-Com:  0.182D-04-0.363D-03-0.947D-03 0.121D-01-0.223D-01-0.163D+00
- Coeff-Com:  0.117D+01
- Coeff:      0.182D-04-0.363D-03-0.947D-03 0.121D-01-0.223D-01-0.163D+00
- Coeff:      0.117D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=4.68D-07 MaxDP=7.35D-06 DE=-3.25D-08 OVMax= 2.04D-05
-
- Cycle   8  Pass 1  IDiag  1:
- E= -76.0571273533127     Delta-E=       -0.000000001099 Rises=F Damp=F
- DIIS: error= 1.47D-06 at cycle   8 NSaved=   8.
- NSaved= 8 IEnMin= 8 EnMin= -76.0571273533127     IErMin= 8 ErrMin= 1.47D-06
- ErrMax= 1.47D-06 EMaxC= 1.00D-01 BMatC= 3.00D-11 BMatP= 5.64D-10
- IDIUse=1 WtCom= 1.00D+00 WtEn= 0.00D+00
- Coeff-Com:  0.562D-05 0.624D-04 0.773D-04-0.503D-02 0.225D-01-0.138D-01
- Coeff-Com: -0.362D+00 0.136D+01
- Coeff:      0.562D-05 0.624D-04 0.773D-04-0.503D-02 0.225D-01-0.138D-01
- Coeff:     -0.362D+00 0.136D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=1.35D-07 MaxDP=1.92D-06 DE=-1.10D-09 OVMax= 4.72D-06
-
- Cycle   9  Pass 1  IDiag  1:
- E= -76.0571273533803     Delta-E=       -0.000000000068 Rises=F Damp=F
- DIIS: error= 2.11D-07 at cycle   9 NSaved=   9.
- NSaved= 9 IEnMin= 9 EnMin= -76.0571273533803     IErMin= 9 ErrMin= 2.11D-07
- ErrMax= 2.11D-07 EMaxC= 1.00D-01 BMatC= 5.45D-13 BMatP= 3.00D-11
- IDIUse=1 WtCom= 1.00D+00 WtEn= 0.00D+00
- Coeff-Com: -0.161D-05-0.723D-05-0.138D-05 0.924D-03-0.422D-02 0.320D-02
- Coeff-Com:  0.793D-01-0.376D+00 0.130D+01
- Coeff:     -0.161D-05-0.723D-05-0.138D-05 0.924D-03-0.422D-02 0.320D-02
- Coeff:      0.793D-01-0.376D+00 0.130D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=1.80D-08 MaxDP=2.40D-07 DE=-6.76D-11 OVMax= 5.85D-07
-
- Cycle  10  Pass 1  IDiag  1:
- E= -76.0571273533811     Delta-E=       -0.000000000001 Rises=F Damp=F
- DIIS: error= 3.95D-08 at cycle  10 NSaved=  10.
- NSaved=10 IEnMin=10 EnMin= -76.0571273533811     IErMin=10 ErrMin= 3.95D-08
- ErrMax= 3.95D-08 EMaxC= 1.00D-01 BMatC= 2.08D-14 BMatP= 5.45D-13
- IDIUse=1 WtCom= 1.00D+00 WtEn= 0.00D+00
- Coeff-Com:  0.468D-06 0.208D-06-0.375D-05-0.182D-03 0.874D-03-0.112D-02
- Coeff-Com: -0.152D-01 0.863D-01-0.461D+00 0.139D+01
- Coeff:      0.468D-06 0.208D-06-0.375D-05-0.182D-03 0.874D-03-0.112D-02
- Coeff:     -0.152D-01 0.863D-01-0.461D+00 0.139D+01
- Gap=     0.647 Goal=   None    Shift=    0.000
- RMSDP=6.17D-09 MaxDP=1.27D-07 DE=-8.24D-13 OVMax= 1.90D-07
-
- SCF Done:  E(RHF) =  -76.0571273534     A.U. after   10 cycles
-             Convg  =    0.6166D-08             -V/T =  2.0007
- KE= 7.600360732368D+01 PE=-1.991133201511D+02 EE= 3.786305175154D+01
- Leave Link  502 at Tue Dec 01 21:28:55 2026, MaxMem=   33554432 cpu:       1.0
- (Enter C:\G09W\l601.exe)
- Copying SCF densities to generalized density rwf, IOpCl= 0 IROHF=0.
+ SCF Done:  E(RHF) =  -76.0567831767     A.U. after   16 cycles
+             -V/T =  2.0009
 
  **********************************************************************
 
@@ -418,874 +110,759 @@
 
  **********************************************************************
 
- Orbital symmetries:
-       Occupied  (A1) (A1) (B2) (A1) (B1)
-       Virtual   (A1) (B2) (B2) (A1) (A1) (B1) (A1) (B2) (A2) (B1)
-                 (A1) (B2) (B2) (A1) (B1) (B2) (A2) (A1) (A1) (A1)
-                 (B2) (B1) (A1) (A2) (B2) (B1) (B2) (A1) (A2) (B1)
-                 (B2) (A1) (A2) (A1) (B2) (B1) (B2) (A1) (A1) (B2)
-                 (B1) (A1) (B1) (A2) (B1) (A1) (B2) (A1) (A2) (A1)
-                 (B2) (B2) (A1)
- The electronic state is 1-A1.
- Alpha  occ. eigenvalues --  -20.55485  -1.34541  -0.70943  -0.57768  -0.50444
- Alpha virt. eigenvalues --    0.14221   0.20401   0.54394   0.60209   0.66829
- Alpha virt. eigenvalues --    0.78738   0.80051   0.80524   0.86108   0.95505
- Alpha virt. eigenvalues --    1.13217   1.19690   1.52644   1.56557   2.03686
- Alpha virt. eigenvalues --    2.05317   2.06576   2.17122   2.23428   2.58975
- Alpha virt. eigenvalues --    2.96353   3.35555   3.49075   3.58188   3.65579
- Alpha virt. eigenvalues --    3.80027   3.87844   3.88492   3.96158   4.01913
- Alpha virt. eigenvalues --    4.07600   4.19219   4.31279   4.38718   4.58389
- Alpha virt. eigenvalues --    4.68477   4.86456   5.15715   5.25211   5.52782
- Alpha virt. eigenvalues --    6.05109   6.56917   6.92300   6.94245   7.00264
- Alpha virt. eigenvalues --    7.02027   7.06201   7.16762   7.23618   7.45574
- Alpha virt. eigenvalues --    7.79351   8.28763  12.86857
+ Alpha  occ. eigenvalues --  -20.55568  -1.34326  -0.70681  -0.57710  -0.50413
+ Alpha virt. eigenvalues --    0.14173   0.20364   0.54193   0.59995   0.66902
+ Alpha virt. eigenvalues --    0.78734   0.79911   0.80524   0.86043   0.95403
+ Alpha virt. eigenvalues --    1.13550   1.19471   1.52219   1.55907   2.03562
+ Alpha virt. eigenvalues --    2.05931   2.06378   2.17026   2.23554   2.58666
+ Alpha virt. eigenvalues --    2.96012   3.35441   3.48787   3.57976   3.65049
+ Alpha virt. eigenvalues --    3.79649   3.87336   3.88394   3.95904   4.01817
+ Alpha virt. eigenvalues --    4.07375   4.18677   4.30521   4.37941   4.57486
+ Alpha virt. eigenvalues --    4.68072   4.85484   5.14193   5.24907   5.52484
+ Alpha virt. eigenvalues --    6.04305   6.55418   6.90738   6.93471   7.00201
+ Alpha virt. eigenvalues --    7.00846   7.04478   7.16667   7.22725   7.45141
+ Alpha virt. eigenvalues --    7.78262   8.26929  12.79596
      Molecular Orbital Coefficients:
                            1         2         3         4         5
                         (A1)--O   (A1)--O   (B2)--O   (A1)--O   (B1)--O
-     Eigenvalues --   -20.55485  -1.34541  -0.70943  -0.57768  -0.50444
-   1 1   O  1S          0.97685  -0.20110   0.00000  -0.06618   0.00000
-   2        2S         -0.00817   0.48624   0.00000   0.17260   0.00000
-   3        3S          0.04351   0.13217   0.00000   0.05355   0.00000
-   4        4S          0.00119   0.28376   0.00000   0.27750   0.00000
-   5        5PX         0.00000   0.00000   0.00000   0.00000   0.35706
-   6        5PY         0.00000   0.00000   0.28261   0.00000   0.00000
-   7        5PZ        -0.00189  -0.04447   0.00000   0.31294   0.00000
-   8        6PX         0.00000   0.00000   0.00000   0.00000   0.44426
-   9        6PY         0.00000   0.00000   0.33992   0.00000   0.00000
-  10        6PZ         0.00149  -0.06375   0.00000   0.38257   0.00000
-  11        7PX         0.00000   0.00000   0.00000   0.00000   0.37571
-  12        7PY         0.00000   0.00000   0.15909   0.00000   0.00000
-  13        7PZ         0.00015  -0.01243   0.00000   0.27731   0.00000
-  14        8D 0        0.00002   0.00102   0.00000  -0.00555   0.00000
-  15        8D+1        0.00000   0.00000   0.00000   0.00000  -0.00522
-  16        8D-1        0.00000   0.00000  -0.01309   0.00000   0.00000
-  17        8D+2       -0.00005  -0.00382   0.00000   0.00326   0.00000
+     Eigenvalues --   -20.55568  -1.34326  -0.70681  -0.57710  -0.50413
+   1 1   O  1S          0.97686  -0.20116   0.00000  -0.06612   0.00000
+   2        2S         -0.00820   0.48679   0.00000   0.17218   0.00000
+   3        3S          0.04350   0.13232   0.00000   0.05356   0.00000
+   4        4S          0.00117   0.28493   0.00000   0.27669   0.00000
+   5        5PX         0.00000   0.00000   0.00000   0.00000   0.35717
+   6        5PY         0.00000   0.00000   0.28221   0.00000   0.00000
+   7        5PZ        -0.00189  -0.04392   0.00000   0.31259   0.00000
+   8        6PX         0.00000   0.00000   0.00000   0.00000   0.44438
+   9        6PY         0.00000   0.00000   0.34037   0.00000   0.00000
+  10        6PZ         0.00151  -0.06332   0.00000   0.38235   0.00000
+  11        7PX         0.00000   0.00000   0.00000   0.00000   0.37593
+  12        7PY         0.00000   0.00000   0.16031   0.00000   0.00000
+  13        7PZ         0.00016  -0.01238   0.00000   0.27736   0.00000
+  14        8D 0        0.00002   0.00101   0.00000  -0.00553   0.00000
+  15        8D+1        0.00000   0.00000   0.00000   0.00000  -0.00519
+  16        8D-1        0.00000   0.00000  -0.01306   0.00000   0.00000
+  17        8D+2       -0.00004  -0.00378   0.00000   0.00327   0.00000
   18        8D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  19        9D 0       -0.00017   0.00288   0.00000  -0.01820   0.00000
-  20        9D+1        0.00000   0.00000   0.00000   0.00000  -0.01806
-  21        9D-1        0.00000   0.00000  -0.02246   0.00000   0.00000
-  22        9D+2        0.00050  -0.00763   0.00000   0.00577   0.00000
+  19        9D 0       -0.00017   0.00290   0.00000  -0.01821   0.00000
+  20        9D+1        0.00000   0.00000   0.00000   0.00000  -0.01805
+  21        9D-1        0.00000   0.00000  -0.02269   0.00000   0.00000
+  22        9D+2        0.00050  -0.00762   0.00000   0.00580   0.00000
   23        9D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  24       10F 0       -0.00001   0.00087   0.00000   0.00070   0.00000
-  25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00157
-  26       10F-1        0.00000   0.00000   0.00021   0.00000   0.00000
-  27       10F+2       -0.00010   0.00286   0.00000  -0.00314   0.00000
+  24       10F 0       -0.00001   0.00086   0.00000   0.00070   0.00000
+  25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00158
+  26       10F-1        0.00000   0.00000   0.00025   0.00000   0.00000
+  27       10F+2       -0.00010   0.00286   0.00000  -0.00315   0.00000
   28       10F-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  29       10F+3        0.00000   0.00000   0.00000   0.00000  -0.00402
-  30       10F-3        0.00000   0.00000  -0.00332   0.00000   0.00000
-  31 2   H  1S          0.00050   0.08932   0.14202  -0.08608   0.00000
-  32        2S          0.00101   0.07289   0.21982  -0.13914   0.00000
-  33        3S         -0.00025   0.00624   0.06148  -0.02610   0.00000
-  34        4PX         0.00000   0.00000   0.00000   0.00000   0.01007
-  35        4PY        -0.00024  -0.01050  -0.00950   0.00954   0.00000
-  36        4PZ         0.00013   0.00743   0.01284   0.00071   0.00000
-  37        5PX         0.00000   0.00000   0.00000   0.00000   0.03120
-  38        5PY        -0.00045  -0.00984  -0.01953   0.02142   0.00000
-  39        5PZ         0.00031   0.00493   0.02388   0.01232   0.00000
-  40        6D 0       -0.00006  -0.00005   0.00199   0.00222   0.00000
-  41        6D+1        0.00000   0.00000   0.00000   0.00000   0.00287
-  42        6D-1        0.00012  -0.00196  -0.00577   0.00072   0.00000
-  43        6D+2        0.00001  -0.00137  -0.00317   0.00328   0.00000
-  44        6D-2        0.00000   0.00000   0.00000   0.00000  -0.00415
-  45 3   H  1S          0.00050   0.08932  -0.14202  -0.08608   0.00000
-  46        2S          0.00101   0.07289  -0.21982  -0.13914   0.00000
-  47        3S         -0.00025   0.00624  -0.06148  -0.02610   0.00000
-  48        4PX         0.00000   0.00000   0.00000   0.00000   0.01007
-  49        4PY         0.00024   0.01050  -0.00950  -0.00954   0.00000
-  50        4PZ         0.00013   0.00743  -0.01284   0.00071   0.00000
-  51        5PX         0.00000   0.00000   0.00000   0.00000   0.03120
-  52        5PY         0.00045   0.00984  -0.01953  -0.02142   0.00000
-  53        5PZ         0.00031   0.00493  -0.02388   0.01232   0.00000
-  54        6D 0       -0.00006  -0.00005  -0.00199   0.00222   0.00000
-  55        6D+1        0.00000   0.00000   0.00000   0.00000   0.00287
-  56        6D-1       -0.00012   0.00196  -0.00577  -0.00072   0.00000
-  57        6D+2        0.00001  -0.00137   0.00317   0.00328   0.00000
-  58        6D-2        0.00000   0.00000   0.00000   0.00000   0.00415
+  29       10F+3        0.00000   0.00000   0.00000   0.00000  -0.00401
+  30       10F-3        0.00000   0.00000  -0.00334   0.00000   0.00000
+  31 2   H  1S          0.00050   0.08860   0.14139  -0.08617   0.00000
+  32        2S          0.00103   0.07278   0.21926  -0.13969   0.00000
+  33        3S         -0.00025   0.00631   0.06217  -0.02674   0.00000
+  34        4PX         0.00000   0.00000   0.00000   0.00000   0.00995
+  35        4PY        -0.00024  -0.01039  -0.00931   0.00945   0.00000
+  36        4PZ         0.00014   0.00738   0.01268   0.00065   0.00000
+  37        5PX         0.00000   0.00000   0.00000   0.00000   0.03113
+  38        5PY        -0.00046  -0.00985  -0.01931   0.02150   0.00000
+  39        5PZ         0.00032   0.00498   0.02377   0.01219   0.00000
+  40        6D 0       -0.00006  -0.00004   0.00200   0.00219   0.00000
+  41        6D+1        0.00000   0.00000   0.00000   0.00000   0.00286
+  42        6D-1        0.00011  -0.00193  -0.00567   0.00071   0.00000
+  43        6D+2        0.00001  -0.00133  -0.00309   0.00326   0.00000
+  44        6D-2        0.00000   0.00000   0.00000   0.00000  -0.00413
+  45 3   H  1S          0.00050   0.08860  -0.14139  -0.08617   0.00000
+  46        2S          0.00103   0.07278  -0.21926  -0.13969   0.00000
+  47        3S         -0.00025   0.00631  -0.06217  -0.02674   0.00000
+  48        4PX         0.00000   0.00000   0.00000   0.00000   0.00995
+  49        4PY         0.00024   0.01039  -0.00931  -0.00945   0.00000
+  50        4PZ         0.00014   0.00738  -0.01268   0.00065   0.00000
+  51        5PX         0.00000   0.00000   0.00000   0.00000   0.03113
+  52        5PY         0.00046   0.00985  -0.01931  -0.02150   0.00000
+  53        5PZ         0.00032   0.00498  -0.02377   0.01219   0.00000
+  54        6D 0       -0.00006  -0.00004  -0.00200   0.00219   0.00000
+  55        6D+1        0.00000   0.00000   0.00000   0.00000   0.00286
+  56        6D-1       -0.00011   0.00193  -0.00567  -0.00071   0.00000
+  57        6D+2        0.00001  -0.00133   0.00309   0.00326   0.00000
+  58        6D-2        0.00000   0.00000   0.00000   0.00000   0.00413
                            6         7         8         9        10
                         (A1)--V   (B2)--V   (B2)--V   (A1)--V   (A1)--V
-     Eigenvalues --     0.14221   0.20401   0.54394   0.60209   0.66829
-   1 1   O  1S         -0.06930   0.00000   0.00000   0.05267   0.00671
-   2        2S          0.10002   0.00000   0.00000  -0.19356   0.07070
-   3        3S          0.03863   0.00000   0.00000  -0.02811  -0.04141
-   4        4S          1.55253   0.00000   0.00000  -0.77723   4.62512
+     Eigenvalues --     0.14173   0.20364   0.54193   0.59995   0.66902
+   1 1   O  1S         -0.06953   0.00000   0.00000   0.05281   0.00492
+   2        2S          0.09891   0.00000   0.00000  -0.19233   0.06996
+   3        3S          0.03834   0.00000   0.00000  -0.02910  -0.04244
+   4        4S          1.53546   0.00000   0.00000  -0.68954   4.58074
    5        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   6        5PY         0.00000  -0.13577  -0.10554   0.00000   0.00000
-   7        5PZ        -0.07906   0.00000   0.00000   0.09213   0.24722
+   6        5PY         0.00000  -0.13664  -0.10707   0.00000   0.00000
+   7        5PZ        -0.08020   0.00000   0.00000   0.09603   0.24651
    8        6PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   9        6PY         0.00000  -0.20194  -0.28073   0.00000   0.00000
-  10        6PZ        -0.19387   0.00000   0.00000   0.15841   0.10632
+   9        6PY         0.00000  -0.20206  -0.27584   0.00000   0.00000
+  10        6PZ        -0.19365   0.00000   0.00000   0.15798   0.11002
   11        7PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  12        7PY         0.00000  -0.84072  -1.25947   0.00000   0.00000
-  13        7PZ        -0.46136   0.00000   0.00000   0.68911  -2.66721
-  14        8D 0        0.00099   0.00000   0.00000  -0.00610  -0.01621
+  12        7PY         0.00000  -0.83761  -1.23100   0.00000   0.00000
+  13        7PZ        -0.45976   0.00000   0.00000   0.64954  -2.66094
+  14        8D 0        0.00100   0.00000   0.00000  -0.00611  -0.01596
   15        8D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  16        8D-1        0.00000  -0.00291  -0.02737   0.00000   0.00000
-  17        8D+2        0.00241   0.00000   0.00000  -0.02009   0.02247
+  16        8D-1        0.00000  -0.00295  -0.02737   0.00000   0.00000
+  17        8D+2        0.00244   0.00000   0.00000  -0.01968   0.02291
   18        8D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  19        9D 0        0.00882   0.00000   0.00000   0.01050   0.08653
+  19        9D 0        0.00907   0.00000   0.00000   0.01053   0.08617
   20        9D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  21        9D-1        0.00000   0.05978   0.14231   0.00000   0.00000
-  22        9D+2       -0.05169   0.00000   0.00000   0.03959  -0.27979
+  21        9D-1        0.00000   0.05969   0.13768   0.00000   0.00000
+  22        9D+2       -0.05100   0.00000   0.00000   0.03345  -0.28028
   23        9D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  24       10F 0        0.00424   0.00000   0.00000  -0.00973   0.01109
+  24       10F 0        0.00419   0.00000   0.00000  -0.00925   0.01139
   25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  26       10F-1        0.00000  -0.00081  -0.01513   0.00000   0.00000
-  27       10F+2        0.00860   0.00000   0.00000  -0.01746   0.03116
+  26       10F-1        0.00000  -0.00084  -0.01475   0.00000   0.00000
+  27       10F+2        0.00861   0.00000   0.00000  -0.01660   0.03176
   28       10F-2        0.00000   0.00000   0.00000   0.00000   0.00000
   29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00000
-  30       10F-3        0.00000   0.00276   0.01585   0.00000   0.00000
-  31 2   H  1S         -0.02725   0.01704   0.09857   0.08112   0.03419
-  32        2S         -0.28409   0.13765   1.56066   1.45221  -2.29256
-  33        3S         -0.92131   1.76596  -0.58592  -0.57772  -0.47328
+  30       10F-3        0.00000   0.00282   0.01556   0.00000   0.00000
+  31 2   H  1S         -0.02765   0.01769   0.09830   0.08166   0.03437
+  32        2S         -0.27756   0.13418   1.54058   1.41188  -2.28307
+  33        3S         -0.91872   1.75716  -0.60135  -0.58873  -0.46311
   34        4PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  35        4PY        -0.00564   0.01193  -0.04781  -0.03153   0.02332
-  36        4PZ         0.00147  -0.01083   0.03024   0.01781  -0.01367
+  35        4PY        -0.00569   0.01193  -0.04660  -0.03048   0.02329
+  36        4PZ         0.00162  -0.01076   0.02960   0.01691  -0.01304
   37        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  38        5PY         0.14441  -0.13421  -0.04712   0.19678   0.95429
-  39        5PZ        -0.11059   0.10845  -0.02221   0.07129  -0.61204
-  40        6D 0       -0.00393  -0.00067  -0.00504   0.01305   0.00359
+  38        5PY         0.14188  -0.13271  -0.04142   0.20855   0.94467
+  39        5PZ        -0.10911   0.10713  -0.02638   0.06026  -0.61700
+  40        6D 0       -0.00390  -0.00062  -0.00479   0.01258   0.00328
   41        6D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  42        6D-1        0.01757  -0.00941  -0.02990  -0.01070   0.06372
-  43        6D+2        0.00839  -0.00897  -0.01523  -0.00925   0.05195
+  42        6D-1        0.01749  -0.00944  -0.02930  -0.00939   0.06428
+  43        6D+2        0.00840  -0.00892  -0.01469  -0.00859   0.05226
   44        6D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  45 3   H  1S         -0.02725  -0.01704  -0.09857   0.08112   0.03419
-  46        2S         -0.28409  -0.13765  -1.56066   1.45221  -2.29256
-  47        3S         -0.92131  -1.76596   0.58592  -0.57772  -0.47328
+  45 3   H  1S         -0.02765  -0.01769  -0.09830   0.08166   0.03437
+  46        2S         -0.27756  -0.13418  -1.54058   1.41188  -2.28307
+  47        3S         -0.91872  -1.75716   0.60135  -0.58873  -0.46311
   48        4PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  49        4PY         0.00564   0.01193  -0.04781   0.03153  -0.02332
-  50        4PZ         0.00147   0.01083  -0.03024   0.01781  -0.01367
+  49        4PY         0.00569   0.01193  -0.04660   0.03048  -0.02329
+  50        4PZ         0.00162   0.01076  -0.02960   0.01691  -0.01304
   51        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  52        5PY        -0.14441  -0.13421  -0.04712  -0.19678  -0.95429
-  53        5PZ        -0.11059  -0.10845   0.02221   0.07129  -0.61204
-  54        6D 0       -0.00393   0.00067   0.00504   0.01305   0.00359
+  52        5PY        -0.14188  -0.13271  -0.04142  -0.20855  -0.94467
+  53        5PZ        -0.10911  -0.10713   0.02638   0.06026  -0.61700
+  54        6D 0       -0.00390   0.00062   0.00479   0.01258   0.00328
   55        6D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  56        6D-1       -0.01757  -0.00941  -0.02990   0.01070  -0.06372
-  57        6D+2        0.00839   0.00897   0.01523  -0.00925   0.05195
+  56        6D-1       -0.01749  -0.00944  -0.02930   0.00939  -0.06428
+  57        6D+2        0.00840   0.00892   0.01469  -0.00859   0.05226
   58        6D-2        0.00000   0.00000   0.00000   0.00000   0.00000
                           11        12        13        14        15
                         (B1)--V   (A1)--V   (B2)--V   (A2)--V   (B1)--V
-     Eigenvalues --     0.78738   0.80051   0.80524   0.86108   0.95505
-   1 1   O  1S          0.00000   0.02936   0.00000   0.00000   0.00000
-   2        2S          0.00000  -0.11841   0.00000   0.00000   0.00000
-   3        3S          0.00000  -0.02120   0.00000   0.00000   0.00000
-   4        4S          0.00000  -0.62143   0.00000   0.00000   0.00000
-   5        5PX        -0.25856   0.00000   0.00000   0.00000   0.02512
-   6        5PY         0.00000   0.00000  -0.27700   0.00000   0.00000
-   7        5PZ         0.00000   0.05470   0.00000   0.00000   0.00000
-   8        6PX        -0.77270   0.00000   0.00000   0.00000   0.06191
-   9        6PY         0.00000   0.00000   0.02330   0.00000   0.00000
-  10        6PZ         0.00000   0.14930   0.00000   0.00000   0.00000
-  11        7PX         1.17512   0.00000   0.00000   0.00000   1.13699
-  12        7PY         0.00000   0.00000   2.97048   0.00000   0.00000
-  13        7PZ         0.00000   1.31354   0.00000   0.00000   0.00000
-  14        8D 0        0.00000   0.03665   0.00000   0.00000   0.00000
-  15        8D+1        0.00876   0.00000   0.00000   0.00000   0.02414
-  16        8D-1        0.00000   0.00000   0.02533   0.00000   0.00000
-  17        8D+2        0.00000   0.00949   0.00000   0.00000   0.00000
-  18        8D-2        0.00000   0.00000   0.00000   0.02745   0.00000
-  19        9D 0        0.00000  -0.14216   0.00000   0.00000   0.00000
-  20        9D+1       -0.03622   0.00000   0.00000   0.00000  -0.00336
-  21        9D-1        0.00000   0.00000  -0.45662   0.00000   0.00000
-  22        9D+2        0.00000  -0.07104   0.00000   0.00000   0.00000
-  23        9D-2        0.00000   0.00000   0.00000  -0.03187   0.00000
-  24       10F 0        0.00000   0.01629   0.00000   0.00000   0.00000
-  25       10F+1        0.00287   0.00000   0.00000   0.00000   0.00568
-  26       10F-1        0.00000   0.00000   0.02629   0.00000   0.00000
-  27       10F+2        0.00000  -0.00192   0.00000   0.00000   0.00000
-  28       10F-2        0.00000   0.00000   0.00000   0.01638   0.00000
-  29       10F+3       -0.00663   0.00000   0.00000   0.00000  -0.01823
-  30       10F-3        0.00000   0.00000  -0.02102   0.00000   0.00000
-  31 2   H  1S          0.00000  -0.00924   0.02975   0.00000   0.00000
-  32        2S          0.00000   0.93400  -1.65201   0.00000   0.00000
-  33        3S          0.00000  -0.25964  -1.47498   0.00000   0.00000
-  34        4PX        -0.01247   0.00000   0.00000  -0.05991   0.07268
-  35        4PY         0.00000   0.02227   0.04245   0.00000   0.00000
-  36        4PZ         0.00000   0.03752  -0.03324   0.00000   0.00000
-  37        5PX         0.00884   0.00000   0.00000   0.84780  -1.00756
-  38        5PY         0.00000  -0.52675   0.92626   0.00000   0.00000
-  39        5PZ         0.00000  -0.69439  -0.75616   0.00000   0.00000
-  40        6D 0        0.00000  -0.04339  -0.00125   0.00000   0.00000
-  41        6D+1       -0.01397   0.00000   0.00000   0.02546  -0.00314
-  42        6D-1        0.00000   0.02607   0.09130   0.00000   0.00000
-  43        6D+2        0.00000  -0.03089   0.06091   0.00000   0.00000
-  44        6D-2        0.01964   0.00000   0.00000  -0.01309   0.04020
-  45 3   H  1S          0.00000  -0.00924  -0.02975   0.00000   0.00000
-  46        2S          0.00000   0.93400   1.65201   0.00000   0.00000
-  47        3S          0.00000  -0.25964   1.47498   0.00000   0.00000
-  48        4PX        -0.01247   0.00000   0.00000   0.05991   0.07268
-  49        4PY         0.00000  -0.02227   0.04245   0.00000   0.00000
-  50        4PZ         0.00000   0.03752   0.03324   0.00000   0.00000
-  51        5PX         0.00884   0.00000   0.00000  -0.84780  -1.00756
-  52        5PY         0.00000   0.52675   0.92626   0.00000   0.00000
-  53        5PZ         0.00000  -0.69439   0.75616   0.00000   0.00000
-  54        6D 0        0.00000  -0.04339   0.00125   0.00000   0.00000
-  55        6D+1       -0.01397   0.00000   0.00000  -0.02546  -0.00314
-  56        6D-1        0.00000  -0.02607   0.09130   0.00000   0.00000
-  57        6D+2        0.00000  -0.03089  -0.06091   0.00000   0.00000
-  58        6D-2       -0.01964   0.00000   0.00000  -0.01309  -0.04020
+     Eigenvalues --     0.78734   0.79911   0.80524   0.86043   0.95403
+   1 1   O  1S          0.00000   0.02890   0.00000   0.00000   0.00000
+   2        2S          0.00000  -0.11712   0.00000   0.00000   0.00000
+   3        3S          0.00000  -0.02034   0.00000   0.00000   0.00000
+   4        4S          0.00000  -0.66361   0.00000   0.00000   0.00000
+   5        5PX        -0.25881   0.00000   0.00000   0.00000   0.02239
+   6        5PY         0.00000   0.00000  -0.27662   0.00000   0.00000
+   7        5PZ         0.00000   0.05343   0.00000   0.00000   0.00000
+   8        6PX        -0.77344   0.00000   0.00000   0.00000   0.04937
+   9        6PY         0.00000   0.00000   0.01461   0.00000   0.00000
+  10        6PZ         0.00000   0.14840   0.00000   0.00000   0.00000
+  11        7PX         1.16357   0.00000   0.00000   0.00000   1.14262
+  12        7PY         0.00000   0.00000   2.96242   0.00000   0.00000
+  13        7PZ         0.00000   1.32562   0.00000   0.00000   0.00000
+  14        8D 0        0.00000   0.03659   0.00000   0.00000   0.00000
+  15        8D+1        0.00849   0.00000   0.00000   0.00000   0.02409
+  16        8D-1        0.00000   0.00000   0.02613   0.00000   0.00000
+  17        8D+2        0.00000   0.00924   0.00000   0.00000   0.00000
+  18        8D-2        0.00000   0.00000   0.00000   0.02720   0.00000
+  19        9D 0        0.00000  -0.13926   0.00000   0.00000   0.00000
+  20        9D+1       -0.03526   0.00000   0.00000   0.00000  -0.00197
+  21        9D-1        0.00000   0.00000  -0.45706   0.00000   0.00000
+  22        9D+2        0.00000  -0.06573   0.00000   0.00000   0.00000
+  23        9D-2        0.00000   0.00000   0.00000  -0.02929   0.00000
+  24       10F 0        0.00000   0.01585   0.00000   0.00000   0.00000
+  25       10F+1        0.00278   0.00000   0.00000   0.00000   0.00561
+  26       10F-1        0.00000   0.00000   0.02641   0.00000   0.00000
+  27       10F+2        0.00000  -0.00227   0.00000   0.00000   0.00000
+  28       10F-2        0.00000   0.00000   0.00000   0.01609   0.00000
+  29       10F+3       -0.00637   0.00000   0.00000   0.00000  -0.01810
+  30       10F-3        0.00000   0.00000  -0.02127   0.00000   0.00000
+  31 2   H  1S          0.00000  -0.00940   0.03092   0.00000   0.00000
+  32        2S          0.00000   0.95010  -1.63559   0.00000   0.00000
+  33        3S          0.00000  -0.25395  -1.46361   0.00000   0.00000
+  34        4PX        -0.01314   0.00000   0.00000  -0.06021   0.07270
+  35        4PY         0.00000   0.02266   0.04155   0.00000   0.00000
+  36        4PZ         0.00000   0.03818  -0.03304   0.00000   0.00000
+  37        5PX         0.01918   0.00000   0.00000   0.84540  -1.00370
+  38        5PY         0.00000  -0.53835   0.92008   0.00000   0.00000
+  39        5PZ         0.00000  -0.68262  -0.75058   0.00000   0.00000
+  40        6D 0        0.00000  -0.04237  -0.00170   0.00000   0.00000
+  41        6D+1       -0.01404   0.00000   0.00000   0.02483  -0.00299
+  42        6D-1        0.00000   0.02474   0.09147   0.00000   0.00000
+  43        6D+2        0.00000  -0.03094   0.06048   0.00000   0.00000
+  44        6D-2        0.01933   0.00000   0.00000  -0.01237   0.03968
+  45 3   H  1S          0.00000  -0.00940  -0.03092   0.00000   0.00000
+  46        2S          0.00000   0.95010   1.63559   0.00000   0.00000
+  47        3S          0.00000  -0.25395   1.46361   0.00000   0.00000
+  48        4PX        -0.01314   0.00000   0.00000   0.06021   0.07270
+  49        4PY         0.00000  -0.02266   0.04155   0.00000   0.00000
+  50        4PZ         0.00000   0.03818   0.03304   0.00000   0.00000
+  51        5PX         0.01918   0.00000   0.00000  -0.84540  -1.00370
+  52        5PY         0.00000   0.53835   0.92008   0.00000   0.00000
+  53        5PZ         0.00000  -0.68262   0.75058   0.00000   0.00000
+  54        6D 0        0.00000  -0.04237   0.00170   0.00000   0.00000
+  55        6D+1       -0.01404   0.00000   0.00000  -0.02483  -0.00299
+  56        6D-1        0.00000  -0.02474   0.09147   0.00000   0.00000
+  57        6D+2        0.00000  -0.03094  -0.06048   0.00000   0.00000
+  58        6D-2       -0.01933   0.00000   0.00000  -0.01237  -0.03968
                           16        17        18        19        20
                         (A1)--V   (B2)--V   (B2)--V   (A1)--V   (B1)--V
-     Eigenvalues --     1.13217   1.19690   1.52644   1.56557   2.03686
-   1 1   O  1S          0.06044   0.00000   0.00000  -0.02919   0.00000
-   2        2S         -0.80429   0.00000   0.00000   0.88604   0.00000
-   3        3S         -0.26292   0.00000   0.00000   0.25493   0.00000
-   4        4S          7.05009   0.00000   0.00000   1.90471   0.00000
-   5        5PX         0.00000   0.00000   0.00000   0.00000   0.00645
-   6        5PY         0.00000   0.02481   0.19783   0.00000   0.00000
-   7        5PZ        -0.05324   0.00000   0.00000  -0.18168   0.00000
-   8        6PX         0.00000   0.00000   0.00000   0.00000  -0.05100
-   9        6PY         0.00000   0.15787   1.23311   0.00000   0.00000
-  10        6PZ        -1.05649   0.00000   0.00000  -0.61230   0.00000
-  11        7PX         0.00000   0.00000   0.00000   0.00000  -0.71032
-  12        7PY         0.00000   1.64853   0.86931   0.00000   0.00000
-  13        7PZ        -1.70707   0.00000   0.00000  -0.27724   0.00000
-  14        8D 0        0.00060   0.00000   0.00000   0.00220   0.00000
-  15        8D+1        0.00000   0.00000   0.00000   0.00000  -0.01462
-  16        8D-1        0.00000   0.00294  -0.00053   0.00000   0.00000
-  17        8D+2        0.01104   0.00000   0.00000   0.01012   0.00000
+     Eigenvalues --     1.13550   1.19471   1.52219   1.55907   2.03562
+   1 1   O  1S          0.05889   0.00000   0.00000  -0.02911   0.00000
+   2        2S         -0.82021   0.00000   0.00000   0.88240   0.00000
+   3        3S         -0.26744   0.00000   0.00000   0.25082   0.00000
+   4        4S          7.00834   0.00000   0.00000   1.92076   0.00000
+   5        5PX         0.00000   0.00000   0.00000   0.00000   0.00720
+   6        5PY         0.00000   0.02477   0.19693   0.00000   0.00000
+   7        5PZ        -0.05184   0.00000   0.00000  -0.18166   0.00000
+   8        6PX         0.00000   0.00000   0.00000   0.00000  -0.04617
+   9        6PY         0.00000   0.15877   1.22083   0.00000   0.00000
+  10        6PZ        -1.04703   0.00000   0.00000  -0.62100   0.00000
+  11        7PX         0.00000   0.00000   0.00000   0.00000  -0.70418
+  12        7PY         0.00000   1.64267   0.85722   0.00000   0.00000
+  13        7PZ        -1.70416   0.00000   0.00000  -0.28371   0.00000
+  14        8D 0        0.00056   0.00000   0.00000   0.00224   0.00000
+  15        8D+1        0.00000   0.00000   0.00000   0.00000  -0.01454
+  16        8D-1        0.00000   0.00321   0.00010   0.00000   0.00000
+  17        8D+2        0.01166   0.00000   0.00000   0.00993   0.00000
   18        8D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  19        9D 0       -0.04047   0.00000   0.00000   0.00742   0.00000
-  20        9D+1        0.00000   0.00000   0.00000   0.00000   1.17010
-  21        9D-1        0.00000  -0.06800   0.06430   0.00000   0.00000
-  22        9D+2       -0.29247   0.00000   0.00000   0.26074   0.00000
+  19        9D 0       -0.03912   0.00000   0.00000   0.00740   0.00000
+  20        9D+1        0.00000   0.00000   0.00000   0.00000   1.16687
+  21        9D-1        0.00000  -0.07025   0.06012   0.00000   0.00000
+  22        9D+2       -0.29019   0.00000   0.00000   0.24841   0.00000
   23        9D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  24       10F 0        0.04150   0.00000   0.00000  -0.02582   0.00000
-  25       10F+1        0.00000   0.00000   0.00000   0.00000  -0.01371
-  26       10F-1        0.00000  -0.00476  -0.00681   0.00000   0.00000
-  27       10F+2        0.07787   0.00000   0.00000  -0.05409   0.00000
+  24       10F 0        0.04137   0.00000   0.00000  -0.02463   0.00000
+  25       10F+1        0.00000   0.00000   0.00000   0.00000  -0.01358
+  26       10F-1        0.00000  -0.00449  -0.00646   0.00000   0.00000
+  27       10F+2        0.07805   0.00000   0.00000  -0.05203   0.00000
   28       10F-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00285
-  30       10F-3        0.00000  -0.01175   0.00349   0.00000   0.00000
-  31 2   H  1S          0.02709   0.00924  -0.13648  -0.11003   0.00000
-  32        2S         -2.94281  -0.90148  -1.42863  -0.90322   0.00000
-  33        3S         -0.61119  -0.06878  -0.75805  -0.28000   0.00000
-  34        4PX         0.00000   0.00000   0.00000   0.00000  -0.04007
-  35        4PY         0.07794   0.06901  -0.07169  -0.13194   0.00000
-  36        4PZ        -0.07975   0.05898   0.05710   0.10112   0.00000
-  37        5PX         0.00000   0.00000   0.00000   0.00000   0.67541
-  38        5PY         1.16603  -0.63365   1.46095   1.04947   0.00000
-  39        5PZ        -0.73212  -1.04357  -1.07515  -0.81182   0.00000
-  40        6D 0       -0.03894  -0.01216   0.00805  -0.00160   0.00000
-  41        6D+1        0.00000   0.00000   0.00000   0.00000   0.07298
-  42        6D-1        0.15285   0.01062   0.08563  -0.03866   0.00000
-  43        6D+2        0.10011   0.00202   0.05346  -0.00831   0.00000
-  44        6D-2        0.00000   0.00000   0.00000   0.00000   0.02276
-  45 3   H  1S          0.02709  -0.00924   0.13648  -0.11003   0.00000
-  46        2S         -2.94281   0.90148   1.42863  -0.90322   0.00000
-  47        3S         -0.61119   0.06878   0.75805  -0.28000   0.00000
-  48        4PX         0.00000   0.00000   0.00000   0.00000  -0.04007
-  49        4PY        -0.07794   0.06901  -0.07169   0.13194   0.00000
-  50        4PZ        -0.07975  -0.05898  -0.05710   0.10112   0.00000
-  51        5PX         0.00000   0.00000   0.00000   0.00000   0.67541
-  52        5PY        -1.16603  -0.63365   1.46095  -1.04947   0.00000
-  53        5PZ        -0.73212   1.04357   1.07515  -0.81182   0.00000
-  54        6D 0       -0.03894   0.01216  -0.00805  -0.00160   0.00000
-  55        6D+1        0.00000   0.00000   0.00000   0.00000   0.07298
-  56        6D-1       -0.15285   0.01062   0.08563   0.03866   0.00000
-  57        6D+2        0.10011  -0.00202  -0.05346  -0.00831   0.00000
-  58        6D-2        0.00000   0.00000   0.00000   0.00000  -0.02276
+  29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00213
+  30       10F-3        0.00000  -0.01172   0.00323   0.00000   0.00000
+  31 2   H  1S          0.02921   0.00927  -0.13703  -0.10990   0.00000
+  32        2S         -2.91521  -0.90159  -1.39593  -0.91182   0.00000
+  33        3S         -0.60978  -0.06914  -0.75752  -0.27990   0.00000
+  34        4PX         0.00000   0.00000   0.00000   0.00000  -0.04071
+  35        4PY         0.07651   0.06872  -0.07222  -0.12935   0.00000
+  36        4PZ        -0.07804   0.05896   0.05730   0.09931   0.00000
+  37        5PX         0.00000   0.00000   0.00000   0.00000   0.67003
+  38        5PY         1.16120  -0.62385   1.45177   1.05156   0.00000
+  39        5PZ        -0.73386  -1.04406  -1.06555  -0.81745   0.00000
+  40        6D 0       -0.03916  -0.01157   0.00818  -0.00217   0.00000
+  41        6D+1        0.00000   0.00000   0.00000   0.00000   0.07175
+  42        6D-1        0.15325   0.01098   0.08412  -0.03713   0.00000
+  43        6D+2        0.10069   0.00294   0.05226  -0.00791   0.00000
+  44        6D-2        0.00000   0.00000   0.00000   0.00000   0.02442
+  45 3   H  1S          0.02921  -0.00927   0.13703  -0.10990   0.00000
+  46        2S         -2.91521   0.90159   1.39593  -0.91182   0.00000
+  47        3S         -0.60978   0.06914   0.75752  -0.27990   0.00000
+  48        4PX         0.00000   0.00000   0.00000   0.00000  -0.04071
+  49        4PY        -0.07651   0.06872  -0.07222   0.12935   0.00000
+  50        4PZ        -0.07804  -0.05896  -0.05730   0.09931   0.00000
+  51        5PX         0.00000   0.00000   0.00000   0.00000   0.67003
+  52        5PY        -1.16120  -0.62385   1.45177  -1.05156   0.00000
+  53        5PZ        -0.73386   1.04406   1.06555  -0.81745   0.00000
+  54        6D 0       -0.03916   0.01157  -0.00818  -0.00217   0.00000
+  55        6D+1        0.00000   0.00000   0.00000   0.00000   0.07175
+  56        6D-1       -0.15325   0.01098   0.08412   0.03713   0.00000
+  57        6D+2        0.10069  -0.00294  -0.05226  -0.00791   0.00000
+  58        6D-2        0.00000   0.00000   0.00000   0.00000  -0.02442
                           21        22        23        24        25
                         (B2)--V   (A2)--V   (A1)--V   (A1)--V   (A1)--V
-     Eigenvalues --     2.05317   2.06576   2.17122   2.23428   2.58975
-   1 1   O  1S          0.00000   0.00000   0.01860   0.02132  -0.05693
-   2        2S          0.00000   0.00000   0.43619   0.30123  -0.38397
-   3        3S          0.00000   0.00000   0.06080  -0.03031  -0.01468
-   4        4S          0.00000   0.00000   2.54817   6.87107  -0.31781
+     Eigenvalues --     2.05931   2.06378   2.17026   2.23554   2.58666
+   1 1   O  1S          0.00000   0.00000   0.01764   0.02086  -0.05600
+   2        2S          0.00000   0.00000   0.41752   0.28795  -0.38231
+   3        3S          0.00000   0.00000   0.05684  -0.03707  -0.01486
+   4        4S          0.00000   0.00000   2.42213   6.87359  -0.34236
    5        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   6        5PY        -0.01892   0.00000   0.00000   0.00000   0.00000
-   7        5PZ         0.00000   0.00000  -0.05479  -0.11904  -0.20992
+   6        5PY        -0.02025   0.00000   0.00000   0.00000   0.00000
+   7        5PZ         0.00000   0.00000  -0.05354  -0.11901  -0.20701
    8        6PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   9        6PY        -1.87613   0.00000   0.00000   0.00000   0.00000
-  10        6PZ         0.00000   0.00000  -0.43051  -0.94094   0.31864
+   9        6PY        -1.85289   0.00000   0.00000   0.00000   0.00000
+  10        6PZ         0.00000   0.00000  -0.41703  -0.94187   0.31837
   11        7PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  12        7PY        -2.79859   0.00000   0.00000   0.00000   0.00000
-  13        7PZ         0.00000   0.00000  -0.31880  -2.73774   0.28193
-  14        8D 0        0.00000   0.00000   0.00903  -0.00187   0.00419
+  12        7PY        -2.78505   0.00000   0.00000   0.00000   0.00000
+  13        7PZ         0.00000   0.00000  -0.27945  -2.73761   0.28870
+  14        8D 0        0.00000   0.00000   0.00886  -0.00173   0.00421
   15        8D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  16        8D-1        0.01454   0.00000   0.00000   0.00000   0.00000
-  17        8D+2        0.00000   0.00000   0.00279   0.00238   0.02247
-  18        8D-2        0.00000  -0.01497   0.00000   0.00000   0.00000
-  19        9D 0        0.00000   0.00000  -1.01874   0.89127  -0.24435
+  16        8D-1        0.01225   0.00000   0.00000   0.00000   0.00000
+  17        8D+2        0.00000   0.00000   0.00302   0.00292   0.02163
+  18        8D-2        0.00000  -0.01484   0.00000   0.00000   0.00000
+  19        9D 0        0.00000   0.00000  -1.02424   0.87577  -0.23780
   20        9D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  21        9D-1        1.73521   0.00000   0.00000   0.00000   0.00000
-  22        9D+2        0.00000   0.00000  -0.91927  -1.14617  -0.44019
-  23        9D-2        0.00000   1.24136   0.00000   0.00000   0.00000
-  24       10F 0        0.00000   0.00000   0.04544   0.02478  -0.05065
+  21        9D-1        1.73819   0.00000   0.00000   0.00000   0.00000
+  22        9D+2        0.00000   0.00000  -0.90197  -1.16593  -0.43120
+  23        9D-2        0.00000   1.23534   0.00000   0.00000   0.00000
+  24       10F 0        0.00000   0.00000   0.04404   0.02579  -0.05088
   25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  26       10F-1       -0.11622   0.00000   0.00000   0.00000   0.00000
-  27       10F+2        0.00000   0.00000   0.06145   0.08118  -0.11475
-  28       10F-2        0.00000  -0.02147   0.00000   0.00000   0.00000
+  26       10F-1       -0.11577   0.00000   0.00000   0.00000   0.00000
+  27       10F+2        0.00000   0.00000   0.05986   0.08271  -0.11430
+  28       10F-2        0.00000  -0.02027   0.00000   0.00000   0.00000
   29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00000
-  30       10F-3        0.08741   0.00000   0.00000   0.00000   0.00000
-  31 2   H  1S         -0.41291   0.00000   0.25181   0.22866  -0.93008
-  32        2S          4.55371   0.00000  -1.80175  -4.25255   1.30120
-  33        3S          0.25346   0.00000  -0.01324  -0.15098  -0.35238
-  34        4PX         0.00000   0.05640   0.00000   0.00000   0.00000
-  35        4PY        -0.16351   0.00000   0.10260   0.05759  -0.10844
-  36        4PZ         0.16888   0.00000   0.04297  -0.06024   0.09447
-  37        5PX         0.00000  -0.61413   0.00000   0.00000   0.00000
-  38        5PY        -1.77679   0.00000   0.27866   1.55875  -0.18667
-  39        5PZ         1.27032   0.00000  -1.02580  -0.73104  -0.05079
-  40        6D 0       -0.00748   0.00000  -0.05191   0.01437   0.03654
-  41        6D+1        0.00000   0.01209   0.00000   0.00000   0.00000
-  42        6D-1       -0.26596   0.00000   0.05848   0.11690   0.08201
-  43        6D+2       -0.15517   0.00000   0.01060   0.06575  -0.15001
-  44        6D-2        0.00000   0.05897   0.00000   0.00000   0.00000
-  45 3   H  1S          0.41291   0.00000   0.25181   0.22866  -0.93008
-  46        2S         -4.55371   0.00000  -1.80175  -4.25255   1.30120
-  47        3S         -0.25346   0.00000  -0.01324  -0.15098  -0.35238
-  48        4PX         0.00000  -0.05640   0.00000   0.00000   0.00000
-  49        4PY        -0.16351   0.00000  -0.10260  -0.05759   0.10844
-  50        4PZ        -0.16888   0.00000   0.04297  -0.06024   0.09447
-  51        5PX         0.00000   0.61413   0.00000   0.00000   0.00000
-  52        5PY        -1.77679   0.00000  -0.27866  -1.55875   0.18667
-  53        5PZ        -1.27032   0.00000  -1.02580  -0.73104  -0.05079
-  54        6D 0        0.00748   0.00000  -0.05191   0.01437   0.03654
-  55        6D+1        0.00000  -0.01209   0.00000   0.00000   0.00000
-  56        6D-1       -0.26596   0.00000  -0.05848  -0.11690  -0.08201
-  57        6D+2        0.15517   0.00000   0.01060   0.06575  -0.15001
-  58        6D-2        0.00000   0.05897   0.00000   0.00000   0.00000
+  30       10F-3        0.08705   0.00000   0.00000   0.00000   0.00000
+  31 2   H  1S         -0.41798   0.00000   0.24646   0.23356  -0.93445
+  32        2S          4.50836   0.00000  -1.71724  -4.25290   1.31980
+  33        3S          0.25213   0.00000  -0.01159  -0.15006  -0.35346
+  34        4PX         0.00000   0.05704   0.00000   0.00000   0.00000
+  35        4PY        -0.15823   0.00000   0.10122   0.05801  -0.10526
+  36        4PZ         0.16563   0.00000   0.04559  -0.05898   0.09211
+  37        5PX         0.00000  -0.60856   0.00000   0.00000   0.00000
+  38        5PY        -1.76471   0.00000   0.25247   1.55936  -0.19045
+  39        5PZ         1.26681   0.00000  -1.00680  -0.74988  -0.04210
+  40        6D 0       -0.00592   0.00000  -0.04872   0.01279   0.03717
+  41        6D+1        0.00000   0.01397   0.00000   0.00000   0.00000
+  42        6D-1       -0.26558   0.00000   0.05675   0.12052   0.08142
+  43        6D+2       -0.15360   0.00000   0.01174   0.06679  -0.14839
+  44        6D-2        0.00000   0.05685   0.00000   0.00000   0.00000
+  45 3   H  1S          0.41798   0.00000   0.24646   0.23356  -0.93445
+  46        2S         -4.50836   0.00000  -1.71724  -4.25290   1.31980
+  47        3S         -0.25213   0.00000  -0.01159  -0.15006  -0.35346
+  48        4PX         0.00000  -0.05704   0.00000   0.00000   0.00000
+  49        4PY        -0.15823   0.00000  -0.10122  -0.05801   0.10526
+  50        4PZ        -0.16563   0.00000   0.04559  -0.05898   0.09211
+  51        5PX         0.00000   0.60856   0.00000   0.00000   0.00000
+  52        5PY        -1.76471   0.00000  -0.25247  -1.55936   0.19045
+  53        5PZ        -1.26681   0.00000  -1.00680  -0.74988  -0.04210
+  54        6D 0        0.00592   0.00000  -0.04872   0.01279   0.03717
+  55        6D+1        0.00000  -0.01397   0.00000   0.00000   0.00000
+  56        6D-1       -0.26558   0.00000  -0.05675  -0.12052  -0.08142
+  57        6D+2        0.15360   0.00000   0.01174   0.06679  -0.14839
+  58        6D-2        0.00000   0.05685   0.00000   0.00000   0.00000
                           26        27        28        29        30
                         (B2)--V   (B1)--V   (A1)--V   (A2)--V   (B2)--V
-     Eigenvalues --     2.96353   3.35555   3.49075   3.58188   3.65579
-   1 1   O  1S          0.00000   0.00000   0.00055   0.00000   0.00000
-   2        2S          0.00000   0.00000   0.04035   0.00000   0.00000
-   3        3S          0.00000   0.00000  -0.01035   0.00000   0.00000
-   4        4S          0.00000   0.00000   0.94859   0.00000   0.00000
-   5        5PX         0.00000  -0.08990   0.00000   0.00000   0.00000
-   6        5PY        -0.32134   0.00000   0.00000   0.00000   0.00231
-   7        5PZ         0.00000   0.00000   0.06902   0.00000   0.00000
-   8        6PX         0.00000   0.05554   0.00000   0.00000   0.00000
-   9        6PY         0.43636   0.00000   0.00000   0.00000   0.09709
-  10        6PZ         0.00000   0.00000  -0.01098   0.00000   0.00000
-  11        7PX         0.00000   0.13996   0.00000   0.00000   0.00000
-  12        7PY        -0.53621   0.00000   0.00000   0.00000   0.09107
-  13        7PZ         0.00000   0.00000  -0.31123   0.00000   0.00000
-  14        8D 0        0.00000   0.00000   0.03489   0.00000   0.00000
-  15        8D+1        0.00000  -0.02001   0.00000   0.00000   0.00000
-  16        8D-1       -0.00142   0.00000   0.00000   0.00000  -0.06112
-  17        8D+2        0.00000   0.00000   0.02840   0.00000   0.00000
-  18        8D-2        0.00000   0.00000   0.00000   0.04800   0.00000
-  19        9D 0        0.00000   0.00000  -0.42616   0.00000   0.00000
-  20        9D+1        0.00000  -0.34995   0.00000   0.00000   0.00000
-  21        9D-1        0.68366   0.00000   0.00000   0.00000  -0.34996
-  22        9D+2        0.00000   0.00000   0.09364   0.00000   0.00000
-  23        9D-2        0.00000   0.00000   0.00000   0.09288   0.00000
-  24       10F 0        0.00000   0.00000  -0.03682   0.00000   0.00000
-  25       10F+1        0.00000  -0.08907   0.00000   0.00000   0.00000
-  26       10F-1        0.08466   0.00000   0.00000   0.00000   0.02327
-  27       10F+2        0.00000   0.00000   0.08865   0.00000   0.00000
-  28       10F-2        0.00000   0.00000   0.00000  -0.11363   0.00000
-  29       10F+3        0.00000  -0.08170   0.00000   0.00000   0.00000
-  30       10F-3       -0.10063   0.00000   0.00000   0.00000  -0.03592
-  31 2   H  1S          0.85471   0.00000   0.31033   0.00000  -0.32584
-  32        2S         -0.62689   0.00000  -0.81680   0.00000   0.03747
-  33        3S          0.57578   0.00000   0.05108   0.00000  -0.22046
-  34        4PX         0.00000   0.20479   0.00000   0.45858   0.00000
-  35        4PY         0.16057   0.00000   0.08108   0.00000  -0.27114
-  36        4PZ        -0.09262   0.00000  -0.07767   0.00000   0.02368
-  37        5PX         0.00000  -0.21654   0.00000  -0.28968   0.00000
-  38        5PY        -0.06801   0.00000   0.12247   0.00000   0.35124
-  39        5PZ         0.00125   0.00000  -0.17333   0.00000  -0.07447
-  40        6D 0        0.12814   0.00000   0.11991   0.00000   0.49331
-  41        6D+1        0.00000   0.52661   0.00000  -0.43569   0.00000
-  42        6D-1        0.12596   0.00000   0.32053   0.00000   0.43132
-  43        6D+2       -0.12839   0.00000  -0.60620   0.00000  -0.15966
-  44        6D-2        0.00000   0.37324   0.00000  -0.38740   0.00000
-  45 3   H  1S         -0.85471   0.00000   0.31033   0.00000   0.32584
-  46        2S          0.62689   0.00000  -0.81680   0.00000  -0.03747
-  47        3S         -0.57578   0.00000   0.05108   0.00000   0.22046
-  48        4PX         0.00000   0.20479   0.00000  -0.45858   0.00000
-  49        4PY         0.16057   0.00000  -0.08108   0.00000  -0.27114
-  50        4PZ         0.09262   0.00000  -0.07767   0.00000  -0.02368
-  51        5PX         0.00000  -0.21654   0.00000   0.28968   0.00000
-  52        5PY        -0.06801   0.00000  -0.12247   0.00000   0.35124
-  53        5PZ        -0.00125   0.00000  -0.17333   0.00000   0.07447
-  54        6D 0       -0.12814   0.00000   0.11991   0.00000  -0.49331
-  55        6D+1        0.00000   0.52661   0.00000   0.43569   0.00000
-  56        6D-1        0.12596   0.00000  -0.32053   0.00000   0.43132
-  57        6D+2        0.12839   0.00000  -0.60620   0.00000   0.15966
-  58        6D-2        0.00000  -0.37324   0.00000  -0.38740   0.00000
+     Eigenvalues --     2.96012   3.35441   3.48787   3.57976   3.65049
+   1 1   O  1S          0.00000   0.00000   0.00018   0.00000   0.00000
+   2        2S          0.00000   0.00000   0.03456   0.00000   0.00000
+   3        3S          0.00000   0.00000  -0.01142   0.00000   0.00000
+   4        4S          0.00000   0.00000   0.94256   0.00000   0.00000
+   5        5PX         0.00000  -0.09180   0.00000   0.00000   0.00000
+   6        5PY        -0.31656   0.00000   0.00000   0.00000  -0.00321
+   7        5PZ         0.00000   0.00000   0.06688   0.00000   0.00000
+   8        6PX         0.00000   0.05526   0.00000   0.00000   0.00000
+   9        6PY         0.42458   0.00000   0.00000   0.00000   0.10923
+  10        6PZ         0.00000   0.00000  -0.01089   0.00000   0.00000
+  11        7PX         0.00000   0.13465   0.00000   0.00000   0.00000
+  12        7PY        -0.53744   0.00000   0.00000   0.00000   0.09947
+  13        7PZ         0.00000   0.00000  -0.31240   0.00000   0.00000
+  14        8D 0        0.00000   0.00000   0.03449   0.00000   0.00000
+  15        8D+1        0.00000  -0.02028   0.00000   0.00000   0.00000
+  16        8D-1        0.00029   0.00000   0.00000   0.00000  -0.06079
+  17        8D+2        0.00000   0.00000   0.02889   0.00000   0.00000
+  18        8D-2        0.00000   0.00000   0.00000   0.04772   0.00000
+  19        9D 0        0.00000   0.00000  -0.42049   0.00000   0.00000
+  20        9D+1        0.00000  -0.34282   0.00000   0.00000   0.00000
+  21        9D-1        0.68535   0.00000   0.00000   0.00000  -0.35114
+  22        9D+2        0.00000   0.00000   0.09135   0.00000   0.00000
+  23        9D-2        0.00000   0.00000   0.00000   0.08941   0.00000
+  24       10F 0        0.00000   0.00000  -0.03876   0.00000   0.00000
+  25       10F+1        0.00000  -0.08975   0.00000   0.00000   0.00000
+  26       10F-1        0.08385   0.00000   0.00000   0.00000   0.02186
+  27       10F+2        0.00000   0.00000   0.08704   0.00000   0.00000
+  28       10F-2        0.00000   0.00000   0.00000  -0.11265   0.00000
+  29       10F+3        0.00000  -0.08223   0.00000   0.00000   0.00000
+  30       10F-3       -0.09971   0.00000   0.00000   0.00000  -0.03889
+  31 2   H  1S          0.85917   0.00000   0.31027   0.00000  -0.32398
+  32        2S         -0.62376   0.00000  -0.81226   0.00000   0.02718
+  33        3S          0.57658   0.00000   0.05159   0.00000  -0.21979
+  34        4PX         0.00000   0.20441   0.00000   0.45406   0.00000
+  35        4PY         0.15672   0.00000   0.08183   0.00000  -0.26586
+  36        4PZ        -0.09033   0.00000  -0.07498   0.00000   0.02813
+  37        5PX         0.00000  -0.21240   0.00000  -0.28439   0.00000
+  38        5PY        -0.07144   0.00000   0.12150   0.00000   0.34989
+  39        5PZ         0.00665   0.00000  -0.17156   0.00000  -0.08428
+  40        6D 0        0.12734   0.00000   0.12123   0.00000   0.49201
+  41        6D+1        0.00000   0.52801   0.00000  -0.43344   0.00000
+  42        6D-1        0.12180   0.00000   0.31867   0.00000   0.43252
+  43        6D+2       -0.12987   0.00000  -0.60585   0.00000  -0.16152
+  44        6D-2        0.00000   0.37076   0.00000  -0.39357   0.00000
+  45 3   H  1S         -0.85917   0.00000   0.31027   0.00000   0.32398
+  46        2S          0.62376   0.00000  -0.81226   0.00000  -0.02718
+  47        3S         -0.57658   0.00000   0.05159   0.00000   0.21979
+  48        4PX         0.00000   0.20441   0.00000  -0.45406   0.00000
+  49        4PY         0.15672   0.00000  -0.08183   0.00000  -0.26586
+  50        4PZ         0.09033   0.00000  -0.07498   0.00000  -0.02813
+  51        5PX         0.00000  -0.21240   0.00000   0.28439   0.00000
+  52        5PY        -0.07144   0.00000  -0.12150   0.00000   0.34989
+  53        5PZ        -0.00665   0.00000  -0.17156   0.00000   0.08428
+  54        6D 0       -0.12734   0.00000   0.12123   0.00000  -0.49201
+  55        6D+1        0.00000   0.52801   0.00000   0.43344   0.00000
+  56        6D-1        0.12180   0.00000  -0.31867   0.00000   0.43252
+  57        6D+2        0.12987   0.00000  -0.60585   0.00000   0.16152
+  58        6D-2        0.00000  -0.37076   0.00000  -0.39357   0.00000
                           31        32        33        34        35
                         (B1)--V   (B2)--V   (A1)--V   (A2)--V   (B1)--V
-     Eigenvalues --     3.80027   3.87844   3.88492   3.96158   4.01913
-   1 1   O  1S          0.00000   0.00000  -0.01086   0.00000   0.00000
-   2        2S          0.00000   0.00000  -0.21924   0.00000   0.00000
-   3        3S          0.00000   0.00000  -0.08447   0.00000   0.00000
-   4        4S          0.00000   0.00000  -0.13461   0.00000   0.00000
-   5        5PX         0.79171   0.00000   0.00000   0.00000   0.51457
-   6        5PY         0.00000  -0.08667   0.00000   0.00000   0.00000
-   7        5PZ         0.00000   0.00000  -0.00801   0.00000   0.00000
-   8        6PX        -0.69824   0.00000   0.00000   0.00000  -0.14846
-   9        6PY         0.00000   0.11821   0.00000   0.00000   0.00000
-  10        6PZ         0.00000   0.00000  -0.14147   0.00000   0.00000
-  11        7PX         0.20508   0.00000   0.00000   0.00000   0.73308
-  12        7PY         0.00000   0.83296   0.00000   0.00000   0.00000
-  13        7PZ         0.00000   0.00000  -0.34632   0.00000   0.00000
-  14        8D 0        0.00000   0.00000  -0.01344   0.00000   0.00000
-  15        8D+1        0.04158   0.00000   0.00000   0.00000   0.00471
-  16        8D-1        0.00000   0.02107   0.00000   0.00000   0.00000
-  17        8D+2        0.00000   0.00000   0.00448   0.00000   0.00000
-  18        8D-2        0.00000   0.00000   0.00000   0.01616   0.00000
-  19        9D 0        0.00000   0.00000   0.33266   0.00000   0.00000
-  20        9D+1       -0.31843   0.00000   0.00000   0.00000  -0.40720
-  21        9D-1        0.00000  -0.42208   0.00000   0.00000   0.00000
-  22        9D+2        0.00000   0.00000   0.21483   0.00000   0.00000
-  23        9D-2        0.00000   0.00000   0.00000  -0.10962   0.00000
-  24       10F 0        0.00000   0.00000  -0.17302   0.00000   0.00000
-  25       10F+1       -0.08073   0.00000   0.00000   0.00000   0.07237
-  26       10F-1        0.00000  -0.15882   0.00000   0.00000   0.00000
-  27       10F+2        0.00000   0.00000  -0.04272   0.00000   0.00000
-  28       10F-2        0.00000   0.00000   0.00000  -0.17979   0.00000
-  29       10F+3        0.05092   0.00000   0.00000   0.00000  -0.13296
-  30       10F-3        0.00000  -0.06590   0.00000   0.00000   0.00000
-  31 2   H  1S          0.00000  -0.07060   0.03163   0.00000   0.00000
-  32        2S          0.00000  -0.59669   0.03893   0.00000   0.00000
-  33        3S          0.00000  -0.04568   0.05564   0.00000   0.00000
-  34        4PX        -0.57629   0.00000   0.00000   0.70770   0.56424
-  35        4PY         0.00000   0.54473  -0.34295   0.00000   0.00000
-  36        4PZ         0.00000   0.60033  -0.58225   0.00000   0.00000
-  37        5PX         0.27345   0.00000   0.00000  -0.49574  -0.72096
-  38        5PY         0.00000  -0.27326   0.20999   0.00000   0.00000
-  39        5PZ         0.00000  -0.62089   0.63516   0.00000   0.00000
-  40        6D 0        0.00000   0.18881   0.51329   0.00000   0.00000
-  41        6D+1        0.04919   0.00000   0.00000   0.18601  -0.41306
-  42        6D-1        0.00000  -0.03524  -0.19867   0.00000   0.00000
-  43        6D+2        0.00000   0.02429   0.10425   0.00000   0.00000
-  44        6D-2        0.25056   0.00000   0.00000   0.44380   0.45063
-  45 3   H  1S          0.00000   0.07060   0.03163   0.00000   0.00000
-  46        2S          0.00000   0.59669   0.03893   0.00000   0.00000
-  47        3S          0.00000   0.04568   0.05564   0.00000   0.00000
-  48        4PX        -0.57629   0.00000   0.00000  -0.70770   0.56424
-  49        4PY         0.00000   0.54473   0.34295   0.00000   0.00000
-  50        4PZ         0.00000  -0.60033  -0.58225   0.00000   0.00000
-  51        5PX         0.27345   0.00000   0.00000   0.49574  -0.72096
-  52        5PY         0.00000  -0.27326  -0.20999   0.00000   0.00000
-  53        5PZ         0.00000   0.62089   0.63516   0.00000   0.00000
-  54        6D 0        0.00000  -0.18881   0.51329   0.00000   0.00000
-  55        6D+1        0.04919   0.00000   0.00000  -0.18601  -0.41306
-  56        6D-1        0.00000  -0.03524   0.19867   0.00000   0.00000
-  57        6D+2        0.00000  -0.02429   0.10425   0.00000   0.00000
-  58        6D-2       -0.25056   0.00000   0.00000   0.44380  -0.45063
+     Eigenvalues --     3.79649   3.87336   3.88394   3.95904   4.01817
+   1 1   O  1S          0.00000   0.00000  -0.01100   0.00000   0.00000
+   2        2S          0.00000   0.00000  -0.21873   0.00000   0.00000
+   3        3S          0.00000   0.00000  -0.08266   0.00000   0.00000
+   4        4S          0.00000   0.00000  -0.14453   0.00000   0.00000
+   5        5PX         0.79236   0.00000   0.00000   0.00000   0.50468
+   6        5PY         0.00000  -0.09017   0.00000   0.00000   0.00000
+   7        5PZ         0.00000   0.00000  -0.00873   0.00000   0.00000
+   8        6PX        -0.69487   0.00000   0.00000   0.00000  -0.14873
+   9        6PY         0.00000   0.11743   0.00000   0.00000   0.00000
+  10        6PZ         0.00000   0.00000  -0.13079   0.00000   0.00000
+  11        7PX         0.21470   0.00000   0.00000   0.00000   0.72924
+  12        7PY         0.00000   0.81928   0.00000   0.00000   0.00000
+  13        7PZ         0.00000   0.00000  -0.34106   0.00000   0.00000
+  14        8D 0        0.00000   0.00000  -0.01397   0.00000   0.00000
+  15        8D+1        0.04102   0.00000   0.00000   0.00000   0.00471
+  16        8D-1        0.00000   0.02128   0.00000   0.00000   0.00000
+  17        8D+2        0.00000   0.00000   0.00439   0.00000   0.00000
+  18        8D-2        0.00000   0.00000   0.00000   0.01635   0.00000
+  19        9D 0        0.00000   0.00000   0.32806   0.00000   0.00000
+  20        9D+1       -0.32487   0.00000   0.00000   0.00000  -0.40413
+  21        9D-1        0.00000  -0.41805   0.00000   0.00000   0.00000
+  22        9D+2        0.00000   0.00000   0.21184   0.00000   0.00000
+  23        9D-2        0.00000   0.00000   0.00000  -0.11575   0.00000
+  24       10F 0        0.00000   0.00000  -0.17210   0.00000   0.00000
+  25       10F+1       -0.08070   0.00000   0.00000   0.00000   0.07190
+  26       10F-1        0.00000  -0.15868   0.00000   0.00000   0.00000
+  27       10F+2        0.00000   0.00000  -0.04410   0.00000   0.00000
+  28       10F-2        0.00000   0.00000   0.00000  -0.17952   0.00000
+  29       10F+3        0.05023   0.00000   0.00000   0.00000  -0.13058
+  30       10F-3        0.00000  -0.06485   0.00000   0.00000   0.00000
+  31 2   H  1S          0.00000  -0.06457   0.03068   0.00000   0.00000
+  32        2S          0.00000  -0.59406   0.04354   0.00000   0.00000
+  33        3S          0.00000  -0.04058   0.05654   0.00000   0.00000
+  34        4PX        -0.57047   0.00000   0.00000   0.71309   0.57408
+  35        4PY         0.00000   0.54527  -0.34495   0.00000   0.00000
+  36        4PZ         0.00000   0.59612  -0.58719   0.00000   0.00000
+  37        5PX         0.26351   0.00000   0.00000  -0.49366  -0.72208
+  38        5PY         0.00000  -0.26941   0.20652   0.00000   0.00000
+  39        5PZ         0.00000  -0.61393   0.63477   0.00000   0.00000
+  40        6D 0        0.00000   0.19095   0.50737   0.00000   0.00000
+  41        6D+1        0.04297   0.00000   0.00000   0.18974  -0.41025
+  42        6D-1        0.00000  -0.04303  -0.19692   0.00000   0.00000
+  43        6D+2        0.00000   0.03151   0.10164   0.00000   0.00000
+  44        6D-2        0.25935   0.00000   0.00000   0.43321   0.44611
+  45 3   H  1S          0.00000   0.06457   0.03068   0.00000   0.00000
+  46        2S          0.00000   0.59406   0.04354   0.00000   0.00000
+  47        3S          0.00000   0.04058   0.05654   0.00000   0.00000
+  48        4PX        -0.57047   0.00000   0.00000  -0.71309   0.57408
+  49        4PY         0.00000   0.54527   0.34495   0.00000   0.00000
+  50        4PZ         0.00000  -0.59612  -0.58719   0.00000   0.00000
+  51        5PX         0.26351   0.00000   0.00000   0.49366  -0.72208
+  52        5PY         0.00000  -0.26941  -0.20652   0.00000   0.00000
+  53        5PZ         0.00000   0.61393   0.63477   0.00000   0.00000
+  54        6D 0        0.00000  -0.19095   0.50737   0.00000   0.00000
+  55        6D+1        0.04297   0.00000   0.00000  -0.18974  -0.41025
+  56        6D-1        0.00000  -0.04303   0.19692   0.00000   0.00000
+  57        6D+2        0.00000  -0.03151   0.10164   0.00000   0.00000
+  58        6D-2       -0.25935   0.00000   0.00000   0.43321  -0.44611
                           36        37        38        39        40
                         (B2)--V   (A1)--V   (A2)--V   (A1)--V   (B2)--V
-     Eigenvalues --     4.07600   4.19219   4.31279   4.38718   4.58389
-   1 1   O  1S          0.00000   0.05211   0.00000  -0.10916   0.00000
-   2        2S          0.00000   0.62036   0.00000  -0.24688   0.00000
-   3        3S          0.00000   0.24939   0.00000   0.04403   0.00000
-   4        4S          0.00000   3.63773   0.00000   1.49907   0.00000
+     Eigenvalues --     4.07375   4.18677   4.30521   4.37941   4.57486
+   1 1   O  1S          0.00000   0.05297   0.00000  -0.10714   0.00000
+   2        2S          0.00000   0.60362   0.00000  -0.25622   0.00000
+   3        3S          0.00000   0.23430   0.00000   0.04022   0.00000
+   4        4S          0.00000   3.58049   0.00000   1.44976   0.00000
    5        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   6        5PY        -0.61849   0.00000   0.00000   0.00000  -0.51189
-   7        5PZ         0.00000   0.74502   0.00000   0.55326   0.00000
+   6        5PY        -0.62131   0.00000   0.00000   0.00000  -0.51281
+   7        5PZ         0.00000   0.74418   0.00000   0.55078   0.00000
    8        6PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   9        6PY         1.64635   0.00000   0.00000   0.00000   0.43377
-  10        6PZ         0.00000  -1.45445   0.00000  -0.48466   0.00000
+   9        6PY         1.61929   0.00000   0.00000   0.00000   0.38234
+  10        6PZ         0.00000  -1.44158   0.00000  -0.47270   0.00000
   11        7PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  12        7PY         0.66943   0.00000   0.00000   0.00000  -0.13432
-  13        7PZ         0.00000  -0.67713   0.00000  -0.06959   0.00000
-  14        8D 0        0.00000   0.03298   0.00000   0.08225   0.00000
+  12        7PY         0.65107   0.00000   0.00000   0.00000  -0.17709
+  13        7PZ         0.00000  -0.66602   0.00000  -0.05741   0.00000
+  14        8D 0        0.00000   0.03283   0.00000   0.08097   0.00000
   15        8D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  16        8D-1       -0.16745   0.00000   0.00000   0.00000  -0.00308
-  17        8D+2        0.00000  -0.12679   0.00000   0.07731   0.00000
-  18        8D-2        0.00000   0.00000  -0.10634   0.00000   0.00000
-  19        9D 0        0.00000  -0.15187   0.00000  -0.74078   0.00000
+  16        8D-1       -0.16582   0.00000   0.00000   0.00000  -0.00738
+  17        8D+2        0.00000  -0.12547   0.00000   0.07519   0.00000
+  18        8D-2        0.00000   0.00000  -0.10444   0.00000   0.00000
+  19        9D 0        0.00000  -0.15385   0.00000  -0.73658   0.00000
   20        9D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  21        9D-1        0.19303   0.00000   0.00000   0.00000  -0.27189
-  22        9D+2        0.00000  -0.19928   0.00000  -1.01408   0.00000
-  23        9D-2        0.00000   0.00000   1.07298   0.00000   0.00000
-  24       10F 0        0.00000  -0.03699   0.00000  -0.06176   0.00000
+  21        9D-1        0.19537   0.00000   0.00000   0.00000  -0.23640
+  22        9D+2        0.00000  -0.19890   0.00000  -0.99867   0.00000
+  23        9D-2        0.00000   0.00000   1.06000   0.00000   0.00000
+  24       10F 0        0.00000  -0.03691   0.00000  -0.06458   0.00000
   25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  26       10F-1        0.02661   0.00000   0.00000   0.00000   0.03604
-  27       10F+2        0.00000   0.07884   0.00000  -0.13196   0.00000
-  28       10F-2        0.00000   0.00000   0.05802   0.00000   0.00000
+  26       10F-1        0.02894   0.00000   0.00000   0.00000   0.03071
+  27       10F+2        0.00000   0.08032   0.00000  -0.13456   0.00000
+  28       10F-2        0.00000   0.00000   0.05982   0.00000   0.00000
   29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00000
-  30       10F-3       -0.04817   0.00000   0.00000   0.00000   0.11228
-  31 2   H  1S          0.24023   0.09936   0.00000  -0.17556   0.10481
-  32        2S         -1.63337  -1.98985   0.00000  -0.76031  -0.67210
-  33        3S         -0.33420  -0.28209   0.00000  -0.01451  -0.05573
-  34        4PX         0.00000   0.00000  -0.06623   0.00000   0.00000
-  35        4PY        -0.35402  -0.55641   0.00000   0.13728  -0.27785
-  36        4PZ         0.44886   0.18133   0.00000  -0.50262  -0.21998
-  37        5PX         0.00000   0.00000  -0.49119   0.00000   0.00000
-  38        5PY         1.12824   1.29441   0.00000  -0.07688   0.86989
-  39        5PZ        -1.09323  -0.92367   0.00000  -0.27961   0.24483
-  40        6D 0       -0.34390  -0.05487   0.00000  -0.61980   0.50809
-  41        6D+1        0.00000   0.00000  -0.71977   0.00000   0.00000
-  42        6D-1        0.40150   0.44786   0.00000  -0.14499  -0.39384
-  43        6D+2        0.31741   0.16559   0.00000  -0.24774   0.48909
-  44        6D-2        0.00000   0.00000   0.58782   0.00000   0.00000
-  45 3   H  1S         -0.24023   0.09936   0.00000  -0.17556  -0.10481
-  46        2S          1.63337  -1.98985   0.00000  -0.76031   0.67210
-  47        3S          0.33420  -0.28209   0.00000  -0.01451   0.05573
-  48        4PX         0.00000   0.00000   0.06623   0.00000   0.00000
-  49        4PY        -0.35402   0.55641   0.00000  -0.13728  -0.27785
-  50        4PZ        -0.44886   0.18133   0.00000  -0.50262   0.21998
-  51        5PX         0.00000   0.00000   0.49119   0.00000   0.00000
-  52        5PY         1.12824  -1.29441   0.00000   0.07688   0.86989
-  53        5PZ         1.09323  -0.92367   0.00000  -0.27961  -0.24483
-  54        6D 0        0.34390  -0.05487   0.00000  -0.61980  -0.50809
-  55        6D+1        0.00000   0.00000   0.71977   0.00000   0.00000
-  56        6D-1        0.40150  -0.44786   0.00000   0.14499  -0.39384
-  57        6D+2       -0.31741   0.16559   0.00000  -0.24774  -0.48909
-  58        6D-2        0.00000   0.00000   0.58782   0.00000   0.00000
+  30       10F-3       -0.04792   0.00000   0.00000   0.00000   0.11448
+  31 2   H  1S          0.24020   0.09901   0.00000  -0.16688   0.10681
+  32        2S         -1.58643  -1.95132   0.00000  -0.73293  -0.58240
+  33        3S         -0.33048  -0.27951   0.00000  -0.01234  -0.04948
+  34        4PX         0.00000   0.00000  -0.05324   0.00000   0.00000
+  35        4PY        -0.35835  -0.56144   0.00000   0.13567  -0.29580
+  36        4PZ         0.45634   0.18465   0.00000  -0.49335  -0.22068
+  37        5PX         0.00000   0.00000  -0.49004   0.00000   0.00000
+  38        5PY         1.10799   1.28154   0.00000  -0.08331   0.82785
+  39        5PZ        -1.07872  -0.91719   0.00000  -0.27371   0.27199
+  40        6D 0       -0.34154  -0.05655   0.00000  -0.62010   0.50178
+  41        6D+1        0.00000   0.00000  -0.71589   0.00000   0.00000
+  42        6D-1        0.39004   0.44194   0.00000  -0.14829  -0.40826
+  43        6D+2        0.30996   0.15941   0.00000  -0.24930   0.46659
+  44        6D-2        0.00000   0.00000   0.58629   0.00000   0.00000
+  45 3   H  1S         -0.24020   0.09901   0.00000  -0.16688  -0.10681
+  46        2S          1.58643  -1.95132   0.00000  -0.73293   0.58240
+  47        3S          0.33048  -0.27951   0.00000  -0.01234   0.04948
+  48        4PX         0.00000   0.00000   0.05324   0.00000   0.00000
+  49        4PY        -0.35835   0.56144   0.00000  -0.13567  -0.29580
+  50        4PZ        -0.45634   0.18465   0.00000  -0.49335   0.22068
+  51        5PX         0.00000   0.00000   0.49004   0.00000   0.00000
+  52        5PY         1.10799  -1.28154   0.00000   0.08331   0.82785
+  53        5PZ         1.07872  -0.91719   0.00000  -0.27371  -0.27199
+  54        6D 0        0.34154  -0.05655   0.00000  -0.62010  -0.50178
+  55        6D+1        0.00000   0.00000   0.71589   0.00000   0.00000
+  56        6D-1        0.39004  -0.44194   0.00000   0.14829  -0.40826
+  57        6D+2       -0.30996   0.15941   0.00000  -0.24930  -0.46659
+  58        6D-2        0.00000   0.00000   0.58629   0.00000   0.00000
                           41        42        43        44        45
                         (B1)--V   (B2)--V   (A1)--V   (A1)--V   (B2)--V
-     Eigenvalues --     4.68477   4.86456   5.15715   5.25211   5.52782
-   1 1   O  1S          0.00000   0.00000  -0.13353  -0.19450   0.00000
-   2        2S          0.00000   0.00000   1.10609   0.35938   0.00000
-   3        3S          0.00000   0.00000   0.73229   0.53701   0.00000
-   4        4S          0.00000   0.00000   3.19460   3.53099   0.00000
-   5        5PX        -0.76434   0.00000   0.00000   0.00000   0.00000
-   6        5PY         0.00000  -0.25381   0.00000   0.00000  -0.74549
-   7        5PZ         0.00000   0.00000  -0.38182   0.66243   0.00000
-   8        6PX         1.46033   0.00000   0.00000   0.00000   0.00000
-   9        6PY         0.00000  -2.06452   0.00000   0.00000   2.54607
-  10        6PZ         0.00000   0.00000  -0.81258  -2.23050   0.00000
-  11        7PX        -0.12747   0.00000   0.00000   0.00000   0.00000
-  12        7PY         0.00000  -1.41314   0.00000   0.00000   0.94555
-  13        7PZ         0.00000   0.00000  -0.83961  -0.95421   0.00000
-  14        8D 0        0.00000   0.00000   0.03637  -0.07405   0.00000
-  15        8D+1        0.08338   0.00000   0.00000   0.00000   0.00000
-  16        8D-1        0.00000  -0.21871   0.00000   0.00000   0.18134
-  17        8D+2        0.00000   0.00000   0.16728   0.07452   0.00000
+     Eigenvalues --     4.68072   4.85484   5.14193   5.24907   5.52484
+   1 1   O  1S          0.00000   0.00000  -0.13397  -0.19606   0.00000
+   2        2S          0.00000   0.00000   1.09111   0.34820   0.00000
+   3        3S          0.00000   0.00000   0.71940   0.53359   0.00000
+   4        4S          0.00000   0.00000   3.20362   3.55254   0.00000
+   5        5PX        -0.77007   0.00000   0.00000   0.00000   0.00000
+   6        5PY         0.00000  -0.24381   0.00000   0.00000  -0.74729
+   7        5PZ         0.00000   0.00000  -0.37482   0.67165   0.00000
+   8        6PX         1.45277   0.00000   0.00000   0.00000   0.00000
+   9        6PY         0.00000  -2.03660   0.00000   0.00000   2.55289
+  10        6PZ         0.00000   0.00000  -0.81653  -2.23065   0.00000
+  11        7PX        -0.13273   0.00000   0.00000   0.00000   0.00000
+  12        7PY         0.00000  -1.39720   0.00000   0.00000   0.95084
+  13        7PZ         0.00000   0.00000  -0.84446  -0.95716   0.00000
+  14        8D 0        0.00000   0.00000   0.03554  -0.07057   0.00000
+  15        8D+1        0.08168   0.00000   0.00000   0.00000   0.00000
+  16        8D-1        0.00000  -0.21746   0.00000   0.00000   0.18548
+  17        8D+2        0.00000   0.00000   0.16542   0.07531   0.00000
   18        8D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  19        9D 0        0.00000   0.00000  -0.34363   0.81117   0.00000
-  20        9D+1       -0.64383   0.00000   0.00000   0.00000   0.00000
-  21        9D-1        0.00000   1.19164   0.00000   0.00000  -1.18341
-  22        9D+2        0.00000   0.00000  -0.89001  -0.23104   0.00000
+  19        9D 0        0.00000   0.00000  -0.34575   0.79825   0.00000
+  20        9D+1       -0.63543   0.00000   0.00000   0.00000   0.00000
+  21        9D-1        0.00000   1.18197   0.00000   0.00000  -1.19277
+  22        9D+2        0.00000   0.00000  -0.89245  -0.24529   0.00000
   23        9D-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  24       10F 0        0.00000   0.00000  -0.07442   0.36538   0.00000
-  25       10F+1       -0.17962   0.00000   0.00000   0.00000   0.00000
-  26       10F-1        0.00000  -0.18206   0.00000   0.00000  -0.19219
-  27       10F+2        0.00000   0.00000   0.42696  -0.13180   0.00000
+  24       10F 0        0.00000   0.00000  -0.07586   0.36311   0.00000
+  25       10F+1       -0.17904   0.00000   0.00000   0.00000   0.00000
+  26       10F-1        0.00000  -0.18262   0.00000   0.00000  -0.19052
+  27       10F+2        0.00000   0.00000   0.42159  -0.13313   0.00000
   28       10F-2        0.00000   0.00000   0.00000   0.00000   0.00000
-  29       10F+3        0.22345   0.00000   0.00000   0.00000   0.00000
-  30       10F-3        0.00000   0.21594   0.00000   0.00000   0.53972
-  31 2   H  1S          0.00000   0.02645  -0.05793  -0.16431  -0.30165
-  32        2S          0.00000   3.08106  -2.23816  -2.14069  -2.11831
-  33        3S          0.00000   0.23116  -0.10021  -0.10287  -0.01820
-  34        4PX        -0.19721   0.00000   0.00000   0.00000   0.00000
-  35        4PY         0.00000  -0.42474   0.26476   0.62662   0.46088
-  36        4PZ         0.00000   0.36500  -0.49990  -0.14011  -0.34732
-  37        5PX        -0.27716   0.00000   0.00000   0.00000   0.00000
-  38        5PY         0.00000  -1.56428   0.83889   0.86441   0.74196
-  39        5PZ         0.00000   0.93324  -0.77714  -0.30156  -0.76026
-  40        6D 0        0.00000  -0.04931  -0.31935   0.48912  -0.07523
-  41        6D+1       -0.32838   0.00000   0.00000   0.00000   0.00000
-  42        6D-1        0.00000  -0.74625   0.78228   0.28696   0.43804
-  43        6D+2        0.00000  -0.84054   0.40795   0.33503  -0.07423
-  44        6D-2        0.58260   0.00000   0.00000   0.00000   0.00000
-  45 3   H  1S          0.00000  -0.02645  -0.05793  -0.16431   0.30165
-  46        2S          0.00000  -3.08106  -2.23816  -2.14069   2.11831
-  47        3S          0.00000  -0.23116  -0.10021  -0.10287   0.01820
-  48        4PX        -0.19721   0.00000   0.00000   0.00000   0.00000
-  49        4PY         0.00000  -0.42474  -0.26476  -0.62662   0.46088
-  50        4PZ         0.00000  -0.36500  -0.49990  -0.14011   0.34732
-  51        5PX        -0.27716   0.00000   0.00000   0.00000   0.00000
-  52        5PY         0.00000  -1.56428  -0.83889  -0.86441   0.74196
-  53        5PZ         0.00000  -0.93324  -0.77714  -0.30156   0.76026
-  54        6D 0        0.00000   0.04931  -0.31935   0.48912   0.07523
-  55        6D+1       -0.32838   0.00000   0.00000   0.00000   0.00000
-  56        6D-1        0.00000  -0.74625  -0.78228  -0.28696   0.43804
-  57        6D+2        0.00000   0.84054   0.40795   0.33503   0.07423
-  58        6D-2       -0.58260   0.00000   0.00000   0.00000   0.00000
+  29       10F+3        0.22489   0.00000   0.00000   0.00000   0.00000
+  30       10F-3        0.00000   0.21547   0.00000   0.00000   0.53810
+  31 2   H  1S          0.00000   0.00463  -0.04548  -0.15560  -0.28830
+  32        2S          0.00000   3.05550  -2.24072  -2.15140  -2.13496
+  33        3S          0.00000   0.23383  -0.10093  -0.10388  -0.01982
+  34        4PX        -0.19240   0.00000   0.00000   0.00000   0.00000
+  35        4PY         0.00000  -0.39953   0.25571   0.61918   0.46033
+  36        4PZ         0.00000   0.35756  -0.49440  -0.14410  -0.34770
+  37        5PX        -0.27179   0.00000   0.00000   0.00000   0.00000
+  38        5PY         0.00000  -1.57552   0.84471   0.87034   0.75903
+  39        5PZ         0.00000   0.92463  -0.78357  -0.31603  -0.76784
+  40        6D 0        0.00000  -0.05847  -0.32582   0.48109  -0.07478
+  41        6D+1       -0.32635   0.00000   0.00000   0.00000   0.00000
+  42        6D-1        0.00000  -0.73676   0.78570   0.29369   0.44617
+  43        6D+2        0.00000  -0.85206   0.40515   0.33594  -0.06042
+  44        6D-2        0.57773   0.00000   0.00000   0.00000   0.00000
+  45 3   H  1S          0.00000  -0.00463  -0.04548  -0.15560   0.28830
+  46        2S          0.00000  -3.05550  -2.24072  -2.15140   2.13496
+  47        3S          0.00000  -0.23383  -0.10093  -0.10388   0.01982
+  48        4PX        -0.19240   0.00000   0.00000   0.00000   0.00000
+  49        4PY         0.00000  -0.39953  -0.25571  -0.61918   0.46033
+  50        4PZ         0.00000  -0.35756  -0.49440  -0.14410   0.34770
+  51        5PX        -0.27179   0.00000   0.00000   0.00000   0.00000
+  52        5PY         0.00000  -1.57552  -0.84471  -0.87034   0.75903
+  53        5PZ         0.00000  -0.92463  -0.78357  -0.31603   0.76784
+  54        6D 0        0.00000   0.05847  -0.32582   0.48109   0.07478
+  55        6D+1       -0.32635   0.00000   0.00000   0.00000   0.00000
+  56        6D-1        0.00000  -0.73676  -0.78570  -0.29369   0.44617
+  57        6D+2        0.00000   0.85206   0.40515   0.33594   0.06042
+  58        6D-2       -0.57773   0.00000   0.00000   0.00000   0.00000
                           46        47        48        49        50
                         (B1)--V   (A1)--V   (B1)--V   (A2)--V   (B1)--V
-     Eigenvalues --     6.05109   6.56917   6.92300   6.94245   7.00264
-   1 1   O  1S          0.00000   0.19016   0.00000   0.00000   0.00000
-   2        2S          0.00000   0.60687   0.00000   0.00000   0.00000
-   3        3S          0.00000  -0.18043   0.00000   0.00000   0.00000
-   4        4S          0.00000   0.39010   0.00000   0.00000   0.00000
-   5        5PX        -0.05256   0.00000   0.23309   0.00000   0.28676
+     Eigenvalues --     6.04305   6.55418   6.90738   6.93471   7.00201
+   1 1   O  1S          0.00000   0.18852   0.00000   0.00000   0.00000
+   2        2S          0.00000   0.59632   0.00000   0.00000   0.00000
+   3        3S          0.00000  -0.18441   0.00000   0.00000   0.00000
+   4        4S          0.00000   0.35028   0.00000   0.00000   0.00000
+   5        5PX        -0.05201   0.00000   0.25571   0.00000   0.26425
    6        5PY         0.00000   0.00000   0.00000   0.00000   0.00000
-   7        5PZ         0.00000  -0.42848   0.00000   0.00000   0.00000
-   8        6PX         0.13156   0.00000  -0.65870   0.00000  -0.84708
+   7        5PZ         0.00000  -0.42626   0.00000   0.00000   0.00000
+   8        6PX         0.12827   0.00000  -0.71454   0.00000  -0.77337
    9        6PY         0.00000   0.00000   0.00000   0.00000   0.00000
-  10        6PZ         0.00000   0.85494   0.00000   0.00000   0.00000
-  11        7PX        -0.01709   0.00000   0.04826   0.00000  -0.32731
+  10        6PZ         0.00000   0.84437   0.00000   0.00000   0.00000
+  11        7PX        -0.01735   0.00000   0.02005   0.00000  -0.32790
   12        7PY         0.00000   0.00000   0.00000   0.00000   0.00000
-  13        7PZ         0.00000  -0.07136   0.00000   0.00000   0.00000
-  14        8D 0        0.00000  -0.25184   0.00000   0.00000   0.00000
-  15        8D+1       -0.15170   0.00000   0.90491   0.00000  -0.75755
+  13        7PZ         0.00000  -0.06540   0.00000   0.00000   0.00000
+  14        8D 0        0.00000  -0.26217   0.00000   0.00000   0.00000
+  15        8D+1       -0.15064   0.00000   0.83449   0.00000  -0.83488
   16        8D-1        0.00000   0.00000   0.00000   0.00000   0.00000
-  17        8D+2        0.00000   0.17964   0.00000   0.00000   0.00000
-  18        8D-2        0.00000   0.00000   0.00000   1.16118   0.00000
-  19        9D 0        0.00000  -0.77343   0.00000   0.00000   0.00000
-  20        9D+1       -0.11904   0.00000  -0.10934   0.00000   1.09198
+  17        8D+2        0.00000   0.17092   0.00000   0.00000   0.00000
+  18        8D-2        0.00000   0.00000   0.00000   1.14854   0.00000
+  19        9D 0        0.00000  -0.74997   0.00000   0.00000   0.00000
+  20        9D+1       -0.11491   0.00000  -0.02135   0.00000   1.09096
   21        9D-1        0.00000   0.00000   0.00000   0.00000   0.00000
-  22        9D+2        0.00000  -0.30698   0.00000   0.00000   0.00000
-  23        9D-2        0.00000   0.00000   0.00000  -0.52335   0.00000
-  24       10F 0        0.00000   0.62662   0.00000   0.00000   0.00000
-  25       10F+1        0.95036   0.00000  -0.11808   0.00000  -0.43102
+  22        9D+2        0.00000  -0.29474   0.00000   0.00000   0.00000
+  23        9D-2        0.00000   0.00000   0.00000  -0.48326   0.00000
+  24       10F 0        0.00000   0.62654   0.00000   0.00000   0.00000
+  25       10F+1        0.94906   0.00000  -0.15623   0.00000  -0.41767
   26       10F-1        0.00000   0.00000   0.00000   0.00000   0.00000
-  27       10F+2        0.00000  -0.65596   0.00000   0.00000   0.00000
-  28       10F-2        0.00000   0.00000   0.00000  -0.19812   0.00000
-  29       10F+3        0.40407   0.00000   0.69905   0.00000   0.85916
+  27       10F+2        0.00000  -0.65290   0.00000   0.00000   0.00000
+  28       10F-2        0.00000   0.00000   0.00000  -0.24879   0.00000
+  29       10F+3        0.40358   0.00000   0.76741   0.00000   0.79160
   30       10F-3        0.00000   0.00000   0.00000   0.00000   0.00000
-  31 2   H  1S          0.00000   0.41243   0.00000   0.00000   0.00000
-  32        2S          0.00000  -0.53269   0.00000   0.00000   0.00000
-  33        3S          0.00000  -0.01193   0.00000   0.00000   0.00000
-  34        4PX        -0.06085   0.00000   0.30861  -0.10395   0.35832
-  35        4PY         0.00000  -0.55329   0.00000   0.00000   0.00000
-  36        4PZ         0.00000  -0.12519   0.00000   0.00000   0.00000
-  37        5PX        -0.00330   0.00000   0.04265   0.11777   0.42107
-  38        5PY         0.00000   0.25220   0.00000   0.00000   0.00000
-  39        5PZ         0.00000  -0.49133   0.00000   0.00000   0.00000
-  40        6D 0        0.00000  -0.40624   0.00000   0.00000   0.00000
-  41        6D+1        0.21108   0.00000   0.33878  -0.07085   0.28379
-  42        6D-1        0.00000   0.36174   0.00000   0.00000   0.00000
-  43        6D+2        0.00000  -0.27253   0.00000   0.00000   0.00000
-  44        6D-2        0.26411   0.00000  -0.30447   0.17132  -0.48518
-  45 3   H  1S          0.00000   0.41243   0.00000   0.00000   0.00000
-  46        2S          0.00000  -0.53269   0.00000   0.00000   0.00000
-  47        3S          0.00000  -0.01193   0.00000   0.00000   0.00000
-  48        4PX        -0.06085   0.00000   0.30861   0.10395   0.35832
-  49        4PY         0.00000   0.55329   0.00000   0.00000   0.00000
-  50        4PZ         0.00000  -0.12519   0.00000   0.00000   0.00000
-  51        5PX        -0.00330   0.00000   0.04265  -0.11777   0.42107
-  52        5PY         0.00000  -0.25220   0.00000   0.00000   0.00000
-  53        5PZ         0.00000  -0.49133   0.00000   0.00000   0.00000
-  54        6D 0        0.00000  -0.40624   0.00000   0.00000   0.00000
-  55        6D+1        0.21108   0.00000   0.33878   0.07085   0.28379
-  56        6D-1        0.00000  -0.36174   0.00000   0.00000   0.00000
-  57        6D+2        0.00000  -0.27253   0.00000   0.00000   0.00000
-  58        6D-2       -0.26411   0.00000   0.30447   0.17132   0.48518
+  31 2   H  1S          0.00000   0.40418   0.00000   0.00000   0.00000
+  32        2S          0.00000  -0.50418   0.00000   0.00000   0.00000
+  33        3S          0.00000  -0.01025   0.00000   0.00000   0.00000
+  34        4PX        -0.05968   0.00000   0.33096  -0.12093   0.32362
+  35        4PY         0.00000  -0.54625   0.00000   0.00000   0.00000
+  36        4PZ         0.00000  -0.11762   0.00000   0.00000   0.00000
+  37        5PX        -0.00236   0.00000   0.07605   0.10512   0.41181
+  38        5PY         0.00000   0.24349   0.00000   0.00000   0.00000
+  39        5PZ         0.00000  -0.47507   0.00000   0.00000   0.00000
+  40        6D 0        0.00000  -0.40212   0.00000   0.00000   0.00000
+  41        6D+1        0.20928   0.00000   0.35841  -0.08503   0.25301
+  42        6D-1        0.00000   0.35315   0.00000   0.00000   0.00000
+  43        6D+2        0.00000  -0.27234   0.00000   0.00000   0.00000
+  44        6D-2        0.26112   0.00000  -0.33993   0.18833  -0.45440
+  45 3   H  1S          0.00000   0.40418   0.00000   0.00000   0.00000
+  46        2S          0.00000  -0.50418   0.00000   0.00000   0.00000
+  47        3S          0.00000  -0.01025   0.00000   0.00000   0.00000
+  48        4PX        -0.05968   0.00000   0.33096   0.12093   0.32362
+  49        4PY         0.00000   0.54625   0.00000   0.00000   0.00000
+  50        4PZ         0.00000  -0.11762   0.00000   0.00000   0.00000
+  51        5PX        -0.00236   0.00000   0.07605  -0.10512   0.41181
+  52        5PY         0.00000  -0.24349   0.00000   0.00000   0.00000
+  53        5PZ         0.00000  -0.47507   0.00000   0.00000   0.00000
+  54        6D 0        0.00000  -0.40212   0.00000   0.00000   0.00000
+  55        6D+1        0.20928   0.00000   0.35841   0.08503   0.25301
+  56        6D-1        0.00000  -0.35315   0.00000   0.00000   0.00000
+  57        6D+2        0.00000  -0.27234   0.00000   0.00000   0.00000
+  58        6D-2       -0.26112   0.00000   0.33993   0.18833   0.45440
                           51        52        53        54        55
                         (A1)--V   (B2)--V   (A1)--V   (A2)--V   (A1)--V
-     Eigenvalues --     7.02027   7.06201   7.16762   7.23618   7.45574
-   1 1   O  1S          0.26594   0.00000   0.24129   0.00000  -0.04867
-   2        2S          0.68776   0.00000   0.51484   0.00000  -0.54459
-   3        3S         -0.39426   0.00000  -0.47253   0.00000  -0.19468
-   4        4S         -0.26258   0.00000   1.19831   0.00000   1.19570
+     Eigenvalues --     7.00846   7.04478   7.16667   7.22725   7.45141
+   1 1   O  1S          0.27925   0.00000   0.22587   0.00000  -0.05115
+   2        2S          0.71524   0.00000   0.46990   0.00000  -0.53645
+   3        3S         -0.42129   0.00000  -0.45378   0.00000  -0.17997
+   4        4S         -0.23613   0.00000   1.19730   0.00000   1.21540
    5        5PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   6        5PY         0.00000  -0.62968   0.00000   0.00000   0.00000
-   7        5PZ        -0.04185   0.00000   0.21109   0.00000   0.20007
+   6        5PY         0.00000  -0.62481   0.00000   0.00000   0.00000
+   7        5PZ        -0.03852   0.00000   0.21495   0.00000   0.19266
    8        6PX         0.00000   0.00000   0.00000   0.00000   0.00000
-   9        6PY         0.00000   1.73787   0.00000   0.00000   0.00000
-  10        6PZ         0.00051   0.00000  -0.61384   0.00000   0.00520
+   9        6PY         0.00000   1.72225   0.00000   0.00000   0.00000
+  10        6PZ        -0.00855   0.00000  -0.60875   0.00000   0.00414
   11        7PX         0.00000   0.00000   0.00000   0.00000   0.00000
-  12        7PY         0.00000   0.60805   0.00000   0.00000   0.00000
-  13        7PZ         0.15754   0.00000  -0.73885   0.00000  -0.33062
-  14        8D 0        0.82886   0.00000  -0.84342   0.00000   0.06414
+  12        7PY         0.00000   0.60921   0.00000   0.00000   0.00000
+  13        7PZ         0.13080   0.00000  -0.74200   0.00000  -0.33387
+  14        8D 0        0.78083   0.00000  -0.88506   0.00000   0.07416
   15        8D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  16        8D-1        0.00000   0.25889   0.00000   0.00000   0.00000
-  17        8D+2        0.47973   0.00000   0.47261   0.00000   0.98379
-  18        8D-2        0.00000   0.00000   0.00000   0.27299   0.00000
-  19        9D 0       -0.33670   0.00000   1.18991   0.00000  -0.38589
+  16        8D-1        0.00000   0.25702   0.00000   0.00000   0.00000
+  17        8D+2        0.50110   0.00000   0.45426   0.00000   0.98346
+  18        8D-2        0.00000   0.00000   0.00000   0.32258   0.00000
+  19        9D 0       -0.29105   0.00000   1.20042   0.00000  -0.39826
   20        9D+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  21        9D-1        0.00000  -0.82069   0.00000   0.00000   0.00000
-  22        9D+2        0.06941   0.00000   0.05523   0.00000  -1.12955
-  23        9D-2        0.00000   0.00000   0.00000  -1.13182   0.00000
-  24       10F 0       -0.38247   0.00000  -0.68371   0.00000   0.49305
+  21        9D-1        0.00000  -0.81511   0.00000   0.00000   0.00000
+  22        9D+2        0.06868   0.00000   0.04033   0.00000  -1.13246
+  23        9D-2        0.00000   0.00000   0.00000  -1.13928   0.00000
+  24       10F 0       -0.41148   0.00000  -0.65767   0.00000   0.49882
   25       10F+1        0.00000   0.00000   0.00000   0.00000   0.00000
-  26       10F-1        0.00000  -0.54395   0.00000   0.00000   0.00000
-  27       10F+2       -0.54768   0.00000  -0.24169   0.00000   0.60332
-  28       10F-2        0.00000   0.00000   0.00000   1.28120   0.00000
+  26       10F-1        0.00000  -0.54572   0.00000   0.00000   0.00000
+  27       10F+2       -0.56705   0.00000  -0.20506   0.00000   0.60078
+  28       10F-2        0.00000   0.00000   0.00000   1.26609   0.00000
   29       10F+3        0.00000   0.00000   0.00000   0.00000   0.00000
-  30       10F-3        0.00000  -0.96183   0.00000   0.00000   0.00000
-  31 2   H  1S          0.36005  -0.57709   0.19930   0.00000  -0.48286
-  32        2S         -0.17226  -0.77318  -0.95508   0.00000  -0.24172
-  33        3S          0.03178  -0.00284   0.01140   0.00000  -0.08794
-  34        4PX         0.00000   0.00000   0.00000   0.50652   0.00000
-  35        4PY        -0.16622   0.21059   0.07698   0.00000  -0.05115
-  36        4PZ         0.31990  -0.53783   0.36246   0.00000  -0.25224
-  37        5PX         0.00000   0.00000   0.00000   0.34463   0.00000
-  38        5PY         0.15619  -0.00453   0.52659   0.00000  -0.14460
-  39        5PZ        -0.29080  -0.33894   0.00121   0.00000  -0.06277
-  40        6D 0        0.15220  -0.49761   0.25377   0.00000  -0.18142
-  41        6D+1        0.00000   0.00000   0.00000   0.44096   0.00000
-  42        6D-1        0.00388   0.08932  -0.15609   0.00000  -0.22244
-  43        6D+2        0.14256  -0.22465   0.25508   0.00000  -0.26237
-  44        6D-2        0.00000   0.00000   0.00000  -0.52758   0.00000
-  45 3   H  1S          0.36005   0.57709   0.19930   0.00000  -0.48286
-  46        2S         -0.17226   0.77318  -0.95508   0.00000  -0.24172
-  47        3S          0.03178   0.00284   0.01140   0.00000  -0.08794
-  48        4PX         0.00000   0.00000   0.00000  -0.50652   0.00000
-  49        4PY         0.16622   0.21059  -0.07698   0.00000   0.05115
-  50        4PZ         0.31990   0.53783   0.36246   0.00000  -0.25224
-  51        5PX         0.00000   0.00000   0.00000  -0.34463   0.00000
-  52        5PY        -0.15619  -0.00453  -0.52659   0.00000   0.14460
-  53        5PZ        -0.29080   0.33894   0.00121   0.00000  -0.06277
-  54        6D 0        0.15220   0.49761   0.25377   0.00000  -0.18142
-  55        6D+1        0.00000   0.00000   0.00000  -0.44096   0.00000
-  56        6D-1       -0.00388   0.08932   0.15609   0.00000   0.22244
-  57        6D+2        0.14256   0.22465   0.25508   0.00000  -0.26237
-  58        6D-2        0.00000   0.00000   0.00000  -0.52758   0.00000
+  30       10F-3        0.00000  -0.95776   0.00000   0.00000   0.00000
+  31 2   H  1S          0.36896  -0.55980   0.17060   0.00000  -0.47517
+  32        2S         -0.20044  -0.78141  -0.93092   0.00000  -0.26136
+  33        3S          0.03328  -0.00296   0.00998   0.00000  -0.08781
+  34        4PX         0.00000   0.00000   0.00000   0.49224   0.00000
+  35        4PY        -0.17085   0.21209   0.08630   0.00000  -0.04672
+  36        4PZ         0.33498  -0.53249   0.33957   0.00000  -0.25892
+  37        5PX         0.00000   0.00000   0.00000   0.34461   0.00000
+  38        5PY         0.17416   0.00375   0.51060   0.00000  -0.13653
+  39        5PZ        -0.28986  -0.34314   0.01734   0.00000  -0.07310
+  40        6D 0        0.15641  -0.49598   0.24761   0.00000  -0.18701
+  41        6D+1        0.00000   0.00000   0.00000   0.43590   0.00000
+  42        6D-1       -0.00184   0.09474  -0.15842   0.00000  -0.21225
+  43        6D+2        0.14877  -0.21822   0.24569   0.00000  -0.26073
+  44        6D-2        0.00000   0.00000   0.00000  -0.51648   0.00000
+  45 3   H  1S          0.36896   0.55980   0.17060   0.00000  -0.47517
+  46        2S         -0.20044   0.78141  -0.93092   0.00000  -0.26136
+  47        3S          0.03328   0.00296   0.00998   0.00000  -0.08781
+  48        4PX         0.00000   0.00000   0.00000  -0.49224   0.00000
+  49        4PY         0.17085   0.21209  -0.08630   0.00000   0.04672
+  50        4PZ         0.33498   0.53249   0.33957   0.00000  -0.25892
+  51        5PX         0.00000   0.00000   0.00000  -0.34461   0.00000
+  52        5PY        -0.17416   0.00375  -0.51060   0.00000   0.13653
+  53        5PZ        -0.28986   0.34314   0.01734   0.00000  -0.07310
+  54        6D 0        0.15641   0.49598   0.24761   0.00000  -0.18701
+  55        6D+1        0.00000   0.00000   0.00000  -0.43590   0.00000
+  56        6D-1        0.00184   0.09474   0.15842   0.00000   0.21225
+  57        6D+2        0.14877   0.21822   0.24569   0.00000  -0.26073
+  58        6D-2        0.00000   0.00000   0.00000  -0.51648   0.00000
                           56        57        58
                         (B2)--V   (B2)--V   (A1)--V
-     Eigenvalues --     7.79351   8.28763  12.86857
-   1 1   O  1S          0.00000   0.00000   1.52857
-   2        2S          0.00000   0.00000   5.64205
-   3        3S          0.00000   0.00000  -2.64090
-   4        4S          0.00000   0.00000   3.65221
+     Eigenvalues --     7.78262   8.26929  12.79596
+   1 1   O  1S          0.00000   0.00000   1.52073
+   2        2S          0.00000   0.00000   5.58331
+   3        3S          0.00000   0.00000  -2.64609
+   4        4S          0.00000   0.00000   3.56040
    5        5PX         0.00000   0.00000   0.00000
-   6        5PY         0.48201  -0.37791   0.00000
-   7        5PZ         0.00000   0.00000   0.35258
+   6        5PY         0.48504  -0.38347   0.00000
+   7        5PZ         0.00000   0.00000   0.35633
    8        6PX         0.00000   0.00000   0.00000
-   9        6PY        -1.06723   2.70504   0.00000
-  10        6PZ         0.00000   0.00000  -2.67953
+   9        6PY        -1.09596   2.68336   0.00000
+  10        6PZ         0.00000   0.00000  -2.65237
   11        7PX         0.00000   0.00000   0.00000
-  12        7PY        -0.70471   0.58031   0.00000
-  13        7PZ         0.00000   0.00000  -1.14436
-  14        8D 0        0.00000   0.00000   0.06066
+  12        7PY        -0.71472   0.57141   0.00000
+  13        7PZ         0.00000   0.00000  -1.12297
+  14        8D 0        0.00000   0.00000   0.06200
   15        8D+1        0.00000   0.00000   0.00000
-  16        8D-1       -0.62820  -1.09887   0.00000
-  17        8D+2        0.00000   0.00000  -0.26352
+  16        8D-1       -0.62943  -1.09424   0.00000
+  17        8D+2        0.00000   0.00000  -0.25733
   18        8D-2        0.00000   0.00000   0.00000
-  19        9D 0        0.00000   0.00000  -0.09951
+  19        9D 0        0.00000   0.00000  -0.09569
   20        9D+1        0.00000   0.00000   0.00000
-  21        9D-1        1.69969  -0.83388   0.00000
-  22        9D+2        0.00000   0.00000  -1.19582
+  21        9D-1        1.70430  -0.82440   0.00000
+  22        9D+2        0.00000   0.00000  -1.18453
   23        9D-2        0.00000   0.00000   0.00000
-  24       10F 0        0.00000   0.00000   0.40779
+  24       10F 0        0.00000   0.00000   0.40435
   25       10F+1        0.00000   0.00000   0.00000
-  26       10F-1       -1.16927   0.55043   0.00000
-  27       10F+2        0.00000   0.00000   0.68969
+  26       10F-1       -1.16276   0.54604   0.00000
+  27       10F+2        0.00000   0.00000   0.68605
   28       10F-2        0.00000   0.00000   0.00000
   29       10F+3        0.00000   0.00000   0.00000
-  30       10F-3        0.16072  -0.31419   0.00000
-  31 2   H  1S          0.88609  -0.50948  -0.54659
-  32        2S          0.76141  -2.11048  -3.61442
-  33        3S          0.05768   0.08207   0.09344
+  30       10F-3        0.16849  -0.31235   0.00000
+  31 2   H  1S          0.87770  -0.48739  -0.52437
+  32        2S          0.79127  -2.09025  -3.55266
+  33        3S          0.05649   0.08229   0.09685
   34        4PX         0.00000   0.00000   0.00000
-  35        4PY        -0.62768   0.86791   0.81778
-  36        4PZ         0.07803  -0.59645  -0.76200
+  35        4PY        -0.63330   0.85525   0.80692
+  36        4PZ         0.09390  -0.59227  -0.75216
   37        5PX         0.00000   0.00000   0.00000
-  38        5PY        -0.15353   0.89422   1.39924
-  39        5PZ         0.05206  -0.60238  -1.17209
-  40        6D 0       -0.35667   0.03424  -0.14777
+  38        5PY        -0.16677   0.88997   1.37996
+  39        5PZ         0.06502  -0.60043  -1.15971
+  40        6D 0       -0.35038   0.03088  -0.14921
   41        6D+1        0.00000   0.00000   0.00000
-  42        6D-1        0.13926   0.54744   0.79679
-  43        6D+2       -0.04042   0.47496   0.40810
+  42        6D-1        0.12705   0.55124   0.79580
+  43        6D+2       -0.04612   0.47525   0.40733
   44        6D-2        0.00000   0.00000   0.00000
-  45 3   H  1S         -0.88609   0.50948  -0.54659
-  46        2S         -0.76141   2.11048  -3.61442
-  47        3S         -0.05768  -0.08207   0.09344
+  45 3   H  1S         -0.87770   0.48739  -0.52437
+  46        2S         -0.79127   2.09025  -3.55266
+  47        3S         -0.05649  -0.08229   0.09685
   48        4PX         0.00000   0.00000   0.00000
-  49        4PY        -0.62768   0.86791  -0.81778
-  50        4PZ        -0.07803   0.59645  -0.76200
+  49        4PY        -0.63330   0.85525  -0.80692
+  50        4PZ        -0.09390   0.59227  -0.75216
   51        5PX         0.00000   0.00000   0.00000
-  52        5PY        -0.15353   0.89422  -1.39924
-  53        5PZ        -0.05206   0.60238  -1.17209
-  54        6D 0        0.35667  -0.03424  -0.14777
+  52        5PY        -0.16677   0.88997  -1.37996
+  53        5PZ        -0.06502   0.60043  -1.15971
+  54        6D 0        0.35038  -0.03088  -0.14921
   55        6D+1        0.00000   0.00000   0.00000
-  56        6D-1        0.13926   0.54744  -0.79679
-  57        6D+2        0.04042  -0.47496   0.40810
+  56        6D-1        0.12705   0.55124  -0.79580
+  57        6D+2        0.04612  -0.47525   0.40733
   58        6D-2        0.00000   0.00000   0.00000
  Mulliken atomic charges:
               1
-     1  O   -0.482879
-     2  H    0.241440
-     3  H    0.241440
+     1  O   -0.485245
+     2  H    0.242623
+     3  H    0.242623
  Sum of Mulliken atomic charges =   0.00000
- Mulliken charges with hydrogens summed into heavy atoms:
-              1
-     1  O    0.000000
- Sum of Mulliken charges with hydrogens summed into heavy atoms =   0.00000
- Electronic spatial extent (au):  <R**2>=             19.0774
  Charge=              0.0000 electrons
  Dipole moment (field-independent basis, Debye):
-    X=              0.0000    Y=              0.0000    Z=             -2.0260  Tot=              2.0260
- Quadrupole moment (field-independent basis, Debye-Ang):
-   XX=             -7.2959   YY=             -4.1581   ZZ=             -6.0543
-   XY=              0.0000   XZ=              0.0000   YZ=              0.0000
- Traceless Quadrupole moment (field-independent basis, Debye-Ang):
-   XX=             -1.4598   YY=              1.6780   ZZ=             -0.2182
-   XY=              0.0000   XZ=              0.0000   YZ=              0.0000
- Octapole moment (field-independent basis, Debye-Ang**2):
-  XXX=              0.0000  YYY=              0.0000  ZZZ=             -1.2096  XYY=              0.0000
-  XXY=              0.0000  XXZ=             -0.2856  XZZ=              0.0000  YZZ=              0.0000
-  YYZ=             -1.3833  XYZ=              0.0000
- Hexadecapole moment (field-independent basis, Debye-Ang**3):
- XXXX=             -5.5868 YYYY=             -5.6433 ZZZZ=             -6.4057 XXXY=              0.0000
- XXXZ=              0.0000 YYYX=              0.0000 YYYZ=              0.0000 ZZZX=              0.0000
- ZZZY=              0.0000 XXYY=             -2.1928 XXZZ=             -2.0556 YYZZ=             -1.6448
- XXYZ=              0.0000 YYXZ=              0.0000 ZZXY=              0.0000
- N-N= 9.189533722473D+00 E-N=-1.991133202371D+02  KE= 7.600360732368D+01
- Symmetry A1   KE= 6.792739229783D+01
- Symmetry A2   KE= 1.638600953409D-33
- Symmetry B1   KE= 4.518812602601D+00
- Symmetry B2   KE= 3.557402423247D+00
- Orbital energies and kinetic energies (alpha):
-                                 1                 2
-   1         (A1)--O         -20.554848         29.192949
-   2         (A1)--O          -1.345407          2.609236
-   3         (B2)--O          -0.709427          1.778701
-   4         (A1)--O          -0.577681          2.161511
-   5         (B1)--O          -0.504441          2.259406
-   6         (A1)--V           0.142205          0.573194
-   7         (B2)--V           0.204008          0.547065
-   8         (B2)--V           0.543942          1.098896
-   9         (A1)--V           0.602085          1.332424
-  10         (A1)--V           0.668294          1.469015
-  11         (B1)--V           0.787385          1.947481
-  12         (A1)--V           0.800510          1.116981
-  13         (B2)--V           0.805241          1.739947
-  14         (A2)--V           0.861076          1.089362
-  15         (B1)--V           0.955055          1.147169
-  16         (A1)--V           1.132165          2.247258
-  17         (B2)--V           1.196900          1.365544
-  18         (B2)--V           1.526438          2.509325
-  19         (A1)--V           1.565574          2.871663
-  20         (B1)--V           2.036858          2.528499
-  21         (B2)--V           2.053165          2.676148
-  22         (A2)--V           2.065757          2.585129
-  23         (A1)--V           2.171217          2.861064
-  24         (A1)--V           2.234278          2.916452
-  25         (A1)--V           2.589748          3.893584
-  26         (B2)--V           2.963531          4.324975
-  27         (B1)--V           3.355554          3.774018
-  28         (A1)--V           3.490746          3.905214
-  29         (A2)--V           3.581885          4.036199
-  30         (B2)--V           3.655793          4.102351
-  31         (B1)--V           3.800265          6.569125
-  32         (B2)--V           3.878436          4.577623
-  33         (A1)--V           3.884923          4.394157
-  34         (A2)--V           3.961577          4.453022
-  35         (B1)--V           4.019126          5.428955
-  36         (B2)--V           4.076003          5.885922
-  37         (A1)--V           4.192192          6.635157
-  38         (A2)--V           4.312794          4.724416
-  39         (A1)--V           4.387182          5.967050
-  40         (B2)--V           4.583889          5.864321
-  41         (B1)--V           4.684766          6.724466
-  42         (B2)--V           4.864555          6.010752
-  43         (A1)--V           5.157150          7.818809
-  44         (A1)--V           5.252114          8.035078
-  45         (B2)--V           5.527824          7.444932
-  46         (B1)--V           6.051094          6.959352
-  47         (A1)--V           6.569169          8.336409
-  48         (B1)--V           6.923001          8.934216
-  49         (A2)--V           6.942452          9.455623
-  50         (B1)--V           7.002637          8.593315
-  51         (A1)--V           7.020265          9.911507
-  52         (B2)--V           7.062014          8.817254
-  53         (A1)--V           7.167624          9.859600
-  54         (A2)--V           7.236175          8.180546
-  55         (A1)--V           7.455739          9.421659
-  56         (B2)--V           7.793513          9.612122
-  57         (B2)--V           8.287626         10.725863
-  58         (A1)--V          12.868568         31.598150
- Total kinetic energy from orbitals= 7.600360732368D+01
- No NMR shielding tensors so no spin-rotation constants.
- Leave Link  601 at Tue Dec 01 21:28:55 2026, MaxMem=   33554432 cpu:       0.0
- (Enter C:\G09W\l9999.exe)
- 1|1|UNPC-LENOVO|SP|RHF|CC-pVTZ|H2O1|GOTTA|01-Dec-2026|0||#p hf/cc-pvtz
-  pop=full gfinput output=wfn||water hf cc-pvtz||0,1|O,0,0.,0.,0.1173|H
- ,0,0.,0.7572,-0.4692|H,0,0.,-0.7572,-0.4692||Version=IA32W-G09RevA.02|
- State=1-A1|HF=-76.0571274|RMSD=6.166e-009|Dipole=0.,0.,-0.7970873|Quad
- rupole=-1.0853424,1.247577,-0.1622346,0.,0.,0.|PG=C02V [C2(O1),SGV(H2)
- ]||@
+    X=              0.0000    Y=              0.0000    Z=             -2.0315  Tot=              2.0315
 
- Writing a WFN file to w3.wfn.
-
-
- IT IS BY EATING THE LIGHT OF A STAR THAT WE EXIST, 
- IN THE FINAL ANALYSIS, 
- JUST AS IT IS BY PERCEIVING THE LIGHT OF STARS
- THAT WE DEFINE THE WORLD AROUND US.
-
-                                    -- GILBERT GROSVENOR
- Job cpu time:  0 days  0 hours  0 minutes  2.0 seconds.
- File lengths (MBytes):  RWF=      5 Int=      0 D2E=      0 Chk=      1 Scr=      1
- Normal termination of Gaussian 09 at Tue Dec 01 21:28:55 2026.
+ Normal termination of Gaussian 09.

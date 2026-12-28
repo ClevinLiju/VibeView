@@ -79,17 +79,14 @@ public enum WavefunctionSurfaces {
     /// Full n×n AO density matrix from occupied MOs.
     public static func densityMatrix(_ wf: Wavefunction, spin kind: DensityKind = .total) -> [Double] {
         let n = wf.basis.functionCount
-        var P = [Double](repeating: 0, count: n * n)
         let (orbs, w) = weightedOrbitals(wf, kind)
         let m = orbs.count
-        guard n > 0, m > 0 else { return P }
-        // P = Σ_k w_k c_k c_kᵀ as one product (n×m)(m×n), summed over the orbitals in order, on all cores.
-        var A = [Double](repeating: 0, count: n * m), B = [Double](repeating: 0, count: m * n)
-        for (k, (c, wt)) in zip(orbs, w).enumerated() {
-            for mu in 0..<n { A[mu * m + k] = wt * c[mu]; B[k * n + mu] = c[mu] }
-        }
-        PortableLA.gemmParallel(m: n, n: n, k: m, A, B, &P)
-        return P
+        guard n > 0, m > 0 else { return [Double](repeating: 0, count: n * n) }
+        // P = Σ_k w_k c_k c_kᵀ as one product of the orbitals (rows of m×n matrices), one triangle, on all cores.
+        var A: [Double] = [], B: [Double] = []
+        A.reserveCapacity(m * n); B.reserveCapacity(m * n)
+        for (c, wt) in zip(orbs, w) { B += c.prefix(n); for mu in 0..<n { A.append(wt * c[mu]) } }
+        return DenseKernels.symmetricProduct(transposed: A, B, rows: m, n: n)
     }
 
     /// Density isosurface colored by the ESP (Hartree/e in `vertexScalars`, red negative … blue positive).

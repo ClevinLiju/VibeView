@@ -37,7 +37,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { atomicWrite } = require('./atomic-write');
 
-const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close', 'ls', 'dir', 'name', 'identify']);
+const BLOCKED_IN_SAFE_MODE = new Set(['save', 'write', 'export', 'convert', 'xtb', 'close', 'ls', 'dir', 'name', 'identify', 'cluster']);
 const AUTOOPT_NAMES = new Set(['autoopt', 'autooptimise', 'autooptimize']);
 const ORBITAL_NAMES = new Set(['orbital', 'mo']);
 const AUTOOPT_OFF = new Set(['off', '0', 'false']);

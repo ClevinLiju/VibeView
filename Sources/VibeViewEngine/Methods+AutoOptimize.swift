@@ -24,7 +24,11 @@ enum CalcFolders {
             .appendingPathComponent("vibeview", isDirectory: true)
     }
     static var root: URL {
-        lock.withLock { custom ?? defaultRoot }
+        #if DEBUG
+        // Trying the app with the made-up cluster (FakeCluster): its jobs don't go into the user's folder.
+        if let f = ProcessInfo.processInfo.environment["VIBEVIEW_FAKE_SSH"], !f.isEmpty { return URL(fileURLWithPath: f, isDirectory: true).appendingPathComponent("calcs", isDirectory: true) }
+        #endif
+        return lock.withLock { custom ?? defaultRoot }
     }
     static func set(_ path: String?) {
         let u = path.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }

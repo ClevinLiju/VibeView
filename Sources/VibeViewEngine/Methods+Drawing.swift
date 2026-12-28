@@ -147,6 +147,21 @@ extension Engine {
 
     // MARK: Preparation
 
+    /// Imidazole, triazole, purine… without hydrogens: five atoms with aromatic bonds only and none that gives two electrons
+    /// have no Kekulé structure. One nitrogen carries a hydrogen: single bonds on it, so that it gets one. Not a nitrogen on a metal.
+    static func azoleNitrogens(_ m: inout Molecule, onMetal: Set<Int>, source: [Int]) {
+        var bondsOf = [[Int]](repeating: [], count: m.atoms.count)
+        for (k, b) in m.bonds.enumerated() { bondsOf[b.a].append(k); bondsOf[b.b].append(k) }
+        guard m.atoms.contains(where: { $0.atomicNumber == 7 }), m.bonds.contains(where: { $0.order == .aromatic }) else { return }
+        for ring in m.smallestSetOfSmallestRings() where ring.count == 5 {
+            let own = Set(ring), sides = Set(ring.flatMap { bondsOf[$0] }).filter { own.contains(m.bonds[$0].a) && own.contains(m.bonds[$0].b) }
+            guard sides.count == 5, sides.allSatisfy({ m.bonds[$0].order == .aromatic }),
+                  ring.allSatisfy({ m.atoms[$0].atomicNumber == 6 || (m.atoms[$0].atomicNumber == 7 && bondsOf[$0].count == 2) }) else { continue }
+            let free = ring.filter { m.atoms[$0].atomicNumber == 7 && !onMetal.contains(source[$0]) }.min()
+            if let n = free { for k in bondsOf[n] { m.bonds[k].order = .single } }
+        }
+    }
+
     static func prepareDrawing(_ r: DrawingRequest) -> PreparedDrawing {
         var out = PreparedDrawing()
         if let smi = r.smiles {
@@ -214,7 +229,22 @@ extension Engine {
         let heavyWork = work.atoms.filter { $0.atomicNumber > 1 }.count
         if heavyWork > 0, !work.atoms.contains(where: { $0.atomicNumber == 1 }) {
             if !r.ordersFromFile { geometryBondOrders(&work) }
-            Editing.addHydrogens(&work)
+            // A nitrogen with its three bonds gets no hydrogen for binding a metal as well (haem, pyridine complexes).
+            var open = Array(work.atoms.indices)
+            if work.atoms.contains(where: { Elements.isMetalForDrawing($0.atomicNumber) }) {
+                var own = [Double](repeating: 0, count: subCount), metal = [Bool](repeating: false, count: subCount)
+                for b in work.bonds {
+                    let order = b.order == .aromatic ? 1.5 : Double(b.order.rawValue)
+                    for (i, j) in [(b.a, b.b), (b.b, b.a)] {
+                        if Elements.isMetalForDrawing(work.atoms[j].atomicNumber) { metal[i] = true } else { own[i] += order }
+                    }
+                }
+                open.removeAll { metal[$0] && work.atoms[$0].atomicNumber == 7 && own[$0] >= 3 }
+            }
+            azoleNitrogens(&work, onMetal: Set(m.bonds.flatMap { b -> [Int] in
+                Elements.isMetalForDrawing(m.atoms[b.a].atomicNumber) ? [b.b] : Elements.isMetalForDrawing(m.atoms[b.b].atomicNumber) ? [b.a] : []
+            }), source: srcMap)
+            Editing.addHydrogens(&work, atoms: open)
             out.hydrogensAdded = work.atoms.count - subCount
         }
         let prepared = SMILES.identificationCopy(work)

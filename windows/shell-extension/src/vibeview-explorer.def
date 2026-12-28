@@ -1,0 +1,4 @@
+LIBRARY "vibeview-explorer.dll"
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE

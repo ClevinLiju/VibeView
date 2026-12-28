@@ -23,13 +23,19 @@ function prepare(canvas) {
 }
 
 export class XYChart {
-  /** opts: {onPick(stick), xLabel, yLabel} */
+  /**
+   * opts: {onPick(stick), xLabel, yLabel, formatX(x), zoom}. zoom: true, or {get() → [lo, hi], set([lo, hi]|null), full() → [lo, hi]}
+   * when the owner keeps the window (nmr.js). Ctrl+wheel zooms around the pointer, the wheel and dragging move a zoomed
+   * plot, a double click shows everything again (as in the orbital diagram).
+   */
   constructor(canvas, opts = {}) {
     this.canvas = canvas; this.opts = opts;
     this.data = null; this.selected = null; this.hoverX = null;
     canvas.addEventListener('mousemove', (e) => { this.hoverX = e.offsetX; this.hoverY = e.offsetY; this.draw(); });
     canvas.addEventListener('mouseleave', () => { this.hoverX = null; this.draw(); });
-    canvas.addEventListener('click', (e) => { const s = this.stickAt(e.offsetX); if (s && this.opts.onPick) this.opts.onPick(s); });
+    canvas.addEventListener('click', (e) => { if (this.dragged) return; const s = this.stickAt(e.offsetX); if (s && this.opts.onPick) this.opts.onPick(s); });
+    this.view = null; // zoomed x range [lo, hi], null: everything
+    if (opts.zoom) this.installZoom(opts.zoom === true ? { get: () => this.view || this.fullRange(), set: (r) => { this.view = r; this.draw(); }, full: () => this.fullRange() } : opts.zoom);
     const ro = new ResizeObserver(() => this.draw());
     ro.observe(canvas);
     const mo = new MutationObserver(() => { if (this.data) this.draw(); });
@@ -40,9 +46,47 @@ export class XYChart {
    * data: {x: Float32Array, y: Float32Array, sticks: [{x, height, label, sourceIndex}], xLabel, yLabel, reversed, line: bool, markers: bool,
    *   yRange: [lo, hi] (fixed y axis, e.g. [0, 105] for %T), baseline: y the sticks and the fill start from (default 0; 100 for %T),
    *   sticksAbsolute: bool (draw stick heights as given instead of scaling them to the curve maximum),
-   *   overlay: {x, y, peaks: bool} (a measured spectrum in the same axes, drawn over the curve; peaks: as sticks)}
+   *   overlay: {x, y, peaks: bool} (a measured spectrum in the same axes, drawn over the curve; peaks: as sticks),
+   *   behind: [Float32Array] (more curves on the same x, drawn faintly behind the curve: the single conformers of a mean),
+   *   integrals: [{x: [], y: [0…1]}] (NMR integral steps, in the upper part of the plot), labels: [{x, text}] (above the peaks),
+   *   legend: [{text, faint: bool}] (the mean and its conformers)}
+   * Values below zero (circular dichroism) get their own half of the plot and a zero line.
    */
   set(data) { this.data = data; this.draw(); }
+
+  fullRange() { const v = this.view; this.view = null; const b = this.data ? this.bounds() : { xmin: 0, xmax: 1 }; this.view = v; return [b.xmin, b.xmax]; }
+  installZoom({ get, set, full }) {
+    const canvas = this.canvas;
+    const apply = (lo, hi) => {
+      const [a, b] = full(), span = Math.min(b - a, Math.max((b - a) / 2000, hi - lo));
+      if (span >= (b - a) * 0.999) { set(null); return; }
+      const c = Math.min(b - span / 2, Math.max(a + span / 2, (lo + hi) / 2));
+      set([c - span / 2, c + span / 2]);
+    };
+    const zoomed = () => { const [a, b] = full(), [lo, hi] = get(); return hi - lo < (b - a) * 0.999; };
+    canvas.addEventListener('wheel', (e) => {
+      if (!this.data || (!e.ctrlKey && !zoomed())) return;
+      e.preventDefault();
+      const [lo, hi] = get(), lay = this.layout();
+      const dy = (e.deltaMode === 1 ? 16 : 1) * (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
+      if (e.ctrlKey) {
+        const f = Math.exp(Math.max(-0.5, Math.min(0.5, dy * 0.0015)));
+        const at = Math.min(hi, Math.max(lo, this.pxToX(e.offsetX, this.bounds(), lay)));
+        apply(at - (at - lo) * f, at + (hi - at) * f);
+      } else { const dx = (dy / 400) * (hi - lo) * (this.data.reversed ? -1 : 1); apply(lo + dx, hi + dx); }
+    }, { passive: false });
+    let drag = null;
+    canvas.addEventListener('pointerdown', (e) => { this.dragged = false; if (e.button === 0 && this.data && zoomed()) { drag = { x: e.offsetX, view: get() }; canvas.setPointerCapture(e.pointerId); } });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag || (!this.dragged && Math.abs(e.offsetX - drag.x) < 4)) return;
+      this.dragged = true; canvas.style.cursor = 'grabbing';
+      const [lo, hi] = drag.view, dx = ((e.offsetX - drag.x) / this.layout().pw) * (hi - lo) * (this.data?.reversed ? 1 : -1);
+      apply(lo + dx, hi + dx);
+    });
+    const end = () => { drag = null; canvas.style.cursor = ''; };
+    canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('dblclick', () => { if (zoomed()) set(null); });
+  }
   select(sourceIndex) { this.selected = sourceIndex; this.draw(); }
 
   bounds() {
@@ -51,15 +95,20 @@ export class XYChart {
     const xs = d.x || [], ys = d.y || [];
     for (let i = 0; i < xs.length; i++) { xmin = Math.min(xmin, xs[i]); xmax = Math.max(xmax, xs[i]); ymax = Math.max(ymax, ys[i]); ymin = Math.min(ymin, ys[i]); }
     for (const s of d.sticks || []) { xmin = Math.min(xmin, s.x); xmax = Math.max(xmax, s.x); }
+    for (const c of d.behind || []) for (let i = 0; i < c.length; i++) { ymax = Math.max(ymax, c[i]); ymin = Math.min(ymin, c[i]); }
     if (d.xRange) [xmin, xmax] = d.xRange;
+    if (this.view) [xmin, xmax] = this.view;
     if (!Number.isFinite(xmin)) { xmin = 0; xmax = 1; }
     if (xmax - xmin < 1e-9) { xmin -= 1; xmax += 1; }
-    const stickMax = Math.max(0, ...(d.sticks || []).map((s) => s.height));
-    return { xmin, xmax, ymin, ymax: ymax || 1, stickMax: stickMax || 1 };
+    let stickMax = 0, stickMin = 0;
+    for (const s of d.sticks || []) { stickMax = Math.max(stickMax, s.height); stickMin = Math.min(stickMin, s.height); }
+    // A spectrum with values below zero (energy profiles have them too, and keep their own scale).
+    const signed = Math.min(ymin, stickMin) < 0 && !!(d.sticks?.length || d.behind);
+    return { xmin, xmax, ymin, ymax: ymax || (signed ? -0.06 * ymin : 1), stickMax: stickMax || (signed ? -0.06 * stickMin : 1), stickMin, signed };
   }
 
   layout() {
-    const { w, h } = { w: this.canvas.clientWidth, h: this.canvas.clientHeight };
+    const { w, h } = this.exportSize || { w: this.canvas.clientWidth, h: this.canvas.clientHeight };
     const L = 58, R = 14, T = 12, B = 36;
     return { L, R, T, B, pw: Math.max(10, w - L - R), ph: Math.max(10, h - T - B) };
   }
@@ -86,6 +135,70 @@ export class XYChart {
     ctx.restore();
   }
 
+  /** NMR integrals: rising steps over the signals, the tallest a third of the plot high. */
+  drawIntegrals(ctx, steps, b, lay) {
+    ctx.save();
+    ctx.strokeStyle = css('--measured'); ctx.lineWidth = 1.3; ctx.lineJoin = 'round';
+    const texts = [];
+    for (const s of steps) {
+      ctx.beginPath();
+      s.x.forEach((x, i) => { const px = this.xToPx(x, b, lay), py = lay.T + lay.ph * (0.62 - 0.34 * s.y[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      ctx.stroke();
+      if (s.text && lay.ph > 60) {   // the number of protons, at the end of the step
+        const px = this.xToPx(s.x[s.x.length - 1], b, lay), py = lay.T + lay.ph * (0.62 - 0.34 * s.y[s.y.length - 1]);
+        if (px > lay.L && px < lay.L + lay.pw - 14) { ctx.font = '11px "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = css('--measured'); const up = texts.some((t) => Math.abs(t - px) < 24) ? 13 : 0; texts.push(px); ctx.fillText(s.text, px + 3, py - up); }
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Texts at the top of the plot, on up to three rows; one that would cover another is left out (zooming in brings it back). */
+  drawLabels(ctx, labels, b, lay) {
+    ctx.save();
+    ctx.font = '11px "Segoe UI", sans-serif'; ctx.fillStyle = css('--text'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    const rows = Array.from({ length: Math.max(1, Math.min(3, Math.floor((lay.ph * 0.4) / 14))) }, () => []);
+    this.labelRows = rows;
+    for (const l of labels) {
+      if (l.x < b.xmin || l.x > b.xmax) continue;
+      const half = ctx.measureText(l.text).width / 2 + 4;
+      const px = Math.min(lay.L + lay.pw - half, Math.max(lay.L + half, this.xToPx(l.x, b, lay)));
+      const row = rows.findIndex((r) => r.every(([a, z]) => px + half < a || px - half > z));
+      if (row < 0) continue;
+      rows[row].push([px - half, px + half]);
+      ctx.fillText(l.text, px, lay.T + 4 + row * 14);
+    }
+    ctx.restore();
+  }
+
+  /** The legend, in the corner where the curve leaves more room: an upper one, or a lower one when the bands point down (%T). */
+  drawLegend(ctx, lines, b, lay, yPx) {
+    ctx.save();
+    ctx.font = '11px "Segoe UI", sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    let w = Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + 34;
+    const hgt = lines.length * 14 + 6;
+    const down = this.data.baseline > 0;
+    let y = lay.T + 5 + (this.data.labels?.length ? 14 * (this.labelRows?.filter((r) => r.length).length || 0) : 0);
+    if (w > lay.pw * 0.6 || y + hgt > lay.T + lay.ph * 0.6) {   // no room: one line, with the numbers alone when they fit
+      const all = lines[0].text + (lines[0].short ? `: ${lines[0].short}` : '');
+      lines = [{ ...lines[0], text: ctx.measureText(all).width + 34 < lay.pw * 0.9 ? all : lines[0].text }];
+    }
+    w = Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + 34;
+    if (down) y = lay.T + lay.ph - lines.length * 14 - 5;
+    // How near the curve comes to that edge between two places, as a distance.
+    const free = (from, to) => { let y = Infinity; const d = this.data; for (let i = 0; i < (d.x?.length || 0); i++) { const px = this.xToPx(d.x[i], b, lay); if (px >= from && px <= to) { const at = yPx(d.y[i]); y = Math.min(y, down ? lay.T + lay.ph - at : at); } } return y; };
+    const right = lay.L + lay.pw;
+    const x = free(lay.L, lay.L + w) > free(right - w, right) ? lay.L + 6 : right - w;
+    // A plate, so that the text stays readable over a curve.
+    ctx.globalAlpha = 0.8; ctx.fillStyle = css('--panel'); ctx.fillRect(x - 3, y - 2, w - 2, lines.length * 14 + 4);
+    lines.forEach((l, i) => {
+      const py = y + 7 + i * 14;
+      ctx.strokeStyle = l.faint ? css('--text-2') : css('--accent'); ctx.lineWidth = l.faint ? 1 : 2; ctx.globalAlpha = l.faint ? 0.6 : 1;
+      ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x + 16, py); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = css('--text'); ctx.fillText(l.text, x + 22, py);
+    });
+    ctx.restore();
+  }
+
   stickAt(px) {
     if (!this.data?.sticks?.length) return null;
     const b = this.bounds(), lay = this.layout();
@@ -96,12 +209,24 @@ export class XYChart {
 
   draw() {
     const { ctx, w, h } = prepare(this.canvas);
+    this.paint(ctx, w, h);
+  }
+  /** Draws on another context of w × h (PNG and SVG export: chart-export.js), without the pointer's readout. */
+  paintOn(ctx, w, h) {
+    const hover = this.hoverX;
+    this.exportSize = { w, h }; this.hoverX = null;
+    try { this.paint(ctx, w, h); } finally { this.exportSize = null; this.hoverX = hover; }
+  }
+
+  paint(ctx, w, h) {
     const d = this.data;
     const text = css('--text-2'), grid = css('--border'), accent = css('--accent');
     if (!d) { ctx.fillStyle = text; ctx.font = '12px "Segoe UI"'; ctx.textAlign = 'center'; ctx.fillText('No data', w / 2, h / 2); return; }
     const b = this.bounds(), lay = this.layout();
     const hasCurve = !!(d.x && d.x.length);
-    const y0 = d.yRange ? d.yRange[0] : Math.min(0, b.ymin);
+    // Sticks without a curve span the plot themselves; otherwise the larger of the two directions sets their scale.
+    const low = hasCurve ? b.ymin : b.stickMin;
+    const y0 = d.yRange ? d.yRange[0] : b.signed ? low * 1.08 : Math.min(0, low);
     const base = d.baseline ?? 0;
     const yScale = (y, max) => lay.T + lay.ph - ((y - y0) / (max - y0)) * lay.ph;
     // grid + axes
@@ -113,7 +238,9 @@ export class XYChart {
       ctx.beginPath(); ctx.moveTo(px + 0.5, lay.T); ctx.lineTo(px + 0.5, lay.T + lay.ph); ctx.stroke();
       ctx.fillText(Math.abs(step) >= 1 ? x.toFixed(0) : x.toFixed(Math.max(0, -Math.floor(Math.log10(step)))), px, lay.T + lay.ph + 4);
     }
-    const ymaxCurve = d.yRange ? d.yRange[1] : hasCurve ? b.ymax * 1.08 : b.stickMax * 1.08;
+    // Room above the peaks for the rows of labels.
+    const head = d.labels?.length ? Math.min(0.4 * lay.ph, 14 * Math.max(1, Math.min(3, Math.floor((lay.ph * 0.4) / 14))) + 6) : 0;
+    const ymaxCurve = d.yRange ? d.yRange[1] : (hasCurve ? b.ymax * 1.08 : b.stickMax * 1.08) * (lay.ph / Math.max(1, lay.ph - head));
     const ystep = niceStep(ymaxCurve - y0, 4);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (let y = Math.ceil(y0 / ystep) * ystep; y <= ymaxCurve + 1e-9; y += ystep) {
@@ -122,12 +249,22 @@ export class XYChart {
       ctx.fillText(Math.abs(ystep) >= 1 ? y.toFixed(0) : y.toPrecision(2), lay.L - 6, py);
     }
     ctx.strokeStyle = css('--border-strong'); ctx.strokeRect(lay.L + 0.5, lay.T + 0.5, lay.pw, lay.ph);
+    if (b.signed) { const py = yScale(0, ymaxCurve); ctx.beginPath(); ctx.moveTo(lay.L, py); ctx.lineTo(lay.L + lay.pw, py); ctx.stroke(); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(d.xLabel || '', lay.L + lay.pw / 2, h - 2);
     ctx.save(); ctx.translate(12, lay.T + lay.ph / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText(d.yLabel || '', 0, 0); ctx.restore();
     ctx.save(); ctx.beginPath(); ctx.rect(lay.L, lay.T, lay.pw, lay.ph); ctx.clip();
-    // sticks (scaled to the curve height so both read together)
+    if (hasCurve && d.behind) {
+      ctx.strokeStyle = text; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
+      for (const c of d.behind) {
+        ctx.beginPath();
+        for (let i = 0; i < d.x.length; i++) { const px = this.xToPx(d.x[i], b, lay), py = yScale(c[i], ymaxCurve); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    // sticks (scaled to the curve height so both read together; one scale for up and down)
     const sticks = d.sticks || [];
-    const stickScale = hasCurve && !d.sticksAbsolute ? (b.ymax / b.stickMax) : 1;
+    const stickScale = hasCurve && !d.sticksAbsolute ? Math.max(b.ymax, -b.ymin) / Math.max(b.stickMax, -b.stickMin) : 1;
     for (const s of sticks) {
       const px = this.xToPx(s.x, b, lay);
       const on = this.selected != null && s.sourceIndex === this.selected;
@@ -157,7 +294,10 @@ export class XYChart {
       }
     }
     if (d.overlay) this.drawOverlay(ctx, d.overlay, b, lay, (y) => yScale(y, ymaxCurve), base);
+    if (d.integrals) this.drawIntegrals(ctx, d.integrals, b, lay);
     ctx.restore();
+    if (d.labels) this.drawLabels(ctx, d.labels, b, lay);
+    if (d.legend) this.drawLegend(ctx, d.legend, b, lay, (y) => yScale(y, ymaxCurve));
     // hover readout
     if (this.hoverX != null && this.hoverX > lay.L && this.hoverX < lay.L + lay.pw) {
       ctx.strokeStyle = css('--text-3'); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(this.hoverX + 0.5, lay.T); ctx.lineTo(this.hoverX + 0.5, lay.T + lay.ph); ctx.stroke(); ctx.setLineDash([]);

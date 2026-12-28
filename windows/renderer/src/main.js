@@ -15,6 +15,7 @@ import { installResidueFocus, smokeFocus } from './residue-focus.js';
 import { installViewRefit } from './view-refit.js';
 import { smokeCalcDialog } from './calc-setup.js';
 import { smokeLookup } from './dialogs.js';
+import { openCalcSetup } from './calc-setup.js';
 import { smokeComConvert } from './com-convert.js';
 import { buildMeasurePanel, smokeMeasure } from './measurepanel.js';
 import { smokeGauge } from './gauge-slider.js';
@@ -28,6 +29,7 @@ import { applySidebarTint } from './sidebar-tint.js';
 import { buildClipboard, smokeClipboard } from './clipboard.js';
 import { installAutoOptimise } from './auto-optimise.js';
 import { installLiveView } from './live-view.js';
+import { installClusters, smokeClusters } from './clusters.js';
 import { installAgent, smokeAgent } from './agent.js';
 import { installSMILESView, smokeSMILES } from './smiles-build.js';
 import { smokeSketch } from './sketch-editor.js';
@@ -39,11 +41,15 @@ import { openPaths, smokeDrop } from './drop-router.js';
 import { installCharges, smokeCharges } from './charges.js';
 import { installWavefunction } from './wavefunction.js';
 import { smokeCell } from './unit-cell.js';
+import { installSequenceViewer, smokeSequence } from './sequence-viewer.js';
+import { smokeAssembly } from './assembly.js';
+import { installLigandDiagram, smokeLigand } from './ligand-diagram.js';
 import { smokeProgress } from './activity.js';
 import { smokeSettings } from './settings-dialog.js';
 import { installSaveDialog, smokeSaveDialog } from './save-dialog.js';
 import { installSurfaces, smokeSurface } from './surfaces.js';
 import { installMD, smokeMD } from './md.js';
+import { installKeyboardNav, smokeKeys } from './keyboard-nav.js';
 import { buildToolCards } from './tool-cards.js';
 import { buildViewportPills } from './viewport-pills.js';
 import { installDisplayPopover } from './look-panel.js';
@@ -94,15 +100,19 @@ async function start() {
   installCartoon(app);
   installViewRefit(app); // refit after a side panel opens or closes (view-refit.js)
   installResidueFocus(app); // residue names, click-to-focus, `focus` console command (after buildLayers: chains consoleIntercept)
+  installSequenceViewer(app); // View ▸ Sequence, console `sequence` (sequence-viewer.js; after the residue focus)
+  installLigandDiagram(app); // console `ligand` (ligand-diagram.js)
   installAutoOptimise(app); // Build ▸ Auto-Optimise While Editing, console `autoopt` (auto-optimise.js)
   installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
   installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
   installCharges(app); // atomic charge schemes, View ▸ Charges, console `charges` (charges.js)
+  installClusters(app); // calculations on a cluster over SSH (clusters.js)
   installLiveView(app); // steps of a running optimisation over the 3D view, taskbar progress (live-view.js)
   installWavefunction(app); // Summary ▸ Wavefunction, console `wfn` and `name` (wavefunction.js)
   installSurfaces(app); // molecular surfaces, console `surface`, Fast sphere drawing setting (surfaces.js, impostors.js)
   installMD(app); // MD trajectories: opening/dropping them, the MD tab, console `traj` (md.js)
   installCoordinatesCommand(app); // console `coords [xyz|zmatrix|table]`: the Coordinates tab (zmatrix.js)
+  installKeyboardNav(app); // the 3D view from the keyboard, spoken atoms and selection (keyboard-nav.js)
 
   // empty-state hint + busy pill
   const hint = $('#empty-hint');
@@ -143,7 +153,7 @@ async function start() {
   api.crashCheck?.().then((r) => { if (r?.disableOffer) { app.settings.offerCrashReports = false; app.saveSettingsSoon?.(); } }, () => {});
 }
 
-async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy, charges, cell, restore, shortcuts, drop, md, surface, progress, settings, saveDialog }) {
+async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleLine, exportSpec, dialog, zmatrix, build, measure, lookup, layer, drawing, agent, focus, clipboard, filesSpec, sketch, smiles, collection, energy, charges, cell, restore, shortcuts, keys, drop, md, surface, progress, settings, saveDialog, sequence, assembly, ligand }) {
   const log = (s) => api.smokeLog(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; let message = '';
@@ -179,13 +189,16 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
       for (const line of consoleLine.split(';;')) await app.consoleRun(line);
     }
     await wait(orbital ? 4000 : 1500);
-    if (dialog) { const r = dialog.startsWith('com:') ? await smokeComConvert(app, dialog.slice(4), log) : await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
+    if (dialog) { const r = dialog.startsWith('com:') ? await smokeComConvert(app, dialog.slice(4), log) : dialog.startsWith('cluster:') ? await smokeClusters(app, dialog, log, openCalcSetup) : await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
     if (zmatrix) { const r = await smokeZMatrix(app, zmatrix, log); ok = ok && r.ok; message += `zmatrix ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); }
     if (build) { const r = await smokeBuild(app, build, log); ok = ok && r.ok; message += `build ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); }
     if (measure?.startsWith('gauge')) { const r = await smokeGauge(app, measure, log, smokeMeasure); ok = ok && r.ok; message += `gauge ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // gauge-slider.js
     if (measure?.startsWith('colour')) { const r = await smokeColors(app, measure, log); ok = ok && r.ok; message += `colour ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // atom-colors.js
     if (measure?.startsWith('modify')) { const r = await smokeModify(app, measure, log); ok = ok && r.ok; message += `modify ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
     else if (measure) { const r = smokeMeasure(app, measure, log); ok = ok && r.ok; message += `measure ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); }
+    if (assembly) { const r = await smokeAssembly(app, assembly, log); ok = ok && r.ok; message += `assembly ${r.ok ? 'ok' : 'FAILED'}; `; } // assembly.js
+    if (sequence) { const r = await smokeSequence(app, sequence, log); ok = ok && r.ok; message += `sequence ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // sequence-viewer.js
+    if (ligand) { const r = await smokeLigand(app, ligand, log); ok = ok && r.ok; message += `ligand ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // ligand-diagram.js
     if (focus) { const r = await smokeFocus(app, focus, log); ok = ok && r.ok; message += `focus ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // residue-focus.js
     if (layer) { const r = await smokeLayer(app, layer, log); ok = ok && r.ok; message += `layers ${r.count ?? 0} ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); }
     if (lookup) { const r = await smokeLookup(app, lookup, log); ok = ok && r.ok; message += `lookup ${r.ok ? 'ok' : 'FAILED'}; `; await wait(1500); }
@@ -203,6 +216,7 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
     if (restore) { const r = await smokeRestore(app, restore, log); ok = ok && r.ok; message += `restore ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // window-restore.js
     if (drop) { const r = await smokeDrop(app, drop, log); ok = ok && r.ok; message += `drop ${r.ok ? 'ok' : 'FAILED'}; `; await wait(800); } // drop-router.js
     if (shortcuts) { const r = smokeShortcuts(app, shortcuts, log); ok = ok && r.ok; message += `shortcuts ${r.ok ? 'ok' : 'FAILED'}; `; await wait(300); } // shortcuts.js
+    if (keys) { const r = await smokeKeys(app, keys, log, api.smokeKey); ok = ok && r.ok; message += `keys ${r.ok ? 'ok' : 'FAILED'}; `; await wait(300); } // keyboard-nav.js
     if (sketch) { const r = await smokeSketch(app, sketch, log); ok = ok && r.ok; message += `sketch ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); } // sketch-editor.js
     if (progress) { const r = await smokeProgress(app, progress, log); ok = ok && r.ok; message += `progress ${r.outcome} ${r.ok ? 'ok' : 'FAILED'}; `; } // activity.js (status-bar progress + Cancel)
     if (settings) { const r = await smokeSettings(app, settings, log); ok = ok && r.ok; message += `settings ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); } // settings-dialog.js

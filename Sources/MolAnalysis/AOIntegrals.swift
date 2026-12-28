@@ -62,16 +62,24 @@ public enum AOIntegrals {
         var X = dipole ? S : [], Y = dipole ? S : [], Z = dipole ? S : []
         // Shell pairs are independent: compute them in parallel, each writing its own (disjoint) blocks.
         var pairs: [(Int, Int)] = []
-        for a in subs.indices { for b in a..<subs.count { pairs.append((a, b)) } }
-        let piPow = { (p: Double) in pow(Double.pi / p, 1.5) }
+        // Pairs whose most diffuse primitives already overlap by less than e^{−46} are left out.
+        let diffuse = subs.map { $0.exps.min() ?? 0 }
+        for a in subs.indices { for b in a..<subs.count {
+            let ea = diffuse[a], eb = diffuse[b]
+            if ea * eb / (ea + eb) * simd_length_squared(subs[a].center - subs[b].center) > 46 { continue }
+            pairs.append((a, b))
+        } }
+        let shellPairs = pairs
+        let piPow = { @Sendable (p: Double) in pow(Double.pi / p, 1.5) }
         S.withUnsafeMutableBufferPointer { sb in X.withUnsafeMutableBufferPointer { xb in
         Y.withUnsafeMutableBufferPointer { yb in Z.withUnsafeMutableBufferPointer { zb in
-            let sp = sb.baseAddress!, xp = xb.baseAddress, yp = yb.baseAddress, zp = zb.baseAddress
+            // Safe to share: every shell pair writes blocks of its own, and concurrentPerform returns before the buffers go.
+            nonisolated(unsafe) let sp = sb.baseAddress!, xp = xb.baseAddress, yp = yb.baseAddress, zp = zb.baseAddress
             let chunk = 32
-            let nChunks = (pairs.count + chunk - 1) / chunk
+            let nChunks = (shellPairs.count + chunk - 1) / chunk
             DispatchQueue.concurrentPerform(iterations: nChunks) { c in
-                for pi in (c * chunk)..<min(pairs.count, (c + 1) * chunk) {
-                    let (ia, ib) = pairs[pi]
+                for pi in (c * chunk)..<min(shellPairs.count, (c + 1) * chunk) {
+                    let (ia, ib) = shellPairs[pi]
                     let A = subs[ia], B = subs[ib]
                     let nmA = A.mono.count, nmB = B.mono.count
                     var Ms = [Double](repeating: 0, count: nmA * nmB)
@@ -145,40 +153,39 @@ public enum DenseMatrix {
         return c
     }
 
-    /// Principal square root of a symmetric positive-definite matrix and its inverse, by the coupled
-    /// (inverse-free) Newton–Schulz iteration on S/c with c ≥ λ_max (Gershgorin bound), so every eigenvalue is
-    /// in (0, 1] and the iteration converges. Returns nil if it does not converge (singular / indefinite S).
-    public static func sqrtAndInverseSqrt(_ s: [Double], n: Int, maxIterations: Int = 200) -> (sqrt: [Double], invSqrt: [Double])? {
+    /// Principal square root of a symmetric positive-definite matrix and its inverse, S^{±½} = Σ_k λ_k^{±½} v_k v_kᵀ. Nil
+    /// if S is singular to working precision or indefinite.
+    public static func sqrtAndInverseSqrt(_ s: [Double], n: Int) -> (sqrt: [Double], invSqrt: [Double])? {
         guard n > 0 else { return ([], []) }
-        var c = 0.0
-        for i in 0..<n { var r = 0.0; for j in 0..<n { r += abs(s[i * n + j]) }; c = max(c, r) }
-        guard c > 0 else { return nil }
-        var Y = s.map { $0 / c }
-        var Z = [Double](repeating: 0, count: n * n)
-        for i in 0..<n { Z[i * n + i] = 1 }
-        var T = [Double](repeating: 0, count: n * n), tmp = T
-        var previous = Double.infinity
-        for _ in 0..<maxIterations {
-            // T = (3I − Z·Y) / 2
-            PortableLA.gemmParallel(m: n, n: n, k: n, Z, Y, &T)
-            for i in 0..<(n * n) { T[i] *= -0.5 }
-            var dev = 0.0
-            for i in 0..<n {
-                T[i * n + i] += 1.5
-                for j in 0..<n { dev = max(dev, abs(T[i * n + j] - (i == j ? 1 : 0))) }
-            }
-            if !dev.isFinite { return nil }
-            PortableLA.gemmParallel(m: n, n: n, k: n, Y, T, &tmp)
-            swap(&Y, &tmp)
-            PortableLA.gemmParallel(m: n, n: n, k: n, T, Z, &tmp)
-            swap(&Z, &tmp)
-            // Converged, or stagnated at round-off level.
-            if dev < 1e-13 || (dev < 1e-9 && dev >= previous) {
-                let sc = c.squareRoot()
-                return (Y.map { $0 * sc }, Z.map { $0 / sc })
-            }
-            previous = dev
+        guard var e = SymmetricEigen.decompose(s, n: n) else { return nil }
+        guard let hi = e.values.last, hi > 0, e.values[0] > hi * Double(n) * Double.ulpOfOne else { return nil }
+        // Rows scaled by λ^¼, then by λ^-½ more: each root is one symmetric product.
+        scaleRows(&e.vectors, e.values.map { $0.squareRoot().squareRoot() }, n: n)
+        let root = DenseKernels.symmetricProduct(transposed: e.vectors, e.vectors, rows: n, n: n)
+        scaleRows(&e.vectors, e.values.map { 1 / $0.squareRoot() }, n: n)
+        return (root, DenseKernels.symmetricProduct(transposed: e.vectors, e.vectors, rows: n, n: n))
+    }
+
+    /// X S^½ for m rows X of length n, without forming S^½. S may be singular (eigenvalues that are zero to working
+    /// precision count as zero); nil if it is indefinite.
+    static func timesSqrt(_ x: [Double], rows m: Int, _ e: (values: [Double], vectors: [Double]), n: Int) -> [Double]? {
+        guard n > 0, m > 0 else { return [] }
+        guard let hi = e.values.last, hi > 0, e.values[0] > -hi * 1e-10 else { return nil }
+        // (X Vᵀ) λ^½ V, the eigenvectors being the rows of V.
+        var t = [Double](repeating: 0, count: m * n)
+        t.withUnsafeMutableBufferPointer { pt in x.withUnsafeBufferPointer { px in e.vectors.withUnsafeBufferPointer { pv in
+            DenseKernels.product(m: m, n: n, k: n, px.baseAddress!, n, 1, pv.baseAddress!, 1, n, pt.baseAddress!, n, parallel: true)
+        } } }
+        let root = e.values.map { max(0, $0).squareRoot() }
+        for i in 0..<m { for k in 0..<n { t[i * n + k] *= root[k] } }
+        var out = [Double](repeating: 0, count: m * n)
+        PortableLA.gemmParallel(m: m, n: n, k: n, t, e.vectors, &out)
+        return out
+    }
+
+    private static func scaleRows(_ a: inout [Double], _ f: [Double], n: Int) {
+        a.withUnsafeMutableBufferPointer { p in
+            for i in f.indices { let g = f[i]; for j in (i * n)..<((i + 1) * n) { p[j] *= g } }
         }
-        return nil
     }
 }

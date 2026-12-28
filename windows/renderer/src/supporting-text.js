@@ -93,6 +93,9 @@ export function supportingEntry({ name, summary, result, thermo, modes, molecule
   if (result?.optimizationConverged === false) notes.push('the geometry optimisation did not converge');
   if (list.length && energy != null && final != null && Math.abs(final - energy) > 1e-5) notes.push(`the last energy in the file, ${final.toFixed(6)} Hartree, is not the one of the frequency calculation`);
   if (energy === final && result?.excitedStates?.length && /orca/i.test(e.program || '')) notes.push('an excited-state calculation: ORCA’s final energy includes the excitation energy of the state it follows, so check that E is the ground state’s');
+  const shown = rowOf('Energy shown');
+  if (shown && energy === final) notes.push(`E is the ${shown}`);
+  if (list.length && geometry?.cell) notes.push('a periodic cell: H and G treat its contents as one ideal-gas molecule, which means nothing for a solid');
   if (!modes?.geometry && edited) notes.push('the structure was edited after the file was read: the coordinates may not belong to the energy');
   if (summary.profilePointCount > 1 && !modes?.geometry) notes.push('a scan or reaction path: energy and coordinates are of its last point');
   return e;

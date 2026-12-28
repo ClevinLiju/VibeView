@@ -24,7 +24,8 @@ final class FormatCache: @unchecked Sendable {
     static let limit = 20_000
 
     static func byName(_ url: URL) -> MoleculeFileFormat? {
-        POSCARFormat.matchesFileName(url.lastPathComponent) ? .poscar : MoleculeFileFormat.format(forExtension: url.pathExtension)
+        POSCARFormat.matchesFileName(url.lastPathComponent) ? .poscar
+            : MoleculeFileFormat.knownName(url.lastPathComponent) ?? MoleculeFileFormat.format(forExtension: url.pathExtension)
     }
 
     func format(_ url: URL) -> MoleculeFileFormat? {

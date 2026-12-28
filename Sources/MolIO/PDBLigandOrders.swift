@@ -54,9 +54,33 @@ public enum PDBLigandBondOrders {
         var count = 0
         for key in order {
             guard let atoms = groups[key], atoms.count >= 2, atoms.count <= 600 else { continue }
+            if haemOrders(&m, name: key.name, atoms: atoms, records: records, bondsOf: bondsOf) { count += 1; continue }
             if perceive(&m, atoms: atoms, zs: zs, bondsOf: &bondsOf) { count += 1 }
         }
         return count
+    }
+
+    /// Double bonds of haem b and c (component names HEM and HEC, atom names of the Chemical Component Dictionary): one
+    /// Kekulé form of the porphyrin dianion, eleven double bonds with NA and NC as the anionic nitrogens.
+    private static let haem: [(String, String)] = [
+        ("C1A", "C2A"), ("C3A", "C4A"), ("CHB", "C1B"), ("C2B", "C3B"), ("C4B", "NB"), ("CHC", "C1C"), ("C2C", "C3C"), ("C4C", "CHD"),
+        ("C1D", "ND"), ("C2D", "C3D"), ("C4D", "CHA"), ("CGA", "O1A"), ("CGD", "O1D"),
+    ]
+
+    /// Haem has a fixed structure, which the geometry of an older or coarse model does not always show. False when it is not
+    /// one, or the file states its orders.
+    private static func haemOrders(_ m: inout Molecule, name: String, atoms: [Int], records: [PDBAtomRecord], bondsOf: [[Int]]) -> Bool {
+        let n = name.uppercased()
+        guard n == "HEM" || n == "HEC" else { return false }
+        var pairs = haem
+        if n == "HEM" { pairs += [("CAB", "CBB"), ("CAC", "CBC")] }   // vinyl groups; thioethers in haem c
+        let doubles = Set(pairs.map { [$0.0, $0.1].sorted() }), own = Set(atoms)
+        let bonds = Set(atoms.flatMap { bondsOf[$0] }).filter { own.contains(m.bonds[$0].a) && own.contains(m.bonds[$0].b) }
+        guard bonds.allSatisfy({ m.bonds[$0].order == .single }) else { return false }
+        let found = bonds.filter { doubles.contains([records[m.bonds[$0].a].name.uppercased(), records[m.bonds[$0].b].name.uppercased()].sorted()) }
+        guard found.count == doubles.count else { return false }   // other names, or atoms missing
+        for k in found { m.bonds[k].order = .double }
+        return true
     }
 
     private static func perceive(_ m: inout Molecule, atoms: [Int], zs: [Int], bondsOf: inout [[Int]]) -> Bool {

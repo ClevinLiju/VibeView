@@ -41,6 +41,7 @@ final class EngineCommandContext: CommandContext {
     var surfaceDisplay: JSON?   // `surface …|off` (Methods+Surface.swift)
     var nmrDisplay: JSON?   // `nmr [element] [labels|off]` (Methods+NMR.swift)
     var wfnDisplay: JSON?   // `wfn [charges <scheme>]` (Methods+WfnAnalysis.swift)
+    var assemblyShown: JSON?   // `assembly asu|<id>` (Methods+ProteinAssembly.swift)
     var identifyRequest = false   // `name` (Methods+WfnAnalysis.swift)
     // `autoopt` (Methods+AutoOptimize.swift): the front end's state comes in, the change goes back.
     var autoOptimizeOn = false
@@ -156,6 +157,7 @@ final class EngineCommandContext: CommandContext {
         if let s = surfaceDisplay { o["surface"] = s }
         if let n = nmrDisplay { o["nmr"] = n }
         if let w = wfnDisplay { o["wfn"] = w }
+        if let a = assemblyShown { o["assembly"] = a }
         if identifyRequest { o["identify"] = .bool(true) }
         if let a = autoOptimizeChange { o["autoOptimise"] = a }
         if let dr = drawing { o["drawing"] = dr }
@@ -168,7 +170,7 @@ final class EngineCommandContext: CommandContext {
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
             || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty || chargeDisplay != nil
             || unitCellVisible != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
-            || autoOptimizeChange != nil
+            || autoOptimizeChange != nil || assemblyShown != nil
     }
 }
 

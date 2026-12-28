@@ -22,30 +22,53 @@ import MolSIMD
 // Console: `density total|spin|off [iso]` and `excited <n> [difference|hole|electron|nto|nto-electron|off] [iso]`
 // (MolCommand/DensityCommand.swift) send the view change `density` that densities.js draws.
 
-/// Evaluated density grids by document, wavefunction, kind and grid quality (least recently used go first).
+/// Evaluated density grids by document, wavefunction, kind and grid quality (least recently used go first), and the
+/// partly computed ones of density surfaces (MolAnalysis/SurfaceBand.swift).
 /// Only touched from worker threads inside `Offload` bodies (VolumeGrid holds SIMD values inline).
 final class DensityGridCache: @unchecked Sendable {
     static let shared = DensityGridCache()
     private let lock = NSLock()
-    private var grids: [String: VolumeGrid] = [:]
+    private enum Entry {
+        case grid(VolumeGrid), band(SurfaceBand)
+        var bytes: Int { switch self { case .grid(let g): g.values.count * 4; case .band(let b): b.bytes } }
+    }
+    private var grids: [String: Entry] = [:]
     private var order: [String] = []
     private var bytes = 0
     private let budget = 384 << 20
 
     func grid(_ key: String) -> VolumeGrid? {
         lock.lock(); defer { lock.unlock() }
-        guard let g = grids[key] else { return nil }
+        guard case .grid(let g)? = grids[key] else { return nil }
         order.removeAll { $0 == key }; order.append(key)
         return g
     }
 
-    func store(_ key: String, _ g: VolumeGrid) {
+    func store(_ key: String, _ g: VolumeGrid) { lock.lock(); keep(key, .grid(g)); lock.unlock() }
+
+    /// The band kept under `key`, else a new one. Two requests for the same surface share it, and the second waits for
+    /// what the first has computed (or for it to stop).
+    func band(_ key: String, _ make: () -> SurfaceBand) -> SurfaceBand {
+        lock.lock()
+        if case .band(let b)? = grids[key] {
+            order.removeAll { $0 == key }; order.append(key)
+            lock.unlock()
+            return b
+        }
+        lock.unlock()
+        let b = make()
         lock.lock(); defer { lock.unlock() }
-        if let old = grids[key] { bytes -= old.values.count * 4; order.removeAll { $0 == key } }
-        grids[key] = g; order.append(key); bytes += g.values.count * 4
+        if case .band(let other)? = grids[key] { return other }
+        keep(key, .band(b))
+        return b
+    }
+
+    /// With the lock held.
+    private func keep(_ key: String, _ e: Entry) {
+        if let old = grids[key] { bytes -= old.bytes; order.removeAll { $0 == key } }
+        grids[key] = e; order.append(key); bytes += e.bytes
         while bytes > budget, order.count > 1 {
-            let k = order.removeFirst()
-            if let o = grids.removeValue(forKey: k) { bytes -= o.values.count * 4 }
+            if let o = grids.removeValue(forKey: order.removeFirst()) { bytes -= o.bytes }
         }
     }
 

@@ -1,0 +1,49 @@
+/* Proteins and nucleic acids: the sequence strip above the 3D view (src/sequence-viewer.js) and the ligand diagram (src/ligand-diagram.js). */
+.sq { flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+.sq-head { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.sq-head b { font-weight: 600; margin-right: 4px; }
+.sq-search { width: 190px; height: 24px; font-size: 12px; }
+.sq-found { color: var(--text-2); white-space: nowrap; }
+.sq-found.none { color: var(--err); }
+.sq-info { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; }
+.sq-head .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+.sq-scroll { overflow: auto; outline: none; user-select: none; cursor: default; }
+.sq-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-soft); }
+.sq-spacer { position: relative; }
+.sq-canvas { position: sticky; top: 0; left: 0; display: block; }
+.sq-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px 2px; max-height: 52px; overflow-y: auto; border-top: 1px solid var(--border); font-size: 11px; }
+.sq-chips-label { color: var(--text-3); }
+.sq-chip + .sq-chips-label { margin-left: 8px; }
+.sq-chip { border: 1px solid var(--border); background: var(--raised); color: var(--text-2); border-radius: 9px; padding: 0 8px; height: 19px; font-size: 11px; white-space: nowrap; }
+.sq-chip:hover { background: var(--row-hover); color: var(--text); }
+.sq-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.sq-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sq-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; cursor: row-resize; }
+.sq-grip:hover { background: var(--accent-soft); }
+.sq-tip { position: fixed; z-index: 60; }
+
+/* Ligand diagram: a window beside the 3D view. The drawing is on white paper in both themes, as it is exported. */
+.lg-window { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 380px; min-height: 300px; resize: both; overflow: hidden; outline: none;
+  background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius-panel); box-shadow: var(--shadow); }
+.lg-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--border); font-size: 12.5px; cursor: move; user-select: none; }
+.lg-head select { height: 25px; font-size: 12px; max-width: 250px; min-width: 0; }
+.lg-head b { font-weight: 600; white-space: nowrap; }
+.lg-paper { flex: 1 1 58%; min-height: 160px; background: #ffffff; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 4px; }
+.lg-paper svg { width: 100%; height: 100%; display: block; }
+.lg-node { cursor: pointer; }
+.lg-node.on rect, .lg-node:hover rect { stroke-width: 2.4; }
+.lg-lines .on { stroke-width: 3.4; }
+.lg-empty { color: #666a73; font-size: 13px; padding: 24px; text-align: center; }
+.lg-note { font-size: 11px; color: var(--text-3); padding: 5px 14px; border-top: 1px solid var(--border); }
+.lg-table { flex: 0 1 36%; min-height: 60px; overflow: auto; border-top: 1px solid var(--border); }
+.lg-table table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lg-table th { text-align: left; font-weight: 600; color: var(--text-2); position: sticky; top: 0; background: var(--panel); padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.lg-table td { padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); white-space: nowrap; }
+.lg-table td.num, .lg-table th:nth-child(5), .lg-table th:nth-child(6) { text-align: right; }
+.lg-table td.dim { color: var(--text-3); }
+.lg-table tbody tr { cursor: pointer; }
+.lg-table tbody tr:hover td, .lg-table tbody tr.on td { background: var(--accent-soft); }
+.lg-table tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.lg-foot { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.sq-head .grow, .lg-head .grow, .lg-foot .grow { flex: 1; }

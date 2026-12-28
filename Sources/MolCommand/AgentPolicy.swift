@@ -13,6 +13,8 @@ public enum AgentCommandPolicy {
         "save": "writes files", "export": "writes files", "convert": "writes files",
         "xtb": "starts a calculation", "close": "closes windows", "ls": "lists folders",
         "name": "sends the structure to PubChem",
+        // There is no such command: clusters are out of reach of agents. Refused by name should one ever be added.
+        "cluster": "sends jobs to a computing cluster",
     ]
     /// The 2D files `draw` writes (draw, draw flat|edit|tilt and draw 'SMILES' only drive the 2D panel).
     static let drawingExtensions: Set<String> = ["svg", "png", "pdf", "cdxml", "mol"]

@@ -221,7 +221,8 @@ extension Engine {
             "messages": x?.messages ?? [], "hasResult": true,
             "excitedStates": JSON.array(r.excitedStates.enumerated().map { k, s in
                 obj(["index": k, "energyEV": s.energyEV, "wavelengthNM": s.wavelengthNM, "oscillatorStrength": s.oscillatorStrength,
-                     "multiplicity": s.multiplicity, "symmetry": s.symmetry])
+                     "multiplicity": s.multiplicity, "symmetry": s.symmetry,
+                     "rotatoryLength": s.rotatoryLength, "rotatoryVelocity": s.rotatoryVelocity])
             }),
         ])
     }
@@ -511,8 +512,9 @@ enum InfoRows {
         add("Basis set", i.methodFamily == "Composite" ? "built into \(i.method ?? "method")" : i.basisSet)
         add("Auxiliary basis", i.auxiliaryBasis)
         add("Dispersion", i.dispersion)
-        add("Solvation", i.solvationLabel)
+        if i.solvationModel != nil || result.steps.last?.cell == nil { add("Solvation", i.solvationLabel) }   // a crystal is no gas
         add("Reference", i.reference)
+        add("Energy shown", i.energyLabel)
         if let c = i.charge, let m = i.multiplicity {
             let names = ["singlet", "doublet", "triplet", "quartet", "quintet", "sextet"]
             add("Charge / mult.", "\(c) / \(m) (\(names.indices.contains(m - 1) ? names[m - 1] : "2S+1 = \(m)"))")

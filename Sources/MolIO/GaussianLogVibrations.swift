@@ -44,7 +44,7 @@ extension GaussianLogParser {
             if symTok.count == k { symmetry = symTok.map(String.init) }
         }
 
-        var redMass: [Double]?, frc: [Double]?, ir: [Double]?, raman: [Double]?, depP: [Double]?, depU: [Double]?
+        var redMass: [Double]?, frc: [Double]?, ir: [Double]?, raman: [Double]?, depP: [Double]?, depU: [Double]?, rot: [Double?]?
         var j = i + 1
         var header: Substring? = nil
         while j < n {
@@ -59,7 +59,8 @@ extension GaussianLogParser {
             else if u.hasPrefix("Raman Activ") { raman = try numbers(j, u) }
             else if u.hasPrefix("Depolar (P)") { depP = try numbers(j, u) }
             else if u.hasPrefix("Depolar (U)") { depU = try numbers(j, u) }
-            else if u.fastContains(" --") { /* ignore */ }   // other per-mode properties (Rot. str., ...)
+            else if u.hasPrefix("Rot. str.") { rot = glNumberTokens(glAfterDashes(u)).map { parseFortranDouble($0) } }   // freq=VCD
+            else if u.fastContains(" --") { /* ignore */ }   // other per-mode properties (Dip. str., ROA, ...)
             else if u.allSatisfy({ $0 == "-" }) { /* rule above the table header */ }
             else if u.isEmpty { /* skip */ }
             else { throw err(j, "unexpected line inside frequency block") }
@@ -132,7 +133,8 @@ extension GaussianLogParser {
             modes.append(.init(frequency: freqs[m], reducedMass: redMass?[m], forceConstant: frc?[m],
                                irIntensity: ir?[m], ramanActivity: raman?[m],
                                depolarizationP: depP?[m], depolarizationU: depU?[m],
-                               symmetry: symmetry?[m], displacements: disp[m]))
+                               symmetry: symmetry?[m], displacements: disp[m],
+                               rotationalStrength: rot.flatMap { $0.count == k ? $0[m] : nil }))
         }
         let starts = (firstIndex == nil) ? true : (firstIndex == 1)
         if isHP {

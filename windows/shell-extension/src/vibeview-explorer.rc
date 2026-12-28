@@ -1,0 +1,30 @@
+#include <winver.h>
+#ifndef VV_VERSION
+#define VV_VERSION 0,0,0,0
+#define VV_VERSION_TEXT "0.0.0"
+#endif
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION VV_VERSION
+PRODUCTVERSION VV_VERSION
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080904b0"
+        BEGIN
+            VALUE "CompanyName", "VibeView contributors"
+            VALUE "FileDescription", "VibeView molecule thumbnails and previews"
+            VALUE "FileVersion", VV_VERSION_TEXT
+            VALUE "InternalName", "vibeview-explorer"
+            VALUE "LegalCopyright", "Copyright (c) VibeView contributors. MIT licence."
+            VALUE "OriginalFilename", "vibeview-explorer.dll"
+            VALUE "ProductName", "VibeView"
+            VALUE "ProductVersion", VV_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0809, 1200
+    END
+END

@@ -10,13 +10,10 @@ import MolCore
 // and name (the PDB convention, as in fromRecords); otherwise only the residues perceived from the bond graph.
 
 extension SecondaryStructure {
-    static func residueGroups(_ m: Molecule, records: [AtomRecord]?, residues: [Residue]) -> JSON {
+    static func residueGroups(_ m: Molecule, records: [AtomRecord]?, recordOf: [Int], residues: [Residue]) -> JSON {
         var names: [String] = [], chains: [String] = [], seqs: [Int] = [], iCodes: [String] = [], water: [Bool] = []
         var atomGroup = [Int](repeating: -1, count: m.atoms.count)
         if let records, !records.isEmpty {
-            var byPos: [Int64: Int] = [:]
-            byPos.reserveCapacity(records.count)
-            for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
             var run = [Int](repeating: 0, count: records.count)
             var runs = 0
             for k in records.indices {
@@ -27,8 +24,8 @@ extension SecondaryStructure {
                 run[k] = runs
             }
             var groupOfRun = [Int](repeating: -1, count: runs + 1)
-            for (i, a) in m.atoms.enumerated() {
-                guard let k = byPos[posKey(a.position)] else { continue }
+            for (i, k) in recordOf.enumerated() {
+                guard k >= 0 else { continue }
                 let g = run[k]
                 if groupOfRun[g] < 0 {
                     let r = records[k]

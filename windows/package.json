@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.8.5",
+  "version": "0.9.0",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -41,6 +41,7 @@
       "renderer/inspector.css",
       "renderer/save-dialog.css",
       "renderer/orbitals.css",
+      "renderer/protein.css",
       "renderer/dist/**",
       "package.json"
     ],
@@ -48,7 +49,8 @@
       { "from": "../THIRD-PARTY-NOTICES.txt", "to": "THIRD-PARTY-NOTICES.txt" },
       { "from": "../LICENSE", "to": "LICENSE.txt" },
       { "from": "engine", "to": "engine", "filter": ["**/*"] },
-      { "from": "mcp", "to": "mcp", "filter": ["vibeview-mcp.js", "vibeview-mcp.cmd", "vibeview.py"] }
+      { "from": "mcp", "to": "mcp", "filter": ["vibeview-mcp.js", "vibeview-mcp.cmd", "vibeview.py"] },
+      { "from": "shell-extension/bin/${arch}", "to": "explorer", "filter": ["vibeview-explorer.dll"] }
     ],
     "asar": true,
     "electronFuses": {
@@ -68,6 +70,7 @@
       "artifactName": "VibeView-${version}-${arch}.${ext}"
     },
     "nsis": {
+      "include": "shell-extension/explorer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,

@@ -679,6 +679,7 @@ const handlers = {
     return strip(out);
   },
   'analysis.nmr': () => ({ hasNMR: false, elements: [], signals: [], entries: [], referenceSets: [], spectra: {} }),
+  'analysis.populations': () => { throw err('bad_request', 'no conformers in mock'); },
   'analysis.nmrReference': () => { throw err('bad_request', 'no NMR shieldings in mock'); },
   'analysis.thermo': () => ({ rows: [{ label: 'Zero-point energy', hartree: 0.0213, kcal: 13.37 }, { label: 'Gibbs free energy', hartree: -76.3, kcal: null }] }),
   'calc.programs': () => ({ xtb: null, orca: null, gaussian: null, qchem: null, formchk: null }),
@@ -777,6 +778,9 @@ const handlers = {
   'doc.setSelection': (p) => { const d = getDoc(p); d.selection = (p.atoms || []).filter((i) => i >= 0 && i < d.molecule.atoms.length); return { selection: d.selection }; },
   'calc.setProgramPath': () => ({ xtb: null, orca: null, gaussian: null, qchem: null, formchk: null }),
   'jobs.list': () => ({ jobs: [] }),
+  'cluster.list': () => ({ clusters: [], jobs: [], sshInstalled: true, sshMissing: '', keyHint: '', placeholders: [] }),
+  'cluster.hosts': () => ({ hosts: [] }),
+  'cluster.templates': () => ({ scripts: {} }),
   'lookup.suggest': () => ({ candidates: [], error: 'The mock engine is offline.' }),
   'lookup.structure': () => { throw err('offline', 'The mock engine is offline.'); },
   // drawing2d: a flat XY projection of the heavy atoms (the real engine lays out a ChemDraw-style drawing).
@@ -814,7 +818,7 @@ const handlers = {
   'files.list': (p) => {
     if (typeof p.folder !== 'string' || !p.folder) throw err('bad_request', 'missing string parameter \'folder\'');
     const OPEN = new Set(['gjf', 'com', 'gau', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'xyz', 'pdb', 'ent', 'cif', 'mmcif', 'mol', 'sdf', 'sd', 'cml', 'inp', 'orcaout', 'hess',
-      'qcin', 'in', 'qcout', 'xtbout', 'molden', 'mold', 'wfn', 'wfx', 'gukout', 'diracout', 'gamout', 'nwout', 'input', 'vibeview']);
+      'qcin', 'in', 'qcout', 'xtbout', 'molden', 'mold', 'wfn', 'wfx', 'gukout', 'diracout', 'gamout', 'nwout', 'pwo', 'pwout', 'arc', 'coord', 'tmol', 'input', 'vibeview']);
     let ents = [];
     try { ents = fs.readdirSync(p.folder, { withFileTypes: true }); } catch { return { folder: p.folder, exists: false, readable: false, entries: [] }; }
     const cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;

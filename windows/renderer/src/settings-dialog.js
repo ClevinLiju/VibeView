@@ -1,6 +1,7 @@
 // Settings dialog (Edit ▸ Settings…, Ctrl+,; macOS Shell/PreferencesView.swift): a sidebar of sections with grouped
 // rows, searchable. Viewer (scene defaults, Large structures ▸ Fast sphere drawing) and Results (orbital, density,
 // molecular surface and MD defaults: result-defaults.js); the other sections open their own dialogs.
+import { clusterSettingsPage } from './clusters.js';
 import { h, clear, modal, select, liveInput } from './dom.js';
 import { api } from './api.js';
 import {
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: 'general', title: 'General', keywords: ['start', 'startup', 'launch', 'reopen', 'restore', 'documents', 'empty', 'session', 'save', 'dialog', 'file', 'windows', 'export', 'crash', 'report', 'github', 'problem', 'bug', 'issue'] },
   { id: 'calculations', title: 'Calculations', keywords: ['folder', 'calcs', 'jobs', 'run', 'directory', 'orca', 'gaussian'] },
   { id: 'autoopt', title: 'Auto-Optimise', keywords: ['auto', 'optimise', 'optimize', 'relax', 'surff', 'uff', 'orca', 'force field', 'cycles', 'convergence'] },
+  { id: 'clusters', title: 'Clusters', keywords: ['cluster', 'ssh', 'slurm', 'pbs', 'torque', 'queue', 'hpc', 'remote', 'server', 'host', 'partition', 'job', 'script'] },
   { id: 'xtb', title: 'xtb', keywords: ['xtb', 'gfn', 'solvent', 'optimize'], open: (app) => openXTBSettings(app) },
   { id: 'programs', title: 'Programs', keywords: ['path', 'executable', 'gaussian', 'orca', 'qchem', 'formchk', 'xtb'], open: (app) => openProgramPaths(app) },
   { id: 'agents', title: 'AI Agents', keywords: ['ai', 'agent', 'mcp', 'claude', 'gemini', 'codex', 'cursor'], open: (app) => openAgentSettings(app) },
@@ -54,6 +56,7 @@ export function openSettings(app, section = 'viewer') {
   const renderPane = () => {
     clear(pane);
     pane.append(...(current === 'results' ? resultsPage(app, renderPane) : current === 'general' ? generalPage(app) : current === 'appearance' ? appearancePage(app)
+      : current === 'clusters' ? clusterSettingsPage(app, { group, caption }, () => { if (current === 'clusters') renderPane(); })
       : current === 'calculations' || current === 'autoopt' ? autoOptSettingsPage(app, current, { group, row, caption, check, select, h }) : viewerPage(app)));
     pane.scrollTop = 0;
   };
@@ -126,18 +129,33 @@ function generalPage(app) {
     group('Files',
       check('Use Windows file dialogs for saving', app.settings.nativeSaveDialogs === true, (v) => { app.settings.nativeSaveDialogs = v; app.saveSettingsSoon?.(); }),
       caption('Save As, Save Session and every export normally use VibeView’s own Save dialog. Turn this on to use the standard Windows Save dialog instead. Opening files always uses the Windows dialog.')),
+    explorerGroup(),
     // macOS 45c7706 (Settings ▸ General ▸ Updates); main/update-check.js reads settings.json `checkForUpdates`.
     group('Updates',
       check('Check for updates automatically', app.settings.checkForUpdates !== false, (v) => { app.settings.checkForUpdates = v; app.saveSettingsSoon?.(); }),
       caption('Once a day at launch VibeView asks GitHub whether a newer Windows release is out and offers to open its release page (nothing about you or your PC is sent, nothing is installed by itself). Help ▸ Check for Updates… checks now.')),
     group('Confidential',
       check('Never go online', app.settings.neverOnline === true, (v) => { app.settings.neverOnline = v; api.saveSettings(app.settings); }),
-      caption('For unpublished structures: VibeView then refuses name lookups, Identify, the update check and the xtb download, whoever asks. Links you click still open in your browser.')),
+      caption('For unpublished structures: VibeView then refuses name lookups, Identify, the update check, the xtb download and every connection to a cluster, whoever asks. Links you click still open in your browser.')),
     group('Crashes',
       check('Offer to report crashes on GitHub', app.settings.offerCrashReports !== false, (v) => { app.settings.offerCrashReports = v; app.saveSettingsSoon?.(); }),
       caption('After VibeView quits unexpectedly (or its engine or window process crashes), the next start offers to open a GitHub issue with the version, Windows and a short log excerpt filled in, your user name and folders hidden. Nothing is sent until you submit it. Help ▸ Report a Problem… works any time.'),
       h('div.settings-row', {}, h('button.btn', { onclick: () => window.vibeview?.reportProblem?.() }, 'Report a Problem…'))),
   ];
+}
+
+/** Thumbnails and previews in File Explorer (shell-extension/): shown only where the installer has registered them. */
+function explorerGroup() {
+  const box = group('File Explorer');
+  box.hidden = true;
+  Promise.resolve(window.vibeview?.explorerPictures?.()).then((on) => {
+    if (typeof on !== 'boolean') return;
+    box.lastElementChild.append(
+      check('Show molecules in File Explorer', on, (v) => { window.vibeview.explorerPictures(v).catch((e) => console.error('explorerPictures:', e)); }),
+      caption('Pictures of molecule files in folders, and the molecule in the preview pane (Alt+P). Turned off, files that already have a picture keep it until Windows clears its thumbnails.'));
+    box.hidden = false;
+  }).catch(() => { /* no such setting here */ });
+  return box;
 }
 
 // ---------- Viewer ----------

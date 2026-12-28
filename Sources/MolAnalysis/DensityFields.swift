@@ -6,9 +6,9 @@ import MolIO
 // Density, its gradient and the kinetic energy density on a grid, for real-space bonding analysis (macOS 6dae04d):
 //   ρ = Σ_i w_i ψ_i²,   ∇ρ = 2 Σ_i w_i ψ_i ∇ψ_i,   τ = ½ Σ_i w_i |∇ψ_i|²
 // with analytic basis-function gradients (∂/∂x [x^a y^b z^c Σ_p d_p e^{-α_p r²}] = a x^{a-1}… R + x^a… · x · Σ_p d_p(−2α_p) e^{-α_p r²}).
-// macOS evaluates them on the GPU (Metal). Windows has no Metal: `densityDerivativeGrid` runs on the CPU, grid line by
-// grid line on every core — basis values and gradients of a line in one pass (shells beyond their cutoff skipped), the
-// orbitals of both spin sets from one zero-skipping product (PortableLA.gemm), then ρ, ∇ρ, τ per spin.
+// macOS evaluates them on the GPU (Metal). Windows has no Metal: `densityDerivativeGrid` runs on the CPU, one small block of
+// the grid per task on every core: basis values and gradients of the shells that reach the block (BasisBatch), the
+// orbitals of both spin sets and their gradients from one packed product, then ρ, ∇ρ, τ per spin.
 // `cpuFields(orbitals:atBohr:)` is the point-by-point double-precision reference the checks compare with.
 //
 // ELF (Becke & Edgecombe, J. Chem. Phys. 92, 5397 (1990)), spin-polarised form:
@@ -57,7 +57,8 @@ public enum RealSpaceAnalysis {
         let r0 = f.rho[0], r1 = f.rho[1], x0 = f.gx[0], x1 = f.gx[1], y0 = f.gy[0], y1 = f.gy[1], z0 = f.gz[0], z1 = f.gz[1]
         let t0 = f.tau[0], t1 = f.tau[1]
         v.withUnsafeMutableBufferPointer { vb in
-            let vp = vb.baseAddress!
+            // Shared with the threads: each writes only its own points, and concurrentPerform waits for all of them.
+            nonisolated(unsafe) let vp = vb.baseAddress!
             DispatchQueue.concurrentPerform(iterations: (n + chunk - 1) / chunk) { part in
                 for k in (part * chunk)..<min(n, (part + 1) * chunk) {
                     var D = 0.0, D0 = 0.0
@@ -103,8 +104,9 @@ public enum RealSpaceAnalysis {
         var s = [Float](repeating: cap, count: n), sl = [Float](repeating: 0, count: n)
         rho.withUnsafeBufferPointer { rb in gx.withUnsafeBufferPointer { xb in gy.withUnsafeBufferPointer { yb in gz.withUnsafeBufferPointer { zb in
         s.withUnsafeMutableBufferPointer { sb in sl.withUnsafeMutableBufferPointer { lb in
-            let rp = rb.baseAddress!, sp = sb.baseAddress!, lp = lb.baseAddress!
-            let grads = [xb.baseAddress!, yb.baseAddress!, zb.baseAddress!]
+            // Shared with the threads: each writes only its own x layer, and concurrentPerform waits for all of them.
+            nonisolated(unsafe) let rp = rb.baseAddress!, sp = sb.baseAddress!, lp = lb.baseAddress!
+            nonisolated(unsafe) let grads = [xb.baseAddress!, yb.baseAddress!, zb.baseAddress!]
             DispatchQueue.concurrentPerform(iterations: nx) { i in
                 let i0 = max(i - 1, 0), i1 = min(i + 1, nx - 1)
                 for j in 0..<ny {
@@ -179,83 +181,8 @@ public enum RealSpaceAnalysis {
 }
 
 extension OrbitalEvaluator {
-    /// Basis values and Cartesian gradients at `n` points (Bohr): four row blocks of `out` (each n × functionCount,
-    /// point-major): values, ∂/∂x, ∂/∂y, ∂/∂z. `scratch` holds at least 7·n doubles.
-    func basisValuesAndGradients(_ px: UnsafePointer<Double>, _ py: UnsafePointer<Double>, _ pz: UnsafePointer<Double>, n: Int,
-                                 out: UnsafeMutablePointer<Double>, scratch: UnsafeMutablePointer<Double>) {
-        let nbf = functionCount
-        out.update(repeating: 0, count: 4 * n * nbf)
-        let r2 = scratch, rad = scratch + n, rad1 = scratch + 2 * n, srad = scratch + 3 * n, srad1 = scratch + 4 * n
-        let ox = out + n * nbf, oy = out + 2 * n * nbf, oz = out + 3 * n * nbf
-        let pw = UnsafeMutablePointer<Double>.allocate(capacity: 24)
-        defer { pw.deallocate() }
-        for (si, sh) in shells.enumerated() {
-            let cx = sh.center.x, cy = sh.center.y, cz = sh.center.z
-            var anyNear = false
-            for p in 0..<n {
-                let x = px[p] - cx, y = py[p] - cy, z = pz[p] - cz
-                let d = x * x + y * y + z * z
-                r2[p] = d
-                if d < sh.cutoff2 { anyNear = true }
-            }
-            guard anyNear else { continue }
-            let hasS = sh.sRadial != nil
-            for p in 0..<n where r2[p] < sh.cutoff2 {
-                var R = 0.0, R1 = 0.0, S = 0.0, S1 = 0.0
-                for (q, a) in sh.exponents.enumerated() {
-                    let e = exp(-a * r2[p])
-                    R += sh.radial[q] * e; R1 += sh.radial[q] * (-2 * a) * e
-                    if hasS { let c = sh.sRadial![q]; S += c * e; S1 += c * (-2 * a) * e }
-                }
-                rad[p] = R; rad1[p] = R1; srad[p] = S; srad1[p] = S1
-            }
-            let base = offsets[si], lOff = hasS ? 1 : 0
-            let nm = sh.monomials.count, nf = sh.lFunctionCount, L = sh.l
-            sh.transform.withUnsafeBufferPointer { w in
-                for p in 0..<n where r2[p] < sh.cutoff2 {
-                    let x = px[p] - cx, y = py[p] - cy, z = pz[p] - cz
-                    let row = p * nbf + base
-                    let R = rad[p], R1 = rad1[p]
-                    if hasS {
-                        out[row] = srad[p]
-                        ox[row] = x * srad1[p]; oy[row] = y * srad1[p]; oz[row] = z * srad1[p]
-                    }
-                    let o = row + lOff
-                    switch L {
-                    case 0:
-                        let P = w[0]
-                        out[o] = P * R; ox[o] = P * x * R1; oy[o] = P * y * R1; oz[o] = P * z * R1
-                    case 1:
-                        // x R, y R, z R: ∂(xR)/∂x = R + x² R', ∂(xR)/∂y = x y R'…
-                        out[o] = x * R; out[o + 1] = y * R; out[o + 2] = z * R
-                        ox[o] = R + x * x * R1; oy[o] = x * y * R1; oz[o] = x * z * R1
-                        ox[o + 1] = y * x * R1; oy[o + 1] = R + y * y * R1; oz[o + 1] = y * z * R1
-                        ox[o + 2] = z * x * R1; oy[o + 2] = z * y * R1; oz[o + 2] = R + z * z * R1
-                    default:
-                        // Powers 0…L of x, y, z (pw[0…7], pw[8…15], pw[16…23]).
-                        pw[0] = 1; pw[8] = 1; pw[16] = 1
-                        for e in 1...L { pw[e] = pw[e - 1] * x; pw[8 + e] = pw[7 + e] * y; pw[16 + e] = pw[15 + e] * z }
-                        for (k, m) in sh.monomials.enumerated() {
-                            let mx = pw[m.0], my = pw[8 + m.1], mz = pw[16 + m.2]
-                            let P = mx * my * mz
-                            let Px = m.0 > 0 ? Double(m.0) * pw[m.0 - 1] * my * mz : 0
-                            let Py = m.1 > 0 ? Double(m.1) * mx * pw[8 + m.1 - 1] * mz : 0
-                            let Pz = m.2 > 0 ? Double(m.2) * mx * my * pw[16 + m.2 - 1] : 0
-                            let v = P * R, vx = Px * R + P * x * R1, vy = Py * R + P * y * R1, vz = Pz * R + P * z * R1
-                            for f in 0..<nf {
-                                let c = w[f * nm + k]
-                                if c == 0 { continue }
-                                out[o + f] += c * v; ox[o + f] += c * vx; oy[o + f] += c * vy; oz[o + f] += c * vz
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// ρ, ∇ρ (Bohr⁻¹) and τ (a.u.) on `grid` for each set of orbitals (weight 1 each), on the CPU: parallel over x-slabs,
-    /// one product per grid line for all sets together. Nil when cancelled.
+    /// ρ, ∇ρ (Bohr⁻¹) and τ (a.u.) on `grid` for each set of orbitals (weight 1 each), on the CPU: in parallel over small
+    /// blocks, one product per block for all sets together. Nil when cancelled.
     func densityDerivativeGrid(sets: [[[Double]]], grid: GridSpec, isCancelled: (@Sendable () -> Bool)?,
                                progress: GridProgress? = nil) -> [(r: [Float], x: [Float], y: [Float], z: [Float], t: [Float])]? {
         let nx = grid.counts[0], ny = grid.counts[1], nz = grid.counts[2], total = nx * ny * nz
@@ -265,62 +192,68 @@ extension OrbitalEvaluator {
             let zero = [Float](repeating: 0, count: total)
             return sets.map { _ in (r: zero, x: zero, y: zero, z: zero, t: zero) }
         }
-        // C (nbf × ncol), the columns of every set side by side.
-        var cmat = [Double](repeating: 0, count: nbf * ncol)
-        var col = 0
+        // The orbitals of every set as rows (ncol × nbf), one set after the other.
+        var cmat = [Double](repeating: 0, count: ncol * nbf)
+        var row = 0
         var setStart: [Int] = []
         for s in sets {
-            setStart.append(col)
-            for o in s { for mu in 0..<min(nbf, o.count) { cmat[mu * ncol + col] = o[mu] }; col += 1 }
+            setStart.append(row)
+            for o in s { for mu in 0..<min(nbf, o.count) { cmat[row * nbf + mu] = o[mu] }; row += 1 }
         }
         setStart.append(ncol)
         let b2a = PhysConst.angstromToBohr
         let o0 = grid.origin * b2a, a0 = grid.axes[0] * b2a, a1 = grid.axes[1] * b2a, a2 = grid.axes[2] * b2a
-        progress?.begin(nx)
+        let blocks = GridBlocks(grid, edges: [8, 4, 4])
+        progress?.begin(blocks.count)
         let cancelled = ManagedAtomicFlag()
         // Output pointers per set (r, x, y, z, t): filled from the worker threads, each point once.
         let bufs = sets.indices.map { _ in (0..<5).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: total) } }
         defer { for b in bufs { for p in b { p.deallocate() } } }
         let setCount = sets.count
         let sendable = UnsafeSendablePointers(bufs)
-        DispatchQueue.concurrentPerform(iterations: nx) { i in
-            if cancelled.value { return }
-            if let isCancelled, isCancelled() { cancelled.set(); return }
-            defer { progress?.step() }
-            let n = nz
-            var xs = [Double](repeating: 0, count: n), ys = xs, zs = xs
-            var bvals = [Double](repeating: 0, count: 4 * n * nbf)
-            var scratch = [Double](repeating: 0, count: 7 * n)
-            var prod = [Double](repeating: 0, count: 4 * n * ncol)
-            let P = sendable.value
-            for j in 0..<ny {
-                if j % 8 == 0, let isCancelled, isCancelled() { cancelled.set(); return }
-                let start = o0 + Double(i) * a0 + Double(j) * a1
-                for k in 0..<n { let p = start + Double(k) * a2; xs[k] = p.x; ys[k] = p.y; zs[k] = p.z }
-                bvals.withUnsafeMutableBufferPointer { bb in scratch.withUnsafeMutableBufferPointer { sb in
-                    basisValuesAndGradients(xs, ys, zs, n: n, out: bb.baseAddress!, scratch: sb.baseAddress!)
-                } }
-                // prod (4n × ncol) = [Φ; ∂xΦ; ∂yΦ; ∂zΦ] (4n × nbf) · C (nbf × ncol)
-                PortableLA.gemm(m: 4 * n, n: ncol, k: nbf, bvals, cmat, &prod)
-                let rowBase = (i * ny + j) * nz
-                prod.withUnsafeBufferPointer { pb in
-                    let v = pb.baseAddress!, vx = v + n * ncol, vy = v + 2 * n * ncol, vz = v + 3 * n * ncol
+        let cap = blocks.capacity
+        let pool = WorkerPool { FieldsWork(BasisBatch(self, capacity: cap, gradients: true), orbitals: ncol) }
+        cmat.withUnsafeBufferPointer { cb in
+            nonisolated(unsafe) let coef = cb.baseAddress!   // only read
+            DispatchQueue.concurrentPerform(iterations: blocks.count) { [setStart] t in
+                if cancelled.value { return }
+                if let isCancelled, isCancelled() { cancelled.set(); return }
+                defer { progress?.step() }
+                let (ri, rj, rk) = blocks.ranges(t)
+                pool.use { w in
+                    let b = w.batch
+                    var n = 0
+                    for i in ri { for j in rj {
+                        let start = o0 + Double(i) * a0 + Double(j) * a1
+                        for k in rk { let p = start + Double(k) * a2; b.x[n] = p.x; b.y[n] = p.y; b.z[n] = p.z; n += 1 }
+                    } }
+                    b.evaluate(count: n)
+                    let np = b.stride / 4, na = b.active.count
+                    for (m, mu) in b.active.enumerated() { for c in 0..<ncol { w.compact[c * na + m] = coef[c * nbf + mu] } }
+                    // ψ, ∂xψ, ∂yψ and ∂zψ side by side (ncol × 4np) = C (ncol × na) · [χ | ∂xχ | ∂yχ | ∂zχ].
+                    DenseKernels.product(m: ncol, n: 4 * np, k: na, w.compact, na, 1, b.values, b.stride, 1, w.psi, 4 * np)
                     for s in 0..<setCount {
-                        let c0 = setStart[s], c1 = setStart[s + 1]
-                        let dst = P[s]
-                        for k in 0..<n {
-                            var r = 0.0, gx = 0.0, gy = 0.0, gz = 0.0, t = 0.0
-                            let off = k * ncol
-                            for c in c0..<c1 {
-                                let psi = v[off + c], px = vx[off + c], py = vy[off + c], pz = vz[off + c]
-                                r += psi * psi
-                                gx += psi * px; gy += psi * py; gz += psi * pz
-                                t += px * px + py * py + pz * pz
+                        let r = w.sums, gx = r + np, gy = r + 2 * np, gz = r + 3 * np, tau = r + 4 * np
+                        r.update(repeating: 0, count: 5 * np)
+                        for c in setStart[s]..<setStart[s + 1] {
+                            let v = w.psi + c * 4 * np, vx = v + np, vy = v + 2 * np, vz = v + 3 * np
+                            for q in Swift.stride(from: 0, to: np, by: 4) {
+                                let a = DenseKernels.load(v + q), x = DenseKernels.load(vx + q), y = DenseKernels.load(vy + q), z = DenseKernels.load(vz + q)
+                                DenseKernels.store(DenseKernels.load(r + q) + a * a, r + q)
+                                DenseKernels.store(DenseKernels.load(gx + q) + a * x, gx + q)
+                                DenseKernels.store(DenseKernels.load(gy + q) + a * y, gy + q)
+                                DenseKernels.store(DenseKernels.load(gz + q) + a * z, gz + q)
+                                DenseKernels.store(DenseKernels.load(tau + q) + (x * x + y * y + z * z), tau + q)
                             }
-                            let q = rowBase + k
-                            dst[0][q] = Float(r); dst[1][q] = Float(2 * gx); dst[2][q] = Float(2 * gy); dst[3][q] = Float(2 * gz)
-                            dst[4][q] = Float(0.5 * t)
                         }
+                        let dst = sendable.value[s]
+                        n = 0
+                        for i in ri { for j in rj { for k in rk {
+                            let q = (i * ny + j) * nz + k
+                            dst[0][q] = Float(r[n]); dst[1][q] = Float(2 * gx[n]); dst[2][q] = Float(2 * gy[n]); dst[3][q] = Float(2 * gz[n])
+                            dst[4][q] = Float(0.5 * tau[n])
+                            n += 1
+                        } } }
                     }
                 }
             }
@@ -374,6 +307,19 @@ extension OrbitalEvaluator {
             return (rho, g, tau)
         }
     }
+}
+
+/// Scratch of one worker of `densityDerivativeGrid`.
+private final class FieldsWork {
+    let batch: BasisBatch
+    let compact: UnsafeMutablePointer<Double>, psi: UnsafeMutablePointer<Double>, sums: UnsafeMutablePointer<Double>
+    init(_ b: BasisBatch, orbitals: Int) {
+        batch = b
+        compact = .allocate(capacity: max(1, orbitals * b.evaluator.functionCount))
+        psi = .allocate(capacity: max(1, orbitals * 4 * b.capacity))
+        sums = .allocate(capacity: 5 * b.capacity)
+    }
+    deinit { compact.deallocate(); psi.deallocate(); sums.deallocate() }
 }
 
 /// Output pointers shared with the worker threads (each grid point is written by exactly one thread).

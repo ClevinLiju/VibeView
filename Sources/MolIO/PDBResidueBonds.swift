@@ -89,7 +89,23 @@ public enum PDBResidueBondOrders {
         }
         if missing {
             var stated = Set(m.bonds.map { Int64(min($0.a, $0.b)) << 32 | Int64(max($0.a, $0.b)) })
-            for b in m.perceivedBonds() where stated.insert(Int64(min(b.a, b.b)) << 32 | Int64(max(b.a, b.b))).inserted {
+            // The CONECT records of a ligand are complete: in a rough model the oxygens of a carboxylate are close enough for one more.
+            func isComplete(_ b: Bond) -> Bool {
+                let r = records[b.a], s = records[b.b]
+                return r.isHetero && s.isHetero && bonded.contains(b.a) && bonded.contains(b.b)
+                    && r.resSeq == s.resSeq && r.chainID == s.chainID && r.iCode == s.iCode && r.resName == s.resName
+            }
+            let near = m.perceivedBonds()
+            // Without CONECT: two oxygens on one carbon are a carboxylate, not a peroxide.
+            var carbons: [Int: Set<Int>] = [:]
+            for b in near {
+                for (i, j) in [(b.a, b.b), (b.b, b.a)] where m.atoms[i].atomicNumber == 8 && m.atoms[j].atomicNumber == 6 { carbons[i, default: []].insert(j) }
+            }
+            func isCarboxylate(_ b: Bond) -> Bool {
+                guard m.atoms[b.a].atomicNumber == 8, m.atoms[b.b].atomicNumber == 8, let p = carbons[b.a], let q = carbons[b.b] else { return false }
+                return !p.isDisjoint(with: q)
+            }
+            for b in near where !isComplete(b) && !isCarboxylate(b) && stated.insert(Int64(min(b.a, b.b)) << 32 | Int64(max(b.a, b.b))).inserted {
                 m.bonds.append(b)
             }
         }

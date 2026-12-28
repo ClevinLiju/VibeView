@@ -6,7 +6,9 @@
     1. Checks prerequisites (Swift, Visual Studio C++ tools + Windows SDK, Node.js/npm) with friendly errors.
     2. Runs stage-engine.ps1 (swift build -c release, stage vibeview-engine.exe + runtime DLLs into windows\engine\).
     3. npm ci (npm install when there is no package-lock.json) and npm run dist in windows\.
-    4. Prints the installer path (windows\dist\VibeView-Setup-<version>.exe).
+    4. Prints the installer path (windows\dist\VibeView-Setup-<version>.exe, or VibeView-<version>-arm64-installer.exe).
+
+    Builds for the processor it runs on: x64, or ARM64 on an ARM64 computer.
 
     Install missing prerequisites with scripts\windows\install-prereqs.ps1.
 
@@ -30,6 +32,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $WinDir = Join-Path $RepoRoot 'windows'
+$arm = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine') -eq 'ARM64'
 
 function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Stop-WithError([string]$msg) { Write-Host "error: $msg" -ForegroundColor Red; exit 1 }
@@ -38,7 +41,7 @@ function Stop-WithError([string]$msg) { Write-Host "error: $msg" -ForegroundColo
 Write-Step 'Checking prerequisites'
 $problems = New-Object System.Collections.Generic.List[string]
 
-# Picks up SDKROOT/PATH from a just-finished Swift install and loads the VS x64 developer environment.
+# Picks up SDKROOT/PATH from a just-finished Swift install and loads the VS developer environment.
 try { . (Join-Path $PSScriptRoot 'vsdevenv.ps1') } catch { Write-Host "    note: $($_.Exception.Message)" -ForegroundColor Yellow }
 
 # Swift, Visual Studio and the Windows SDK are needed only to build the engine (not with -SkipEngine).
@@ -55,7 +58,7 @@ if ($SkipEngine) {
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = $null
-if (Test-Path $vswhere) { $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1 }
+if (Test-Path $vswhere) { $vs = & $vswhere -latest -products * -requires $(if ($arm) { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }) -property installationPath | Select-Object -First 1 }
 if ($SkipEngine) {
 } elseif (-not $vs) {
     $problems.Add('Visual Studio (Build Tools) with the "Desktop development with C++" workload was not found. Swift on Windows needs its linker and the Windows SDK. See scripts\windows\install-prereqs.ps1.')
@@ -96,6 +99,13 @@ if (-not $SkipEngine) {
     Stop-WithError 'windows\engine\vibeview-engine.exe is missing; run without -SkipEngine'
 }
 
+# --- Pictures of molecule files in File Explorer ------------------------------------------------
+Write-Step 'Building the Explorer extension'
+$shellArgs = @{ Arch = $(if ($arm) { 'arm64' } else { 'x64' }) }
+if ($Version) { $shellArgs.Version = $Version }
+& (Join-Path $WinDir 'shell-extension\build.ps1') @shellArgs
+if ($LASTEXITCODE -ne 0) { Stop-WithError 'shell-extension\build.ps1 failed' }
+
 # --- Front end + installer ----------------------------------------------------------------------
 Push-Location $WinDir
 try {
@@ -121,7 +131,9 @@ try {
     Write-Step 'npm run dist'
     # Arguments after `--` go to electron-builder. Never let it publish on its own (CI attaches the
     # installer to the release itself).
-    $distArgs = @('run', 'dist', '--', '--publish', 'never')
+    $distArgs = @('run', 'dist', '--', '--publish', 'never', $(if ($arm) { '--arm64' } else { '--x64' }))
+    # Not "Setup": up to 0.8.5 the update check took the first asset with that word for the x64 installer.
+    if ($arm) { $distArgs += '-c.nsis.artifactName=VibeView-${version}-arm64-installer.${ext}' }
     if ($Version) {
         $Version = $Version.TrimStart('v')
         $distArgs += "-c.extraMetadata.version=$Version"
@@ -130,9 +142,10 @@ try {
     if ($LASTEXITCODE -ne 0) { Stop-WithError "npm run dist failed (exit $LASTEXITCODE)" }
 } finally { Pop-Location }
 
-$setup = Get-ChildItem (Join-Path $WinDir 'dist') -Filter 'VibeView-Setup-*.exe' -ErrorAction SilentlyContinue |
+$pattern = if ($arm) { 'VibeView-*-arm64-installer.exe' } else { 'VibeView-Setup-*.exe' }
+$setup = Get-ChildItem (Join-Path $WinDir 'dist') -Filter $pattern -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $setup) { Stop-WithError 'electron-builder finished but no windows\dist\VibeView-Setup-*.exe was found' }
+if (-not $setup) { Stop-WithError "electron-builder finished but no windows\dist\$pattern was found" }
 Write-Host ''
 Write-Step 'Done'
 Write-Host "    Installer: $($setup.FullName)" -ForegroundColor Green

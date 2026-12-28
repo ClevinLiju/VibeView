@@ -18,7 +18,7 @@ const UNITS = [
   { value: 'kcal', label: 'kcal/mol' }, { value: 'kJ', label: 'kJ/mol' }, { value: 'eV', label: 'eV' }, { value: 'hartree', label: 'Eh' },
 ];
 const EXPORT_W = 760, EXPORT_H = 460;
-const OUTPUT_EXTENSIONS = ['log', 'out', 'output', 'txt', 'fchk', 'fch', 'molden', 'hess', 'xyz'];
+const OUTPUT_EXTENSIONS = ['log', 'out', 'output', 'txt', 'fchk', 'fch', 'molden', 'hess', 'xyz', 'xml', 'pwo', 'arc'];
 
 // One model for the window (as on macOS): closing and reopening keeps the structures and options.
 const model = {

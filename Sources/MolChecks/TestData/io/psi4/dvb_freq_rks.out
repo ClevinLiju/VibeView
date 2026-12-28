@@ -1,0 +1,1426 @@
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+  //    FiniteDifference Computations  //
+  //<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<//
+
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+gradient() will perform analytic gradient computation.
+
+*** tstart() called on node
+*** at Sun Apr 21 10:23:30 2024
+
+         ---------------------------------------------------------
+                                   SCF
+               by Justin Turney, Rob Parrish, Andy Simmonett
+                          and Daniel G. A. Smith
+                              RKS Reference
+                        1 Threads,    500 MiB Core
+         ---------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.674441177480     0.435056122520     0.000000000000    12.000000000000
+         C            2.674441177480    -0.435056122520     0.000000000000    12.000000000000
+         C           -0.935666060096     2.483971042018     0.000000000000    12.000000000000
+         C            0.935666060096    -2.483971042018     0.000000000000    12.000000000000
+         C            1.680739505909     2.061595534167     0.000000000000    12.000000000000
+         C           -1.680739505909    -2.061595534167     0.000000000000    12.000000000000
+         H           -1.662110878483     4.429016079193     0.000000000000     1.007825032230
+         H            1.662110878483    -4.429016079193     0.000000000000     1.007825032230
+         H            2.981806706495     3.675528893312     0.000000000000     1.007825032230
+         H           -2.981806706495    -3.675528893312     0.000000000000     1.007825032230
+         C            5.451074683560    -0.984716210927     0.000000000000    12.000000000000
+         C           -5.451074683560     0.984716210927     0.000000000000    12.000000000000
+         H            5.934374379093    -3.008369476993     0.000000000000     1.007825032230
+         H           -5.934374379093     3.008369476993     0.000000000000     1.007825032230
+         C            7.332218266519     0.722354505622     0.000000000000    12.000000000000
+         C           -7.332218266519    -0.722354505622     0.000000000000    12.000000000000
+         H            6.981926869304     2.763609103930     0.000000000000     1.007825032230
+         H           -6.981926869304    -2.763609103930     0.000000000000     1.007825032230
+         H            9.319459068080     0.134368889790     0.000000000000     1.007825032230
+         H           -9.319459068080    -0.134368889790     0.000000000000     1.007825032230
+
+  Running in c2h symmetry.
+
+  Rotational constants: A =      0.15403  B =      0.02287  C =      0.01992 [cm^-1]
+  Rotational constants: A =   4617.84335  B =    685.76183  C =    597.09209 [MHz]
+  Nuclear repulsion =  445.936979867057005
+
+  Charge       = 0
+  Multiplicity = 1
+  Electrons    = 70
+  Nalpha       = 35
+  Nbeta        = 35
+
+  ==> Algorithm <==
+
+  SCF Algorithm Type is DF.
+  DIIS enabled.
+  MOM disabled.
+  Fractional occupation disabled.
+  Guess Type is SAD.
+  Energy threshold   = 1.00e-08
+  Density threshold  = 1.00e-08
+  Integral threshold = 1.00e-12
+
+  ==> Primary Basis <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+  ==> Pre-Iterations <==
+
+  SCF Guess: Superposition of Atomic Densities via on-the-fly atomic UHF (no occupation information).
+
+   -------------------------
+    Irrep   Nso     Nmo    
+   -------------------------
+     Ag        25      25 
+     Bg         5       5 
+     Au         5       5 
+     Bu        25      25 
+   -------------------------
+    Total      60      60
+   -------------------------
+
+  ==> Post-Iterations <==
+
+   Electrons on quadrature grid:
+      Ntotal   =   69.9998067476 ; deviation = -1.933e-04 
+
+    Orbital Energies [Eh]
+    ---------------------
+
+    Doubly Occupied:                                                      
+
+       1Bu   -10.020496     1Ag   -10.020448     2Bu   -10.008211  
+       2Ag   -10.008210     3Ag   -10.007157     3Bu   -10.007155  
+       4Bu   -10.006509     4Ag   -10.006367     5Bu    -9.992436  
+       5Ag    -9.992436     6Ag    -0.809491     6Bu    -0.753964  
+       7Ag    -0.717890     7Bu    -0.699952     8Bu    -0.667344  
+       8Ag    -0.588532     9Ag    -0.559173     9Bu    -0.531444  
+      10Ag    -0.509953    11Ag    -0.457609    10Bu    -0.439210  
+      11Bu    -0.411039    12Bu    -0.397707    12Ag    -0.395953  
+      13Bu    -0.374446    14Bu    -0.350956    13Ag    -0.347032  
+       1Au    -0.324484    15Bu    -0.311085    14Ag    -0.293008  
+      15Ag    -0.287520     1Bg    -0.263470     2Au    -0.212353  
+       2Bg    -0.195182     3Bg    -0.153011  
+
+    Virtual:                                                              
+
+       3Au     0.037507     4Au     0.090114     4Bg     0.110725  
+       5Au     0.182199     5Bg     0.272307    16Ag     0.332466  
+      16Bu     0.340625    17Bu     0.379512    17Ag     0.381258  
+      18Ag     0.410316    18Bu     0.411203    19Bu     0.425774  
+      19Ag     0.439334    20Bu     0.453681    20Ag     0.478308  
+      21Ag     0.525547    21Bu     0.546338    22Ag     0.576406  
+      22Bu     0.598433    23Bu     0.624877    23Ag     0.639810  
+      24Ag     0.682829    24Bu     0.717347    25Ag     0.779047  
+      25Bu     0.794243  
+
+    Final Occupation by Irrep:
+             Ag    Bg    Au    Bu 
+    DOCC [    15,    3,    2,   15 ]
+    NA   [    15,    3,    2,   15 ]
+    NB   [    15,    3,    2,   15 ]
+
+  @DF-RKS Final Energy:  -382.31091156437407
+
+   => Energetics <=
+
+    Nuclear Repulsion Energy =            445.9369798670570049
+    One-Electron Energy =               -1400.6437979782906496
+    Two-Electron Energy =                 619.1799551471432324
+    DFT Exchange-Correlation Energy =     -46.7840486002837537
+    Empirical Dispersion Energy =           0.0000000000000000
+    VV10 Nonlocal Energy =                  0.0000000000000000
+    Total Energy =                       -382.3109115643741234
+
+Computation Completed
+
+
+Properties will be evaluated at   0.000000,   0.000000,   0.000000 [a0]
+
+Properties computed using the SCF density matrix
+
+
+ Multipole Moments:
+
+ ------------------------------------------------------------------------------------
+     Multipole            Electronic (a.u.)      Nuclear  (a.u.)        Total (a.u.)
+ ------------------------------------------------------------------------------------
+
+ L = 1.  Multiply by 2.5417464519 to convert [e a0] to [Debye]
+ Dipole X            :          0.0000000            0.0000000            0.0000000
+ Dipole Y            :          0.0000000            0.0000000            0.0000000
+ Dipole Z            :          0.0000000            0.0000000            0.0000000
+ Magnitude           :                                                    0.0000000
+
+ ------------------------------------------------------------------------------------
+
+*** tstop() called on node at Sun Apr 21 10:23:44 2024
+Module time:
+	user time   =      14.12 seconds =       0.24 minutes
+	system time =       0.41 seconds =       0.01 minutes
+	total time  =         14 seconds =       0.23 minutes
+Total time:
+	user time   =      14.12 seconds =       0.24 minutes
+	system time =       0.41 seconds =       0.01 minutes
+	total time  =         14 seconds =       0.23 minutes
+
+*** tstart() called on node
+*** at Sun Apr 21 10:23:44 2024
+
+
+         ------------------------------------------------------------
+                                   SCF GRAD                          
+                          Rob Parrish, Justin Turney,                
+                       Andy Simmonett, and Alex Sokolov              
+         ------------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.674441177480     0.435056122520     0.000000000000    12.000000000000
+         C            2.674441177480    -0.435056122520     0.000000000000    12.000000000000
+         C           -0.935666060096     2.483971042018     0.000000000000    12.000000000000
+         C            0.935666060096    -2.483971042018     0.000000000000    12.000000000000
+         C            1.680739505909     2.061595534167     0.000000000000    12.000000000000
+         C           -1.680739505909    -2.061595534167     0.000000000000    12.000000000000
+         H           -1.662110878483     4.429016079193     0.000000000000     1.007825032230
+         H            1.662110878483    -4.429016079193     0.000000000000     1.007825032230
+         H            2.981806706495     3.675528893312     0.000000000000     1.007825032230
+         H           -2.981806706495    -3.675528893312     0.000000000000     1.007825032230
+         C            5.451074683560    -0.984716210927     0.000000000000    12.000000000000
+         C           -5.451074683560     0.984716210927     0.000000000000    12.000000000000
+         H            5.934374379093    -3.008369476993     0.000000000000     1.007825032230
+         H           -5.934374379093     3.008369476993     0.000000000000     1.007825032230
+         C            7.332218266519     0.722354505622     0.000000000000    12.000000000000
+         C           -7.332218266519    -0.722354505622     0.000000000000    12.000000000000
+         H            6.981926869304     2.763609103930     0.000000000000     1.007825032230
+         H           -6.981926869304    -2.763609103930     0.000000000000     1.007825032230
+         H            9.319459068080     0.134368889790     0.000000000000     1.007825032230
+         H           -9.319459068080    -0.134368889790     0.000000000000     1.007825032230
+
+  Nuclear repulsion =  445.936979867057005
+
+  ==> Basis Set <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+*** tstop() called on node at Sun Apr 21 10:23:48 2024
+Module time:
+	user time   =       3.84 seconds =       0.06 minutes
+	system time =       0.06 seconds =       0.00 minutes
+	total time  =          4 seconds =       0.07 minutes
+Total time:
+	user time   =      17.97 seconds =       0.30 minutes
+	system time =       0.47 seconds =       0.01 minutes
+	total time  =         18 seconds =       0.30 minutes
+
+    Psi4 stopped on: Sunday, 21 April 2024 10:23AM
+    Psi4 wall time for execution: 0:00:18.75
+
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+gradient() will perform analytic gradient computation.
+
+*** tstart() called on node
+*** at Sun Apr 21 10:23:48 2024
+
+         ---------------------------------------------------------
+                                   SCF
+               by Justin Turney, Rob Parrish, Andy Simmonett
+                          and Daniel G. A. Smith
+                              RKS Reference
+                        1 Threads,    500 MiB Core
+         ---------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.675461030976     0.435065558933     0.000000000000    12.000000000000
+         C            2.675461030976    -0.435065558933     0.000000000000    12.000000000000
+         C           -0.935657295731     2.483974343392     0.000000000000    12.000000000000
+         C            0.935657295731    -2.483974343392     0.000000000000    12.000000000000
+         C            1.680746779977     2.061589603899     0.000000000000    12.000000000000
+         C           -1.680746779977    -2.061589603899     0.000000000000    12.000000000000
+         H           -1.662095251284     4.429021943732     0.000000000000     1.007825032230
+         H            1.662095251284    -4.429021943732     0.000000000000     1.007825032230
+         H            2.981819675114     3.675518372401     0.000000000000     1.007825032230
+         H           -2.981819675114    -3.675518372401     0.000000000000     1.007825032230
+         C            5.451071209118    -0.984735444325     0.000000000000    12.000000000000
+         C           -5.451071209118     0.984735444325     0.000000000000    12.000000000000
+         H            5.934363764458    -3.008390415651     0.000000000000     1.007825032230
+         H           -5.934363764458     3.008390415651     0.000000000000     1.007825032230
+         C            7.332220815251     0.722328634857     0.000000000000    12.000000000000
+         C           -7.332220815251    -0.722328634857     0.000000000000    12.000000000000
+         H            6.981936620334     2.763584469122     0.000000000000     1.007825032230
+         H           -6.981936620334    -2.763584469122     0.000000000000     1.007825032230
+         H            9.319459542183     0.134336007308     0.000000000000     1.007825032230
+         H           -9.319459542183    -0.134336007308     0.000000000000     1.007825032230
+
+  Running in c2h symmetry.
+
+  Rotational constants: A =      0.15403  B =      0.02287  C =      0.01992 [cm^-1]
+  Rotational constants: A =   4617.84215  B =    685.72769  C =    597.06619 [MHz]
+  Nuclear repulsion =  445.928891554728693
+
+  Charge       = 0
+  Multiplicity = 1
+  Electrons    = 70
+  Nalpha       = 35
+  Nbeta        = 35
+
+  ==> Algorithm <==
+
+  SCF Algorithm Type is DF.
+  DIIS enabled.
+  MOM disabled.
+  Fractional occupation disabled.
+  Guess Type is SAD.
+  Energy threshold   = 1.00e-08
+  Density threshold  = 1.00e-08
+  Integral threshold = 1.00e-12
+
+  ==> Primary Basis <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+  ==> Pre-Iterations <==
+
+  SCF Guess: Superposition of Atomic Densities via on-the-fly atomic UHF (no occupation information).
+
+   -------------------------
+    Irrep   Nso     Nmo    
+   -------------------------
+     Ag        25      25 
+     Bg         5       5 
+     Au         5       5 
+     Bu        25      25 
+   -------------------------
+    Total      60      60
+   -------------------------
+
+  ==> Post-Iterations <==
+
+   Electrons on quadrature grid:
+      Ntotal   =   69.9998068865 ; deviation = -1.931e-04 
+
+    Orbital Energies [Eh]
+    ---------------------
+
+    Doubly Occupied:                                                      
+
+       1Bu   -10.020491     1Ag   -10.020443     2Bu   -10.008243  
+       2Ag   -10.008242     3Ag   -10.007136     3Bu   -10.007134  
+       4Bu   -10.006488     4Ag   -10.006345     5Bu    -9.992456  
+       5Ag    -9.992456     6Ag    -0.809418     6Bu    -0.754018  
+       7Ag    -0.717921     7Bu    -0.699894     8Bu    -0.667312  
+       8Ag    -0.588577     9Ag    -0.559148     9Bu    -0.531484  
+      10Ag    -0.509904    11Ag    -0.457607    10Bu    -0.439257  
+      11Bu    -0.411024    12Bu    -0.397698    12Ag    -0.395971  
+      13Bu    -0.374377    14Bu    -0.350928    13Ag    -0.347049  
+       1Au    -0.324438    15Bu    -0.311132    14Ag    -0.293050  
+      15Ag    -0.287470     1Bg    -0.263522     2Au    -0.212368  
+       2Bg    -0.195149     3Bg    -0.152938  
+
+    Virtual:                                                              
+
+       3Au     0.037397     4Au     0.090152     4Bg     0.110693  
+       5Au     0.182245     5Bg     0.272276    16Ag     0.332633  
+      16Bu     0.340600    17Bu     0.379723    17Ag     0.381229  
+      18Ag     0.410253    18Bu     0.411187    19Bu     0.425851  
+      19Ag     0.439347    20Bu     0.453645    20Ag     0.478220  
+      21Ag     0.525473    21Bu     0.546157    22Ag     0.576379  
+      22Bu     0.598428    23Bu     0.624879    23Ag     0.639884  
+      24Ag     0.682869    24Bu     0.717313    25Ag     0.778926  
+      25Bu     0.794136  
+
+    Final Occupation by Irrep:
+             Ag    Bg    Au    Bu 
+    DOCC [    15,    3,    2,   15 ]
+    NA   [    15,    3,    2,   15 ]
+    NB   [    15,    3,    2,   15 ]
+
+  @DF-RKS Final Energy:  -382.31091223044257
+
+   => Energetics <=
+
+    Nuclear Repulsion Energy =            445.9288915547286933
+    One-Electron Energy =               -1400.6279642347922163
+    Two-Electron Energy =                 619.1721338769320937
+    DFT Exchange-Correlation Energy =     -46.7839734273111603
+    Empirical Dispersion Energy =           0.0000000000000000
+    VV10 Nonlocal Energy =                  0.0000000000000000
+    Total Energy =                       -382.3109122304425682
+
+Computation Completed
+
+
+Properties will be evaluated at   0.000000,   0.000000,   0.000000 [a0]
+
+Properties computed using the SCF density matrix
+
+
+ Multipole Moments:
+
+ ------------------------------------------------------------------------------------
+     Multipole            Electronic (a.u.)      Nuclear  (a.u.)        Total (a.u.)
+ ------------------------------------------------------------------------------------
+
+ L = 1.  Multiply by 2.5417464519 to convert [e a0] to [Debye]
+ Dipole X            :          0.0000000            0.0000000            0.0000000
+ Dipole Y            :          0.0000000            0.0000000            0.0000000
+ Dipole Z            :          0.0000000            0.0000000            0.0000000
+ Magnitude           :                                                    0.0000000
+
+ ------------------------------------------------------------------------------------
+
+*** tstop() called on node at Sun Apr 21 10:24:06 2024
+Module time:
+	user time   =      17.13 seconds =       0.29 minutes
+	system time =       0.25 seconds =       0.00 minutes
+	total time  =         18 seconds =       0.30 minutes
+Total time:
+	user time   =      35.17 seconds =       0.59 minutes
+	system time =       0.72 seconds =       0.01 minutes
+	total time  =         36 seconds =       0.60 minutes
+
+*** tstart() called on node
+*** at Sun Apr 21 10:24:06 2024
+
+
+         ------------------------------------------------------------
+                                   SCF GRAD                          
+                          Rob Parrish, Justin Turney,                
+                       Andy Simmonett, and Alex Sokolov              
+         ------------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.675461030976     0.435065558933     0.000000000000    12.000000000000
+         C            2.675461030976    -0.435065558933     0.000000000000    12.000000000000
+         C           -0.935657295731     2.483974343392     0.000000000000    12.000000000000
+         C            0.935657295731    -2.483974343392     0.000000000000    12.000000000000
+         C            1.680746779977     2.061589603899     0.000000000000    12.000000000000
+         C           -1.680746779977    -2.061589603899     0.000000000000    12.000000000000
+         H           -1.662095251284     4.429021943732     0.000000000000     1.007825032230
+         H            1.662095251284    -4.429021943732     0.000000000000     1.007825032230
+         H            2.981819675114     3.675518372401     0.000000000000     1.007825032230
+         H           -2.981819675114    -3.675518372401     0.000000000000     1.007825032230
+         C            5.451071209118    -0.984735444325     0.000000000000    12.000000000000
+         C           -5.451071209118     0.984735444325     0.000000000000    12.000000000000
+         H            5.934363764458    -3.008390415651     0.000000000000     1.007825032230
+         H           -5.934363764458     3.008390415651     0.000000000000     1.007825032230
+         C            7.332220815251     0.722328634857     0.000000000000    12.000000000000
+         C           -7.332220815251    -0.722328634857     0.000000000000    12.000000000000
+         H            6.981936620334     2.763584469122     0.000000000000     1.007825032230
+         H           -6.981936620334    -2.763584469122     0.000000000000     1.007825032230
+         H            9.319459542183     0.134336007308     0.000000000000     1.007825032230
+         H           -9.319459542183    -0.134336007308     0.000000000000     1.007825032230
+
+  Nuclear repulsion =  445.928891554728693
+
+  ==> Basis Set <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+*** tstop() called on node at Sun Apr 21 10:24:10 2024
+Module time:
+	user time   =       4.45 seconds =       0.07 minutes
+	system time =       0.06 seconds =       0.00 minutes
+	total time  =          4 seconds =       0.07 minutes
+Total time:
+	user time   =      39.63 seconds =       0.66 minutes
+	system time =       0.78 seconds =       0.01 minutes
+	total time  =         40 seconds =       0.67 minutes
+
+    Psi4 stopped on: Sunday, 21 April 2024 10:24AM
+    Psi4 wall time for execution: 0:00:22.08
+
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+gradient() will perform analytic gradient computation.
+
+*** tstart() called on node
+*** at Sun Apr 21 10:24:10 2024
+
+         ---------------------------------------------------------
+                                   SCF
+               by Justin Turney, Rob Parrish, Andy Simmonett
+                          and Daniel G. A. Smith
+                              RKS Reference
+                        1 Threads,    500 MiB Core
+         ---------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.673421323985     0.435046686107     0.000000000000    12.000000000000
+         C            2.673421323985    -0.435046686107     0.000000000000    12.000000000000
+         C           -0.935674824460     2.483967740643     0.000000000000    12.000000000000
+         C            0.935674824460    -2.483967740643     0.000000000000    12.000000000000
+         C            1.680732231841     2.061601464434     0.000000000000    12.000000000000
+         C           -1.680732231841    -2.061601464434     0.000000000000    12.000000000000
+         H           -1.662126505682     4.429010214654     0.000000000000     1.007825032230
+         H            1.662126505682    -4.429010214654     0.000000000000     1.007825032230
+         H            2.981793737876     3.675539414224     0.000000000000     1.007825032230
+         H           -2.981793737876    -3.675539414224     0.000000000000     1.007825032230
+         C            5.451078158001    -0.984696977529     0.000000000000    12.000000000000
+         C           -5.451078158001     0.984696977529     0.000000000000    12.000000000000
+         H            5.934384993728    -3.008348538336     0.000000000000     1.007825032230
+         H           -5.934384993728     3.008348538336     0.000000000000     1.007825032230
+         C            7.332215717786     0.722380376387     0.000000000000    12.000000000000
+         C           -7.332215717786    -0.722380376387     0.000000000000    12.000000000000
+         H            6.981917118273     2.763633738738     0.000000000000     1.007825032230
+         H           -6.981917118273    -2.763633738738     0.000000000000     1.007825032230
+         H            9.319458593977     0.134401772273     0.000000000000     1.007825032230
+         H           -9.319458593977    -0.134401772273     0.000000000000     1.007825032230
+
+  Running in c2h symmetry.
+
+  Rotational constants: A =      0.15403  B =      0.02288  C =      0.01992 [cm^-1]
+  Rotational constants: A =   4617.84456  B =    685.79597  C =    597.11799 [MHz]
+  Nuclear repulsion =  445.945078558427838
+
+  Charge       = 0
+  Multiplicity = 1
+  Electrons    = 70
+  Nalpha       = 35
+  Nbeta        = 35
+
+  ==> Algorithm <==
+
+  SCF Algorithm Type is DF.
+  DIIS enabled.
+  MOM disabled.
+  Fractional occupation disabled.
+  Guess Type is SAD.
+  Energy threshold   = 1.00e-08
+  Density threshold  = 1.00e-08
+  Integral threshold = 1.00e-12
+
+  ==> Primary Basis <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+  ==> Pre-Iterations <==
+
+  SCF Guess: Superposition of Atomic Densities via on-the-fly atomic UHF (no occupation information).
+
+   -------------------------
+    Irrep   Nso     Nmo    
+   -------------------------
+     Ag        25      25 
+     Bg         5       5 
+     Au         5       5 
+     Bu        25      25 
+   -------------------------
+    Total      60      60
+   -------------------------
+
+  ==> Post-Iterations <==
+
+   Electrons on quadrature grid:
+      Ntotal   =   69.9998066188 ; deviation = -1.934e-04 
+
+    Orbital Energies [Eh]
+    ---------------------
+
+    Doubly Occupied:                                                      
+
+       1Bu   -10.020501     1Ag   -10.020453     2Bu   -10.008180  
+       2Ag   -10.008179     3Ag   -10.007177     3Bu   -10.007176  
+       4Bu   -10.006531     4Ag   -10.006388     5Bu    -9.992416  
+       5Ag    -9.992416     6Ag    -0.809563     6Bu    -0.753910  
+       7Ag    -0.717859     7Bu    -0.700010     8Bu    -0.667376  
+       8Ag    -0.588486     9Ag    -0.559197     9Bu    -0.531404  
+      10Ag    -0.510002    11Ag    -0.457611    10Bu    -0.439163  
+      11Bu    -0.411054    12Bu    -0.397717    12Ag    -0.395935  
+      13Bu    -0.374515    14Bu    -0.350984    13Ag    -0.347016  
+       1Au    -0.324531    15Bu    -0.311037    14Ag    -0.292971  
+      15Ag    -0.287565     1Bg    -0.263418     2Au    -0.212339  
+       2Bg    -0.195215     3Bg    -0.153084  
+
+    Virtual:                                                              
+
+       3Au     0.037616     4Au     0.090076     4Bg     0.110756  
+       5Au     0.182153     5Bg     0.272338    16Ag     0.332300  
+      16Bu     0.340649    17Bu     0.379301    17Ag     0.381287  
+      18Ag     0.410379    18Bu     0.411218    19Bu     0.425698  
+      19Ag     0.439321    20Bu     0.453717    20Ag     0.478396  
+      21Ag     0.525622    21Bu     0.546518    22Ag     0.576434  
+      22Bu     0.598437    23Bu     0.624875    23Ag     0.639737  
+      24Ag     0.682790    24Bu     0.717381    25Ag     0.779169  
+      25Bu     0.794351  
+
+    Final Occupation by Irrep:
+             Ag    Bg    Au    Bu 
+    DOCC [    15,    3,    2,   15 ]
+    NA   [    15,    3,    2,   15 ]
+    NB   [    15,    3,    2,   15 ]
+
+  @DF-RKS Final Energy:  -382.31090944349467
+
+   => Energetics <=
+
+    Nuclear Repulsion Energy =            445.9450785584278378
+    One-Electron Energy =               -1400.6596484653973675
+    Two-Electron Energy =                 619.1877846378033610
+    DFT Exchange-Correlation Energy =     -46.7841241743284826
+    Empirical Dispersion Energy =           0.0000000000000000
+    VV10 Nonlocal Energy =                  0.0000000000000000
+    Total Energy =                       -382.3109094434946087
+
+Computation Completed
+
+
+Properties will be evaluated at   0.000000,   0.000000,   0.000000 [a0]
+
+Properties computed using the SCF density matrix
+
+
+ Multipole Moments:
+
+ ------------------------------------------------------------------------------------
+     Multipole            Electronic (a.u.)      Nuclear  (a.u.)        Total (a.u.)
+ ------------------------------------------------------------------------------------
+
+ L = 1.  Multiply by 2.5417464519 to convert [e a0] to [Debye]
+ Dipole X            :          0.0000000            0.0000000            0.0000000
+ Dipole Y            :          0.0000000            0.0000000            0.0000000
+ Dipole Z            :          0.0000000            0.0000000            0.0000000
+ Magnitude           :                                                    0.0000000
+
+ ------------------------------------------------------------------------------------
+
+*** tstop() called on node at Sun Apr 21 10:24:25 2024
+Module time:
+	user time   =      14.63 seconds =       0.24 minutes
+	system time =       0.24 seconds =       0.00 minutes
+	total time  =         15 seconds =       0.25 minutes
+Total time:
+	user time   =      54.33 seconds =       0.91 minutes
+	system time =       1.02 seconds =       0.02 minutes
+	total time  =         55 seconds =       0.92 minutes
+
+*** tstart() called on node
+*** at Sun Apr 21 10:24:25 2024
+
+
+         ------------------------------------------------------------
+                                   SCF GRAD                          
+                          Rob Parrish, Justin Turney,                
+                       Andy Simmonett, and Alex Sokolov              
+         ------------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.673421323985     0.435046686107     0.000000000000    12.000000000000
+         C            2.673421323985    -0.435046686107     0.000000000000    12.000000000000
+         C           -0.935674824460     2.483967740643     0.000000000000    12.000000000000
+         C            0.935674824460    -2.483967740643     0.000000000000    12.000000000000
+         C            1.680732231841     2.061601464434     0.000000000000    12.000000000000
+         C           -1.680732231841    -2.061601464434     0.000000000000    12.000000000000
+         H           -1.662126505682     4.429010214654     0.000000000000     1.007825032230
+         H            1.662126505682    -4.429010214654     0.000000000000     1.007825032230
+         H            2.981793737876     3.675539414224     0.000000000000     1.007825032230
+         H           -2.981793737876    -3.675539414224     0.000000000000     1.007825032230
+         C            5.451078158001    -0.984696977529     0.000000000000    12.000000000000
+         C           -5.451078158001     0.984696977529     0.000000000000    12.000000000000
+         H            5.934384993728    -3.008348538336     0.000000000000     1.007825032230
+         H           -5.934384993728     3.008348538336     0.000000000000     1.007825032230
+         C            7.332215717786     0.722380376387     0.000000000000    12.000000000000
+         C           -7.332215717786    -0.722380376387     0.000000000000    12.000000000000
+         H            6.981917118273     2.763633738738     0.000000000000     1.007825032230
+         H           -6.981917118273    -2.763633738738     0.000000000000     1.007825032230
+         H            9.319458593977     0.134401772273     0.000000000000     1.007825032230
+         H           -9.319458593977    -0.134401772273     0.000000000000     1.007825032230
+
+  Nuclear repulsion =  445.945078558427838
+
+  ==> Basis Set <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+*** tstop() called on node at Sun Apr 21 10:24:31 2024
+Module time:
+	user time   =       5.08 seconds =       0.08 minutes
+	system time =       0.04 seconds =       0.00 minutes
+	total time  =          6 seconds =       0.10 minutes
+Total time:
+	user time   =      59.41 seconds =       0.99 minutes
+	system time =       1.06 seconds =       0.02 minutes
+	total time  =         61 seconds =       1.02 minutes
+
+    Psi4 stopped on: Sunday, 21 April 2024 10:24AM
+    Psi4 wall time for execution: 0:00:20.17
+
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+gradient() will perform analytic gradient computation.
+
+*** tstart() called on node
+*** at Sun Apr 21 10:24:31 2024
+
+         ---------------------------------------------------------
+                                   SCF
+               by Justin Turney, Rob Parrish, Andy Simmonett
+                          and Daniel G. A. Smith
+                              RKS Reference
+                        1 Threads,    500 MiB Core
+         ---------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.674441177480     0.434064952993     0.000000000000    12.000000000000
+         C            2.674441177480    -0.434064952993     0.000000000000    12.000000000000
+         C           -0.935610539870     2.483991955462     0.000000000000    12.000000000000
+         C            0.935610539870    -2.483991955462     0.000000000000    12.000000000000
+         C            1.680785585452     2.061557967289     0.000000000000    12.000000000000
+         C           -1.680785585452    -2.061557967289     0.000000000000    12.000000000000
+         H           -1.662011883782     4.429053229695     0.000000000000     1.007825032230
+         H            1.662011883782    -4.429053229695     0.000000000000     1.007825032230
+         H            2.981888859704     3.675462245764     0.000000000000     1.007825032230
+         H           -2.981888859704    -3.675462245764     0.000000000000     1.007825032230
+         C            5.451052673776    -0.984838050067     0.000000000000    12.000000000000
+         C           -5.451052673776     0.984838050067     0.000000000000    12.000000000000
+         H            5.934307137829    -3.008502118557     0.000000000000     1.007825032230
+         H           -5.934307137829     3.008502118557     0.000000000000     1.007825032230
+         C            7.332234412152     0.722190620293     0.000000000000    12.000000000000
+         C           -7.332234412152    -0.722190620293     0.000000000000    12.000000000000
+         H            6.981988639831     2.763453048103     0.000000000000     1.007825032230
+         H           -6.981988639831    -2.763453048103     0.000000000000     1.007825032230
+         H            9.319462071413     0.134160586851     0.000000000000     1.007825032230
+         H           -9.319462071413    -0.134160586851     0.000000000000     1.007825032230
+
+  Running in c2h symmetry.
+
+  Rotational constants: A =      0.15404  B =      0.02287  C =      0.01992 [cm^-1]
+  Rotational constants: A =   4618.10979  B =    685.76134  C =    597.09618 [MHz]
+  Nuclear repulsion =  445.939130003136086
+
+  Charge       = 0
+  Multiplicity = 1
+  Electrons    = 70
+  Nalpha       = 35
+  Nbeta        = 35
+
+  ==> Algorithm <==
+
+  SCF Algorithm Type is DF.
+  DIIS enabled.
+  MOM disabled.
+  Fractional occupation disabled.
+  Guess Type is SAD.
+  Energy threshold   = 1.00e-08
+  Density threshold  = 1.00e-08
+  Integral threshold = 1.00e-12
+
+  ==> Primary Basis <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+  ==> Pre-Iterations <==
+
+  SCF Guess: Superposition of Atomic Densities via on-the-fly atomic UHF (no occupation information).
+
+   -------------------------
+    Irrep   Nso     Nmo    
+   -------------------------
+     Ag        25      25 
+     Bg         5       5 
+     Au         5       5 
+     Bu        25      25 
+   -------------------------
+    Total      60      60
+   -------------------------
+
+  ==> Post-Iterations <==
+
+   Electrons on quadrature grid:
+      Ntotal   =   69.9998064235 ; deviation = -1.936e-04 
+
+    Orbital Energies [Eh]
+    ---------------------
+
+    Doubly Occupied:                                                      
+
+       1Bu   -10.020493     1Ag   -10.020445     2Bu   -10.008206  
+       2Ag   -10.008205     3Ag   -10.007157     3Bu   -10.007156  
+       4Bu   -10.006506     4Ag   -10.006364     5Bu    -9.992423  
+       5Ag    -9.992423     6Ag    -0.809499     6Bu    -0.753958  
+       7Ag    -0.717885     7Bu    -0.699940     8Bu    -0.667358  
+       8Ag    -0.588477     9Ag    -0.559233     9Bu    -0.531433  
+      10Ag    -0.509931    11Ag    -0.457613    10Bu    -0.439193  
+      11Bu    -0.411037    12Bu    -0.397760    12Ag    -0.395946  
+      13Bu    -0.374428    14Bu    -0.350904    13Ag    -0.347047  
+       1Au    -0.324489    15Bu    -0.311115    14Ag    -0.292890  
+      15Ag    -0.287621     1Bg    -0.263460     2Au    -0.212349  
+       2Bg    -0.195181     3Bg    -0.153019  
+
+    Virtual:                                                              
+
+       3Au     0.037542     4Au     0.090097     4Bg     0.110733  
+       5Au     0.182191     5Bg     0.272310    16Ag     0.332480  
+      16Bu     0.340699    17Bu     0.379355    17Ag     0.381217  
+      18Ag     0.410332    18Bu     0.411240    19Bu     0.425808  
+      19Ag     0.439330    20Bu     0.453625    20Ag     0.478293  
+      21Ag     0.525557    21Bu     0.546460    22Ag     0.576457  
+      22Bu     0.598308    23Bu     0.624973    23Ag     0.639818  
+      24Ag     0.682779    24Bu     0.717306    25Ag     0.779077  
+      25Bu     0.794274  
+
+    Final Occupation by Irrep:
+             Ag    Bg    Au    Bu 
+    DOCC [    15,    3,    2,   15 ]
+    NA   [    15,    3,    2,   15 ]
+    NB   [    15,    3,    2,   15 ]
+
+  @DF-RKS Final Energy:  -382.31091110614017
+
+   => Energetics <=
+
+    Nuclear Repulsion Energy =            445.9391300031360856
+    One-Electron Energy =               -1400.6482628890394153
+    Two-Electron Energy =                 619.1822821150109348
+    DFT Exchange-Correlation Energy =     -46.7840603352477729
+    Empirical Dispersion Energy =           0.0000000000000000
+    VV10 Nonlocal Energy =                  0.0000000000000000
+    Total Energy =                       -382.3109111061401109
+
+Computation Completed
+
+
+Properties will be evaluated at   0.000000,   0.000000,   0.000000 [a0]
+
+Properties computed using the SCF density matrix
+
+
+ Multipole Moments:
+
+ ------------------------------------------------------------------------------------
+     Multipole            Electronic (a.u.)      Nuclear  (a.u.)        Total (a.u.)
+ ------------------------------------------------------------------------------------
+
+ L = 1.  Multiply by 2.5417464519 to convert [e a0] to [Debye]
+ Dipole X            :          0.0000000            0.0000000            0.0000000
+ Dipole Y            :          0.0000000            0.0000000            0.0000000
+ Dipole Z            :          0.0000000            0.0000000            0.0000000
+ Magnitude           :                                                    0.0000000
+
+ ------------------------------------------------------------------------------------
+
+*** tstop() called on node at Sun Apr 21 10:24:48 2024
+Module time:
+	user time   =      17.43 seconds =       0.29 minutes
+	system time =       0.21 seconds =       0.00 minutes
+	total time  =         17 seconds =       0.28 minutes
+Total time:
+	user time   =      76.90 seconds =       1.28 minutes
+	system time =       1.28 seconds =       0.02 minutes
+	total time  =         78 seconds =       1.30 minutes
+
+*** tstart() called on node
+*** at Sun Apr 21 10:24:48 2024
+
+
+         ------------------------------------------------------------
+                                   SCF GRAD                          
+                          Rob Parrish, Justin Turney,                
+                       Andy Simmonett, and Alex Sokolov              
+         ------------------------------------------------------------
+
+  ==> Geometry <==
+
+    Molecular point group: c2h
+    Full point group: C2h
+
+    Geometry (in Bohr), charge = 0, multiplicity = 1:
+
+       Center              X                  Y                   Z               Mass       
+    ------------   -----------------  -----------------  -----------------  -----------------
+         C           -2.674441177480     0.434064952993     0.000000000000    12.000000000000
+         C            2.674441177480    -0.434064952993     0.000000000000    12.000000000000
+         C           -0.935610539870     2.483991955462     0.000000000000    12.000000000000
+         C            0.935610539870    -2.483991955462     0.000000000000    12.000000000000
+         C            1.680785585452     2.061557967289     0.000000000000    12.000000000000
+         C           -1.680785585452    -2.061557967289     0.000000000000    12.000000000000
+         H           -1.662011883782     4.429053229695     0.000000000000     1.007825032230
+         H            1.662011883782    -4.429053229695     0.000000000000     1.007825032230
+         H            2.981888859704     3.675462245764     0.000000000000     1.007825032230
+         H           -2.981888859704    -3.675462245764     0.000000000000     1.007825032230
+         C            5.451052673776    -0.984838050067     0.000000000000    12.000000000000
+         C           -5.451052673776     0.984838050067     0.000000000000    12.000000000000
+         H            5.934307137829    -3.008502118557     0.000000000000     1.007825032230
+         H           -5.934307137829     3.008502118557     0.000000000000     1.007825032230
+         C            7.332234412152     0.722190620293     0.000000000000    12.000000000000
+         C           -7.332234412152    -0.722190620293     0.000000000000    12.000000000000
+         H            6.981988639831     2.763453048103     0.000000000000     1.007825032230
+         H           -6.981988639831    -2.763453048103     0.000000000000     1.007825032230
+         H            9.319462071413     0.134160586851     0.000000000000     1.007825032230
+         H           -9.319462071413    -0.134160586851     0.000000000000     1.007825032230
+
+  Nuclear repulsion =  445.939130003136086
+
+  ==> Basis Set <==
+
+  Basis Set: STO-3G
+    Blend: STO-3G
+    Number of shells: 40
+    Number of basis functions: 60
+    Number of Cartesian functions: 60
+    Spherical Harmonics?: true
+    Max angular momentum: 1
+
+*** tstop() called on node at Sun Apr 21 10:24:53 2024
+Module time:
+	user time   =       4.20 seconds =       0.07 minutes
+	system time =       0.05 seconds =       0.00 minutes
+	total time  =          5 seconds =       0.08 minutes
+Total time:
+	user time   =      81.10 seconds =       1.35 minutes
+	system time =       1.33 seconds =       0.02 minutes
+	total time  =         83 seconds =       1.38 minutes
+
+    Psi4 stopped on: Sunday, 21 April 2024 10:24AM
+    Psi4 wall time for execution: 0:00:22.06
+
+
+    -----------------------------------------------------------------------
+          Psi4: An Open-Source Ab Initio Electronic Structure Package
+                               Psi4 1.7 release
+
+                         Git: Rev {HEAD} 6ce35a5 
+
+
+    D. G. A. Smith, L. A. Burns, A. C. Simmonett, R. M. Parrish,
+    M. C. Schieber, R. Galvelis, P. Kraus, H. Kruse, R. Di Remigio,
+    A. Alenaizan, A. M. James, S. Lehtola, J. P. Misiewicz, M. Scheurer,
+    R. A. Shaw, J. B. Schriber, Y. Xie, Z. L. Glick, D. A. Sirianni,
+    J. S. O'Brien, J. M. Waldrop, A. Kumar, E. G. Hohenstein,
+    B. P. Pritchard, B. R. Brooks, H. F. Schaefer III, A. Yu. Sokolov,
+    K. Patkowski, A. E. DePrince III, U. Bozkaya, R. A. King,
+    F. A. Evangelista, J. M. Turney, T. D. Crawford, C. D. Sherrill,
+    J. Chem. Phys. 152(18) 184108 (2020). https://doi.org/10.1063/5.0006002
+
+                            Additional Code Authors
+    E. T. Seidl, C. L. Janssen, E. F. Valeev, M. L. Leininger,
+    J. F. Gonthier, R. M. Richard, H. R. McAlexander, M. Saitow, X. Wang,
+    P. Verma, M. H. Lechner, A. Jiang, S. Behnle, A. G. Heide,
+    M. F. Herbst, and D. L. Poole
+
+             Previous Authors, Complete List of Code Contributors,
+                       and Citations for Specific Modules
+    https://github.com/psi4/psi4/blob/master/codemeta.json
+    https://github.com/psi4/psi4/graphs/contributors
+    http://psicode.org/psi4manual/master/introduction.html#citing-psifour
+
+    -----------------------------------------------------------------------
+
+
+    Psi4 started on: Sunday, 21 April 2024 10:23AM
+
+    Process ID: 1247816
+    Host:       node
+    PSIDATADIR: /work
+    Memory:     500.0 MiB
+    Threads:    1
+    
+gradient() will perform analytic gradient computation.
+
+  //>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>//
+  //      FiniteDifference Results     //
+  //<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<//
+
+  Computing second-derivative from gradients using projected, 
+  symmetry-adapted, cartesian coordinates.
+
+  74 gradients passed in, including the reference geometry.
+  Generating complete list of displacements from unique ones.
+
+    Operation 2 takes plus displacements of irrep Bg to minus ones.
+    Operation 3 takes plus displacements of irrep Au to minus ones.
+    Operation 2 takes plus displacements of irrep Bu to minus ones.
+
+-------------------------------------------------------------
+
+
+  ==> Harmonic Vibrational Analysis <==
+
+  non-mass-weighted Hessian:       Symmetric? True   Hermitian? True   Lin Dep Dim?  6 (0)
+  projection of translations (True) and rotations (True) removed 6 degrees of freedom (6)
+  total projector:                 Symmetric? True   Hermitian? True   Lin Dep Dim?  6 (6)
+  mass-weighted Hessian:           Symmetric? True   Hermitian? True   Lin Dep Dim?  6 (0)
+  pre-proj  low-frequency mode:    0.0000i [cm^-1]
+  pre-proj  low-frequency mode:    0.0000i [cm^-1]
+  pre-proj  low-frequency mode:    0.0000i [cm^-1]
+  pre-proj  low-frequency mode:    0.0000  [cm^-1]
+  pre-proj  low-frequency mode:    0.0000  [cm^-1]
+  pre-proj  low-frequency mode:    0.0000  [cm^-1]
+  pre-proj  low-frequency mode:   46.6838  [cm^-1]
+  pre-proj  low-frequency mode:   79.5765  [cm^-1]
+  projected mass-weighted Hessian: Symmetric? True   Hermitian? True   Lin Dep Dim?  6 (6)
+  post-proj low-frequency mode:    0.0000i [cm^-1] (TR)
+  post-proj low-frequency mode:    0.0000i [cm^-1] (TR)
+  post-proj low-frequency mode:    0.0000i [cm^-1] (TR)
+  post-proj low-frequency mode:    0.0000  [cm^-1] (TR)
+  post-proj low-frequency mode:    0.0000  [cm^-1] (TR)
+  post-proj low-frequency mode:    0.0000  [cm^-1] (TR)
+  post-proj low-frequency mode:   46.6838  [cm^-1] (V)
+  post-proj low-frequency mode:   79.5765  [cm^-1] (V)
+  post-proj  all modes:['0.0000i' '0.0000i' '0.0000i' '0.0000' '0.0000' '0.0000' '46.6838'
+ '79.5765' '151.5663' '180.8397' '265.6301' '301.3208' '407.8786'
+ '424.2832' '468.5574' '487.9728' '579.0307' '657.5838' '673.3554'
+ '707.0822' '734.9219' '810.2919' '862.7837' '893.7062' '896.0325'
+ '980.5533' '980.6570' '1017.5709' '1036.2244' '1073.4349' '1102.0125'
+ '1107.5388' '1107.6889' '1110.5556' '1203.7816' '1260.9264' '1284.3604'
+ '1296.2903' '1350.1023' '1398.5820' '1422.1068' '1427.3900' '1514.2881'
+ '1565.4525' '1575.2880' '1639.6515' '1690.9646' '1738.3953' '1814.6501'
+ '1815.7140' '3393.7996' '3394.6146' '3432.6105' '3432.9399' '3447.7087'
+ '3451.1562' '3471.2826' '3473.8013' '3546.3872' '3546.3968']
+
+  Vibration                       7                   8                   9           
+  Freq [cm^-1]                 46.6838             79.5765             151.5663       
+  Irrep                           Au                  Bg                  Au          
+  Reduced mass [u]              3.1548              2.4926              2.1337        
+  Force const [mDyne/A]         0.0041              0.0093              0.0289        
+  Turning point v=0 [a0]        0.9042              0.7791              0.6102        
+  RMS dev v=0 [a0 u^1/2]        1.1356              0.8698              0.6302        
+  IR activ [km/mol]             0.0281              0.0000              0.3505        
+  Char temp [K]                67.1675             114.4928            218.0701       
+  ----------------------------------------------------------------------------------
+      1   C                0.00 -0.00 -0.08   -0.00 -0.00  0.09    0.00 -0.00 -0.03   
+      2   C               -0.00 -0.00 -0.08   -0.00  0.00 -0.09    0.00 -0.00 -0.03   
+      3   C                0.00 -0.00 -0.10   -0.00 -0.00 -0.04   -0.00 -0.00 -0.08   
+      4   C               -0.00 -0.00 -0.10   -0.00 -0.00  0.04    0.00 -0.00 -0.08   
+      5   C                0.00 -0.00 -0.09   -0.00  0.00 -0.13   -0.00 -0.00 -0.10   
+      6   C               -0.00 -0.00 -0.09   -0.00 -0.00  0.13    0.00 -0.00 -0.10   
+      7   H                0.00 -0.00 -0.11   -0.00 -0.00 -0.08   -0.00 -0.00 -0.07   
+      8   H               -0.00 -0.00 -0.11   -0.00  0.00  0.08    0.00 -0.00 -0.07   
+      9   H                0.00 -0.00 -0.10   -0.00  0.00 -0.25   -0.00 -0.00 -0.08   
+     10   H               -0.00 -0.00 -0.10   -0.00 -0.00  0.25    0.00 -0.00 -0.08   
+     11   C               -0.00 -0.00 -0.03   -0.00  0.00 -0.14   -0.00 -0.00  0.18   
+     12   C               -0.00 -0.00 -0.03   -0.00 -0.00  0.14   -0.00 -0.00  0.18   
+     13   H               -0.00 -0.00 -0.22   -0.00  0.00 -0.39   -0.00 -0.00  0.52   
+     14   H               -0.00 -0.00 -0.22   -0.00 -0.00  0.39   -0.00 -0.00  0.52   
+     15   C                0.00 -0.00  0.27   -0.00  0.00  0.15    0.00 -0.00  0.01   
+     16   C                0.00 -0.00  0.27   -0.00 -0.00 -0.15    0.00 -0.00  0.01   
+     17   H                0.00 -0.00  0.49   -0.00  0.00  0.45    0.00 -0.00 -0.35   
+     18   H                0.00 -0.00  0.49   -0.00 -0.00 -0.45    0.00 -0.00 -0.35   
+     19   H                0.00 -0.00  0.30   -0.00  0.00  0.10    0.00 -0.00  0.21   
+     20   H                0.00 -0.00  0.30   -0.00 -0.00 -0.10    0.00 -0.00  0.21   
+
+  Vibration                       10                  11                  12          
+  Freq [cm^-1]                 180.8397            265.6301            301.3208       
+  Irrep                           Bu                  Ag                  Bg          
+  Reduced mass [u]              3.3968              3.2327              2.3594        
+  Force const [mDyne/A]         0.0655              0.1344              0.1262        
+  Turning point v=0 [a0]        0.4427              0.3744              0.4115        
+  RMS dev v=0 [a0 u^1/2]        0.5770              0.4761              0.4470        
+  IR activ [km/mol]             0.2712              0.0000              0.0000        
+  Char temp [K]                260.1881            382.1825            433.5336       
+  ----------------------------------------------------------------------------------
+      1   C                0.02 -0.10 -0.00   -0.04 -0.12 -0.00    0.00 -0.00  0.18   
+      2   C                0.02 -0.10 -0.00    0.04  0.12  0.00    0.00 -0.00 -0.18   
+      3   C                0.03 -0.11 -0.00   -0.10 -0.06 -0.00   -0.00 -0.00  0.12   
+      4   C                0.03 -0.11 -0.00    0.10  0.06 -0.00    0.00 -0.00 -0.12   
+      5   C                0.01 -0.11 -0.00   -0.07  0.08  0.00   -0.00 -0.00 -0.10   
+      6   C                0.01 -0.11 -0.00    0.07 -0.08 -0.00    0.00 -0.00  0.10   
+      7   H                0.03 -0.11 -0.00   -0.19 -0.10 -0.00   -0.00 -0.00  0.18   
+      8   H                0.03 -0.11 -0.00    0.19  0.10 -0.00    0.00 -0.00 -0.18   
+      9   H                0.01 -0.11  0.00   -0.15  0.15  0.00   -0.00 -0.00 -0.13   
+     10   H                0.01 -0.11 -0.00    0.15 -0.15 -0.00    0.00 -0.00  0.13   
+     11   C                0.05  0.06 -0.00    0.04  0.05 -0.00    0.00  0.00  0.06   
+     12   C                0.05  0.06 -0.00   -0.04 -0.05 -0.00    0.00 -0.00 -0.06   
+     13   H                0.22  0.10 -0.00   -0.09  0.02 -0.00    0.00  0.00  0.40   
+     14   H                0.22  0.10 -0.00    0.09 -0.02 -0.00    0.00  0.00 -0.40   
+     15   C               -0.10  0.23  0.00    0.20 -0.12  0.00   -0.00  0.00  0.03   
+     16   C               -0.10  0.23 -0.00   -0.20  0.12 -0.00   -0.00  0.00 -0.03   
+     17   H               -0.29  0.20  0.00    0.41 -0.08  0.00    0.00  0.00 -0.32   
+     18   H               -0.29  0.20 -0.00   -0.41  0.08 -0.00   -0.00  0.00  0.32   
+     19   H               -0.05  0.43  0.00    0.14 -0.33 -0.00    0.00  0.00  0.36   
+     20   H               -0.05  0.43 -0.00   -0.14  0.33  0.00   -0.00  0.00 -0.36   
+
+  Vibration                       58                  59                  60          
+  Freq [cm^-1]                3473.8013           3546.3872           3546.3968       
+  Irrep                           Ag                  Ag                  Bu          
+  Reduced mass [u]              1.0988              1.1183              1.1183        
+  Force const [mDyne/A]         7.8124              8.2866              8.2867        
+  Turning point v=0 [a0]        0.1776              0.1742              0.1742        
+  RMS dev v=0 [a0 u^1/2]        0.1316              0.1303              0.1303        
+  IR activ [km/mol]             0.0000              0.0000              0.0234        
+  Char temp [K]               4998.0266           5102.4615           5102.4755       
+  ----------------------------------------------------------------------------------
+      1   C                0.00 -0.00 -0.00    0.00  0.00 -0.00   -0.00 -0.00 -0.00   
+      2   C               -0.00  0.00  0.00   -0.00 -0.00 -0.00   -0.00 -0.00  0.00   
+      3   C                0.01 -0.02  0.00    0.00 -0.00  0.00    0.00  0.00 -0.00   
+      4   C               -0.01  0.02  0.00   -0.00  0.00 -0.00    0.00  0.00 -0.00   
+      5   C               -0.04 -0.04 -0.00   -0.00 -0.00 -0.00   -0.00 -0.00 -0.00   
+      6   C                0.04  0.04  0.00    0.00  0.00 -0.00   -0.00 -0.00 -0.00   
+      7   H               -0.10  0.25  0.00   -0.00 -0.00  0.00    0.00  0.00  0.00   
+      8   H                0.10 -0.25 -0.00    0.00  0.00  0.00    0.00  0.00  0.00   
+      9   H                0.41  0.50 -0.00    0.00  0.01 -0.00    0.00  0.01  0.00   
+     10   H               -0.41 -0.50 -0.00   -0.00 -0.01  0.00    0.00  0.01  0.00   
+     11   C                0.00 -0.00  0.00    0.00 -0.00  0.00    0.00 -0.00 -0.00   
+     12   C               -0.00  0.00  0.00   -0.00  0.00  0.00    0.00 -0.00 -0.00   
+     13   H                0.00  0.00 -0.00   -0.01  0.04 -0.00   -0.01  0.04 -0.00   
+     14   H               -0.00 -0.00 -0.00    0.01 -0.04 -0.00   -0.01  0.04 -0.00   
+     15   C               -0.00  0.00  0.00    0.05 -0.05 -0.00    0.05 -0.05  0.00   
+     16   C                0.00 -0.00 -0.00   -0.05  0.05 -0.00    0.05 -0.05 -0.00   
+     17   H               -0.00  0.00  0.00   -0.08  0.49  0.00   -0.08  0.49 -0.00   
+     18   H                0.00 -0.00  0.00    0.08 -0.49  0.00   -0.08  0.49 -0.00   
+     19   H                0.01 -0.00  0.00   -0.47  0.14  0.00   -0.47  0.14 -0.00   
+     20   H               -0.01  0.00 -0.00    0.47 -0.14 -0.00   -0.47  0.14  0.00   
+
+  ==> Thermochemistry Components <==
+
+  Entropy, S
+    Electronic S            0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K] (multiplicity = 1)
+    Translational S        40.502 [cal/(mol K)]      169.460 [J/(mol K)]       0.06454379 [mEh/K] (mol. weight = 130.0783 [u], P = 101325.00 [Pa])
+    Rotational S           28.143 [cal/(mol K)]      117.751 [J/(mol K)]       0.04484891 [mEh/K] (symmetry no. = 2)
+    Vibrational S          23.436 [cal/(mol K)]       98.056 [J/(mol K)]       0.03734741 [mEh/K]
+  Total S                  92.081 [cal/(mol K)]      385.266 [J/(mol K)]       0.14674011 [mEh/K]
+  Correction S              0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K]
+
+  Constant volume heat capacity, Cv
+    Electronic Cv           0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K]
+    Translational Cv        2.981 [cal/(mol K)]       12.472 [J/(mol K)]       0.00475022 [mEh/K]
+    Rotational Cv           2.981 [cal/(mol K)]       12.472 [J/(mol K)]       0.00475022 [mEh/K]
+    Vibrational Cv         27.583 [cal/(mol K)]      115.407 [J/(mol K)]       0.04395635 [mEh/K]
+  Total Cv                 33.545 [cal/(mol K)]      140.351 [J/(mol K)]       0.05345678 [mEh/K]
+  Correction Cv             0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K]
+
+  Constant pressure heat capacity, Cp
+    Electronic Cp           0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K]
+    Translational Cp        4.968 [cal/(mol K)]       20.786 [J/(mol K)]       0.00791703 [mEh/K]
+    Rotational Cp           2.981 [cal/(mol K)]       12.472 [J/(mol K)]       0.00475022 [mEh/K]
+    Vibrational Cp         27.583 [cal/(mol K)]      115.407 [J/(mol K)]       0.04395635 [mEh/K]
+  Total Cp                 35.532 [cal/(mol K)]      148.665 [J/(mol K)]       0.05662359 [mEh/K]
+  Correction Cp             0.000 [cal/(mol K)]        0.000 [J/(mol K)]       0.00000000 [mEh/K]
+
+  ==> Thermochemistry Energy Analysis <==
+
+  Raw electronic energy, E0
+  Total E0, Electronic energy at well bottom at 0 [K]                 -382.31091156 [Eh]
+
+  Zero-point energy, ZPE_vib = Sum_i nu_i / 2
+    Electronic ZPE          0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Translational ZPE       0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Rotational ZPE          0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Vibrational ZPE       111.126 [kcal/mol]      464.952 [kJ/mol]       0.17709102 [Eh]       38866.987 [cm^-1]
+  Correction ZPE          111.126 [kcal/mol]      464.952 [kJ/mol]       0.17709102 [Eh]       38866.987 [cm^-1]
+  Total ZPE, Electronic energy at 0 [K]                               -382.13382054 [Eh]
+
+  Thermal Energy, E (includes ZPE)
+    Electronic E            0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Translational E         0.889 [kcal/mol]        3.718 [kJ/mol]       0.00141628 [Eh]
+    Rotational E            0.889 [kcal/mol]        3.718 [kJ/mol]       0.00141628 [Eh]
+    Vibrational E         114.929 [kcal/mol]      480.863 [kJ/mol]       0.18315090 [Eh]
+  Correction E            116.706 [kcal/mol]      488.299 [kJ/mol]       0.18598345 [Eh]
+  Total E, Electronic energy at  298.15 [K]                           -382.12492811 [Eh]
+
+  Enthalpy, H_trans = E_trans + k_B * T
+    Electronic H            0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Translational H         1.481 [kcal/mol]        6.197 [kJ/mol]       0.00236046 [Eh]
+    Rotational H            0.889 [kcal/mol]        3.718 [kJ/mol]       0.00141628 [Eh]
+    Vibrational H         114.929 [kcal/mol]      480.863 [kJ/mol]       0.18315090 [Eh]
+  Correction H            117.299 [kcal/mol]      490.778 [kJ/mol]       0.18692764 [Eh]
+  Total H, Enthalpy at  298.15 [K]                                    -382.12398393 [Eh]
+
+  Gibbs free energy, G = H - T * S
+    Electronic G            0.000 [kcal/mol]        0.000 [kJ/mol]       0.00000000 [Eh]
+    Translational G       -10.594 [kcal/mol]      -44.327 [kJ/mol]      -0.01688327 [Eh]
+    Rotational G           -7.502 [kcal/mol]      -31.389 [kJ/mol]      -0.01195543 [Eh]
+    Vibrational G         107.942 [kcal/mol]      451.627 [kJ/mol]       0.17201577 [Eh]
+  Correction G             89.845 [kcal/mol]      375.911 [kJ/mol]       0.14317707 [Eh]
+  Total G, Free enthalpy at  298.15 [K]                               -382.16773449 [Eh]
+
+    Psi4 stopped on: Sunday, 21 April 2024 10:43AM
+    Psi4 wall time for execution: 0:20:17.93
+
+*** Psi4 exiting successfully. Buy a developer a beer!

@@ -77,8 +77,13 @@ public enum SpectrumBuilder {
     static let evToWavenumber = 8065.543937349211
     /// ε integral constant: ∫ε dν̃ = 1.3062974e8·√π·f ≈ 2.3154e8·f (L mol⁻¹ cm⁻² per unit f).
     static let epsilonAreaConstant = 1.3062974e8 * Double.pi.squareRoot()
-    /// Δε prefactor of the standard ECD formula (R in cgs units, energies in eV).
-    static let ecdConstant = 2.296e-39
+    /// The constant between a rotatory strength (cgs) and the band it makes: R = k·∫Δε(ν)/ν dν with
+    /// k = 3000·ln10·hc / (32π³·N_A) = 2.2965e-39 (h, c in cgs units), a quarter of the 9.186e-39 between a dipole strength and
+    /// ∫ε/ν dν (Schellman, Chem. Rev. 1975, 75, 323; Stephens and Harada, Chirality 2010, 22, 229: 22.97 with R in 1e-40 cgs).
+    static let ecdConstant: Double = {
+        let hc = PhysConst.h * 1e7 * PhysConst.c   // erg·cm
+        return 3000 * log(10.0) * hc / (32 * pow(Double.pi, 3) * PhysConst.NA)
+    }()
 
     static func grid(_ range: ClosedRange<Double>, _ n: Int) -> [Double] {
         let n = max(2, n)
@@ -127,10 +132,11 @@ public enum SpectrumBuilder {
               pointCount: pointCount, excitationNM: excitationNM, temperature: temperature)
     }
 
-    /// Raman spectrum with any line shape (height-normalised like `ir(modes:profile:)`).
+    /// Raman spectrum with any line shape (height-normalised like `ir(modes:profile:)`). `normalised` false keeps the
+    /// scattering intensities of `excitationNM` as they are, so that several spectra can be averaged before scaling.
     public static func raman(modes: [NormalMode], scale: Double = 1.0, profile: LineShapeProfile,
                              range: ClosedRange<Double> = 0...4000, pointCount: Int = 2000,
-                             excitationNM: Double? = nil, temperature: Double = 298.15) -> Spectrum {
+                             excitationNM: Double? = nil, temperature: Double = 298.15, normalised: Bool = true) -> Spectrum {
         var sticks: [SpectrumStick] = []
         for (i, m) in modes.enumerated() {
             guard m.frequency > 0, let s = m.ramanActivity else { continue }
@@ -143,7 +149,7 @@ public enum SpectrumBuilder {
             }
             sticks.append(SpectrumStick(x: nu, height: h, label: label(i, m.symmetry), sourceIndex: i))
         }
-        if excitationNM != nil, let mx = sticks.map({ abs($0.height) }).max(), mx > 0 {
+        if normalised, excitationNM != nil, let mx = sticks.map({ abs($0.height) }).max(), mx > 0 {
             for k in sticks.indices { sticks[k].height /= mx }
         }
         let pts = curve(sticks: sticks, profile: profile, range: range, count: pointCount)
@@ -151,6 +157,25 @@ public enum SpectrumBuilder {
                         xLabel: "Raman shift (cm⁻¹)",
                         yLabel: excitationNM == nil ? "Raman activity (Å⁴/amu)" : "Raman intensity (relative)",
                         xAxisReversed: false)
+    }
+
+    /// VCD spectrum from rotational strengths R (1e-44 esu²·cm², Gaussian "Rot. str.", ORCA "VCD-Intensity"): every band
+    /// has the area ∫Δε(ν)/ν dν = R/k of the ECD formula, Δε(ν) = νᵢ·Rᵢ/k · f(ν − νᵢ) with f of unit area (widths FWHM in
+    /// cm⁻¹). y = Δε = ε(left) − ε(right) in 1e-3 L mol⁻¹ cm⁻¹; the sticks are the maxima of the isolated bands (with
+    /// `.sticks`: of Lorentzians of FWHM `profile.fwhm`, 10 cm⁻¹ if unset). `enantiomer` turns every sign round.
+    public static func vcd(modes: [NormalMode], scale: Double = 1.0, profile: LineShapeProfile,
+                           range: ClosedRange<Double> = 0...4000, pointCount: Int = 2000, enantiomer: Bool = false) -> Spectrum {
+        let peak = profile.hasCurve ? profile.areaPeak : LineShapeProfile.lorentzian(fwhm: profile.fwhm > 0 ? profile.fwhm : 10).areaPeak
+        var sticks: [SpectrumStick] = []
+        for (i, m) in modes.enumerated() {
+            guard m.frequency > 0, let r = m.rotationalStrength else { continue }
+            let nu = m.frequency * scale
+            sticks.append(SpectrumStick(x: nu, height: (enantiomer ? -1 : 1) * nu * r * 1e-44 / ecdConstant * peak * 1e3,
+                                        label: label(i, m.symmetry), sourceIndex: i))
+        }
+        return Spectrum(points: curve(sticks: sticks, profile: profile, range: range, count: pointCount),
+                        sticks: sticks.filter { range.contains($0.x) },
+                        xLabel: "Wavenumber (cm⁻¹)", yLabel: "Δε (10⁻³ L mol⁻¹ cm⁻¹)", xAxisReversed: true)
     }
 
     private static func label(_ i: Int, _ sym: String?) -> String {
@@ -231,7 +256,7 @@ public enum SpectrumBuilder {
     }
 
     /// Electronic circular dichroism. `rotatoryStrengths` are in 1e-40 erg·esu·cm/G (cgs, length or velocity
-    /// gauge as supplied). Δε(E) = 1/(2.296e-39·√π·σ) · Eᵢ · Rᵢ · exp(−((E−Eᵢ)/σ)²) with E, σ in eV and
+    /// gauge as supplied). Δε(E) = 1/(2.2965e-39·√π·σ) · Eᵢ · Rᵢ · exp(−((E−Eᵢ)/σ)²) with E, σ in eV and
     /// R in cgs (σ = FWHM/(2√ln2)); the sign of Δε follows the sign of R. Sticks are the isolated-band
     /// Δε maxima. y = Δε (L mol⁻¹ cm⁻¹).
     public static func ecd(states: [ExcitedState], rotatoryStrengths: [Double], fwhmEV: Double = 0.3,
@@ -251,6 +276,23 @@ public enum SpectrumBuilder {
             s.energyEV * r * 1e-40 / ecdConstant
         }, profile: profile, axis: axis, range: range, pointCount: pointCount,
         yLabel: "Δε (L mol⁻¹ cm⁻¹)", wavenumberDomain: false)
+    }
+
+    /// The states with every energy moved by `shift` eV (the usual correction of a systematic TD-DFT error); states that
+    /// would end at or below 0.05 eV stay at that limit.
+    public static func shifted(_ states: [ExcitedState], by shift: Double) -> [ExcitedState] {
+        guard shift != 0 else { return states }
+        return states.map { s in
+            var s = s
+            s.energyEV = max(0.05, s.energyEV + shift)
+            s.wavelengthNM = PhysConst.evToNMFactor / s.energyEV
+            return s
+        }
+    }
+
+    /// The x range that shows every state's band (the default of `uvVis` and `ecd`).
+    public static func range(of states: [ExcitedState], axis: SpectrumAxis, profile: LineShapeProfile) -> ClosedRange<Double> {
+        defaultRange(axis: axis, energies: states.map(\.energyEV), profile: profile)
     }
 
     private static func electronic(states: [ExcitedState], strengths: [Double],

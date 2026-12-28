@@ -135,7 +135,7 @@ public struct WavefunctionAnalysis: Sendable {
         // Share of the bar where each stage starts; the integration (when run) takes the rest.
         let quad = options.numericalIntegration
         let starts: [Stage: Double] = quad
-            ? [.integrals: 0, .density: 0.02, .bondOrders: 0.05, .lowdin: 0.09, .quadrature: 0.12]
+            ? [.integrals: 0, .density: 0.01, .bondOrders: 0.02, .lowdin: 0.03, .quadrature: 0.14]
             : [.integrals: 0, .density: 0.15, .bondOrders: 0.4, .lowdin: 0.7]
         let order: [Stage] = [.integrals, .density, .bondOrders, .lowdin, .quadrature]
         let progress: @Sendable (Stage) -> Void = { [progress] s in
@@ -151,33 +151,45 @@ public struct WavefunctionAnalysis: Sendable {
         let nA = wf.alphaElectrons, nB = wf.betaElectrons
 
         progress(.integrals)
-        let ints = AOIntegrals.overlapAndDipole(basis)
-        let S = ints.s
+        var ints = AOIntegrals.overlapAndDipole(basis)
+        var S = ints.s
+        ints.s = []
         var normErr = 0.0
         for i in 0..<n { normErr = max(normErr, abs(S[i * n + i] - 1)) }
         if cancelled() { return nil }
 
         progress(.density)
-        let Pa = WavefunctionSurfaces.densityMatrix(wf, spin: .alpha)
-        // Closed shell from one orbital set: the beta density is the alpha one.
-        let Pb = wf.beta == nil && nA == nB ? Pa : WavefunctionSurfaces.densityMatrix(wf, spin: .beta)
-        let P = zip(Pa, Pb).map { $0 + $1 }
+        // Everything below is written with the occupied orbitals C (rows of m×n matrices, one spin at a time) rather than
+        // with n×n density matrices: Pˢ = CᵀC, PˢS = Cᵀ(CS), and there are far fewer occupied orbitals than functions.
         let open = nA != nB
-        let ecp = ecpCores(wf.atomicNumbers, electrons: nA + nB, molecularCharge: options.molecularCharge)
+        let two = open || wf.beta != nil   // else the beta set is the alpha one
+        func occupied(_ set: MOCoefficients, _ count: Int) -> ([Double], Int) {
+            let m = max(0, min(count, set.orbitalCount))
+            return (Array(set.coefficients.prefix(m * n)), m)
+        }
+        let (Ca, mA) = occupied(wf.alpha, nA)
+        let (Cb, mB) = two ? occupied(wf.beta ?? wf.alpha, nB) : (Ca, mA)
+        /// C S for the orbitals of one spin (S is symmetric).
+        func timesOverlap(_ c: [Double], _ m: Int) -> [Double] {
+            var out = [Double](repeating: 0, count: m * n)
+            PortableLA.gemmParallel(m: m, n: n, k: n, c, S, &out)
+            return out
+        }
+        let CSa = timesOverlap(Ca, mA), CSb = two ? timesOverlap(Cb, mB) : CSa
+        let ecp = missingCores(wf, molecularCharge: options.molecularCharge)
         let Zeff = zip(wf.atomicNumbers, ecp).map { Double($0 - $1) }
 
         // Mulliken.
-        func mullikenPop(_ M: [Double]) -> [Double] {
+        /// Σ_{μ∈A} Σ_i x_iμ y_iμ per atom, for m×n matrices.
+        func populations(_ x: [Double], _ y: [Double], _ m: Int) -> [Double] {
+            var f = [Double](repeating: 0, count: n)
+            for i in 0..<m { for mu in 0..<n { f[mu] += x[i * n + mu] * y[i * n + mu] } }
             var pop = [Double](repeating: 0, count: nAtoms)
-            for mu in 0..<n {
-                var s = 0.0
-                for nu in 0..<n { s += M[mu * n + nu] * S[mu * n + nu] }   // S is symmetric
-                let a = fAtoms[mu]
-                if a < nAtoms { pop[a] += s }
-            }
+            for mu in 0..<n where fAtoms[mu] < nAtoms { pop[fAtoms[mu]] += f[mu] }
             return pop
         }
-        let mulPop = mullikenPop(P)
+        let mulA = populations(Ca, CSa, mA), mulB = two ? populations(Cb, CSb, mB) : mulA
+        let mulPop = zip(mulA, mulB).map { $0 + $1 }
         let trPS = mulPop.reduce(0, +)
         var result = WavefunctionAnalysis(
             basisFunctionCount: n, shellCount: wf.basis.shells.count,
@@ -190,14 +202,15 @@ public struct WavefunctionAnalysis: Sendable {
             mayerBondOrders: [], wibergBondOrders: [],
             dipoleAU: .zero, electronicDipoleAU: .zero, nuclearDipoleAU: .zero, dipoleOrigin: .zero)
         result.charges[.mulliken] = zip(Zeff, mulPop).map { $0 - $1 }
-        if open {
-            let spin = zip(Pa, Pb).map { $0 - $1 }
-            result.spinPopulations[.mulliken] = mullikenPop(spin)
-        }
+        if open { result.spinPopulations[.mulliken] = zip(mulA, mulB).map { $0 - $1 } }
 
         // Dipole.
         var elec = Vec3.zero
-        for i in 0..<(n * n) { elec -= P[i] * Vec3(ints.x[i], ints.y[i], ints.z[i]) }
+        do {
+            let P = WavefunctionSurfaces.densityMatrix(wf, spin: .total)
+            elec = -Vec3(PortableLA.dot(P, ints.x), PortableLA.dot(P, ints.y), PortableLA.dot(P, ints.z))
+            ints.x = []; ints.y = []; ints.z = []
+        }
         var nuc = Vec3.zero
         for (z, r) in zip(Zeff, wf.nuclearPositions) { nuc += z * r }
         let totalZ = Zeff.reduce(0, +)
@@ -214,15 +227,27 @@ public struct WavefunctionAnalysis: Sendable {
 
         // Mayer bond orders: B_AB = 2 Σ [(PαS)μν(PαS)νμ + (PβS)μν(PβS)νμ].
         progress(.bondOrders)
-        let PaS = DenseMatrix.multiply(Pa, S, n: n)
-        let PbS = open || wf.beta != nil ? DenseMatrix.multiply(Pb, S, n: n) : PaS
-        result.mayerBondOrders = atomPairSums(n: n, nAtoms: nAtoms, fAtoms: fAtoms) { mu, nu in
-            2 * (PaS[mu * n + nu] * PaS[nu * n + mu] + PbS[mu * n + nu] * PbS[nu * n + mu])
+        do {
+            let PaS = DenseKernels.product(transposed: Ca, CSa, rows: mA, n: n)
+            var B = atomPairSums(PaS, n: n, nAtoms: nAtoms, fAtoms: fAtoms)
+            if two {
+                let PbS = DenseKernels.product(transposed: Cb, CSb, rows: mB, n: n)
+                for (k, v) in atomPairSums(PbS, n: n, nAtoms: nAtoms, fAtoms: fAtoms).enumerated() { B[k] += v }
+                result.mayerBondOrders = B.map { 2 * $0 }
+            } else {
+                result.mayerBondOrders = B.map { 4 * $0 }
+            }
         }
         if wf.beta != nil {
-            // <S²> = Sz(Sz+1) + Nβ − Σ_ij |⟨i_α|j_β⟩|² = Sz(Sz+1) + Nβ − Tr(PαS PβS)
+            // <S²> = Sz(Sz+1) + Nβ − Σ_ij |⟨i_α|j_β⟩|²
             var tr = 0.0
-            for mu in 0..<n { for nu in 0..<n { tr += PaS[mu * n + nu] * PbS[nu * n + mu] } }
+            if mA > 0 && mB > 0 {
+                var o = [Double](repeating: 0, count: mA * mB)
+                o.withUnsafeMutableBufferPointer { po in CSa.withUnsafeBufferPointer { pa in Cb.withUnsafeBufferPointer { pb in
+                    DenseKernels.product(m: mA, n: mB, k: n, pa.baseAddress!, n, 1, pb.baseAddress!, 1, n, po.baseAddress!, mB, parallel: true)
+                } } }
+                tr = PortableLA.dot(o, o)
+            }
             let sz = Double(nA - nB) / 2
             result.spinContamination = sz * (sz + 1) + Double(nB) - tr
         }
@@ -230,19 +255,20 @@ public struct WavefunctionAnalysis: Sendable {
 
         // Löwdin.
         progress(.lowdin)
-        if let (sh, _) = DenseMatrix.sqrtAndInverseSqrt(S, n: n) {
-            let Qa = DenseMatrix.multiply(DenseMatrix.multiply(sh, Pa, n: n), sh, n: n)
-            let Qb = open || wf.beta != nil ? DenseMatrix.multiply(DenseMatrix.multiply(sh, Pb, n: n), sh, n: n) : Qa
-            var popA = [Double](repeating: 0, count: nAtoms), spinA = popA
-            for mu in 0..<n where fAtoms[mu] < nAtoms {
-                popA[fAtoms[mu]] += Qa[mu * n + mu] + Qb[mu * n + mu]
-                spinA[fAtoms[mu]] += Qa[mu * n + mu] - Qb[mu * n + mu]
+        // S^½ P S^½ = XᵀX with X = C S^½.
+        let eigen = SymmetricEigen.decompose(S, n: n)
+        S = []
+        if cancelled() { return nil }
+        if let eigen, let Xa = DenseMatrix.timesSqrt(Ca, rows: mA, eigen, n: n),
+           let Xb = two ? DenseMatrix.timesSqrt(Cb, rows: mB, eigen, n: n) : Xa {
+            let popA = populations(Xa, Xa, mA), popB = two ? populations(Xb, Xb, mB) : popA
+            result.charges[.lowdin] = zip(Zeff, zip(popA, popB)).map { $0 - ($1.0 + $1.1) }
+            if open { result.spinPopulations[.lowdin] = zip(popA, popB).map { $0 - $1 } }
+            func wiberg(_ x: [Double], _ m: Int) -> [Double] {
+                atomPairSums(DenseKernels.symmetricProduct(transposed: x, x, rows: m, n: n), n: n, nAtoms: nAtoms, fAtoms: fAtoms)
             }
-            result.charges[.lowdin] = zip(Zeff, popA).map { $0 - $1 }
-            if open { result.spinPopulations[.lowdin] = spinA }
-            result.wibergBondOrders = atomPairSums(n: n, nAtoms: nAtoms, fAtoms: fAtoms) { mu, nu in
-                2 * (Qa[mu * n + nu] * Qa[mu * n + nu] + Qb[mu * n + nu] * Qb[mu * n + nu])
-            }
+            let Wa = wiberg(Xa, mA), Wb = two ? wiberg(Xb, mB) : Wa
+            result.wibergBondOrders = zip(Wa, Wb).map { 2 * ($0 + $1) }
         }
         if cancelled() { return nil }
 
@@ -252,7 +278,7 @@ public struct WavefunctionAnalysis: Sendable {
             let big = nAtoms > 40 || n > 600
             let nr = big ? 60 : 100
             // The fuzzy-cell partition (atoms² per point) usually outweighs the density itself: most of the bar.
-            let q0 = starts[.quadrature]!, split = q0 + (1 - q0) * 0.7
+            let q0 = starts[.quadrature]!, split = q0 + (1 - q0) * 0.2
             bar?.stage(from: q0, to: split, units: MolecularQuadrature.shellCount(atoms: nAtoms, radialPoints: nr))
             let q = MolecularQuadrature(nuclei: wf.nuclearPositions, atomicNumbers: wf.atomicNumbers, radialPoints: nr,
                                         thetaPoints: big ? 18 : 26, progress: bar, isCancelled: isCancelled)
@@ -276,19 +302,19 @@ public struct WavefunctionAnalysis: Sendable {
         return result
     }
 
-    /// Σ_{μ∈A, ν∈B} f(μ, ν), symmetrized, with a zero diagonal.
-    static func atomPairSums(n: Int, nAtoms: Int, fAtoms: [Int], _ f: (Int, Int) -> Double) -> [Double] {
+    /// Σ_{μ∈A, ν∈B} M_μν M_νμ per atom pair, with a zero diagonal.
+    static func atomPairSums(_ M: [Double], n: Int, nAtoms: Int, fAtoms: [Int]) -> [Double] {
         var B = [Double](repeating: 0, count: nAtoms * nAtoms)
-        for mu in 0..<n {
-            let a = fAtoms[mu]; guard a < nAtoms else { continue }
-            for nu in 0..<n {
-                let b = fAtoms[nu]; guard b < nAtoms, b != a else { continue }
-                B[a * nAtoms + b] += f(mu, nu)
+        var functions = [[Int]](repeating: [], count: nAtoms)
+        for mu in 0..<n where fAtoms[mu] < nAtoms { functions[fAtoms[mu]].append(mu) }
+        B.withUnsafeMutableBufferPointer { b in M.withUnsafeBufferPointer { m in
+            DenseKernels.forEach(nAtoms, parallel: n > 200) { a in
+                for c in 0..<a {
+                    var s = 0.0
+                    for mu in functions[a] { for nu in functions[c] { s += m[mu * n + nu] * m[nu * n + mu] } }
+                    b[a * nAtoms + c] = s; b[c * nAtoms + a] = s
+                }
             }
-        }
-        for a in 0..<nAtoms { for b in (a + 1)..<max(nAtoms, a + 1) {
-            let v = 0.5 * (B[a * nAtoms + b] + B[b * nAtoms + a])
-            B[a * nAtoms + b] = v; B[b * nAtoms + a] = v
         } }
         return B
     }
@@ -315,6 +341,20 @@ public struct WavefunctionAnalysis: Sendable {
         let h = frontier.compactMap(\.homo).max(), l = frontier.compactMap(\.lumo).min()
         guard let h, let l else { return nil }
         return l - h
+    }
+
+    /// Core electrons per atom that the wavefunction leaves out: those of effective core potentials (`ecpCores`), or every
+    /// core with a valence-only method (xtb), when the electron count says so.
+    static func missingCores(_ wf: Wavefunction, molecularCharge: Int?) -> [Int] {
+        let electrons = wf.alphaElectrons + wf.betaElectrons
+        let ecp = ecpCores(wf.atomicNumbers, electrons: electrons, molecularCharge: molecularCharge)
+        if ecp.contains(where: { $0 > 0 }) { return ecp }
+        let cores = wf.atomicNumbers.map(IntrinsicOrbitals.standardCore), sum = cores.reduce(0, +)
+        let missing = wf.atomicNumbers.reduce(0, +) - electrons
+        guard sum > 0 else { return ecp }
+        // Without the charge: the cores exactly, or an ion with many of them (never a small all-electron cation).
+        let valenceOnly = molecularCharge.map { missing - $0 == sum } ?? (missing == sum || (sum >= 10 && abs(missing - sum) <= 2))
+        return valenceOnly ? cores : ecp
     }
 
     /// Core electrons replaced by effective core potentials. Wavefunction files rarely say, so this compares the

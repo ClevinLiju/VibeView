@@ -329,10 +329,10 @@ export function resolveFocusSpec(args, mol, groups) {
   if (!groups) return 'no residues in this structure (give an atom number)';
   let name = null, seq = null, chain = null;
   const toks = args.filter((w) => !/^res(idue)?$/i.test(w)).flatMap((w) => w.split(':').filter(Boolean).map((x, k, all) => ({ x, colon: all.length > 1 })));
-  for (const { x } of toks) {
+  for (const [k, { x }] of toks.entries()) {
     let m;
     if (/^-?\d+[A-Za-z]?$/.test(x) && seq == null) seq = x;
-    else if (/^[A-Za-z0-9]$/.test(x) && chain == null) chain = x;
+    else if ((/^[A-Za-z0-9]$/.test(x) || (groups.chain.includes(x) && (x.includes('-') || k > 0))) && chain == null) chain = x;   // also "A-2" (a copy in an assembly)
     // A residue name: letters (LYS, HOH), or three characters starting with a letter (JZ4, HEM).
     else if ((/^[A-Za-z]{2,4}$/.test(x) || /^[A-Za-z][A-Za-z0-9]{2}$/.test(x)) && name == null) name = x;
     // Name and number in one word ("LYS48", "JZ4167"): three-character names first (the PDB convention).
@@ -380,6 +380,8 @@ export function installResidueFocus(app) {
     if (s) app.setSelection(s.center.filter((k) => vp.molecule.atoms[k].z !== 1)); // the focused residue highlighted
     return s;
   };
+
+  app.focusResidue = focus;   // sequence-viewer.js, ligand-diagram.js
 
   // A click on the ribbon between atoms: the residue whose CA is nearest on screen (within 22 px, front-most).
   const ribbonResidue = (x, y) => {

@@ -123,8 +123,14 @@ public enum ExcitedStateDensities {
         return w > 0 ? s / w : nil
     }
 
-    /// Eigenvalues (descending) and column eigenvectors of a symmetric n×n matrix (cyclic Jacobi).
+    /// Eigenvalues (descending) and column eigenvectors of a symmetric n×n matrix: cyclic Jacobi when small, tridiagonal
+    /// reduction and QL beyond (Jacobi needs several sweeps of n³ operations).
     static func jacobiEigen(_ m: [Double], n: Int) -> ([Double], [Double]) {
+        if n > 40, let r = SymmetricEigen.decompose(m, n: n) {
+            var vecs = [Double](repeating: 0, count: n * n)
+            for k in 0..<n { for i in 0..<n { vecs[i * n + (n - 1 - k)] = r.vectors[k * n + i] } }
+            return (r.values.reversed(), vecs)
+        }
         var a = m
         var v = [Double](repeating: 0, count: n * n)
         for i in 0..<n { v[i * n + i] = 1 }
@@ -165,16 +171,20 @@ extension WavefunctionSurfaces {
     /// post-HF densities), else from the occupied MOs.
     public static func fileDensityGrid(_ wf: Wavefunction, spin: Bool, grid: GridSpec, isCancelled: (@Sendable () -> Bool)? = nil, progress: GridProgress? = nil) -> VolumeGrid? {
         let isCancelled = isCancelled ?? progress.map { p in { @Sendable in p.isCancelled } }
-        let ev = OrbitalEvaluator(wavefunction: wf)
+        return OrbitalEvaluator(wavefunction: wf).evaluate(fileDensityField(wf, spin: spin), on: grid, isCancelled: isCancelled, progress: progress)
+    }
+
+    /// The field `fileDensityGrid` evaluates.
+    static func fileDensityField(_ wf: Wavefunction, spin: Bool) -> OrbitalEvaluator.Field {
         let n = wf.basis.functionCount
         if let packed = spin ? wf.spinDensity : wf.totalDensity, packed.count == n * (n + 1) / 2 {
             var full = [Double](repeating: 0, count: n * n)
             var k = 0
             for i in 0..<n { for j in 0...i { full[i * n + j] = packed[k]; full[j * n + i] = packed[k]; k += 1 } }
-            return ev.evaluate(.densityMatrix(full), on: grid, isCancelled: isCancelled, progress: progress)
+            return .densityMatrix(full)
         }
         let (o, w) = weightedOrbitals(wf, spin ? .spin : .total)
-        return ev.evaluate(.orbitalDensity(orbitals: o, weights: w), on: grid, isCancelled: isCancelled, progress: progress)
+        return .orbitalDensity(orbitals: o, weights: w)
     }
 
     /// True when the wavefunction has unpaired electrons (a spin density is worth drawing).

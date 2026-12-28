@@ -180,7 +180,7 @@ extension Checks {
             let settings = XTBSettings(task: .optimize, maxCycles: 3, threads: 2)
             let log = EventLog()
             let t0 = Date()
-            let res = try computeRunAsync(timeout: 120) {
+            let res = try computeRunAsync(timeout: 120) { [hexane] in
                 try await XTBRunner(executable: exe).run(hexane, settings: settings, onEvent: { log.add($0) })
             }
             print(String(format: "    %.2f s: converged=%@ cycles=%@ exit=%d E=%.6f, %d events",

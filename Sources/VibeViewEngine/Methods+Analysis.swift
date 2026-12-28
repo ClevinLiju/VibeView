@@ -159,8 +159,9 @@ extension Engine {
     }
 
     /// Total or spin density (macOS 7638c55 DensityActions): from the file's density matrix when it has one (ROHF and
-    /// post-HF densities), else from the occupied MOs. Grids are cached (DensityGridCache, Methods+Density.swift), so
-    /// a new isovalue only re-runs marching cubes; progress is reported as `request.progress`.
+    /// post-HF densities), else from the occupied MOs. Only the points near the surface
+    /// are computed (SurfaceBand) and kept (DensityGridCache, Methods+Density.swift), so a new isovalue adds the few blocks
+    /// it moves into; progress is reported as `request.progress`.
     func analysisDensitySurface(_ p: Params) async throws -> JSON {
         let docId = try p.docId()
         let d = try await store.get(docId)
@@ -195,24 +196,28 @@ extension Engine {
         let key = DensityGridCache.prefix(docId, wf) + "\(quality.rawValue)|\(kind)"
         // All grid work runs in one detached task. GridSpec / VolumeGrid hold SIMD3<Double> inline, so they are
         // created and consumed inside the task and never cross an async boundary (Windows codegen bug, see
-        // MolSIMD/AsyncCapture.swift). Only arrays of meshes come back.
-        let meshes = try await withProgress { prog in
-            try await Offload.run(AsyncCapture((wf, kind, iso, quality, esp, espRange, key, prog))) { input, cancelled -> [IsoSurfaceMesh]? in
+        // MolSIMD/AsyncCapture.swift). Only arrays of meshes and the lowest and highest potential come back.
+        let (meshes, espEnds) = try await withProgress { prog in
+            try await Offload.run(AsyncCapture((wf, kind, iso, quality, esp, espRange, key, prog))) { input, cancelled -> ([IsoSurfaceMesh], [Double])? in
                 let (wf, kind, iso, quality, esp, espRange, key, prog) = input.value
                 let stop: @Sendable () -> Bool = { cancelled() || prog.isCancelled }
-                guard let rho = DensityGridCache.shared.grid(key, {
-                    WavefunctionSurfaces.fileDensityGrid(wf, spin: kind == "spin", grid: GridSpec.adaptive(wf, quality: quality),
-                                                         isCancelled: stop, progress: prog)
-                }), !stop() else { return nil }
-                if kind == "spin" { return MarchingCubes.orbitalLobes(grid: rho, isovalue: iso) }
+                let band = DensityGridCache.shared.band(key) {
+                    SurfaceBand(wf, spin: kind == "spin", grid: GridSpec.adaptive(wf, quality: quality))
+                }
+                guard let rho = band.values(around: iso, isCancelled: stop, progress: prog), !stop() else { return nil }
+                if kind == "spin" { return (MarchingCubes.orbitalLobes(grid: rho, isovalue: iso), []) }
                 var mesh = MarchingCubes.extract(grid: rho, isovalue: iso)
                 mesh.sign = .positive
+                var ends: [Double] = []
                 if esp, !mesh.vertices.isEmpty, !stop() {
-                    let values = ElectrostaticPotential(wavefunction: wf).evaluate(atAngstrom: mesh.vertices)
+                    let potential = ElectrostaticPotential(wavefunction: wf)
+                    let values = potential.evaluate(atAngstrom: mesh.vertices, isCancelled: stop)
+                    if stop() { return nil }
+                    if let e = potential.extremes(values, atAngstrom: mesh.vertices) { ends = [e.min, e.max] }
                     mesh.vertexScalars = values.map(Float.init)
                     ESPColorMap.colorize(&mesh, range: espRange)
                 }
-                return [mesh]
+                return ([mesh], ends)
             }
         }
         try Task.checkCancellation()
@@ -221,8 +226,7 @@ extension Engine {
         var info = tri == 0 ? "\(title): nothing at \(String(format: "%.4g", iso)) — try a smaller isovalue"
             : String(format: "%@ at %.4g a.u.", title, iso)
         // ESP extremes on the surface (macOS 8e4b2b9 DensityActions), Hartree/e and kcal/mol.
-        let espValues = esp ? (meshes.first?.vertexScalars ?? []) : []
-        let espMin = espValues.min().map(Double.init), espMax = espValues.max().map(Double.init)
+        let espMin = espEnds.first, espMax = espEnds.last
         if let lo = espMin, let hi = espMax {
             info += String(format: " · ESP %.3f to %.3f a.u. (%.0f to %.0f kcal/mol; red negative, blue positive)", lo, hi, lo * 627.5095, hi * 627.5095)
         }
@@ -263,7 +267,7 @@ extension Engine {
         let labels = usable ? VibrationalModeAnalysis.labels(for: modes, molecule: geom) : modes.map { _ in "" }
         let out: [JSON] = modes.enumerated().map { k, m in
             obj(["index": k, "frequency": m.frequency, "irIntensity": m.irIntensity, "ramanActivity": m.ramanActivity,
-                 "symmetry": m.symmetry, "label": labels.indices.contains(k) ? labels[k] : "",
+                 "rotationalStrength": m.rotationalStrength, "symmetry": m.symmetry, "label": labels.indices.contains(k) ? labels[k] : "",
                  "isImaginary": m.frequency < 0, "reducedMass": m.reducedMass, "forceConstant": m.forceConstant,
                  "displacements": JSON.array(m.displacements.map { JSONShapes.vec3($0) })])
         }
@@ -273,7 +277,7 @@ extension Engine {
     /// The line shape requested by `analysis.spectrum`: `shape` is "gaussian" | "lorentzian" | "voigt" | "pseudoVoigt" |
     /// "sticks"; `fwhm` (Gaussian, Lorentzian, pseudo-Voigt), `gaussianFWHM` + `lorentzianFWHM` (Voigt; each defaults to
     /// fwhm / 2) and `eta` (pseudo-Voigt Lorentzian fraction, default 0.5). Widths are FWHM in the broadening unit.
-    private func spectrumProfile(_ p: Params, defaultKind: LineShapeKind, defaultFWHM: Double) throws -> LineShapeProfile {
+    func spectrumProfile(_ p: Params, defaultKind: LineShapeKind, defaultFWHM: Double) throws -> LineShapeProfile {
         var kind = defaultKind
         if let raw = p.optString("shape") {
             switch raw.lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "") {
@@ -302,7 +306,7 @@ extension Engine {
 
     /// Spectrum JSON plus the line shape actually used: `shape`, effective `fwhm` (the Voigt band's own FWHM),
     /// the Voigt / pseudo-Voigt parameters, `normalization` ("height" | "area") and `transmittance` (+ `baseline` 100).
-    private func spectrumJSON(_ s: Spectrum, profile: LineShapeProfile, normalization: String, transmittance: Bool = false) -> JSON {
+    func spectrumJSON(_ s: Spectrum, profile: LineShapeProfile, normalization: String, transmittance: Bool = false) -> JSON {
         var j = JSONShapes.spectrum(s)
         if case .object(var o) = j {
             o["shape"] = .string(profile.kind.rawValue)
@@ -326,36 +330,8 @@ extension Engine {
         let scale = p.optDouble("scale") ?? 1
         if let f = fwhm, !(f > 0 && f <= 1e6) { throw RPCError.badRequest("fwhm must be positive (and below a million)") }
         switch kind {
-        case "ir", "raman":
-            let modes = d.result?.normalModes ?? []
-            guard !modes.isEmpty else { throw RPCError.notFound("this document has no vibrational modes") }
-            let lo = p.optDouble("xMin") ?? 0, hi = p.optDouble("xMax") ?? 4000
-            guard lo < hi else { throw RPCError.badRequest("xMin must be below xMax") }
-            let n = max(2, min(p.optInt("points") ?? 2000, 100_000))
-            let profile = try spectrumProfile(p, defaultKind: .lorentzian, defaultFWHM: 10)
-            if kind == "ir" {
-                let s = SpectrumBuilder.ir(modes: modes, scale: scale, profile: profile, range: lo...hi, pointCount: n)
-                // %Transmittance on request (Beer–Lambert, strongest band at `minimumPercent`, default 15 %T).
-                if p.optBool("transmittance") == true {
-                    let t = TransmittanceScale.transmittance(s, minimumPercent: p.optDouble("minimumPercent") ?? 15)
-                    return spectrumJSON(t, profile: profile, normalization: "height", transmittance: true)
-                }
-                return spectrumJSON(s, profile: profile, normalization: "height")
-            }
-            guard modes.contains(where: { $0.ramanActivity != nil }) else { throw RPCError.notFound("this document has no Raman activities") }
-            return spectrumJSON(SpectrumBuilder.raman(modes: modes, scale: scale, profile: profile, range: lo...hi, pointCount: n,
-                                                      excitationNM: p.optDouble("excitationNM")),
-                                profile: profile, normalization: "height")
-        case "uvvis":
-            let states = d.result?.excitedStates ?? []
-            guard !states.isEmpty else { throw RPCError.notFound("this document has no excited states") }
-            let axis = SpectrumAxis(rawValue: p.optString("axis") ?? "wavelengthNM") ?? .wavelengthNM
-            var range: ClosedRange<Double>? = nil
-            if let lo = p.optDouble("xMin"), let hi = p.optDouble("xMax"), lo < hi { range = lo...hi }
-            let profile = try spectrumProfile(p, defaultKind: .gaussian, defaultFWHM: 0.3)   // widths in eV
-            return spectrumJSON(SpectrumBuilder.uvVis(states: states, profile: profile, axis: axis, range: range,
-                                                      pointCount: max(2, min(p.optInt("points") ?? 1000, 100_000))),
-                                profile: profile, normalization: "area")
+        case "ir", "raman", "vcd", "uvvis", "ecd":
+            return try await spectrumReply(d, kind: kind, p, scale: scale)
         case "dos":
             // The density of states keeps the two-shape broadening (Gaussian or Lorentzian).
             var shape: LineShape? = nil
@@ -382,24 +358,13 @@ extension Engine {
                                                                weights: orbs.map { _ in restricted ? 2 : 1 },
                                                                fwhmEV: fwhm ?? 0.3, shape: shape ?? .gaussian, rangeEV: range, pointCount: n))
         default:
-            throw RPCError.badRequest("kind must be ir, raman, uvvis or dos")
+            throw RPCError.badRequest("kind must be ir, raman, vcd, uvvis, ecd or dos")
         }
     }
 
     func analysisThermo(_ p: Params) async throws -> JSON {
         let d = try await store.get(try p.docId())
-        guard let r = d.result, !r.normalModes.isEmpty else { throw RPCError.notFound("thermochemistry needs vibrational frequencies") }
-        guard let e = r.extras?.thermochemistry?.electronicEnergy ?? r.extras?.finalEnergy ?? r.energies.last else {
-            throw RPCError.notFound("thermochemistry needs an electronic energy")
-        }
-        let geom = d.resultGeometry
-        let T = p.optDouble("temperature") ?? 298.15
-        let P = p.optDouble("pressure") ?? 1
-        guard T > 0, P > 0 else { throw RPCError.badRequest("temperature and pressure must be positive") }
-        let input = ThermoInput(molecule: geom, frequencies: r.normalModes.map(\.frequency), electronicEnergy: e,
-                                symmetryNumber: p.optInt("symmetryNumber"), multiplicity: geom.multiplicity)
-        let t = Thermochemistry.compute(input, temperature: T, pressure: P, frequencyScale: p.optDouble("frequencyScale") ?? 1,
-                                        quasiRRHO: p.bool("quasiRRHO", default: false) ? QuasiRRHO() : nil)
+        let t = try Engine.thermo(d, p)   // Methods+Ensemble.swift
         let k = PhysConst.hartreeToKcalMol
         func row(_ label: String, _ h: Double) -> JSON { obj(["label": label, "hartree": h, "kcal": h * k]) }
         return obj([

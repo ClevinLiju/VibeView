@@ -102,6 +102,7 @@ export class App {
       }
       if (this.settings.xtb) Object.assign(this.settings.xtb, { charge: null, uhf: null });   // those belonged to one molecule
       for (const k of ['calcFolder', 'lookupSource']) if (typeof saved[k] === 'string') this.settings[k] = saved[k];
+      if (typeof saved.sequenceHeight === 'number') this.settings.sequenceHeight = saved.sequenceHeight;   // Sequence strip (sequence-viewer.js)
       if (typeof saved.orcaAutoMolden === 'boolean') this.settings.orcaAutoMolden = saved.orcaAutoMolden;
       // Save dialog (save-dialog.js): Windows dialogs instead, the last folder per kind, recent folders.
       if (typeof saved.nativeSaveDialogs === 'boolean') this.settings.nativeSaveDialogs = saved.nativeSaveDialogs;
@@ -182,7 +183,7 @@ export class App {
     const run = this._restart = (this._restart || 0) + 1;
     const again = () => run !== this._restart;   // the engine stopped once more: the next call starts over
     // Its jobs are gone too, and will never report back.
-    for (const j of this.jobs.values()) if (!j.done) { j.done = true; j.ok = false; j.error = 'the engine stopped'; this.emit('job', j); }
+    for (const j of this.jobs.values()) if (!j.done && !j.remote) { j.done = true; j.ok = false; j.error = 'the engine stopped'; this.emit('job', j); }
     this.busyJob = null; this.setBusy(null);
     if (this._reopening) { this._reopening.fileStopsEngine = true; this._reopening = null; }   // reading this file is what stopped it
     for (const d of this.docs) d.docId = null;   // an old id could name another document of the new engine
@@ -878,7 +879,7 @@ export class App {
     if (this.modify) items.push(...this.modify.menuItems(pick)); // Modify Bond/Angle/Dihedral… (modify.js)
     if (this.clipboard) items.push(...this.clipboard.menuItems(pick)); // Copy / Cut / Paste / Replace with Copied Fragment (clipboard.js)
     if (this.myFragments) items.push(...this.myFragments.menuItems(pick)); // Save Selection / Structure as Fragment… (my-fragments.js)
-    showContextMenu(e.clientX, e.clientY, items);
+    showContextMenu(e.clientX, e.clientY, items, { keyboard: e.keyboard });
   }
 
   // ---------- engine events / jobs ----------
@@ -915,7 +916,7 @@ export class App {
     return j;
   }
   async onJobFinished(j, p) {
-    if (!this.busyJob || this.busyJob === j.jobId || ![...this.jobs.values()].some((x) => !x.done)) { this.busyJob = null; this.setBusy(null); }
+    if (!this.busyJob || this.busyJob === j.jobId || ![...this.jobs.values()].some((x) => !x.done && !x.remote)) { this.busyJob = null; this.setBusy(null); }
     if (p.cancelled) { this.status(`${j.title} cancelled`); return; }
     if (this.settings.jobNotifications !== false && Date.now() - j.started > 10_000) api.notifyUser?.(p.ok ? 'Calculation finished' : 'Calculation failed', j.title).catch(() => {});
     if (!p.ok) { toast(`${j.title} failed${p.error ? ': ' + p.error : ''}`, { kind: 'error', timeout: 0, action: { label: 'Show log', run: () => this.command('calc.jobs', j.jobId) } }); return; }
@@ -986,6 +987,7 @@ export class App {
     if (v.autoOptimise) this.autoOptimise?.set(v.autoOptimise.on, v.autoOptimise.forceField || undefined); // console `autoopt` (auto-optimise.js)
     if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
     if (typeof v.unitCell === 'boolean') this.emit('unitcell-command', v.unitCell); // console `cell show|hide` (unit-cell.js)
+    if (v.assembly) this.emit('assembly-command', v.assembly); // console `assembly asu|<id>` (assembly.js)
     if (v.surface) this.emit('surface-command', v.surface); // console `surface …|off` (surfaces.js)
     if (v.drawing || v.layers) this.emit('smiles-view', v); // console `draw`, `smiles X layer` (smiles-build.js)
     for (const r of v.rotate || []) {
@@ -1033,12 +1035,22 @@ export class App {
 
 export function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-export function showContextMenu(x, y, items) {
+/** `keyboard`: opened with a key, so the first item gets the focus, which goes back afterwards. */
+export function showContextMenu(x, y, items, { keyboard = false } = {}) {
   document.querySelector('.ctxmenu')?.remove();
   const menu = h('div.ctxmenu', { role: 'menu' });
-  const done = () => { menu.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', onKey, true); };
+  const back = keyboard ? document.activeElement : null;
+  const done = () => { menu.remove(); document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', onKey, true); back?.focus?.(); };
   const close = (e) => { if (!menu.contains(e.target)) done(); };
-  const onKey = (e) => { if (e.key === 'Escape' || !menu.isConnected) done(); };
+  const onKey = (e) => {
+    if (e.key === 'Escape' || !menu.isConnected) { if (keyboard && menu.isConnected) { e.preventDefault(); e.stopPropagation(); } done(); return; }
+    const by = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[e.key];
+    if (by == null && !(keyboard && e.key === 'Tab')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (by == null) { done(); return; }
+    const list = [...menu.querySelectorAll('button:not(:disabled)')], at = list.indexOf(document.activeElement);
+    list[e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length]?.focus();
+  };
   for (const it of items) {
     if (it.sep) menu.append(h('div.sep'));
     else if (it.header) menu.append(h('div.ctx-header', {}, it.label));
@@ -1051,4 +1063,5 @@ export function showContextMenu(x, y, items) {
   menu.style.top = Math.min(y, window.innerHeight - r.height - 4) + 'px';
   setTimeout(() => menu.isConnected && document.addEventListener('mousedown', close, true), 0);
   document.addEventListener('keydown', onKey, true);
+  if (keyboard) menu.querySelector('button:not(:disabled)')?.focus();
 }

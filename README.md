@@ -8,6 +8,22 @@ VibeView is a molecular builder and viewer for computational chemistry on Window
 
 Licensed under the MIT License (see `LICENSE`).
 
+## What's new in 0.9.0 (in the source, not released yet)
+
+- **More programs:** outputs of **VASP** (OUTCAR, vasprun.xml), **Quantum ESPRESSO** (pw.x), **CP2K**, **Psi4**, **MOPAC** (.out, .arc) and **Turbomole** (also `coord`, `gradient` and `control`): geometry steps with their cells, energies, vibrations, charges and orbital energies, where the file has them. Files without an extension are recognised by name and content; choose All files in the Open dialog to see them.
+- **ECD and VCD spectra** from Gaussian and ORCA: length or velocity gauge, mirror image, energy shift, and your measured spectrum on top.
+- **NMR spectra with multiplets:** first-order patterns from the computed J couplings with their names (d, J = 7.2 Hz), ¹H integrals, any spectrometer frequency.
+- **Conformer averages:** open the outputs of several conformers and see the Boltzmann-weighted IR, Raman, VCD, UV-Vis, ECD or NMR spectrum, with each conformer behind it.
+- **Zoom every spectrum** (Ctrl+wheel) and export it as PNG, SVG or CSV.
+- **Sequence viewer** (Ctrl+Alt+S): every chain with numbering, secondary structure and the cartoon's colours, unresolved residues in grey. It follows the 3D selection and the other way round, finds motifs (`HXXK`) and copies FASTA.
+- **Biological assemblies:** switch between the file's atoms and any assembly it describes, built as real atoms (up to 200,000).
+- **Ligand diagram:** a ligand in 2D with the residues around it: hydrogen bonds, salt bridges, metal coordination, stacking, cation–π, halogen bonds and hydrophobic contacts, with PLIP's default criteria. Export as SVG, PNG or CSV.
+- **Faster:** wavefunction analysis, localised orbitals, density, ELF and electrostatic potential surfaces of large molecules. Orbital and density surfaces appear 2 to 6 times sooner in most cases, with the same shape: only the part of the grid that the surface passes through is computed. Stepping through the orbital list with the arrow keys follows almost at once.
+- **Run on a cluster:** send ORCA, Gaussian, Q-Chem and xtb jobs to a computing cluster with Slurm, PBS Pro/OpenPBS or Torque. Add it in Settings ▸ Clusters, then choose it under Calculation Setup ▸ Run on. You see and can edit the job script before it is sent; the Job Log follows the job (queue reason, output as it grows), and the results open when it is done. Jobs go on when VibeView is closed; fetch those results from the Job Log after the next start. It uses the OpenSSH of Windows with your SSH key and never asks for a password. AI agents can't reach your clusters.
+- **Molecules in File Explorer:** thumbnails of molecule files (XYZ, PDB, CIF, MOL, SDF, MOL2, CML, cube, Molden, fchk, wfn, GRO, VASP `.vasp`, VibeView sessions…), and in the preview pane (Alt+P) a molecule you can turn and zoom. `.log` and `.out` files keep Windows' text preview, and file types that already have thumbnails from another program keep those. Switch it off in Settings ▸ General ▸ File Explorer. The portable version does not add it.
+- **The 3D view without a mouse:** F6 goes to it, arrow keys turn it (Shift+arrows now move it), Page Down and Ctrl+arrows go from atom to atom, Space selects. Atoms, selection and measurements are announced to screen readers. F1 lists every key.
+- **Fixed:** electrostatic potential maps were wrong with effective core potentials and for xtb; peak heights in NMR plots; false O–O bonds in some PDB ligands; the double bonds of haem.
+
 ## What's new in 0.8.5
 
 **New**
@@ -59,7 +75,7 @@ Licensed under the MIT License (see `LICENSE`).
   - Nothing is preselected: the input appears once you choose the program, task, method and basis set, and options left blank (cores, memory, solvation…) are not written. For a structure opened from a Gaussian, ORCA or Q-Chem input, the setup shows what that file asks for.
   - A live job log, and a **live view** of optimisations: a card over the 3D view with the step, the energy and its curve, while the molecule moves along. Progress on the taskbar, and a Windows notification when a calculation longer than 10 s ends while you are in another window (Settings ▸ General).
   - Gaussian checkpoints are turned into `.fchk` files with `formchk` automatically.
-- **Reading files:** Gaussian, ORCA (5, 6 and 7.0), Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), MOL2, PDBQT (docking poses with their affinities, best pose first), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full), ORCA (Print[P_MOs] or LargePrint, with PrintBasis) and Q-Chem outputs (`PRINT_ORBITALS TRUE` with `MOLDEN_FORMAT TRUE`; without the latter, or with `SCF_FINAL_PRINT 2`, the basis set must be printed or a common one). Big outputs (tens of MB, such as a CASSCF run with printed orbitals) open in a second or two: the ORCA, Gaussian, Q-Chem and NWChem readers search and split the text byte by byte; while they are read a small "Opening …" card shows the file name, size and progress, with Cancel.
+- **Reading files:** Gaussian, ORCA (5, 6 and 7.0), Q-Chem, xtb, GAMESS-UK, GAMESS (US), NWChem, DIRAC, VASP, Quantum ESPRESSO, CP2K, Psi4, MOPAC, Turbomole, Molden (deMon's Gaussian-style `.mol` files too), fchk, AIM .wfn/.wfx, cube, XYZ (and extended XYZ), PDB, PDBx/mmCIF, MOL and SDF (V2000 and V3000, query atoms and bonds too), MOL2, PDBQT (docking poses with their affinities, best pose first), CML, crystal CIF, VASP POSCAR/CONTCAR and GROMACS GRO, plus XTC, TRR, DCD and AMBER mdcrd MD trajectories. Companion files with the same name (`.molden.input`, `.hess`, `.fchk`, `.wfn`…) load automatically. Orbital surfaces can also come from MO coefficients printed in Gaussian (pop=full), ORCA (Print[P_MOs] or LargePrint, with PrintBasis) and Q-Chem outputs (`PRINT_ORBITALS TRUE` with `MOLDEN_FORMAT TRUE`; without the latter, or with `SCF_FINAL_PRINT 2`, the basis set must be printed or a common one). Big outputs (tens of MB, such as a CASSCF run with printed orbitals) open in a second or two: the ORCA, Gaussian, Q-Chem and NWChem readers search and split the text byte by byte; while they are read a small "Opening …" card shows the file name, size and progress, with Cancel.
 - **Display:**
   - The **⋯** button at the top left of the view opens the Display popover: scene, background, material, labels, atom colours, atom size, bond thickness, bond orders, and the effects (ambient occlusion, shadows, depth cueing…), each with its sliders under the switch.
   - Ball-and-stick, spacefill and Kekulé bonds.
@@ -229,8 +245,7 @@ Front-end development commands (run inside `windows\`) are listed in [windows/RE
 ## Checks
 
 ```powershell
-swift run molscope-check            # chemistry self-checks
-swift run vibeview-engine --selftest
+scripts\windows\check.ps1 -SelfTest   # builds once, then runs the chemistry checks and the engine self-test in parallel
 ```
 
 ## Layout

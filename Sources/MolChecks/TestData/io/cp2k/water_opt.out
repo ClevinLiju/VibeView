@@ -1,0 +1,870 @@
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2016-05-09 11:59:11.783
+ ***** ** ***  *** **   PROGRAM STARTED ON                   node
+ **    ****   ******    PROGRAM STARTED BY                                  user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  5612
+  **** **  *******  **  PROGRAM STARTED IN /work
+
+ CP2K| version string:                                        CP2K version 2.6.2
+ CP2K| source code revision number:                                    svn:15893
+ CP2K| is freely available from                             http://www.cp2k.org/
+ CP2K| Program compiled at                           ke 4.11.2015 08.48.42 +0200
+ CP2K| Program compiled on                                   node
+ CP2K| Program compiled for                          Linux-x86-64-gfortran_basic
+ CP2K| Input file name                                                   H2O.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name                                        ../BASIS_SET
+ GLOBAL| Geminal file name                                         BASIS_GEMINAL
+ GLOBAL| Potential file name                                   ../GTH_POTENTIALS
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                                        H2O
+ GLOBAL| Preferred FFT library                                             FFTW3
+ GLOBAL| Preferred diagonalization lib.                                       SL
+ GLOBAL| Run type                                                        GEO_OPT
+ GLOBAL| All-to-all communication in single precision                          F
+ GLOBAL| FFTs using library dependent lengths                                  F
+ GLOBAL| Global print level                                                 HIGH
+ GLOBAL| Total number of message passing processes                             1
+ GLOBAL| Number of threads for this process                                    1
+ GLOBAL| This output is from process                                           0
+
+
+ *** Fundamental physical constants (SI units) ***
+
+ *** Literature: B. J. Mohr and B. N. Taylor,
+ ***             CODATA recommended values of the fundamental physical
+ ***             constants: 2006, Web Version 5.1
+ ***             http://physics.nist.gov/constants
+
+ Speed of light in vacuum [m/s]                             2.99792458000000E+08
+ Magnetic constant or permeability of vacuum [N/A**2]       1.25663706143592E-06
+ Electric constant or permittivity of vacuum [F/m]          8.85418781762039E-12
+ Planck constant (h) [J*s]                                  6.62606896000000E-34
+ Planck constant (h-bar) [J*s]                              1.05457162825177E-34
+ Elementary charge [C]                                      1.60217648700000E-19
+ Electron mass [kg]                                         9.10938215000000E-31
+ Electron g factor [ ]                                     -2.00231930436220E+00
+ Proton mass [kg]                                           1.67262163700000E-27
+ Fine-structure constant                                    7.29735253760000E-03
+ Rydberg constant [1/m]                                     1.09737315685270E+07
+ Avogadro constant [1/mol]                                  6.02214179000000E+23
+ Boltzmann constant [J/K]                                   1.38065040000000E-23
+ Atomic mass unit [kg]                                      1.66053878200000E-27
+ Bohr radius [m]                                            5.29177208590000E-11
+
+ *** Conversion factors ***
+
+ [u] -> [a.u.]                                              1.82288848426455E+03
+ [Angstrom] -> [Bohr] = [a.u.]                              1.88972613288564E+00
+ [a.u.] = [Bohr] -> [Angstrom]                              5.29177208590000E-01
+ [a.u.] -> [s]                                              2.41888432650478E-17
+ [a.u.] -> [fs]                                             2.41888432650478E-02
+ [a.u.] -> [J]                                              4.35974393937059E-18
+ [a.u.] -> [N]                                              8.23872205491840E-08
+ [a.u.] -> [K]                                              3.15774647902944E+05
+ [a.u.] -> [kJ/mol]                                         2.62549961709828E+03
+ [a.u.] -> [kcal/mol]                                       6.27509468713739E+02
+ [a.u.] -> [Pa]                                             2.94210107994716E+13
+ [a.u.] -> [bar]                                            2.94210107994716E+08
+ [a.u.] -> [atm]                                            2.90362800883016E+08
+ [a.u.] -> [eV]                                             2.72113838565563E+01
+ [a.u.] -> [Hz]                                             6.57968392072181E+15
+ [a.u.] -> [1/cm] (wave numbers)                            2.19474631370540E+05
+ [a.u./Bohr**2] -> [1/cm]                                   5.14048714338585E+03
+
+
+ CELL_TOP| Volume [angstrom^3]:                                         1912.997
+ CELL_TOP| Vector a [angstrom    12.414     0.000     0.000    |a| =      12.414
+ CELL_TOP| Vector b [angstrom     0.000    12.414     0.000    |b| =      12.414
+ CELL_TOP| Vector c [angstrom     0.000     0.000    12.414    |c| =      12.414
+ CELL_TOP| Angle (b,c), alpha [degree]:                                   90.000
+ CELL_TOP| Angle (a,c), beta  [degree]:                                   90.000
+ CELL_TOP| Angle (a,b), gamma [degree]:                                   90.000
+ CELL_TOP| Numerically orthorhombic:                                         YES
+
+
+ SUBCELL GRID  INFO FOR THE NONBONDED NEIGHBOR LISTS
+
+    NUMBER OF SUBCELLS             ::                   5         5         5
+    NUMBER OF PERIODIC      IMAGES ::                   1         1         1
+    NUMBER OF INTERACTING SUBCELLS ::                   2         2         2
+
+ GENERATE|  Preliminary Number of Bonds generated:                             0
+ GENERATE|  Achieved consistency in connectivity generation.
+
+ CELL| Volume [angstrom^3]:                                             1912.997
+ CELL| Vector a [angstrom]:      12.414     0.000     0.000    |a| =      12.414
+ CELL| Vector b [angstrom]:       0.000    12.414     0.000    |b| =      12.414
+ CELL| Vector c [angstrom]:       0.000     0.000    12.414    |c| =      12.414
+ CELL| Angle (b,c), alpha [degree]:                                       90.000
+ CELL| Angle (a,c), beta  [degree]:                                       90.000
+ CELL| Angle (a,b), gamma [degree]:                                       90.000
+ CELL| Numerically orthorhombic:                                             YES
+
+ CELL_REF| Volume [angstrom^3]:                                         1912.997
+ CELL_REF| Vector a [angstrom    12.414     0.000     0.000    |a| =      12.414
+ CELL_REF| Vector b [angstrom     0.000    12.414     0.000    |b| =      12.414
+ CELL_REF| Vector c [angstrom     0.000     0.000    12.414    |c| =      12.414
+ CELL_REF| Angle (b,c), alpha [degree]:                                   90.000
+ CELL_REF| Angle (a,c), beta  [degree]:                                   90.000
+ CELL_REF| Angle (a,b), gamma [degree]:                                   90.000
+ CELL_REF| Numerically orthorhombic:                                         YES
+
+ *******************************************************************************
+ *******************************************************************************
+ **                                                                           **
+ **     #####                         ##              ##                      **
+ **    ##   ##            ##          ##              ##                      **
+ **   ##     ##                       ##            ######                    **
+ **   ##     ##  ##   ##  ##   #####  ##  ##   ####   ##    #####    #####    **
+ **   ##     ##  ##   ##  ##  ##      ## ##   ##      ##   ##   ##  ##   ##   **
+ **   ##  ## ##  ##   ##  ##  ##      ####     ###    ##   ######   ######    **
+ **    ##  ###   ##   ##  ##  ##      ## ##      ##   ##   ##       ##        **
+ **     #######   #####   ##   #####  ##  ##  ####    ##    #####   ##        **
+ **           ##                                                    ##        **
+ **                                                                           **
+ **                                                ... make the atoms dance   **
+ **                                                                           **
+ **            Copyright (C) by CP2K Developers Group (2000 - 2014)           **
+ **                                                                           **
+ *******************************************************************************
+
+ RADII: ORBITAL BASIS in angstrom            Kind   Label     Radius  OCE Radius
+                                                1   O       3.301342    3.301342
+                                                2   H       3.280507    3.280507
+
+ RADII: SHELL SETS OF ORBITAL BASIS in angstrom   Kind  Label   Set       Radius
+                                                     1  O         1     3.301342
+                                                                  2     1.994997
+                                                     2  H         1     3.280507
+                                                                  2     1.924550
+
+ RADII: PRIMITIVE GAUSSIANS OF ORBITAL BASIS in anKindomLabel   Set       Radius
+                                                     1  O         1     0.544133
+                                                                        1.011788
+                                                                        1.773692
+                                                                        3.301342
+                                                     1  O         2     1.994997
+                                                     2  H         1     0.431962
+                                                                        0.980203
+                                                                        1.830135
+                                                                        3.280507
+                                                     2  H         2     1.924550
+
+ RADII: GEMINAL BASIS in angstrom                     Kind   Label       Radius
+                                                          1   O         no basis
+                                                          2   H         no basis
+
+ RADII: SHELL SETS OF GEMINAL BASIS in angstrom   Kind  Label   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: PRIMITIVE GEMINALS OF GEMINAL BASIS in angKindm Label   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: AUXILLIARY BASIS in angstrom         Kind   Label     Radius  OCE Radius
+                                                          1   O         no basis
+                                                          2   H         no basis
+
+ RADII: SHELL SETS OF AUXILLIARY BASIS in angstromKind  Label   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: PRIMITIVE GAUSSIANS OF AUXILLIARY BASIS inKindstLabel   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: LOCAL RI BASIS in angstrom           Kind   Label     Radius  OCE Radius
+                                                          1   O         no basis
+                                                          2   H         no basis
+
+ RADII: SHELL SETS OF LOCAL RI BASIS in angstrom  Kind  Label   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: PRIMITIVE GAUSSIANS OF LOCAL RI BASIS in aKindroLabel   Set       Radius
+                                                     1   O              no basis
+                                                     2   H              no basis
+
+ RADII: CORE CHARGE DISTRIBUTIONS in angstrom          Kind   Label       Radius
+                                                          1   O         0.906813
+                                                          2   H         0.714601
+
+ RADII: LOCAL PART OF GTH/ELP PP in angstrom           Kind   Label       Radius
+                                                          1   O         0.533449
+                                                          2   H         0.393440
+
+ RADII: NON-LOCAL PART OF GTH PP in angstrom           Kind   Label       Radius
+                                                          1   O         0.543564
+                                                          2   H         0.000000
+
+ RADII: ONE CENTER PROJECTORS in angstrom              Kind   Label       Radius
+
+ DISTRIBUTION OF THE MOLECULES                    Process    Number of molecules
+                                                        0                      3
+                                                      Sum                      3
+
+  Process   Kind   Local molecules (global indices)
+        0      1         1
+               2         2
+               3         3
+
+ DISTRIBUTION OF THE PARTICLES                    Process    Number of particles
+                                                        0                      3
+                                                      Sum                      3
+
+  Process   Kind   Local particles (global indices)
+        0      1        1
+               2        2     3
+
+ DFT| Spin restricted Kohn-Sham (RKS) calculation                            RKS
+ DFT| Multiplicity                                                             1
+ DFT| Number of spin states                                                    1
+ DFT| Charge                                                                   0
+ DFT| Self-interaction correction (SIC)                                       NO
+ DFT| Cutoffs: density                                              1.000000E-10
+ DFT|          gradient                                             1.000000E-10
+ DFT|          tau                                                  1.000000E-10
+ DFT|          cutoff_smoothing_range                               0.000000E+00
+ DFT| XC density smoothing                                                  NONE
+ DFT| XC derivatives                                                          PW
+ FUNCTIONAL| ROUTINE=NEW
+ FUNCTIONAL| PADE:
+ FUNCTIONAL| S. Goedecker, M. Teter and J. Hutter, Phys. Rev. B 54, 1703 (1996)
+
+ QS| Method:                                                                 GPW
+ QS| Density plane wave grid type                        NON-SPHERICAL FULLSPACE
+ QS| Number of grid levels:                                                    4
+ QS| Density cutoff [a.u.]:                                                100.0
+ QS| Multi grid cutoff [a.u.]: 1) grid level                               100.0
+ QS|                           2) grid level                                33.3
+ QS|                           3) grid level                                11.1
+ QS|                           4) grid level                                 3.7
+ QS| Grid level progression factor:                                          3.0
+ QS| Relative density cutoff [a.u.]:                                        15.0
+ QS| Consistent realspace mapping and integration
+ QS| Interaction thresholds: eps_pgf_orb:                                3.2E-04
+ QS|                         eps_filter_matrix:                          0.0E+00
+ QS|                         eps_core_charge:                            1.0E-09
+ QS|                         eps_rho_gspace:                             1.0E-07
+ QS|                         eps_rho_rspace:                             1.0E-07
+ QS|                         eps_gvg_rspace:                             3.2E-04
+ QS|                         eps_ppl:                                    1.0E-02
+ QS|                         eps_ppnl:                                   3.2E-06
+
+
+ ATOMIC KIND INFORMATION
+
+  1. Atomic kind: O                                     Number of atoms:       1
+
+     Orbital Basis Set                                             DZVP-GTH-PADE
+
+       Number of orbital shell sets:                                           2
+       Number of orbital shells:                                               5
+       Number of primitive Cartesian functions:                                5
+       Number of Cartesian basis functions:                                   14
+       Number of spherical basis functions:                                   13
+       Norm type:                                                              2
+
+       Normalised Cartesian orbitals:
+
+                        Set   Shell   Orbital            Exponent    Coefficient
+
+                          1       1    2s                8.304404       0.526521
+                                                         2.457945      -0.055011
+                                                         0.759736      -0.404341
+                                                         0.213639      -0.086026
+
+                          1       2    3s                8.304404       0.000000
+                                                         2.457945       0.000000
+                                                         0.759736       0.000000
+                                                         0.213639       0.223960
+
+                          1       3    3px               8.304404      -2.000758
+                                                         2.457945      -1.321077
+                                                         0.759736      -0.480331
+                                                         0.213639      -0.078647
+                          1       3    3py               8.304404      -2.000758
+                                                         2.457945      -1.321077
+                                                         0.759736      -0.480331
+                                                         0.213639      -0.078647
+                          1       3    3pz               8.304404      -2.000758
+                                                         2.457945      -1.321077
+                                                         0.759736      -0.480331
+                                                         0.213639      -0.078647
+
+                          1       4    4px               8.304404       0.000000
+                                                         2.457945       0.000000
+                                                         0.759736       0.000000
+                                                         0.213639       0.207033
+                          1       4    4py               8.304404       0.000000
+                                                         2.457945       0.000000
+                                                         0.759736       0.000000
+                                                         0.213639       0.207033
+                          1       4    4pz               8.304404       0.000000
+                                                         2.457945       0.000000
+                                                         0.759736       0.000000
+                                                         0.213639       0.207033
+
+                          2       1    3dx2              0.800000       1.113825
+                          2       1    3dxy              0.800000       1.929201
+                          2       1    3dxz              0.800000       1.929201
+                          2       1    3dy2              0.800000       1.113825
+                          2       1    3dyz              0.800000       1.929201
+                          2       1    3dz2              0.800000       1.113825
+
+     Potential information for                                       GTH-PADE-q6
+
+       Description:                       Goedecker-Teter-Hutter pseudopotential
+                                           Goedecker et al., PRB 54, 1703 (1996)
+                                          Hartwigsen et al., PRB 58, 3641 (1998)
+                                                      Krack, TCA 114, 145 (2005)
+
+       Gaussian exponent of the core charge distribution:               8.154466
+       Electronic configuration (s p d ...):                               2   4
+
+       Parameters of the local part of the GTH pseudopotential:
+
+                          rloc        C1          C2          C3          C4
+                        0.247621  -16.580318    2.395701
+
+       Parameters of the non-local part of the GTH pseudopotential:
+
+                   l      r(l)      h(i,j,l)
+
+                   0    0.221786   18.266917
+                   1    0.256829
+
+  2. Atomic kind: H                                     Number of atoms:       2
+
+     Orbital Basis Set                                             DZVP-GTH-PADE
+
+       Number of orbital shell sets:                                           2
+       Number of orbital shells:                                               3
+       Number of primitive Cartesian functions:                                5
+       Number of Cartesian basis functions:                                    5
+       Number of spherical basis functions:                                    5
+       Norm type:                                                              2
+
+       Normalised Cartesian orbitals:
+
+                        Set   Shell   Orbital            Exponent    Coefficient
+
+                          1       1    1s                8.374435      -0.083834
+                                                         1.805868      -0.155208
+                                                         0.485253      -0.104875
+                                                         0.165824      -0.128813
+
+                          1       2    2s                8.374435       0.000000
+                                                         1.805868       0.000000
+                                                         0.485253       0.000000
+                                                         0.165824       0.185202
+
+                          2       1    2px               0.700000       0.912668
+                          2       1    2py               0.700000       0.912668
+                          2       1    2pz               0.700000       0.912668
+
+     Potential information for                                       GTH-PADE-q1
+
+       Description:                       Goedecker-Teter-Hutter pseudopotential
+                                           Goedecker et al., PRB 54, 1703 (1996)
+                                          Hartwigsen et al., PRB 58, 3641 (1998)
+                                                      Krack, TCA 114, 145 (2005)
+
+       Gaussian exponent of the core charge distribution:              12.500000
+       Electronic configuration (s p d ...):                                   1
+
+       Parameters of the local part of the GTH pseudopotential:
+
+                          rloc        C1          C2          C3          C4
+                        0.200000   -4.180237    0.725075
+
+
+ MOLECULE KIND INFORMATION
+
+
+ All atoms are their own molecule, skipping detailed information
+
+
+ TOTAL NUMBERS AND MAXIMUM NUMBERS
+
+  Total number of            - Atomic kinds:                                   2
+                             - Atoms:                                          3
+                             - Shell sets:                                     6
+                             - Shells:                                        11
+                             - Primitive Cartesian functions:                 15
+                             - Cartesian basis functions:                     24
+                             - Spherical basis functions:                     23
+
+  Maximum angular momentum of- Orbital basis functions:                        2
+                             - Local part of the GTH pseudopotential:          2
+                             - Non-local part of the GTH pseudopotential:      0
+
+
+ MODULE QUICKSTEP:  ATOMIC COORDINATES IN angstrom
+
+  Atom  Kind  Element       X           Y           Z          Z(eff)       Mass
+
+       1     1 O    8   12.235322    1.376642   10.869880      6.00      15.9994
+       2     2 H    1   12.415139    2.233125   11.257611      1.00       1.0079
+       3     2 H    1   11.922476    1.573799    9.986994      1.00       1.0079
+
+
+ !-----------------------------------------------------------------------------!
+                           Hirschfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population                     Net charge
+      1       O      1       6.000          6.550                         -0.550
+      2       H      2       1.000          0.725                          0.275
+      3       H      2       1.000          0.725                          0.275
+
+  Total Charge                                                             0.000
+ !-----------------------------------------------------------------------------!
+  Electronic kinetic energy:                                  13.74763221804082
+
+
+ LOWDIN POPULATION ANALYSIS
+
+ #  Atom  Element  Kind  Atomic population                Net charge
+       1     O        1          6.465603                 -0.465603
+       2     H        2          0.767185                  0.232815
+       3     H        2          0.767213                  0.232787
+ # Total charge                  8.000000                 -0.000000
+
+  DDAP FULL DENSITY charges:
+  Atom     |    Charge
+
+     1  O    -0.708700
+     2  H     0.354360
+     3  H     0.354338
+  Total      -0.000002
+
+
+ ELECTRIC/MAGNETIC MOMENTS
+  Reference Point [Bohr]           0.00000000    0.00000000    0.00000000
+  Charges
+    Electronic=      8.00000000    Core=    -8.00000000    Total=      0.00000000
+  Dipole vectors are based on the periodic (Berry phase) operator.
+  They are defined modulo integer multiples of the cell matrix [Debye].
+  [X] [   59.62601719     0.00000000     0.00000000 ] [i]
+  [Y]=[    0.00000000    59.62601719     0.00000000 ]*[j]
+  [Z] [    0.00000000     0.00000000    59.62601719 ] [k]
+  Dipole moment [Debye]
+    X=   -0.24334376 Y=    1.93627869 Z=   -0.91717773     Total=      2.15629459
+
+  Eigenvalues of the occupied subspace spin            1
+ ---------------------------------------------
+      -0.91342913      -0.47446118      -0.32435944      -0.25090680
+ Fermi Energy [eV] :   -6.827521
+
+  Lowest eigenvalues of the unoccupied subspace spin            1
+ ---------------------------------------------
+
+
+  Trace(PS):                                    8.0000000000
+  Electronic density on regular grids:         -8.0000016694       -0.0000016694
+  Core density on regular grids:                7.9999999260       -0.0000000740
+  Total charge density on r-space grids:       -0.0000017433
+  Total charge density g-space grids:          -0.0000017433
+
+
+  Core Hamiltonian energy:                                         12.8808364114
+  Hartree energy:                                                  17.9324352807
+  Exchange-correlation energy:                                     -4.1440483166
+  Coulomb (electron-electron) energy:                              17.6485942485
+
+
+ FORCES [a.u.]
+
+  Atom    Kind        Component        X           Y           Z
+
+     1       1          overlap     -0.034968    0.277238   -0.130278
+     1       1     overlap_admm      0.000000    0.000000    0.000000
+     1       1          kinetic     -0.091591    0.726228   -0.341297
+     1       1          gth_ppl      0.018040   -0.142963    0.067178
+     1       1         gth_nlcc      0.000000    0.000000    0.000000
+     1       1         gth_ppnl     -0.017911    0.141965   -0.066682
+     1       1     core_overlap     -0.000000    0.000001   -0.000000
+     1       1         rho_core     -0.181419    1.432840   -0.672387
+     1       1         rho_elec      0.305100   -2.415992    1.135784
+     1       1         rho_lri_el    0.000000    0.000000    0.000000
+     1       1         ch_pulay      0.000000    0.000000    0.000000
+     1       1       dispersion      0.000000    0.000000    0.000000
+     1       1            other      0.000000    0.000000    0.000000
+     1       1          fock_4c      0.000000    0.000000    0.000000
+     1       1           hfx_ri      0.000000    0.000000    0.000000
+     1       1        ehrenfest      0.000000    0.000000    0.000000
+     1       1           efield      0.000000    0.000000    0.000000
+     1       1              eev      0.000000    0.000000    0.000000
+     1       1      mp2_non_sep      0.000000    0.000000    0.000000
+     1       1          mp2_sep      0.000000    0.000000    0.000000
+     1       1            total     -0.002750    0.019318   -0.007681
+
+     2       2          overlap     -0.045582   -0.223060   -0.097567
+     2       2     overlap_admm      0.000000    0.000000    0.000000
+     2       2          kinetic     -0.133677   -0.603450   -0.292479
+     2       2          gth_ppl      0.025063    0.117109    0.054332
+     2       2         gth_nlcc      0.000000    0.000000    0.000000
+     2       2         gth_ppnl     -0.026203   -0.118049   -0.057336
+     2       2     core_overlap     -0.000000   -0.000001   -0.000000
+     2       2         rho_core     -0.022255   -0.095034   -0.048456
+     2       2         rho_elec      0.198715    0.905852    0.433629
+     2       2         rho_lri_el    0.000000    0.000000    0.000000
+     2       2         ch_pulay      0.000000    0.000000    0.000000
+     2       2       dispersion      0.000000    0.000000    0.000000
+     2       2            other      0.000000    0.000000    0.000000
+     2       2          fock_4c      0.000000    0.000000    0.000000
+     2       2           hfx_ri      0.000000    0.000000    0.000000
+     2       2        ehrenfest      0.000000    0.000000    0.000000
+     2       2           efield      0.000000    0.000000    0.000000
+     2       2              eev      0.000000    0.000000    0.000000
+     2       2      mp2_non_sep      0.000000    0.000000    0.000000
+     2       2          mp2_sep      0.000000    0.000000    0.000000
+     2       2            total     -0.003941   -0.016633   -0.007877
+
+     3       2          overlap      0.080549   -0.054178    0.227845
+     3       2     overlap_admm      0.000000    0.000000    0.000000
+     3       2          kinetic      0.225269   -0.122778    0.633776
+     3       2          gth_ppl     -0.043102    0.025854   -0.121510
+     3       2         gth_nlcc      0.000000    0.000000    0.000000
+     3       2         gth_ppnl      0.044115   -0.023916    0.124018
+     3       2     core_overlap      0.000000   -0.000000    0.000001
+     3       2         rho_core      0.037763   -0.014856    0.102183
+     3       2         rho_elec     -0.336791    0.188787   -0.948034
+     3       2         rho_lri_el    0.000000    0.000000    0.000000
+     3       2         ch_pulay      0.000000    0.000000    0.000000
+     3       2       dispersion      0.000000    0.000000    0.000000
+     3       2            other      0.000000    0.000000    0.000000
+     3       2          fock_4c      0.000000    0.000000    0.000000
+     3       2           hfx_ri      0.000000    0.000000    0.000000
+     3       2        ehrenfest      0.000000    0.000000    0.000000
+     3       2           efield      0.000000    0.000000    0.000000
+     3       2              eev      0.000000    0.000000    0.000000
+     3       2      mp2_non_sep      0.000000    0.000000    0.000000
+     3       2          mp2_sep      0.000000    0.000000    0.000000
+     3       2            total      0.007803   -0.001087    0.018279
+
+  Sum of total                       0.001112    0.001598    0.002720
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy (a.u.):              -17.163667082526786
+
+
+ --------  Informations at step =     0 ------------
+  Optimization Method        =                   SD
+  Total Energy               =       -17.1636670825
+  Used time                  =                9.721
+ ---------------------------------------------------
+
+ --------  Informations at step =     1 ------------
+  Optimization Method        =                   SD
+  Total Energy               =       -17.1643447508
+  Real energy change         =        -0.0006776683
+  Decrease in energy         =                  YES
+  Used time                  =               56.103
+
+  Convergence check :
+  Max. step size             =         0.0336570168
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0168136889
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0182785685
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0091312361
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. for gradients        =                   NO
+ ---------------------------------------------------
+
+ --------  Informations at step =     2 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1643578234
+  Real energy change         =        -0.0000130725
+  Decrease in energy         =                  YES
+  Used time                  =               54.554
+
+  Convergence check :
+  Max. step size             =         0.0084583772
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0041001011
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0014597313
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0007075880
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =     3 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1643766833
+  Real energy change         =        -0.0000188600
+  Decrease in energy         =                  YES
+  Used time                  =               45.733
+
+  Convergence check :
+  Max. step size             =         0.0190351391
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0074837796
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0033936444
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0013342318
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. for gradients        =                   NO
+ ---------------------------------------------------
+
+ --------  Informations at step =     4 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1644565615
+  Real energy change         =        -0.0000798781
+  Decrease in energy         =                  YES
+  Used time                  =               48.883
+
+  Convergence check :
+  Max. step size             =         0.0613507578
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0284870415
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0013037662
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0006053787
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =     5 ------------
+  Optimization Method        =                   SD
+  Total Energy               =       -17.1645203350
+  Real energy change         =        -0.0000637735
+  Decrease in energy         =                  YES
+  Used time                  =               59.703
+
+  Convergence check :
+  Max. step size             =         0.0129135089
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0054077748
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0061936998
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0025937283
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. for gradients        =                   NO
+ ---------------------------------------------------
+
+ --------  Informations at step =     6 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1646190312
+  Real energy change         =        -0.0000986962
+  Decrease in energy         =                  YES
+  Used time                  =               49.841
+
+  Convergence check :
+  Max. step size             =         0.0581805997
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0233431803
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0021850428
+  Conv. limit for gradients  =         0.0010000000
+  Conv. for gradients        =                   NO
+  RMS gradient               =         0.0008766814
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =     7 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1646198446
+  Real energy change         =        -0.0000008134
+  Decrease in energy         =                  YES
+  Used time                  =               61.611
+
+  Convergence check :
+  Max. step size             =         0.0014228446
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0006717304
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                  YES
+  Max. gradient              =         0.0006671286
+  Conv. limit for gradients  =         0.0010000000
+  Conv. in gradients         =                  YES
+  RMS gradient               =         0.0003149540
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =     8 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1646203294
+  Real energy change         =        -0.0000004848
+  Decrease in energy         =                  YES
+  Used time                  =               38.331
+
+  Convergence check :
+  Max. step size             =         0.0022367246
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0012689683
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                   NO
+  Max. gradient              =         0.0001648410
+  Conv. limit for gradients  =         0.0010000000
+  Conv. in gradients         =                  YES
+  RMS gradient               =         0.0000935198
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =     9 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1646204547
+  Real energy change         =        -0.0000001253
+  Decrease in energy         =                  YES
+  Used time                  =               35.695
+
+  Convergence check :
+  Max. step size             =         0.0014330696
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0006178345
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                  YES
+  Max. gradient              =         0.0001481613
+  Conv. limit for gradients  =         0.0010000000
+  Conv. in gradients         =                  YES
+  RMS gradient               =         0.0000638763
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =    10 ------------
+  Optimization Method        =                   CG
+  Total Energy               =       -17.1646204237
+  Real energy change         =         0.0000000310
+  Decrease in energy         =                   NO
+  Used time                  =               50.690
+
+  Convergence check :
+  Max. step size             =         0.0010438900
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                   NO
+  RMS step size              =         0.0005033489
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                  YES
+  Max. gradient              =         0.0001794506
+  Conv. limit for gradients  =         0.0010000000
+  Conv. in gradients         =                  YES
+  RMS gradient               =         0.0000865285
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ --------  Informations at step =    11 ------------
+  Optimization Method        =                   SD
+  Total Energy               =       -17.1646204766
+  Real energy change         =        -0.0000000529
+  Decrease in energy         =                  YES
+  Used time                  =               36.023
+
+  Convergence check :
+  Max. step size             =         0.0003393150
+  Conv. limit for step size  =         0.0010000000
+  Convergence in step size   =                  YES
+  RMS step size              =         0.0001493298
+  Conv. limit for RMS step   =         0.0010000000
+  Convergence in RMS step    =                  YES
+  Max. gradient              =         0.0001787448
+  Conv. limit for gradients  =         0.0010000000
+  Conv. in gradients         =                  YES
+  RMS gradient               =         0.0000786642
+  Conv. limit for RMS grad.  =         0.0010000000
+  Conv. in RMS gradients     =                  YES
+ ---------------------------------------------------
+
+ *******************************************************************************
+ ***                    GEOMETRY OPTIMIZATION COMPLETED                      ***
+ *******************************************************************************
+
+
+ !-----------------------------------------------------------------------------!
+                           Hirschfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population                     Net charge
+      1       O      1       6.000          6.554                         -0.554
+      2       H      2       1.000          0.723                          0.277
+      3       H      2       1.000          0.723                          0.277
+
+  Total Charge                                                             0.000
+ !-----------------------------------------------------------------------------!
+  Electronic kinetic energy:                                  13.67471617436879
+
+
+ LOWDIN POPULATION ANALYSIS
+
+ #  Atom  Element  Kind  Atomic population                Net charge
+       1     O        1          6.476741                 -0.476741
+       2     H        2          0.762319                  0.237681
+       3     H        2          0.760940                  0.239060
+ # Total charge                  8.000000                  0.000000
+
+  DDAP FULL DENSITY charges:
+  Atom     |    Charge
+
+     1  O    -0.700086
+     2  H     0.350350
+     3  H     0.349734
+  Total      -0.000002
+
+
+ ELECTRIC/MAGNETIC MOMENTS
+  Reference Point [Bohr]           0.00000000    0.00000000    0.00000000
+  Charges
+    Electronic=      8.00000000    Core=    -8.00000000    Total=     -0.00000000
+  Dipole vectors are based on the periodic (Berry phase) operator.
+  They are defined modulo integer multiples of the cell matrix [Debye].
+  [X] [   59.62601719     0.00000000     0.00000000 ] [i]
+  [Y]=[    0.00000000    59.62601719     0.00000000 ]*[j]
+  [Z] [    0.00000000     0.00000000    59.62601719 ] [k]
+  Dipole moment [Debye]
+    X=   -0.16629194 Y=    1.90878976 Z=   -1.02230030     Total=      2.17168811
+
+  Eigenvalues of the occupied subspace spin            1
+ ---------------------------------------------
+      -0.90584021      -0.46825617      -0.32339364      -0.24933184
+ Fermi Energy [eV] :   -6.784664
+
+  Lowest eigenvalues of the unoccupied subspace spin            1
+ ---------------------------------------------
+
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy (a.u.):              -17.164634771104389
+
+
+ CP2K                                 1  1.0    0.030    0.030  550.641  550.641
+
+  **** **** ******  **  PROGRAM ENDED AT                 2016-05-09 12:08:23.144
+ ***** ** ***  *** **   PROGRAM RAN ON                       node
+ **    ****   ******    PROGRAM RAN BY                                      user
+ ***** **    ** ** **   PROGRAM PROCESS ID                                  5612
+  **** **  *******  **  PROGRAM STOPPED IN /work

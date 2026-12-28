@@ -8,6 +8,7 @@ import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api, copyText } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 import { openJobLog, confirmGeometry, openInstallXtb, prompt } from './dialogs.js';
+import { clusterPanel, needsConnectionTest, openClusterDialog } from './clusters.js';
 import { PROGRAM_TITLES, METHODS, BASES, DISPERSIONS, ORCA_AUX, OTHER, methodsFor, basesFor, findMethod, findBasis, resolve, splitExtraKeywords } from './calc-catalog.js';
 
 const TASKS = [
@@ -235,7 +236,9 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   };
 
   // ---------- controls ----------
-  const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] ? '' : ' (not found)'}`;
+  let cluster = null;   // the panel of "Run on" (clusters.js); its id is '' for this computer
+  // What is installed here doesn't matter for a job on a cluster.
+  const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] || cluster?.id ? '' : ' (not found)'}`;
   const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p), title: p === 'xtb' && !programs.xtb ? 'xtb not installed' : null })), spec.program, (v) => switchProgram(v));
   const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; goatDefaults(); changed(); });
   task.options[0].disabled = true;
@@ -540,7 +543,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   let generated = '';        // last text from calc.preview
   let lastErrors = [];
   let inputFile = null;      // file name the input is written to (calc.preview inputFile)
-  const editor = codeEditor({ onInput: () => { setManual(editor.value !== generated); if (st.program === 'gaussian' || st.program === 'xtb') update(); } });
+  const editor = codeEditor({ onInput: () => { setManual(editor.value !== generated); cluster.refreshSoon(); if (st.program === 'gaussian' || st.program === 'xtb') update(); } });
   const badge = h('span.calc-badge', { hidden: true, title: 'Run, Save and Copy use the text exactly as edited. Setup changes no longer rewrite it.' }, 'edited (manual)');
   const regenBtn = h('button.btn.small', { hidden: true, title: 'Discard the manual edits and generate the input from the setup again', onclick: () => { if (window.confirm('Discard your edits to the input file and generate it again from the setup?')) regenerate(); } }, 'Reset to generated');
   const conflict = h('div.calc-conflict', { hidden: true },
@@ -565,7 +568,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     badge.hidden = !v; regenBtn.hidden = !v;
     if (!v) conflict.hidden = true;
     editor.root.classList.toggle('edited', v);
-    runBtn.textContent = v ? 'Run edited input' : 'Run';
+    runBtn.textContent = cluster.id ? `Submit to ${cluster.cluster?.name ?? 'cluster'}` : v ? 'Run edited input' : 'Run';
     refreshButtons();
   }
   /** Required choices not made yet: program, task, method, the basis set when the method needs one, the solvent. */
@@ -589,11 +592,12 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     const miss = missing();
     const empty = !editor.value.trim();
     const why = miss.length ? `Choose ${listWords(miss.map((x) => MISSING_WORDS[x]))} first` : empty ? 'There is no input yet' : '';
-    runBtn.disabled = running || miss.length > 0 || lastErrors.length > 0 || empty;
+    runBtn.disabled = running || miss.length > 0 || lastErrors.length > 0 || empty || (!!cluster.id && !cluster.ready);
     saveInputBtn.disabled = miss.length > 0 || empty;
     copyBtn.disabled = miss.length > 0 || empty;
     for (const b of [runBtn, saveInputBtn, copyBtn]) b.title = why;
-    if (!why && st.program === 'xtb' && !app.engineInfo?.programs?.xtb) runBtn.title = 'xtb not installed';
+    if (!why && cluster.id && !cluster.ready) runBtn.title = cluster.why;
+    if (!why && !cluster.id && st.program === 'xtb' && !app.engineInfo?.programs?.xtb) runBtn.title = 'xtb not installed';
   }
   function regenerate() { setManual(false); editor.value = generated; update(); }
   // An edited input is written for one program: switching would leave a mismatched file, so ask first.
@@ -644,14 +648,15 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   function showFormchk() {
     // Gaussian: the engine runs formchk on the checkpoint after the job (Formchk.swift) so the result has orbitals.
     const fc = app.engineInfo?.programs?.formchk;
-    formchkNote.hidden = st.program !== 'gaussian';
+    formchkNote.hidden = st.program !== 'gaussian' || !!cluster.id;
     formchkNote.textContent = fc ? `After the job, formchk (${fc}) converts the .chk to .fchk so orbitals can be drawn.`
       : 'formchk was not found: the job runs, but orbital surfaces need a manual formchk. Set its location in Calculate > Program Locations.';
     formchkNote.classList.toggle('warn', !fc);
     // ORCA: orca_2mkl <base> -molden after the job (Methods+Jobs.swift), so the result has orbitals.
-    moldenRow.hidden = st.program !== 'orca';
+    moldenRow.hidden = st.program !== 'orca' || !!cluster.id;
     // xtb: offer the installer when it is missing.
-    xtbRow.hidden = st.program !== 'xtb' || !!app.engineInfo?.programs?.xtb;
+    xtbRow.hidden = st.program !== 'xtb' || !!app.engineInfo?.programs?.xtb || !!cluster.id;
+    dirRow.hidden = !!cluster.id; cmdLine.hidden = !!cluster.id;
   }
   function setProgram(v) {
     st.program = v; spec.program = v;
@@ -678,7 +683,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   // Edited Gaussian input: structural check by the engine (calc.checkInput); Run applies the safe repairs.
   async function checkEdited(my) {
     try {
-      const c = await request('calc.checkInput', { program: st.program, text: editor.value, inputFile: inputFile || undefined });
+      const c = await request('calc.checkInput', { program: st.program, text: editor.value, inputFile: inputFile || undefined, remote: !!cluster.id });
       if (my !== seq) return;
       for (const i of c.issues || []) engineNotes.append(h('div' + (i.severity === 'error' ? '.err' : ''), {}, (i.line ? 'Line ' + i.line + ': ' : '') + i.message + (i.fixable ? ' (fixed when the job runs)' : '')));
     } catch { /* older engine */ }
@@ -701,6 +706,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (!manual) editor.value = '';
       errors.textContent = geo.result ? lastErrors[0] : ''; cmdLine.textContent = ''; clear(engineNotes);
       setManual(manual);
+      cluster.refresh();
       return;
     }
     if (miss.length) {
@@ -708,10 +714,11 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (!manual) editor.value = '';
       errors.textContent = ''; cmdLine.textContent = ''; clear(engineNotes);
       setManual(manual);
+      cluster.refresh();
       return;
     }
     try {
-      const r = await request('calc.preview', { ...source(), spec: fullSpec() });
+      const r = await request('calc.preview', { ...source(), spec: fullSpec(), remote: !!cluster.id });
       if (my !== seq) return;
       generated = r.input ? iterationExtras(st.program, spec.task, spec.maxIterations, spec.scfMaxIter).post(r.input) : '';
       lastErrors = r.errors || [];
@@ -726,6 +733,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       cmdLine.textContent = xtbCmd ? `Command (edited): ${xtbCmd} > ${r.outputFile || 'job.out'}${r.files?.length ? '   Files: ' + r.files.join(', ') : ''}`
         : r.commandLine ? `Command: ${r.commandLine}${r.files?.length ? '   Files: ' + r.files.join(', ') : ''}` : '';
       setManual(manual);
+      cluster.refresh();
     } catch (e) { errors.textContent = e.message; if (!d) { lastErrors = [e.message]; setManual(manual); } }
   }
 
@@ -754,24 +762,33 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       // The input file is written exactly as shown (generated text with the iteration limits merged in, or the user's edits).
       const params = { ...source(), spec: fullSpec(), directory: dir.value.trim() || null, inputText: editor.value,
         inputEdited: manual, orcaMolden: app.settings.orcaAutoMolden !== false };
-      const r = await request('calc.run', params).catch(async (e) => {
+      const method = cluster.id ? 'cluster.submit' : 'calc.run';
+      if (cluster.id) { Object.assign(params, cluster.params()); delete params.directory; errors.textContent = `Sending the job to ${cluster.cluster.name}…`; }
+      const r = await request(method, params).catch(async (e) => {
         if (e.code !== 'needs_approval') throw e;
         const c = await prompt.ask({ type: 'warning', title: 'Run this input?', message: `This input starts other programs or uses files on other computers: ${e.message}`,
-          detail: 'Programs run with your permissions, and Windows signs in to the other computer with your account. Go on only if you wrote the input or trust whoever did.',
+          detail: (cluster.id ? 'Programs run on the cluster with your account there.' : 'Programs run with your permissions, and Windows signs in to the other computer with your account.') + ' Go on only if you wrote the input or trust whoever did.',
           buttons: ['Run Anyway', 'Cancel'], defaultId: 1, cancelId: 1 });
-        return c === 0 ? request('calc.run', { ...params, allowPrograms: true }) : null;
+        return c === 0 ? request(method, { ...params, allowPrograms: true }) : null;
       });
       if (!r) { errors.textContent = 'Run cancelled.'; return; }
       remember();
       const title = `${PROGRAM_TITLES[st.program]} ${TASKS.find((t) => t.value === spec.task)?.label.toLowerCase()}${manual ? ' (edited input)' : ''} · ${d ? d.name : spec.title}`;
+      if (r.job) {
+        const j = app.clusters.submitted(r.job, { docId: d ? d.docId : null, inputEdited: manual });
+        guard.release(); dlg.close();
+        toast(r.job.remoteId ? `Sent to ${r.job.clusterName} as job ${r.job.remoteId}` : r.job.reason, { kind: r.job.remoteId ? 'info' : 'warn', action: { label: 'Show log', run: () => openJobLog(app, j.jobId) } });
+        return;
+      }
       app.ensureJob(r.jobId, { title, directory: r.directory, docId: d ? d.docId : null, inputFile: r.inputFile, outputFile: r.outputFile, inputEdited: manual });
       watchJobExtras(app, r.jobId, title);
       guard.release(); dlg.close();
       toast(`Job started in ${r.directory}`, { kind: 'info', action: { label: 'Show log', run: () => openJobLog(app, r.jobId) } });
       app.emit('jobs');
     } catch (e) {
-      if (e.code === 'not_installed' && st.program === 'xtb') { errors.textContent = e.message; openInstallXtb(app); return; }
-      errors.textContent = e.code === 'not_installed' ? `${e.message} Install the program or set its path, then try again.` : e.message;
+      if (e.code === 'not_installed' && st.program === 'xtb' && !cluster.id) { errors.textContent = e.message; openInstallXtb(app); return; }
+      errors.textContent = e.code === 'not_installed' && !cluster.id ? `${e.message} Install the program or set its path, then try again.` : e.message;
+      if (cluster.id && needsConnectionTest(e)) errors.append(' ', h('button.btn.small', { onclick: () => openClusterDialog(app, cluster.cluster) }, 'Test Connection…'));
     }
   }
   const saveInputBtn = h('button.btn', { onclick: async () => {
@@ -791,6 +808,27 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   } }, 'Save input…');
   const copyBtn = h('button.btn', { onclick: () => { copyText(editor.value); app.status('Input copied'); } }, 'Copy');
 
+  // ---------- this computer or a cluster ----------
+  const dirRow = h('div.row', {}, h('label', {}, 'Run in'), dir, h('button.btn.small', { onclick: async () => { const p = await api.openFileDialog({ directory: true, title: 'Job folder' }); if (p) dir.value = p[0]; } }, 'Browse…'));
+  cluster = clusterPanel(app, { makeEditor: codeEditor, onChange: () => { if (cluster) refreshButtons(); },
+    source: () => (missing().length || lastErrors.length || !editor.value.trim() ? null : { ...source(), spec: fullSpec(), inputText: editor.value }) });
+  const runOnSel = h('select', { onchange: async () => {
+    if (runOnSel.value === '+') { runOnSel.value = cluster.id; const k = await openClusterDialog(app); fillRunOn(); if (k) runOn(k.id); return; }
+    runOn(runOnSel.value);
+  } });
+  const fillRunOn = () => {
+    clear(runOnSel).append(h('option', { value: '' }, 'This computer'), ...app.clusters.list.map((k) => h('option', { value: k.id }, k.name)), h('option', { value: '+' }, 'Add a cluster…'));
+    runOnSel.value = cluster.id;
+  };
+  function runOn(id) {
+    cluster.set(id); runOnSel.value = id;
+    prog.querySelectorAll('button').forEach((b) => { b.textContent = progLabel(b.dataset.value); });
+    showFormchk(); setManual(manual); update();
+  }
+  fillRunOn();
+  const offClusters = app.on('clusters', fillRunOn);
+  if (!app.clusters.list.length) app.clusters.load().catch(() => {});
+
   buildMethodSel(); buildBasisSel(); fillSolvation();
   const body = h('div.calc-setup', {},
     geoSection,
@@ -807,14 +845,14 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     methodWarn,
     scanBox,
     field('Extra keywords', extraKw), field('Extra input', extraIn),
-    h('div.row', {}, h('label', {}, 'Run in'), dir, h('button.btn.small', { onclick: async () => { const p = await api.openFileDialog({ directory: true, title: 'Job folder' }); if (p) dir.value = p[0]; } }, 'Browse…')),
+    h('div.row', {}, h('label', {}, 'Run on'), runOnSel), dirRow,
     h('div.calc-input-head', {}, h('span', {}, 'Input file'), h('span.hint', {}, 'editable'), badge, h('span.grow'), regenBtn),
-    conflict, needNote, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, errors,
+    conflict, needNote, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, cluster.root, errors,
   );
-  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
+  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); offClusters(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
     footer: [h('span.grow', {}, 'Results open as a new document when the job finishes.'), copyBtn, saveInputBtn, h('button.btn', { onclick: () => guard.close() }, 'Cancel'), runBtn] });
   // Closing with hand edits loses them: ask (X, Esc, click outside, Cancel).
-  const guard = guardClose(dlg, () => manual, async () => (await prompt.ask({ type: 'warning', title: 'Calculation Setup',
+  const guard = guardClose(dlg, () => manual || cluster.edited, async () => (await prompt.ask({ type: 'warning', title: 'Calculation Setup',
     message: 'Discard your edits to the input?', detail: 'The input file has hand edits that were not run or saved. Closing the setup discards them.',
     buttons: ['Discard Edits', 'Keep Editing'], defaultId: 1, cancelId: 1 })) === 0);
   goatTaskAvailability(); goatDefaults();
@@ -853,7 +891,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const filled = d?.path ? fillFromDocumentFile() : Promise.resolve();
   update();
   // handle for the smoke test
-  return { dialog: dlg, editor, regenerate, setProgram, switchProgram, requestClose: () => guard.close(), setMethod: (id) => { st.methodId = id; buildMethodSel(); changed(); }, setBasis: (id) => { st.basisId = id; buildBasisSel(); changed(); }, isManual: () => manual, fullSpec, run: () => runBtn.click(),
+  return { dialog: dlg, editor, regenerate, setProgram, switchProgram, requestClose: () => guard.close(), setMethod: (id) => { st.methodId = id; buildMethodSel(); changed(); }, setBasis: (id) => { st.basisId = id; buildBasisSel(); changed(); }, isManual: () => manual, fullSpec, run: () => runBtn.click(), runOn, panel: cluster,
     geometry: geoEditor, geometryResult: () => geo.result, importPath: (p) => importPath(p), useSourceAsInput: () => useSourceAsInput(), openInViewer: () => viewBtn.click(),
     setGeometry: async (text) => { geoEditor.value = text; geo.fileName = null; clearTimeout(geoTimer); await parseGeometry(); },
     status: () => `${geoStatus.textContent} | ${geoCM.textContent}`,

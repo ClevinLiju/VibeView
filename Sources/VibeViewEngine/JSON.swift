@@ -132,6 +132,15 @@ extension JSON {
     }
 
     private static func writeString(_ str: String, into s: inout String) {
+        // Nearly all text, and base64 data of many MB, has nothing to escape: it goes in as one piece. 0xE2 starts the
+        // UTF-8 of U+2028 and U+2029.
+        var str = str
+        let plain = str.withUTF8 { b in
+            var odd = false
+            for c in b { odd = odd || c < 0x20 || c == 0x22 || c == 0x5C || c == 0xE2 }
+            return !odd
+        }
+        if plain { s += "\""; s += str; s += "\""; return }
         s += "\""
         for u in str.unicodeScalars {
             switch u {

@@ -113,6 +113,8 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('&Results', 'panel.results', 'Ctrl+Alt+R'),
         c('&Console', 'panel.console', 'Ctrl+Shift+C'),
         c('&2D Structure', 'view.drawing2d', 'Ctrl+Alt+D'),
+        c('Se&quence', 'view.sequence', 'Ctrl+Alt+S'),   // renderer sequence-viewer.js
+        c('Li&gand Diagram…', 'view.ligandDiagram'),   // renderer ligand-diagram.js
         c('Show Coor&dinates', 'view.coordinates'),   // Coordinates tab on XYZ (renderer zmatrix.js)
         c('La&yers', 'panel.layers'),
         c('Command &Palette…', 'panel.palette', 'Ctrl+K'),

@@ -89,22 +89,15 @@ public enum DensitySurface {
         }
         var mesh = MarchingCubes.extract(grid: rho, isovalue: iso)
         guard kind == .esp, !mesh.vertices.isEmpty else { return Output(meshes: [mesh], espRange: nil, gridPoints: points) }
-        // ESP at the vertices, in chunks so a newer request does not wait for the whole surface.
+        // ESP at the vertices.
         let esp = ElectrostaticPotential(wavefunction: wf)
-        var values: [Double] = []
-        values.reserveCapacity(mesh.vertices.count)
-        let chunk = 4096
-        var i = 0
-        while i < mesh.vertices.count {
-            if isCancelled() { return nil }
-            let j = min(mesh.vertices.count, i + chunk)
-            values += esp.evaluate(atAngstrom: Array(mesh.vertices[i..<j]))
-            i = j
-        }
+        let values = esp.evaluate(atAngstrom: mesh.vertices, isCancelled: isCancelled)
+        if isCancelled() { return nil }
         mesh.vertexScalars = values.map(Float.init)
         let range = espRange ?? ESPColorMap.symmetricRange(values)
+        let outer = esp.extremes(values, atAngstrom: mesh.vertices)
         ESPColorMap.colorize(&mesh, range: range)
-        return Output(meshes: [mesh], espRange: range, espMin: values.min(), espMax: values.max(), gridPoints: points)
+        return Output(meshes: [mesh], espRange: range, espMin: outer?.min, espMax: outer?.max, gridPoints: points)
     }
 }
 

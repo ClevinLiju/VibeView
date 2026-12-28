@@ -112,6 +112,8 @@ struct EngineDocument {
             "modeCount": result?.normalModes.count ?? 0, "orbitalCount": orbitalCount,
             "excitedStateCount": result?.excitedStates.count ?? 0,
             "nmrNucleusCount": result?.nmr?.shieldings.count ?? 0,
+            "hasVCD": result?.normalModes.contains { abs($0.rotationalStrength ?? 0) >= 0.01 } ?? false,
+            "hasECD": result?.excitedStates.contains { max(abs($0.rotatoryLength ?? 0), abs($0.rotatoryVelocity ?? 0)) >= 0.01 } ?? false,   // an achiral molecule prints numerical noise
             // Relaxed scan / IRC energy profile (Methods+Profile.swift): its points and "scan" or "irc".
             "profilePointCount": (result?.extras?.profile?.points.count ?? 0) > 1 ? result!.extras!.profile!.points.count : 0,
             "profileKind": result?.extras?.profile?.kind.rawValue,
@@ -136,7 +138,10 @@ enum Preparation {
             if perceiveOrders && m.atoms.count < 2000 && m.cell == nil { m.perceiveBondOrders() }   // crystals: no orders
         } else if hasUnbondedHeavyAtoms(m) {
             var stated = Set(m.bonds.map { Int64($0.a) << 32 | Int64($0.b) })
-            for b in m.perceivedBonds() where stated.insert(Int64(b.a) << 32 | Int64(b.b)).inserted {
+            // Only for atoms without a bond: those of a ligand with CONECT records have all of theirs.
+            var bonded = [Bool](repeating: false, count: m.atoms.count)
+            for b in m.bonds where b.a < bonded.count && b.b < bonded.count { bonded[b.a] = true; bonded[b.b] = true }
+            for b in m.perceivedBonds() where !(bonded[b.a] && bonded[b.b]) && stated.insert(Int64(b.a) << 32 | Int64(b.b)).inserted {
                 m.bonds.append(b)
             }
         }
@@ -279,6 +284,7 @@ final class DocumentQueue: @unchecked Sendable {
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
         "xyztext.get", "xyztext.apply",   // Methods+XYZText.swift
         "crystal.supercell", "crystal.wrap",   // Methods+Crystal.swift
+        "protein.setAssembly",   // Methods+ProteinAssembly.swift
         "autoopt.uff", "autoopt.apply",   // Methods+AutoOptimize.swift (autoopt.surff is not ordered: edits go on while ORCA runs)
     ]
 

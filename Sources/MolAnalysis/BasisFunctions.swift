@@ -80,6 +80,9 @@ struct PreparedShell: Sendable {
     var functionCount: Int { lFunctionCount + (sRadial == nil ? 0 : 1) }
     /// Squared radius (Bohr²) beyond which every function of the shell is below ~1e-10.
     var cutoff2: Double
+    var cutoff: Double
+    /// Per primitive: squared radius beyond which it adds nothing (|d| e^{−α r²} < 1e-26).
+    var primitiveReach2: [Double]
 }
 
 enum BasisPreparation {
@@ -138,7 +141,12 @@ enum BasisPreparation {
             let est = (log(d) + 23.0 + Double(l) * 1.5) / a
             r2 = max(r2, est)
         }
+        let reach2 = s.exponents.indices.map { p -> Double in
+            let d = max(abs(lr[p]), abs(sr?[p] ?? 0))
+            return d > 0 && s.exponents[p] > 0 ? max(0, log(d) + 60) / s.exponents[p] : (d > 0 ? .infinity : 0)
+        }
         return PreparedShell(center: s.center, l: l, exponents: s.exponents, radial: lr, sRadial: sr,
-                             monomials: t.mono, transform: t.w, lFunctionCount: t.count, cutoff2: max(r2, 1))
+                             monomials: t.mono, transform: t.w, lFunctionCount: t.count, cutoff2: max(r2, 1),
+                             cutoff: max(r2, 1).squareRoot(), primitiveReach2: reach2)
     }
 }

@@ -58,6 +58,8 @@ function opMatrix(op) {
 }
 const isIdentity = (op) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0].every((v, k) => Math.abs(op[k] - v) < 1e-4);
 
+const VIOLET = new THREE.Color(0x6a2be8); // selected residues on a yellow ribbon
+
 export class CartoonLayer {
   constructor(vp) {
     this.vp = vp;
@@ -68,6 +70,7 @@ export class CartoonLayer {
     this.drawn = null; // Uint8Array per residue: drawn as cartoon
     this.caIndex = null; // Set of CA atoms (pickable stand-ins for hidden residues)
     this.coverKey = null;
+    this.wholeFile = false; // every chain of the file for this document, whatever cartoonAssembly says (assembly.js)
     this.geom = null; // CartoonGeometry of the current mesh
     this.builtFrom = -1; // viewport.positionsVersion the vertices were computed for
     this.lastBuildMs = 0;
@@ -81,10 +84,18 @@ export class CartoonLayer {
     this.vp.rebuild();
   }
 
+  asymmetric() { return this.wholeFile || this.vp.options.cartoonAssembly === 'asymmetric'; }
+
+  setWholeFile(on) {
+    if (this.wholeFile === !!on) return;
+    this.wholeFile = !!on;
+    this.vp.rebuild();
+  }
+
   /** Chain names shown under the current options (null = all). */
   shownChains() {
     const a = this.data?.assembly;
-    if (!a || this.vp.options.cartoonAssembly === 'asymmetric' || !Array.isArray(a.chains) || !a.chains.length) return null;
+    if (!a || this.asymmetric() || !Array.isArray(a.chains) || !a.chains.length) return null;
     return new Set(a.chains);
   }
 
@@ -92,7 +103,7 @@ export class CartoonLayer {
    *  every chain of the assembly and includes the identity (the file's own coordinates). */
   operators() {
     const a = this.data?.assembly;
-    if (!a || this.vp.options.cartoonAssembly === 'asymmetric' || !a.parts?.length) return [];
+    if (!a || this.asymmetric() || !a.parts?.length) return [];
     const sig = (p) => JSON.stringify(p.operators);
     if (!a.parts.every((p) => sig(p) === sig(a.parts[0]))) return [];
     const all = a.parts[0].operators.filter((op) => Array.isArray(op) && op.length === 12);
@@ -103,7 +114,7 @@ export class CartoonLayer {
 
   /** (Re)computes which atoms the cartoon covers, for the current data and options. */
   coverage() {
-    const key = this.vp.options.cartoonAssembly || 'assembly';
+    const key = this.asymmetric() ? 'asymmetric' : 'assembly';
     if (this.covered && this.coverKey === key) return;
     this.coverKey = key;
     const d = this.data;
@@ -226,6 +237,37 @@ export class CartoonLayer {
     }
     this.builtFrom = vp.positionsVersion;
     this.lastBuildMs = performance.now() - t0;
+    this.tinted = false;
+    this.highlight();
+  }
+
+  /** Selected and hovered residues on the ribbon itself (viewport.updateHighlights): their atoms are hidden in it. */
+  highlight(on = true) {
+    if (!this.geom?.geometry || !this.data) return;
+    const vp = this.vp, map = this.residueOfAtom();
+    const chosen = new Set(), over = new Set();
+    if (on) {
+      for (const i of vp.selection) { const r = map(i); if (r >= 0) chosen.add(r); }
+      for (const i of (vp.hover?.kind === 'atom' ? vp.hover.atoms || [vp.hover.index] : [])) { const r = map(i); if (r >= 0) over.add(r); }
+    }
+    if (!chosen.size && !over.size && !this.tinted) return;
+    this.tinted = chosen.size > 0 || over.size > 0;
+    // The selection's yellow does not show on residues that are yellow already (rainbow, B-factor): violet there.
+    const yellow = vp.highlightMat.color, own = this.geom.colors, near = (r) => { const c = own[r]; return !!c && Math.hypot(c.r - yellow.r, c.g - yellow.g, c.b - yellow.b) < 0.45; };
+    const contrast = (set) => { let n = 0; for (const r of set) if (near(r)) n++; return n * 5 > set.size ? VIOLET : yellow; };
+    const pick = { color: contrast(chosen), amount: 0.8 }, hover = { color: contrast(over), amount: 0.4 };
+    this.geom.tint((r) => (chosen.has(r) ? pick : over.has(r) ? hover : null));
+    vp.dirty = true;
+  }
+
+  /** Residue (index in the cartoon's arrays) of an atom, or -1. */
+  residueOfAtom() {
+    if (this.resFor !== this.data) {
+      const { groups: g, ca } = this.data, ofGroup = new Map();
+      this.resFor = this.data;
+      if (g?.atomGroup) { ca.forEach((a, r) => { if (a >= 0) ofGroup.set(g.atomGroup[a], r); }); this.resOf = (i) => ofGroup.get(g.atomGroup[i]) ?? -1; } else { ca.forEach((a, r) => ofGroup.set(a, r)); this.resOf = (i) => ofGroup.get(i) ?? -1; }
+    }
+    return this.resOf;
   }
 
   /** Called from updateMatrices(): follow the displayed positions (trajectory frames, vibrations) by refilling
@@ -299,7 +341,8 @@ export function cartoonColourMode(data, options, drawn = null) {
   return mode;
 }
 
-function residueColors(data, options, drawn) {
+/** Colour of every residue in the cartoon (also the sequence viewer's). */
+export function residueColors(data, options, drawn) {
   const R = data.residueCount;
   const out = new Array(R);
   const mode = cartoonColourMode(data, options, drawn);
@@ -379,6 +422,7 @@ class CartoonGeometry {
     const S = total > 6000 ? 4 : total > 2000 ? 6 : 10; // samples per residue
     const M = this.M = total > 6000 ? 10 : 16; // vertices per ring
     const { colors, smoothColors } = residueColors(data, options, drawn);
+    this.colors = colors;
     // Residue focus: residues outside it faded toward the background (dim = {keep(r), dim(color)}).
     if (dim) for (let r = 0; r < colors.length; r++) if (colors[r] && !dim.keep(r)) colors[r] = dim.dim(colors[r]);
     this.cosA = new Float64Array(M); this.sinA = new Float64Array(M);
@@ -386,7 +430,8 @@ class CartoonGeometry {
     const items = this.items = [];
     const col = [], idx = [];
     let nv = 0;
-    const pushColor = (c, count) => { for (let k = 0; k < count; k++) col.push(c.r, c.g, c.b); };
+    const own = []; // residue of every vertex, as runs: residue, count (-1: none)
+    const pushColor = (c, count, res = -1) => { for (let k = 0; k < count; k++) col.push(c.r, c.g, c.b); own.push(res, count); };
     const ringBand = (a, b) => {
       for (let m = 0; m < M; m++) { const m2 = (m + 1) % M; idx.push(a + m, a + m2, b + m, a + m2, b + m2, b + m); }
     };
@@ -395,13 +440,13 @@ class CartoonGeometry {
       for (let m = 0; m < M; m++) { const m2 = (m + 1) % M; if (sign > 0) idx.push(center, ring + m, ring + m2); else idx.push(center, ring + m2, ring + m); }
     };
     /** Round tube through `count` points (lone residues, gap dashes): rings, then two flat end caps. */
-    const addTube = (item, count, radius, color) => {
+    const addTube = (item, count, radius, color, res = -1) => {
       item.count = count; item.radius = radius; item.v0 = nv; item.pts = new Float64Array(count * 3);
       for (let k = 0; k + 1 < count; k++) ringBand(nv + k * M, nv + (k + 1) * M);
-      pushColor(color, count * M);
+      pushColor(color, count * M, res);
       const c0 = nv + count * M, c1 = c0 + M + 1;
       capFan(c0, -1); capFan(c1, 1);
-      pushColor(color, 2 * (M + 1));
+      pushColor(color, 2 * (M + 1), res);
       nv += count * M + 2 * (M + 1);
       items.push(item);
     };
@@ -435,7 +480,7 @@ class CartoonGeometry {
       for (let r = s; r < e; r++) {
         if (kind(data.ss[r]) !== 'nucleic') continue;
         const atoms = [data.ca[r], data.o[r], data.tip?.[r] ?? -1].filter((i) => P(i));
-        if (atoms.length >= 2) addTube({ kind: 'lone', atoms }, atoms.length, RUNG, colors[r]);
+        if (atoms.length >= 2) addTube({ kind: 'lone', atoms }, atoms.length, RUNG, colors[r], r);
       }
     }
 
@@ -444,7 +489,7 @@ class CartoonGeometry {
       if (n < 2) {
         // Lone residue (neighbours missing): a short loop tube N–CA–C.
         const atoms = [data.n[s], data.ca[s], data.c[s]].filter((i) => P(i));
-        if (atoms.length >= 2) addTube({ kind: 'lone', atoms }, atoms.length, LOOP.w, colors[s]);
+        if (atoms.length >= 2) addTube({ kind: 'lone', atoms }, atoms.length, LOOP.w, colors[s], s);
         continue;
       }
       const ss = []; for (let r = s; r < e; r++) ss.push(kind(data.ss[r]));
@@ -504,12 +549,13 @@ class CartoonGeometry {
         if (q.forceBody) sh = { ...STRAND, res: Math.round(q.t + 0.5) };
         if (q.cap) sh = { ...STRAND, w: ARROW, res: Math.round(q.t + 0.5) };
         // Rainbow interpolates smoothly; the others switch at residue boundaries.
-        let cr = colors[s + Math.min(n - 1, Math.max(0, sh.res))];
+        const of = s + Math.min(n - 1, Math.max(0, sh.res));
+        let cr = colors[of];
         if (smoothColors) {
           const lo = Math.min(n - 2, Math.floor(q.t)), f = q.t - lo;
           cr = colors[s + lo].clone().lerp(colors[s + lo + 1], Math.max(0, Math.min(1, f)));
         }
-        pushColor(cr, M);
+        pushColor(cr, M, of);
         const e2 = 2 / sh.n;
         for (let m = 0; m < M; m++) {
           const cx = this.cosA[m], sy = this.sinA[m];
@@ -529,7 +575,7 @@ class CartoonGeometry {
       capFan(c0, -1); capFan(c1, 1);
       const lastRing = (ns - 1) * M * 3, colAt = (v) => new THREE.Color(col[v], col[v + 1], col[v + 2]);
       const first = colAt(nv * 3), last = colAt(nv * 3 + lastRing);
-      pushColor(first, M + 1); pushColor(last, M + 1);
+      pushColor(first, M + 1, s); pushColor(last, M + 1, e - 1);
       nv += ns * M + 2 * (M + 1);
       items.push(it);
     }
@@ -541,9 +587,24 @@ class CartoonGeometry {
     this.norAttr = new THREE.BufferAttribute(this.nor, 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.posAttr);
     g.setAttribute('normal', this.norAttr);
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.base = Float32Array.from(col); this.own = own;
+    this.colAttr = new THREE.Float32BufferAttribute(col, 3);
+    g.setAttribute('color', this.colAttr);
     g.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     this.update(positions);
+  }
+
+  /** Tints residues in place: `tint(r)` gives {color, amount} or null. */
+  tint(tint) {
+    const { base, own, colAttr } = this, c = colAttr.array;
+    c.set(base);
+    for (let k = 0, v = 0; k < own.length; v += own[k + 1] * 3, k += 2) {
+      const t = own[k] >= 0 ? tint(own[k]) : null;
+      if (!t) continue;
+      const { r, g, b } = t.color, a = t.amount;
+      for (let q = v, end = v + own[k + 1] * 3; q < end; q += 3) { c[q] += (r - c[q]) * a; c[q + 1] += (g - c[q + 1]) * a; c[q + 2] += (b - c[q + 2]) * a; }
+    }
+    colAttr.needsUpdate = true;
   }
 
   /** Recomputes every vertex position and normal for `positions` (Vector3 per atom) into the existing buffers. */
@@ -729,7 +790,10 @@ export function installCartoon(app) {
     }
     if (my !== seq || app.active !== d) return;
     if (!ss || ss.atomCount !== vp.molecule?.atoms.length) { vp.cartoon.setData(null); return; }
+    vp.cartoon.setWholeFile(d.wholeFile);   // assembly.js
     if (vp.cartoon.data !== ss) vp.cartoon.setData(ss);
+    if (d.refitCartoon) { d.refitCartoon = false; if (vp.options.style === 'cartoon') vp.fit(); }   // another assembly
+    app.emit('cartoon-data', ss);
     // Auto-select the cartoon the first time a protein file is shown.
     if (!d.cartoonChecked) {
       d.cartoonChecked = true;

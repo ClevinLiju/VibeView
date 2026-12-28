@@ -12,10 +12,12 @@ const LONG_METHODS = new Set([
   'analysis.localizedOrbitals', 'analysis.orbitalMakeup', 'analysis.molecularSurface', 'session.save', 'doc.save', 'doc.export', 'doc.exportAs', 'files.convert',
   'collection.open', 'md.load', 'energy.read', 'doc.openText',
   'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
+  'cluster.test', 'cluster.submit', 'cluster.poll', 'cluster.cancel',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
 // Ray-traced exports at print size and high sample counts can take longer (cancellable from the status bar).
 const VERY_LONG_METHODS = new Map([['render.rayTrace', 2 * 60 * 60_000], ['autoopt.surff', 2 * 60 * 60_000],
+  ['cluster.fetch', 3 * 60 * 60_000],   // large outputs over a slow line
   ['analysis.pathOrbitals', 7 * 24 * 60 * 60_000]]);   // one single point per frame, possibly DFT; cancellable
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;   // one run's log; older lines are dropped beyond this

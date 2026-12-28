@@ -325,7 +325,8 @@ extension Engine {
         guard errors.isEmpty else {
             return obj(["input": "", "errors": errors, "files": [String](), "commandLine": "", "warnings": [String](), "check": JSON.array([])])
         }
-        let profile = spec.program == .gaussian ? programs.gaussianProfile() : nil
+        // `remote`: for a cluster, so the Gaussian of this computer doesn't matter.
+        let profile = spec.program == .gaussian && !p.bool("remote", default: false) ? programs.gaussianProfile() : nil
         var warnings = Engine.adaptGaussian(&spec, profile: profile)
         let plan = try CalcJobPlanner.plan(spec, baseName: p.optString("baseName") ?? "job")
         // The command line names the executable that calc.run will start (g09 vs g16, a configured path, …).
@@ -360,7 +361,7 @@ extension Engine {
             return obj(["issues": Engine.issuesJSON(issues), "repaired": JSON.null, "fixes": [String](), "gaussian": JSON.null])
         }
         guard prog == .gaussian else { return obj(["issues": JSON.array([]), "repaired": JSON.null, "fixes": [String](), "gaussian": JSON.null]) }
-        let profile = programs.gaussianProfile()
+        let profile = p.bool("remote", default: false) ? nil : programs.gaussianProfile()
         let issues = GaussianInputCheck.check(text, profile: profile)
         let r = issues.contains(where: \.fixable) ? GaussianInputCheck.repair(text, profile: profile) : nil
         return obj(["issues": Engine.issuesJSON(issues), "repaired": r?.text, "fixes": r?.fixes ?? [], "gaussian": Engine.profileJSON(profile)])
@@ -434,13 +435,26 @@ extension Engine {
         return nil
     }
 
-    func calcRun(_ p: Params) async throws -> JSON {
+    /// A calculation ready to be written and started, here (calc.run) or on a cluster (cluster.submit).
+    struct PreparedCalculation {
+        var spec: CalcSpec
+        var plan: CalcJobPlan
+        var docId: String?
+        var title: String
+        var editedText: String?
+        var warnings: [String]
+        var repairs: [String]
+        var issues: [InputIssue]
+    }
+
+    /// Checks the request and makes the input. `remote`: it runs on a cluster, so this computer's Gaussian and its
+    /// limits don't matter. Throws `needs_approval` for inputs that start programs or read from other computers.
+    func prepareCalculation(_ p: Params, remote: Bool) async throws -> PreparedCalculation {
         let src = try await calcSource(p)   // a document, or `geometry` text when the setup has no document
-        let docId = src.docId
         var spec = try Engine.calcSpec(try p.object("spec"), molecule: src.molecule)
         let errors = spec.validationErrors()
         guard errors.isEmpty else { throw RPCError.badRequest(errors.joined(separator: "; ")) }
-        let profile = spec.program == .gaussian ? programs.gaussianProfile() : nil
+        let profile = spec.program == .gaussian && !remote ? programs.gaussianProfile() : nil
         var warnings = Engine.adaptGaussian(&spec, profile: profile)
         var plan0 = try CalcJobPlanner.plan(spec, baseName: p.optString("baseName") ?? "job")
         // `inputText`: the input file as the user edited it in the setup dialog; written verbatim instead of the generated one.
@@ -477,12 +491,19 @@ extension Engine {
         if !asks.isEmpty, !p.bool("allowPrograms", default: false) { throw RPCError.needsApproval(asks.joined(separator: ", ")) }
         if editedText != nil { warnings = [] }   // the edited text has its own %mem (checked below)
         warnings += repairs.map { "Fixed: " + $0 } + inputIssues.map(\.message)
-        let plan = plan0
+        return PreparedCalculation(spec: spec, plan: plan0, docId: src.docId, title: src.title, editedText: editedText,
+                                   warnings: warnings, repairs: repairs, issues: inputIssues)
+    }
+
+    func calcRun(_ p: Params) async throws -> JSON {
+        let prepared = try await prepareCalculation(p, remote: false)
+        let (spec, plan, docId, editedText) = (prepared.spec, prepared.plan, prepared.docId, prepared.editedText)
+        let (warnings, repairs, inputIssues) = (prepared.warnings, prepared.repairs, prepared.issues)
         guard let exe = programs.locate(spec.program) else {
             throw RPCError.notInstalled("\(spec.program.displayName) was not found. Set its path in Settings (calc.setProgramPath) or add it to PATH.")
         }
         let dir = p.optString("directory").map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? Engine.defaultJobDirectory(name: src.title, program: spec.program.rawValue)
+            ?? Engine.defaultJobDirectory(name: prepared.title, program: spec.program.rawValue)
         do { try plan.write(to: dir) } catch { throw RPCError.io("could not write job files to \(dir.path): \(error.localizedDescription)") }
         // A hand-edited Gaussian input may name another checkpoint: run formchk on that one.
         let chkOverride = spec.program == .gaussian ? editedText.flatMap { Engine.gaussianCheckpoint(in: $0, directory: dir) } : nil
@@ -509,7 +530,7 @@ extension Engine {
         let env2 = env
         // Capture only what the job needs: EngineDocument holds CalculationResult (inline SIMD3 dipole), which must
         // not be captured by an async closure (Windows codegen bug, see MolSIMD/AsyncCapture.swift).
-        let sourceTitle = src.title
+        let sourceTitle = prepared.title
         let gate = ResponseGate.current
         let task = Task.detached { [self] in
             await gate?.wait()

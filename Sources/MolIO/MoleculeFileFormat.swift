@@ -16,6 +16,10 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case gro
     // Docking: Tripos MOL2 and AutoDock PDBQT (DockingFormats.swift).
     case mol2, pdbqt
+    // VASP OUTCAR / vasprun.xml (VaspOutput.swift), found by content.
+    case vaspOutput
+    // Quantum ESPRESSO, CP2K, Psi4, MOPAC (.out, .arc) and Turbomole outputs; Turbomole's coord, control and gradient files.
+    case espressoOutput, cp2kOutput, psi4Output, mopacOutput, turbomoleOutput, turbomoleData
 
     public var fileExtensions: [String] {
         switch self {
@@ -45,6 +49,13 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .gro: return ["gro"]
         case .mol2: return ["mol2"]
         case .pdbqt: return ["pdbqt"]
+        case .vaspOutput: return ["outcar"]   // the usual names, OUTCAR and vasprun.xml, are in knownName
+        case .espressoOutput: return ["pwo", "pwout"]
+        case .cp2kOutput: return ["cp2kout"]
+        case .psi4Output: return ["psi4out"]
+        case .mopacOutput: return ["arc", "mopout"]
+        case .turbomoleOutput: return ["tmout"]
+        case .turbomoleData: return ["coord", "tmol"]
         }
     }
 
@@ -76,6 +87,13 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .gro: return "GROMACS GRO"
         case .mol2: return "Tripos MOL2"
         case .pdbqt: return "AutoDock PDBQT"
+        case .vaspOutput: return "VASP Output"
+        case .espressoOutput: return "Quantum ESPRESSO Output"
+        case .cp2kOutput: return "CP2K Output"
+        case .psi4Output: return "Psi4 Output"
+        case .mopacOutput: return "MOPAC Output"
+        case .turbomoleOutput: return "Turbomole Output"
+        case .turbomoleData: return "Turbomole Data"
         }
     }
 
@@ -85,13 +103,22 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint: return false
         case .aimWavefunction, .pdbqt: return false
         case .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput: return false
+        case .vaspOutput, .espressoOutput, .cp2kOutput, .psi4Output, .mopacOutput, .turbomoleOutput, .turbomoleData: return false
         default: return true
         }
     }
 
     /// Output of a quantum-chemistry program (results, possibly several geometries).
     public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction,
-                                               .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput].contains(self) }
+                                               .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput, .vaspOutput,
+                                               .espressoOutput, .cp2kOutput, .psi4Output, .mopacOutput, .turbomoleOutput].contains(self) }
+
+    /// The format of files that programs always give the same name, without a telling extension (OUTCAR, vasprun.xml, coord).
+    public static func knownName(_ name: String) -> MoleculeFileFormat? {
+        if VaspOutput.matchesFileName(name) { return .vaspOutput }
+        if ["coord", "control", "gradient"].contains(name.lowercased()) { return .turbomoleData }
+        return nil
+    }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
     private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", "cif", ""]
@@ -168,6 +195,7 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         if lines.count > 2, lines.prefix(4).contains(where: { $0.hasPrefix("GAUSSIAN") && $0.contains("MOL ORBITALS") && $0.contains("PRIMITIVES") }) { return .aimWavefunction }
         if let f = programOutput(head) ?? programOutput(String(contents.prefix(65536))) { return f }
         if head.contains("$orca_hessian_file") { return .orcaHessian }
+        if TurbomoleData.looksLike(head) { return .turbomoleData }
         // fchk: title, "type method basis", then "Number of atoms   I   n"
         for k in 2..<max(2, min(5, lines.count)) where lines[k].hasPrefix("Number of atoms") {
             let t = tokens(lines[k])
@@ -247,6 +275,12 @@ extension MoleculeFileFormat {
         if DiracOutput.looksLike(head) { return .diracOutput }
         if NWChemOutput.looksLike(head) { return .nwchemOutput }
         if GamessOutput.looksLike(head) { return .gamessOutput }
+        if VaspOutput.looksLike(head) { return .vaspOutput }
+        if EspressoOutput.looksLike(head) { return .espressoOutput }
+        if CP2KOutput.looksLike(head) { return .cp2kOutput }
+        if Psi4Output.looksLike(head) { return .psi4Output }
+        if TurbomoleOutput.looksLike(head) { return .turbomoleOutput }
+        if MopacOutput.looksLike(head) { return .mopacOutput }
         return nil
     }
 }

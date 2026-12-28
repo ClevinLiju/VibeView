@@ -8,6 +8,8 @@ dist/
 windows/node_modules/
 windows/dist/
 windows/engine/
+windows/shell-extension/bin/
+windows/shell-extension/obj/
 
 
 # Stray build leftovers at the repository root (a SwiftPM resource-bundle plist, an empty viewport.js).

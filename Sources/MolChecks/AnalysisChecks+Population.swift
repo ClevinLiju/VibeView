@@ -5,7 +5,8 @@ import MolIO
 import MolAnalysis
 
 // Wavefunction analysis (Mulliken / Löwdin / Becke charges, spin populations, Mayer and Wiberg bond orders,
-// dipole) against the values Gaussian 16 and ORCA 6 printed for the same wavefunctions.
+// dipole) against the values of an independent
+// Hartree-Fock program (TestData/io/wfn/README.md) and those ORCA 6 printed for the same wavefunctions.
 
 private func fchkWF(_ name: String) throws -> Wavefunction {
     guard let wf = try FormattedCheckpoint.read(url: testDataURL("io/wfn/\(name)")).wavefunction else {
@@ -53,24 +54,24 @@ extension Checks {
                 try expect(e1 < 1e-10 && e2 < 1e-9, "\(name) S^½ errors \(e1) \(e2)")
             }
         },
-        Check("analysis.population.gaussianMulliken") {
-            // Gaussian 16 "Mulliken atomic charges" and "Dipole moment (field-independent basis, Debye)".
+        Check("analysis.population.checkpointMulliken") {
+            // Mulliken charges and dipole moment (Debye) of the program that made the files.
             let cases: [(String, [Double], Double)] = [
-                ("w1.fchk", [-0.365749, 0.182874, 0.182874], -1.7253),   // HF/STO-3G
-                ("w2.fchk", [-0.778130, 0.389065, 0.389065], -2.0790),   // B3LYP/6-31G(d), 6D
-                ("w3.fchk", [-0.482879, 0.241440, 0.241440], -2.0260),   // HF/cc-pVTZ, 5D 7F
-                ("w4.fchk", [-0.442673, 0.442673], -1.8915),             // UHF/6-31G(d) OH radical
+                ("w1.fchk", [-0.361465, 0.180733, 0.180733], -1.7204),   // HF/STO-3G
+                ("w2.fchk", [-0.865610, 0.432805, 0.432805], -2.2320),   // HF/6-31G(d), 6D
+                ("w3.fchk", [-0.485245, 0.242623, 0.242623], -2.0315),   // HF/cc-pVTZ, 5D 7F
+                ("w4.fchk", [-0.441989, 0.441989], -1.8955),             // UHF/6-31G(d) OH radical
             ]
             for (name, q, dz) in cases {
                 let a = try analyse(try fchkWF(name))
                 try expectVector(a.charges[.mulliken], q, tol: 2e-6, "\(name) Mulliken")
                 try expectClose(a.charges[.mulliken]!.reduce(0, +), 0, tol: 1e-8)
                 let d = a.dipoleDebye
-                print("    \(name): Mulliken \(fmt(a.charges[.mulliken]!)) dipole \(String(format: "%.4f %.4f %.4f", d.x, d.y, d.z)) D (G16 z \(dz))")
+                print("    \(name): Mulliken \(fmt(a.charges[.mulliken]!)) dipole \(String(format: "%.4f %.4f %.4f", d.x, d.y, d.z)) D (reference z \(dz))")
                 try expect(abs(d.x) < 1e-4 && abs(d.y) < 1e-4 && abs(d.z - dz) < 1e-4, "\(name) dipole \(d) want z \(dz)")
             }
             let oh = try analyse(try fchkWF("w4.fchk"))
-            try expectVector(oh.spinPopulations[.mulliken], [1.052916, -0.052916], tol: 2e-6, "w4 Mulliken spin")
+            try expectVector(oh.spinPopulations[.mulliken], [1.053887, -0.053887], tol: 2e-6, "w4 Mulliken spin")
             try expect(oh.isOpenShell && oh.isUnrestricted, "w4 open shell")
             try expect(abs((oh.spinContamination ?? 0) - 0.75) < 0.02, "w4 <S²> \(oh.spinContamination ?? .nan)")
         },
@@ -110,8 +111,8 @@ extension Checks {
         },
         Check("analysis.population.aimWfn") {
             // AIM .wfn (primitive basis): Mulliken differs from the contracted-basis values, but the density, so
-            // the electron count and the dipole, must match Gaussian.
-            for (name, dz) in [("w1.wfn", -1.7253), ("w3.wfn", -2.0260), ("w4.wfn", -1.8915)] {
+            // the electron count and the dipole, must match.
+            for (name, dz) in [("w1.wfn", -1.7204), ("w3.wfn", -2.0315), ("w4.wfn", -1.8955)] {
                 guard let wf = try AIMWavefunctionFile.read(url: testDataURL("io/wfn/\(name)")).wavefunction else {
                     throw CheckFailure(description: "no wavefunction in \(name)") }
                 let a = try analyse(wf)

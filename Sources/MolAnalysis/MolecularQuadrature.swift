@@ -50,30 +50,32 @@ public struct MolecularQuadrature: Sendable {
                 ang.append((Vec3(s * cos(ph), s * sin(ph), c), w * 2 * .pi / Double(nphi)))
             }
         }
-        // Inter-nuclear data for the partition.
+        // Inter-nuclear data for the partition, and each atom's neighbours from the nearest: a cell's product falls to
+        // nothing fastest over those.
         var invR = [Double](repeating: 0, count: nAtoms * nAtoms)
         var adj = [Double](repeating: 0, count: nAtoms * nAtoms)
+        var near: [Int32] = []
+        near.reserveCapacity(nAtoms * max(0, nAtoms - 1))
         for a in 0..<nAtoms {
             for b in 0..<nAtoms where a != b {
-                invR[a * nAtoms + b] = 1 / simd_length(nuclei[a] - nuclei[b])
+                let R = simd_length(nuclei[a] - nuclei[b])
+                invR[a * nAtoms + b] = R > 1e-10 ? 1 / R : 0   // atoms on the same spot share it
                 let chi = radii[a] / radii[b]
                 let u = (chi - 1) / (chi + 1)
                 adj[a * nAtoms + b] = min(0.5, max(-0.5, u / (u * u - 1)))
             }
+            let others = (0..<nAtoms).filter { $0 != a }.sorted { (-invR[a * nAtoms + $0], $0) < (-invR[a * nAtoms + $1], $1) }
+            near += others.map(Int32.init)
         }
-        func step(_ mu: Double) -> Double {
-            var f = mu
-            for _ in 0..<3 { f = 1.5 * f - 0.5 * f * f * f }
-            return 0.5 * (1 - f)
-        }
+        let nx = nuclei.map(\.x), ny = nuclei.map(\.y), nz = nuclei.map(\.z)
         // One block per (atom, radial node), built concurrently and joined in order (same points as a serial loop).
         let blocks = nAtoms * nr
         var outP = [[Vec3]](repeating: [], count: blocks)
         var outW = [[Double]](repeating: [], count: blocks)
         let nuc = nuclei
         outP.withUnsafeMutableBufferPointer { bp in outW.withUnsafeMutableBufferPointer { bw in
-            let pp = bp.baseAddress!, pw = bw.baseAddress!
-            DispatchQueue.concurrentPerform(iterations: blocks) { blk in
+            nonisolated(unsafe) let pp = bp.baseAddress!, pw = bw.baseAddress!   // each block writes only its own slot
+            DispatchQueue.concurrentPerform(iterations: blocks) { [rNodes, ang, invR, adj, near] blk in
                 defer { progress?.step() }
                 if isCancelled?() == true { return }
                 let a = blk / nr, rn = rNodes[blk % nr]
@@ -82,41 +84,57 @@ public struct MolecularQuadrature: Sendable {
                 var dist = [Double](repeating: 0, count: nAtoms)
                 var ps: [Vec3] = [], ws: [Double] = []
                 ps.reserveCapacity(ang.count); ws.reserveCapacity(ang.count)
-                for (dir, wa) in ang {
-                    let p = nuc[a] + r * dir
-                    var w = wr * wa
-                    if nAtoms > 1 {
-                        for b in 0..<nAtoms { dist[b] = simd_length(p - nuc[b]) }
-                        func s(_ i: Int, _ j: Int) -> Double {
-                            var mu = (dist[i] - dist[j]) * invR[i * nAtoms + j]
-                            mu += adj[i * nAtoms + j] * (1 - mu * mu)
-                            return step(mu)
-                        }
-                        func cellValue(_ i: Int) -> Double {
-                            var prod = 1.0
-                            for j in 0..<nAtoms where j != i {
-                                prod *= s(i, j)
-                                if prod == 0 { break }
-                            }
-                            return prod
-                        }
-                        // The owner's cell first. Every other cell P_i is at most its factor s(i, a), so cells whose
-                        // bound is below 1e-14 · P_a change the weight only at round-off and are skipped (screening:
-                        // most atoms are far from most points).
-                        let pa = cellValue(a)
-                        if pa == 0 { continue }
-                        var total = pa
-                        let cut = pa * 1e-14
-                        for i in 0..<nAtoms where i != a {
-                            if s(i, a) < cut { continue }
-                            total += cellValue(i)
-                        }
-                        w *= pa / total
+                invR.withUnsafeBufferPointer { inv in adj.withUnsafeBufferPointer { ad in near.withUnsafeBufferPointer { nb in
+                nx.withUnsafeBufferPointer { xs in ny.withUnsafeBufferPointer { ys in nz.withUnsafeBufferPointer { zs in
+                dist.withUnsafeMutableBufferPointer { d in
+                    // s(μ) of cell i against atom j: Becke's polynomial three times, with the size adjustment.
+                    @inline(__always) func s(_ i: Int, _ j: Int) -> Double {
+                        let mu = (d[i] - d[j]) * inv[i * nAtoms + j]
+                        var f = mu + ad[i * nAtoms + j] * (1 - mu * mu)
+                        f = f * (1.5 - 0.5 * f * f)
+                        f = f * (1.5 - 0.5 * f * f)
+                        f = f * (1.5 - 0.5 * f * f)
+                        return 0.5 * (1 - f)
                     }
-                    if w == 0 { continue }
-                    ps.append(p); ws.append(w)
-                }
-                pp[blk] = ps   // each block writes only its own slot
+                    for (dir, wa) in ang {
+                        let p = nuc[a] + r * dir
+                        var w = wr * wa
+                        if nAtoms > 1 {
+                            for b in 0..<nAtoms {
+                                let x = p.x - xs[b], y = p.y - ys[b], z = p.z - zs[b]
+                                d[b] = (x * x + y * y + z * z).squareRoot()
+                            }
+                            // The owner's cell first; the point is dropped once its share is below 1e-20.
+                            var pa = 1.0
+                            for k in 0..<(nAtoms - 1) {
+                                pa *= s(a, Int(nb[a * (nAtoms - 1) + k]))
+                                if pa < 1e-20 { break }
+                            }
+                            if pa < 1e-20 { continue }
+                            // Every other cell P_i is at most each of its factors: a cell known to be below 1e-14 · P_a
+                            // changes the weight only at round-off and is left (most atoms are far from most points).
+                            var total = pa
+                            let cut = pa * 1e-14
+                            for i in 0..<nAtoms where i != a {
+                                var prod = s(i, a)
+                                if prod < cut { continue }
+                                for k in 0..<(nAtoms - 1) {
+                                    let j = Int(nb[i * (nAtoms - 1) + k])
+                                    if j == a { continue }
+                                    prod *= s(i, j)
+                                    if prod < cut { break }
+                                }
+                                if prod >= cut { total += prod }
+                            }
+                            let share = pa / total
+                            if share < 1e-12 { continue }
+                            w *= share
+                        }
+                        if w == 0 { continue }
+                        ps.append(p); ws.append(w)
+                    }
+                } } } } } } }
+                pp[blk] = ps
                 pw[blk] = ws
             }
         } }
@@ -124,7 +142,8 @@ public struct MolecularQuadrature: Sendable {
         points.reserveCapacity(total); weights.reserveCapacity(total); owner.reserveCapacity(total)
         for blk in 0..<blocks {
             points += outP[blk]; weights += outW[blk]
-            owner += [Int](repeating: blk / nr, count: outP[blk].count)
+            owner += repeatElement(blk / nr, count: outP[blk].count)
+            outP[blk] = []; outW[blk] = []
         }
     }
 
@@ -179,75 +198,39 @@ extension OrbitalEvaluator {
     /// chunks are skipped and their values left at zero.
     public func evaluate(_ field: Field, atBohr points: [Vec3], progress: GridProgress? = nil,
                          isCancelled: (@Sendable () -> Bool)? = nil) -> [Double] {
-        let nbf = functionCount, total = points.count
+        let total = points.count
         guard total > 0 else { return [] }
-        var cmat: [Double] = [], weights: [Double] = [], ncol = 0
-        var mode = 0   // 0 orbital, 1 orbital density, 2 density matrix
-        switch field {
-        case .orbital(let c):
-            precondition(c.count == nbf); cmat = c; ncol = 1
-        case .orbitalDensity(let orbs, let w):
-            let keep = orbs.indices.filter { $0 < w.count && w[$0] != 0 }
-            ncol = keep.count; mode = 1
-            cmat = [Double](repeating: 0, count: nbf * ncol)
-            for (col, i) in keep.enumerated() { for mu in 0..<nbf { cmat[mu * ncol + col] = orbs[i][mu] } }
-            weights = keep.map { w[$0] }
-        case .densityMatrix(let p):
-            precondition(p.count == nbf * nbf); cmat = p; ncol = nbf; mode = 2
-        }
+        let kernel = FieldKernel(field, functions: functionCount)
         var out = [Double](repeating: 0, count: total)
-        guard ncol > 0 else { return out }
+        guard kernel.count > 0 else { return out }
         let chunk = Self.pointChunk
         let nChunks = (total + chunk - 1) / chunk
-        out.withUnsafeMutableBufferPointer { ob in
-            let optr = ob.baseAddress!
+        // Scattered points in compact chunks: groups of 32 chunks are ordered among themselves.
+        var order = [Int32](unsafeUninitializedCapacity: total) { b, n in for i in 0..<total { b[i] = Int32(i) }; n = total }
+        let group = 32 * chunk
+        let pool = WorkerPool { (batch: BasisBatch(self, capacity: chunk), work: FieldKernel.Work(kernel, capacity: chunk)) }
+        points.withUnsafeBufferPointer { pb in order.withUnsafeMutableBufferPointer { ib in out.withUnsafeMutableBufferPointer { ob in
+            // Shared with the threads: each writes only its own group or chunk of points, and concurrentPerform waits for all of them.
+            nonisolated(unsafe) let pts = pb.baseAddress!, index = ib.baseAddress!, optr = ob.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: (total + group - 1) / group) { g in
+                if isCancelled?() == true { return }
+                PointOrder.compact(pts, UnsafeMutableBufferPointer(start: index + g * group, count: min(group, total - g * group)), chunk: chunk)
+            }
             DispatchQueue.concurrentPerform(iterations: nChunks) { c in
                 defer { progress?.step() }
                 if isCancelled?() == true { return }
-                let lo = c * chunk, n = min(chunk, total - lo)
-                var xs = [Double](repeating: 0, count: n), ys = xs, zs = xs
-                for k in 0..<n { let p = points[lo + k]; xs[k] = p.x; ys[k] = p.y; zs[k] = p.z }
-                var b = [Double](repeating: 0, count: n * nbf)
-                var scratch = [Double](repeating: 0, count: 7 * n)
-                var prod = [Double](repeating: 0, count: n * ncol)
-                b.withUnsafeMutableBufferPointer { bb in scratch.withUnsafeMutableBufferPointer { sb in
-                    basisValues(xs, ys, zs, n: n, out: bb.baseAddress!, scratch: sb.baseAddress!)
-                } }
-                // Only functions of shells that reach this chunk are non-zero here: multiply just those (a chunk is one
-                // radial shell of one atom, so with many atoms most of the basis drops out).
-                var active: [Int] = []
-                if mode != 2 {
-                    for (si, sh) in shells.enumerated() {
-                        var near = false
-                        for k in 0..<n {
-                            let x = xs[k] - sh.center.x, y = ys[k] - sh.center.y, z = zs[k] - sh.center.z
-                            if x * x + y * y + z * z < sh.cutoff2 { near = true; break }
-                        }
-                        if near { active.append(contentsOf: offsets[si]..<(offsets[si] + sh.functionCount)) }
+                let id = index + c * chunk, n = min(chunk, total - c * chunk)
+                pool.use { w in
+                    let b = w.batch
+                    for k in 0..<n { let p = pts[Int(id[k])]; b.x[k] = p.x; b.y[k] = p.y; b.z[k] = p.z }
+                    b.evaluate(count: n)
+                    withUnsafeTemporaryAllocation(of: Double.self, capacity: n) { f in
+                        kernel.evaluate(b, count: n, w.work, into: f.baseAddress!)
+                        for k in 0..<n { optr[Int(id[k])] = f[k] }
                     }
-                }
-                if mode != 2, active.count < nbf * 3 / 4 {
-                    let na = active.count
-                    if na > 0 {
-                        var bc = [Double](repeating: 0, count: n * na), cc = [Double](repeating: 0, count: na * ncol)
-                        for k in 0..<n { for (t, mu) in active.enumerated() { bc[k * na + t] = b[k * nbf + mu] } }
-                        for (t, mu) in active.enumerated() { for j in 0..<ncol { cc[t * ncol + j] = cmat[mu * ncol + j] } }
-                        PortableLA.gemm(m: n, n: ncol, k: na, bc, cc, &prod)
-                    }
-                } else {
-                    PortableLA.gemm(m: n, n: ncol, k: nbf, b, cmat, &prod)
-                }
-                for k in 0..<n {
-                    var s = 0.0
-                    switch mode {
-                    case 0: s = prod[k]
-                    case 1: for j in 0..<ncol { let v = prod[k * ncol + j]; s += weights[j] * v * v }
-                    default: for mu in 0..<nbf { s += prod[k * nbf + mu] * b[k * nbf + mu] }
-                    }
-                    optr[lo + k] = s
                 }
             }
-        }
+        } } }
         return out
     }
 }

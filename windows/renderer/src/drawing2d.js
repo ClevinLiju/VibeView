@@ -83,7 +83,7 @@ async function exportAs(app, d, format, opts = {}) {
 }
 
 /** PNG (base64) of an SVG string at `scale`× (white background), for the clipboard. */
-function svgToPngBase64(svgText, scale = 2) {
+export function svgToPngBase64(svgText, scale = 2) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {

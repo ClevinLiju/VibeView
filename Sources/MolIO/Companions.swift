@@ -285,6 +285,7 @@ public enum CompanionFiles {
                 break
             }
         }
+        if loaded.format == .cp2kOutput { report += loaded.companions }   // joined by MolecularFileLoader.load(url:), CP2KOutput.swift
         if loaded.format == .xtbOutput { report += mergeXTB(into: &loaded, directory: url.deletingLastPathComponent()) }
         if let c = mergeIRCPath(into: &loaded, primaryURL: url) { report.append(c) }
         return report

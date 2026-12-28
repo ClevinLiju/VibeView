@@ -1,0 +1,971 @@
+ vasp.5.2.12 11Nov11 complex
+
+ executed on             LinuxIFC date 2013.10.07  22:01:28
+ running on    8 nodes
+ distr:  one band on    8 nodes,    1 groups
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ INCAR:
+ POTCAR:   PAW_PBE Li_sv 23Jan2001
+
+ -----------------------------------------------------------------------------
+ -----------------------------------------------------------------------------
+
+ POTCAR:   PAW_PBE Li_sv 23Jan2001
+   VRHFIN =Li: 1s2s2p
+   LEXCH  = PE
+   EATOM  =   202.7858 eV,   14.9043 Ry
+
+   TITEL  = PAW_PBE Li_sv 23Jan2001
+   LULTRA =        F    use ultrasoft PP ?
+   IUNSCR =        0    unscreen: 0-lin 1-nonlin 2-no
+   RPACOR =     .000    partial core radius
+   POMASS =    7.010; ZVAL   =    3.000    mass and valenz
+   RCORE  =    2.050    outmost cutoff radius
+   RWIGS  =    2.050; RWIGS  =    1.085    wigner-seitz radius (au A)
+   ENMAX  =  271.649; ENMIN  =  203.737 eV
+   ICORE  =        2    local potential
+   LCOR   =        T    correct aug charges
+   LPAW   =        T    paw PP
+   EAUG   =  428.394
+   RMAX   =    2.797    core radius for proj-oper
+   RAUG   =    1.300    factor for augmentation sphere
+   RDEP   =    2.094    radius for radial grids
+   RDEPT  =    1.550    core radius for aug-charge
+   QCUT   =   -4.468; QGAM   =    8.937    optimization parameters
+
+   Description
+     l     E      TYP  RCUT    TYP  RCUT
+     0   .000     23  1.550
+     0   .000     23  2.050
+     0   .000     23  1.550
+     0   .000     23  2.050
+     1  -.200     23  2.050
+     1  1.500     23  2.050
+     2   .000      7  1.550
+  local pseudopotential read in
+  atomic valenz-charges read in
+  non local Contribution for L=           0  read in
+    real space projection operators read in
+  non local Contribution for L=           0  read in
+    real space projection operators read in
+  non local Contribution for L=           1  read in
+    real space projection operators read in
+  non local Contribution for L=           1  read in
+    real space projection operators read in
+    PAW grid and wavefunctions read in
+
+   number of l-projection  operators is LMAX  =           4
+   number of lm-projection operators is LMMAX =           8
+
+
+ -----------------------------------------------------------------------------
+ -----------------------------------------------------------------------------
+
+ Optimization of the real space projectors (new method)
+
+ maximal supplied QI-value         = 18.33
+ optimisation between [QCUT,QGAM] = [ 11.55, 23.28] = [ 37.34,151.76] Ry
+ Optimized for a Real-space Cutoff    1.32 Angstroem
+
+   l    n(q)    QCUT    max X(q) W(low)/X(q) W(high)/X(q)  e(spline)
+   0      9    11.548     5.519    0.68E-05    0.20E-05    0.27E-07
+   0      9    11.548    24.272    0.42E-04    0.24E-04    0.63E-07
+   1      9    11.548     4.148    0.83E-04    0.77E-04    0.38E-06
+   1      9    11.548    11.842    0.23E-03    0.17E-03    0.54E-06
+ PAW_PBE Li_sv 23Jan2001                :
+ energy of atom  1       EATOM= -202.7858
+ kinetic energy error for atom=    0.0020 (will be added to EATOM!!)
+
+
+ POSCAR: Li1
+  positions in direct lattice
+  No initial velocities read in
+ exchange correlation table for  LEXCH =        8
+   RHO(1)=    0.500       N(1)  =     2000
+   RHO(2)=  100.500       N(2)  =     4000
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ ion  position               nearest neighbor table
+   1  0.000  0.000  0.000-
+
+  LATTYP: Found a body centered cubic cell.
+ ALAT       =     3.5070000000
+
+  Lattice vectors:
+
+ A1 = (   1.7535000000,   1.7535000000,   1.7535000000)
+ A2 = (   1.7535000000,  -1.7535000000,  -1.7535000000)
+ A3 = (  -1.7535000000,   1.7535000000,  -1.7535000000)
+ Subroutine PRICEL returns:
+ Original cell was already a primitive cell.
+
+
+Analysis of symmetry for initial positions (statically):
+
+ Routine SETGRP: Setting up the symmetry group for a
+ body centered cubic supercell.
+
+
+ Subroutine GETGRP returns: Found 48 space group operations
+ (whereof 48 operations were pure point group operations)
+ out of a pool of 48 trial point group operations.
+
+
+The static configuration has the point symmetry O_h .
+
+Analysis of symmetry for dynamics (positions and initial velocities):
+
+ Subroutine DYNSYM returns: Found 48 space group operations
+ (whereof 48 operations were pure point group operations)
+ out of a pool of 48 trial space group operations
+ (whereof 48 operations were pure point group operations)
+ and found also     1 'primitive' translations
+
+
+The dynamic configuration has the point symmetry O_h .
+
+Analysis of magnetic symmetry:
+
+ Subroutine MAGSYM returns: Found 48 space group operations
+ (whereof 48 operations were pure point group operations)
+ out of a pool of 48 trial space group operations
+ (whereof 48 operations were pure point group operations)
+ and found also     1 'primitive' translations
+
+
+The magnetic configuration has the point symmetry O_h .
+
+
+ KPOINTS: pymatgen generated KPOINTS with grid den
+
+Automatic generation of k-mesh.
+
+ Subroutine IBZKPT returns following result:
+ ===========================================
+
+ Found     16 irreducible k-points:
+
+ Following reciprocal coordinates:
+            Coordinates               Weight
+  0.000000  0.000000  0.000000      1.000000
+  0.166667  0.000000  0.000000      6.000000
+  0.333333  0.000000  0.000000      6.000000
+  0.500000  0.000000  0.000000      1.000000
+  0.000000  0.166667  0.000000     12.000000
+  0.333333  0.166667  0.000000     24.000000
+  0.500000  0.166667  0.000000     12.000000
+  0.000000  0.333333  0.000000     12.000000
+  0.500000  0.333333  0.000000     12.000000
+  0.000000  0.500000  0.000000      6.000000
+  0.000000  0.166667  0.166667     24.000000
+  0.500000  0.166667  0.166667     24.000000
+  0.000000  0.333333  0.166667     48.000000
+  0.000000  0.333333  0.333333      8.000000
+  0.166667  0.333333  0.333333      8.000000
+  0.166667  0.500000  0.333333     12.000000
+
+ Following cartesian coordinates:
+            Coordinates               Weight
+  0.000000  0.000000  0.000000      1.000000
+  0.095048  0.000000  0.000000      6.000000
+  0.190096  0.000000  0.000000      6.000000
+  0.285144  0.000000  0.000000      1.000000
+ -0.047524  0.047524  0.000000     12.000000
+  0.142572  0.047524  0.000000     24.000000
+  0.237620  0.047524  0.000000     12.000000
+ -0.095048  0.095048  0.000000     12.000000
+  0.190096  0.095048  0.000000     12.000000
+ -0.142572  0.142572  0.000000      6.000000
+ -0.095048  0.047524  0.047524     24.000000
+  0.190096  0.047524  0.047524     24.000000
+ -0.142572  0.095048  0.047524     48.000000
+ -0.190096  0.095048  0.095048      8.000000
+ -0.095048  0.095048  0.095048      8.000000
+ -0.142572  0.142572  0.095048     12.000000
+
+ TETIRR: Found    191 inequivalent tetrahedra from     1296
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ Dimension of arrays:
+   k-points           NKPTS =     16   k-points in BZ     NKDIM =     16   number of bands    NBANDS=      5
+   number of dos      NEDOS =    301   number of ions     NIONS =      1
+   non local maximal  LDIM  =      4   non local SUM 2l+1 LMDIM =      8
+   total plane-waves  NPLWV =  18816
+   max r-space proj   IRMAX =   8514   max aug-charges    IRDMAX=  19213
+   dimension x,y,z NGX =    24 NGY =   28 NGZ =   28
+   dimension x,y,z NGXF=    48 NGYF=   56 NGZF=   56
+   support grid    NGXF=    48 NGYF=   56 NGZF=   56
+   ions per type =               1
+ NGX,Y,Z   is equivalent  to a cutoff of  13.14, 13.27, 13.27 a.u.
+ NGXF,Y,Z  is equivalent  to a cutoff of  26.27, 26.55, 26.55 a.u.
+
+
+ I would recommend the setting:
+   dimension x,y,z NGX =    23 NGY =   26 NGZ =   26
+ SYSTEM =  unknown system
+ POSCAR =  Li1
+
+ Startparameter for this run:
+   NWRITE =      2    write-flag & timer
+   PREC   = accura    normal or accurate (medium, high low for compatibility)
+   ISTART =      0    job   : 0-new  1-cont  2-samecut
+   ICHARG =      1    charge: 1-file 2-atom 10-const
+   ISPIN  =      2    spin polarized calculation?
+   LNONCOLLINEAR =      F non collinear calculations
+   LSORBIT =      F    spin-orbit coupling
+   INIWAV =      1    electr: 0-lowe 1-rand  2-diag
+   LASPH  =      F    aspherical Exc in radial PAW
+   METAGGA=      F    non-selfconsistent MetaGGA calc.
+
+ Electronic Relaxation 1
+   ENCUT  =  520.0 eV  38.22 Ry    6.18 a.u.   5.65  6.52  6.52*2*pi/ulx,y,z
+   ENINI  =  520.0     initial cutoff
+   ENAUG  =  428.4 eV  augmentation charge cutoff
+   NELM   =    100;   NELMIN=  2; NELMDL= -5     # of ELM steps
+   EDIFF  = 0.5E-04   stopping-criterion for ELM
+   LREAL  =      T    real-space projection
+   NLSPLINE    = F    spline interpolate recip. space projectors
+   LCOMPAT=      F    compatible to vasp.4.4
+   GGA_COMPAT  = T    GGA compatible to vasp.4.4-vasp.4.6
+   LMAXPAW     = -100 max onsite density
+   LMAXMIX     =    2 max onsite mixed and CHGCAR
+   VOSKOWN=      0    Vosko Wilk Nusair interpolation
+   ROPT   =   -0.00025
+ Ionic relaxation
+   EDIFFG = 0.5E-03   stopping-criterion for IOM
+   NSW    =     99    number of steps for IOM
+   NBLOCK =      1;   KBLOCK =     99    inner block; outer block
+   IBRION =      2    ionic relax: 0-MD 1-quasi-New 2-CG
+   NFREE  =      1    steps in history (QN), initial steepest desc. (CG)
+   ISIF   =      3    stress and relaxation
+   IWAVPR =     11    prediction:  0-non 1-charg 2-wave 3-comb
+   ISYM   =      2    0-nonsym 1-usesym 2-fastsym
+   LCORR  =      T    Harris-Foulkes like correction to forces
+
+   POTIM  = 0.5000    time-step for ionic-motion
+   TEIN   =    0.0    initial temperature
+   TEBEG  =    0.0;   TEEND  =   0.0 temperature during run
+   SMASS  =  -3.00    Nose mass-parameter (am)
+   estimated Nose-frequenzy (Omega)   =  0.10E-29 period in steps =****** mass=  -0.211E-27a.u.
+   SCALEE = 1.0000    scale energy and forces
+   NPACO  =    256;   APACO  = 16.0  distance and # of slots for P.C.
+   PSTRESS=    0.0 pullay stress
+
+  Mass of Ions in am
+   POMASS =   7.01
+  Ionic Valenz
+   ZVAL   =   3.00
+  Atomic Wigner-Seitz radii
+   RWIGS  =  -1.00
+  virtual crystal weights
+   VCA    =   1.00
+   NELECT =       3.0000    total number of electrons
+   NUPDOWN=      -1.0000    fix difference up-down
+
+ DOS related values:
+   EMIN   =  10.00;   EMAX   =-10.00  energy-range for DOS
+   EFERMI =   0.00
+   ISMEAR =    -5;   SIGMA  =   0.20  broadening in eV -4-tet -1-fermi 0-gaus
+
+ Electronic relaxation 2 (details)
+   IALGO  =     68    algorithm
+   LDIAG  =      T    sub-space diagonalisation (order eigenvalues)
+   LSUBROT=      T    optimize rotation matrix (better conditioning)
+   TURBO    =      0    0=normal 1=particle mesh
+   IRESTART =      0    0=no restart 2=restart with 2 vectors
+   NREBOOT  =      0    no. of reboots
+   NMIN     =      0    reboot dimension
+   EREF     =   0.00    reference energy to select bands
+   IMIX   =      4    mixing-type and parameters
+     AMIX     =   0.40;   BMIX     =  1.00
+     AMIX_MAG =   1.60;   BMIX_MAG =  1.00
+     AMIN     =   0.10
+     WC   =   100.;   INIMIX=   1;  MIXPRE=   1
+
+ Intra band minimization:
+   WEIMIN = 0.0010     energy-eigenvalue tresh-hold
+   EBREAK =  0.25E-05  absolut break condition
+   DEPER  =   0.30     relativ break condition
+
+   TIME   =   0.40     timestep for ELM
+
+  volume/ion in A,a.u.               =      21.57       145.54
+  Fermi-wavevector in a.u.,A,eV,Ry     =   0.848248  1.602956  9.789726  0.719525
+  Thomas-Fermi vector in A             =   1.963882
+
+ Write flags
+   LWAVE  =      F    write WAVECAR
+   LCHARG =      T    write CHGCAR
+   LVTOT  =      F    write LOCPOT, total local potential
+   LVHAR  =      F    write LOCPOT, Hartree potential only
+   LELF   =      F    write electronic localiz. function (ELF)
+   LORBIT =     11    0 simple, 1 ext, 2 COOP (PROOUT)
+
+
+ Dipole corrections
+   LMONO  =      F    monopole corrections only (constant potential shift)
+   LDIPOL =      F    correct potential (dipole corrections)
+   IDIPOL =      0    1-x, 2-y, 3-z, 4-all directions
+   EPSILON=  1.0000000 bulk dielectric constant
+
+ Exchange correlation treatment:
+   GGA     =    --    GGA type
+   LEXCH   =     8    internal setting for exchange type
+   VOSKOWN=      0    Vosko Wilk Nusair interpolation
+   LHFCALC =     F    Hartree Fock is set to
+   LHFONE  =     F    Hartree Fock one center treatment
+   AEXX    =    0.0000 exact exchange contribution
+
+ Linear response parameters
+   LEPSILON=     F    determine dielectric tensor
+   LRPA    =     F    only Hartree local field effects (RPA)
+   LNABLA  =     F    use nabla operator in PAW spheres
+   LVEL    =     F    velocity operator in full k-point grid
+   LINTERFAST=   F  fast interpolation
+   KINTER  =     0    interpolate to denser k-point grid
+   CSHIFT  =0.1000    complex shift for real part using Kramers Kronig
+   OMEGAMAX=  -1.0    maximum frequency
+   RTIME   =    0.100 relaxation time in fs
+
+ Orbital magnetization related:
+   ORBITALMAG=     F  switch on orbital magnetization
+   LCHIMAG   =     F  perturbation theory with respect to B field
+   DQ        =  0.001000  dq finite difference perturbation B field
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ conjugate gradient relaxation of ions
+ charge density and potential will be updated during run
+ spin polarized calculation
+ RMM-DIIS sequential band-by-band and
+  variant of blocked Davidson during initial phase
+ perform sub-space diagonalisation
+    before iterative eigenvector-optimisation
+ modified Broyden-mixing scheme, WC =      100.0
+ initial mixing is a Kerker type mixing with AMIX =  0.4000 and BMIX =      1.0000
+ Hartree-type preconditioning will be used
+ using additional bands            3
+ real space projection scheme for non local part
+ calculate Harris-corrections to forces
+   (improved forces if not selfconsistent)
+ use gradient corrections
+ use of overlap-Matrix (Vanderbilt PP)
+ Fermi weights with tetrahedron method with Bloechl corrections
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+  energy-cutoff  :      520.00
+  volume of cell :       21.57
+      direct lattice vectors                 reciprocal lattice vectors
+     1.753500000  1.753500000  1.753500000     0.570287995  0.000000000  0.000000000
+     0.000000000  3.507000000  0.000000000    -0.285143998  0.285143998  0.000000000
+     0.000000000  0.000000000  3.507000000    -0.285143998  0.000000000  0.285143998
+
+  length of vectors
+     3.037151091  3.507000000  3.507000000     0.570287995  0.403254509  0.403254509
+
+
+ k-points in units of 2pi/SCALE and weight: pymatgen generated KPOINTS with grid den
+   0.00000000  0.00000000  0.00000000       0.005
+   0.09504800  0.00000000  0.00000000       0.028
+   0.19009600  0.00000000  0.00000000       0.028
+   0.28514400  0.00000000  0.00000000       0.005
+  -0.04752400  0.04752400  0.00000000       0.056
+   0.14257200  0.04752400  0.00000000       0.111
+   0.23762000  0.04752400  0.00000000       0.056
+  -0.09504800  0.09504800  0.00000000       0.056
+   0.19009600  0.09504800  0.00000000       0.056
+  -0.14257200  0.14257200  0.00000000       0.028
+  -0.09504800  0.04752400  0.04752400       0.111
+   0.19009600  0.04752400  0.04752400       0.111
+  -0.14257200  0.09504800  0.04752400       0.222
+  -0.19009600  0.09504800  0.09504800       0.037
+  -0.09504800  0.09504800  0.09504800       0.037
+  -0.14257200  0.14257200  0.09504800       0.056
+
+ k-points in reciprocal lattice and weights: pymatgen generated KPOINTS with grid den
+   0.00000000  0.00000000  0.00000000       0.005
+   0.16666667  0.00000000  0.00000000       0.028
+   0.33333333  0.00000000  0.00000000       0.028
+   0.50000000  0.00000000  0.00000000       0.005
+   0.00000000  0.16666667  0.00000000       0.056
+   0.33333333  0.16666667  0.00000000       0.111
+   0.50000000  0.16666667  0.00000000       0.056
+   0.00000000  0.33333333  0.00000000       0.056
+   0.50000000  0.33333333  0.00000000       0.056
+   0.00000000  0.50000000  0.00000000       0.028
+   0.00000000  0.16666667  0.16666667       0.111
+   0.50000000  0.16666667  0.16666667       0.111
+   0.00000000  0.33333333  0.16666667       0.222
+   0.00000000  0.33333333  0.33333333       0.037
+   0.16666667  0.33333333  0.33333333       0.037
+   0.16666667  0.50000000  0.33333333       0.056
+
+ position of ions in fractional coordinates (direct lattice)
+   0.00000000  0.00000000  0.00000000
+
+ position of ions in cartesian coordinates  (Angst):
+   0.00000000  0.00000000  0.00000000
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ maximum and minimum number of plane-waves per node :        79       67
+
+ maximum number of plane-waves:       603
+ maximum index in each direction:
+   IXMAX=    5   IYMAX=    6   IZMAX=    6
+   IXMIN=   -6   IYMIN=   -7   IZMIN=   -6
+
+ NGX is ok and might be reduce to  24
+ NGY is ok and might be reduce to  28
+ NGZ is ok and might be reduce to  26
+
+ real space projection operators:
+  total allocation   :        513.31 KBytes
+  max/ min on nodes  :         65.31         63.75
+
+
+ parallel 3D FFT for wavefunctions:
+    minimum data exchange during FFTs selected (reduces bandwidth)
+ parallel 3D FFT for charge:
+    minimum data exchange during FFTs selected (reduces bandwidth)
+
+
+ total amount of memory used by VASP on root node    32757. kBytes
+========================================================================
+
+   base      :      30000. kBytes
+   nonlr-proj:        224. kBytes
+   fftplans  :        722. kBytes
+   grid      :       1583. kBytes
+   one-center:          6. kBytes
+   wavefun   :        222. kBytes
+
+ Broyden mixing: mesh for mixing (old mesh)
+   NGX = 11   NGY = 13   NGZ = 13
+  (NGX  = 48   NGY  = 56   NGZ  = 56)
+  gives a total of   1859 points
+
+ initial charge density was supplied:
+ charge density of overlapping atoms calculated
+ number of electron       3.0000000 magnetization       0.6000000
+ keeping initial charge density in first step
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ Maximum index for non-local projection operator         1045
+ Maximum index for augmentation-charges         2273 (set IRDMAX)
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ First call to EWALD:  gamma=   0.637
+ Maximum number of real-space cells 4x 3x 3
+ Maximum number of reciprocal cells 3x 3x 3
+
+    FEWALD:  cpu time    0.00: real time    0.00
+
+
+----------------------------------------- Iteration    1(   1)  ---------------------------------------
+
+
+    POTLOK:  cpu time    0.10: real time    0.10
+    SETDIJ:  cpu time    0.01: real time    0.01
+     EDDAV:  cpu time    0.48: real time    0.64
+ BZINTS: Fermi energy:  0.731224;  3.000000 electrons
+         Band energy: -93.912393;  BLOECHL correction: -0.243067
+       DOS:  cpu time    0.00: real time    0.01
+    --------------------------------------------
+      LOOP:  cpu time    0.60: real time    0.76
+
+ eigenvalue-minimisations  :   325
+ total energy-change (2. order) :-0.4680530E+00  (-0.5263256E+02)
+ number of electron       3.0000000 magnetization       0.6000000
+ augmentation part        3.0000000 magnetization       0.6000000
+
+ Free energy of the ion-electron system (eV)
+  ---------------------------------------------------
+  alpha Z        PSCENC =         3.84445701
+  Ewald energy   TEWEN  =       -67.24232735
+  -1/2 Hartree   DENC   =       -33.13506969
+  -exchange  EXHF       =         0.00000000
+  -V(xc)+E(xc)   XCENC  =        10.90767457
+  PAW double counting   =        56.94305672      -80.65727742
+  entropy T*S    EENTRO =         0.00000000
+  eigenvalues    EBANDS =       -93.91239310
+  atomic energy  EATOM  =       202.78382624
+  ---------------------------------------------------
+  free energy    TOTEN  =        -0.46805304 eV
+
+  energy without entropy =       -0.46805304  energy(sigma->0) =       -0.46805304
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+------------------------ aborting loop because EDIFF is reached ----------------------------------------
+
+
+ total charge
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        2.101   0.098   0.000   2.199
+
+
+ magnetization (x)
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        0.000   0.000   0.000   0.001
+
+    CHARGE:  cpu time    0.02: real time    0.02
+    FORLOC:  cpu time    0.00: real time    0.00
+    FORNL :  cpu time    0.11: real time    0.11
+    STRESS:  cpu time    0.33: real time    0.33
+    FORHAR:  cpu time    0.00: real time    0.00
+    MIXING:  cpu time    0.00: real time    0.00
+
+  FORCE on cell =-STRESS in cart. coord.  units (eV):
+  Direction    XX          YY          ZZ          XY          YZ          ZX
+  --------------------------------------------------------------------------------------
+  Alpha Z     3.84446     3.84446     3.84446
+  Ewald     -22.41411   -22.41411   -22.41411    -0.00000     0.00000     0.00000
+  Hartree    10.90820    10.90820    10.90820    -0.00000    -0.00000    -0.00000
+  E(xc)     -11.75118   -11.75118   -11.75118    -0.00000    -0.00000    -0.00000
+  Local      22.53707    22.53699    22.53699    -0.00003    -0.00002    -0.00003
+  n-local   -18.27986   -18.05139   -17.99172     0.08512    -0.05555     0.06874
+  augment    -5.45109    -5.45101    -5.45101    -0.00001     0.00002    -0.00001
+  Kinetic    22.21845    19.92494    18.75947    -1.39496     0.49839    -0.81555
+  Fock        0.00000     0.00000     0.00000     0.00000     0.00000     0.00000
+  -------------------------------------------------------------------------------------
+  Total      -0.13335    -0.13335    -0.13335    -0.00000     0.00000    -0.00000
+  in kB      -9.90670    -9.90670    -9.90670    -0.00000     0.00000    -0.00000
+  external pressure =       -9.91 kB  Pullay stress =        0.00 kB
+
+
+ VOLUME and BASIS-vectors are now :
+ -----------------------------------------------------------------------------
+  energy-cutoff  :      520.00
+  volume of cell :       21.57
+      direct lattice vectors                 reciprocal lattice vectors
+     1.753500000  1.753500000  1.753500000     0.570287995  0.000000000  0.000000000
+     0.000000000  3.507000000  0.000000000    -0.285143998  0.285143998  0.000000000
+     0.000000000  0.000000000  3.507000000    -0.285143998  0.000000000  0.285143998
+
+  length of vectors
+     3.037151091  3.507000000  3.507000000     0.570287995  0.403254509  0.403254509
+
+
+ FORCES acting on ions
+    electron-ion (+dipol)            ewald-force                    non-local-force                 convergence-correction
+ -----------------------------------------------------------------------------------------------
+   -.541E-15 -.637E-15 0.314E-15   0.473E-16 -.785E-16 0.163E-16   0.000E+00 -.414E-24 0.000E+00   0.152E-14 0.792E-16 0.608E-15
+ -----------------------------------------------------------------------------------------------
+   -.541E-15 -.637E-15 0.314E-15   0.473E-16 -.785E-16 0.163E-16   0.000E+00 -.414E-24 0.000E+00   0.152E-14 0.792E-16 0.608E-15
+
+
+ POSITION                                       TOTAL-FORCE (eV/Angst)
+ -----------------------------------------------------------------------------------
+      0.00000      0.00000      0.00000         0.000000     -0.000000     -0.000000
+ -----------------------------------------------------------------------------------
+    total drift:                                0.000000     -0.000000      0.000000
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+  FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)
+  ---------------------------------------------------
+  free  energy   TOTEN  =        -1.920020 eV
+
+  energy  without entropy=       -1.920020  energy(sigma->0) =       -1.920020
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+    POTLOK:  cpu time    0.05: real time    0.05
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+    WAVPRE:  cpu time    0.00: real time    0.00
+    FEWALD:  cpu time    0.00: real time    0.00
+    GENKIN:  cpu time    0.00: real time    0.00
+
+ real space projection operators:
+  total allocation   :        522.69 KBytes
+  max/ min on nodes  :         66.44         65.00
+
+    ORTHCH:  cpu time    0.04: real time    0.04
+     LOOP+:  cpu time    5.23: real time    5.53
+
+
+----------------------------------------- Iteration    2(   1)  ---------------------------------------
+
+
+    POTLOK:  cpu time    0.03: real time    0.03
+    SETDIJ:  cpu time    0.00: real time    0.01
+     EDDAV:  cpu time    0.29: real time    0.29
+ BZINTS: Fermi energy: -0.269439;  3.000000 electrons
+         Band energy: -95.133837;  BLOECHL correction: -0.190752
+       DOS:  cpu time    0.00: real time    0.00
+    CHARGE:  cpu time    0.02: real time    0.02
+    MIXING:  cpu time    0.00: real time    0.00
+    --------------------------------------------
+      LOOP:  cpu time    0.35: real time    0.36
+
+ eigenvalue-minimisations  :   320
+ total energy-change (2. order) :-0.3236620E-02  (-0.8222133E-02)
+ number of electron       2.9999999 magnetization       0.0019342
+ augmentation part        1.2583106 magnetization      -0.0001289
+
+ Broyden mixing:
+  rms(total) = 0.29862E-01    rms(broyden)= 0.29854E-01
+  rms(prec ) = 0.62646E-01
+  weight for this iteration     100.00
+
+ Free energy of the ion-electron system (eV)
+  ---------------------------------------------------
+  alpha Z        PSCENC =         3.91961843
+  Ewald energy   TEWEN  =       -67.67771139
+  -1/2 Hartree   DENC   =       -32.93803713
+  -exchange  EXHF       =         0.00000000
+  -V(xc)+E(xc)   XCENC  =        10.86756677
+  PAW double counting   =        60.30644336      -84.05108571
+  entropy T*S    EENTRO =         0.00000000
+  eigenvalues    EBANDS =       -95.13383735
+  atomic energy  EATOM  =       202.78382624
+  ---------------------------------------------------
+  free energy    TOTEN  =        -1.92321678 eV
+
+  energy without entropy =       -1.92321678  energy(sigma->0) =       -1.92321678
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+------------------------ aborting loop because EDIFF is reached ----------------------------------------
+
+
+ total charge
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        2.102   0.100   0.000   2.203
+
+
+ magnetization (x)
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        0.000   0.000   0.000   0.000
+
+    CHARGE:  cpu time    0.02: real time    0.02
+    FORLOC:  cpu time    0.00: real time    0.00
+    FORNL :  cpu time    0.12: real time    0.12
+    STRESS:  cpu time    0.33: real time    0.34
+    FORHAR:  cpu time    0.00: real time    0.00
+    MIXING:  cpu time    0.00: real time    0.00
+
+  FORCE on cell =-STRESS in cart. coord.  units (eV):
+  Direction    XX          YY          ZZ          XY          YZ          ZX
+  --------------------------------------------------------------------------------------
+  Alpha Z     3.91962     3.91962     3.91962
+  Ewald     -22.55924   -22.55924   -22.55924    -0.00000    -0.00000    -0.00000
+  Hartree    10.84611    10.84611    10.84611    -0.00000    -0.00000    -0.00000
+  E(xc)     -11.76252   -11.76252   -11.76252    -0.00000    -0.00000    -0.00000
+  Local      22.66865    22.66858    22.66858    -0.00003    -0.00002    -0.00003
+  n-local   -18.25795   -18.02319   -17.96208     0.08724    -0.05703     0.07053
+  augment    -5.45607    -5.45601    -5.45601    -0.00004    -0.00000    -0.00004
+  Kinetic    22.27425    19.95942    18.77358    -1.41678     0.50260    -0.82537
+  Fock        0.00000     0.00000     0.00000     0.00000     0.00000     0.00000
+  -------------------------------------------------------------------------------------
+  Total      -0.08878    -0.08878    -0.08878     0.00000     0.00000     0.00000
+  in kB      -6.72429    -6.72429    -6.72429     0.00000     0.00000     0.00000
+  external pressure =       -6.72 kB  Pullay stress =        0.00 kB
+
+
+ VOLUME and BASIS-vectors are now :
+ -----------------------------------------------------------------------------
+  energy-cutoff  :      520.00
+  volume of cell :       21.15
+      direct lattice vectors                 reciprocal lattice vectors
+     1.742219389  1.742219389  1.742219389     0.573980525  0.000000000  0.000000000
+    -0.000000000  3.484438779 -0.000000000    -0.286990263  0.286990263 -0.000000000
+    -0.000000000  0.000000000  3.484438779    -0.286990263 -0.000000000  0.286990263
+
+  length of vectors
+     3.017612500  3.484438779  3.484438779     0.573980525  0.405865522  0.405865522
+
+
+ FORCES acting on ions
+    electron-ion (+dipol)            ewald-force                    non-local-force                 convergence-correction
+ -----------------------------------------------------------------------------------------------
+   -.965E-15 -.768E-15 0.332E-15   -.146E-15 0.197E-16 -.254E-16   0.121E-24 -.121E-22 0.000E+00   0.201E-14 -.443E-15 0.984E-15
+ -----------------------------------------------------------------------------------------------
+   -.965E-15 -.768E-15 0.332E-15   -.146E-15 0.197E-16 -.254E-16   0.121E-24 -.121E-22 0.000E+00   0.201E-14 -.443E-15 0.984E-15
+
+
+ POSITION                                       TOTAL-FORCE (eV/Angst)
+ -----------------------------------------------------------------------------------
+      0.00000     -0.00000     -0.00000        -0.000000      0.000000      0.000000
+ -----------------------------------------------------------------------------------
+    total drift:                                0.000000     -0.000000      0.000000
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+  FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)
+  ---------------------------------------------------
+  free  energy   TOTEN  =        -1.922180 eV
+
+  energy  without entropy=       -1.922180  energy(sigma->0) =       -1.922180
+
+ d Force = 0.0000000E+00[ 0.000E+00, 0.000E+00]  d Energy = 0.2160109E-02-0.216E-02
+ d Force = 0.0000000E+00[ 0.000E+00, 0.000E+00]  d Ewald  = 0.4353840E+00-0.435E+00
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+    POTLOK:  cpu time    0.04: real time    0.04
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ Steepest descent step on ions:
+ trial-energy change:   -0.002160  1 .order   -0.002143   -0.002574   -0.001713
+  (g-gl).g = 0.257E-02      g.g   = 0.257E-02  gl.gl    = 0.000E+00
+ g(Force)  = 0.442E-65   g(Stress)= 0.257E-02 ortho     = 0.000E+00
+ gamma     =   0.00000
+ trial     =   1.00000
+ opt step  =   2.99174  (harmonic =   2.99174) maximal distance =0.00000000
+ next E    =    -1.923870   (d E  =  -0.00385)
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+    WAVPRE:  cpu time    0.00: real time    0.00
+    FEWALD:  cpu time    0.00: real time    0.00
+    GENKIN:  cpu time    0.00: real time    0.00
+
+ real space projection operators:
+  total allocation   :        541.94 KBytes
+  max/ min on nodes  :         68.69         67.00
+
+    ORTHCH:  cpu time    0.03: real time    0.04
+     LOOP+:  cpu time    1.79: real time    1.84
+
+
+----------------------------------------- Iteration    3(   1)  ---------------------------------------
+
+
+    POTLOK:  cpu time    0.03: real time    0.03
+    SETDIJ:  cpu time    0.01: real time    0.01
+     EDDAV:  cpu time    0.28: real time    0.28
+ BZINTS: Fermi energy: -0.190442;  3.000000 electrons
+         Band energy: -94.456240;  BLOECHL correction: -0.193890
+       DOS:  cpu time    0.00: real time    0.00
+    CHARGE:  cpu time    0.02: real time    0.02
+    MIXING:  cpu time    0.00: real time    0.00
+    --------------------------------------------
+      LOOP:  cpu time    0.35: real time    0.35
+
+ eigenvalue-minimisations  :   320
+ total energy-change (2. order) :-0.6588797E-02  (-0.3295606E-01)
+ number of electron       3.0000001 magnetization       0.0004293
+ augmentation part        1.2575139 magnetization      -0.0000640
+
+ Broyden mixing:
+  rms(total) = 0.60111E-01    rms(broyden)= 0.60096E-01
+  rms(prec ) = 0.12711E+00
+  weight for this iteration     100.00
+
+ Free energy of the ion-electron system (eV)
+  ---------------------------------------------------
+  alpha Z        PSCENC =         4.07526033
+  Ewald energy   TEWEN  =       -68.56190135
+  -1/2 Hartree   DENC   =       -32.96351176
+  -exchange  EXHF       =         0.00000000
+  -V(xc)+E(xc)   XCENC  =        10.94583412
+  PAW double counting   =        60.41105623      -84.16309857
+  entropy T*S    EENTRO =         0.00000000
+  eigenvalues    EBANDS =       -94.45623985
+  atomic energy  EATOM  =       202.78382624
+  ---------------------------------------------------
+  free energy    TOTEN  =        -1.92877460 eV
+
+  energy without entropy =       -1.92877460  energy(sigma->0) =       -1.92877460
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+------------------------ aborting loop because EDIFF is reached ----------------------------------------
+
+
+ total charge
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        2.106   0.106   0.000   2.211
+
+
+ magnetization (x)
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        0.000   0.000   0.000   0.000
+
+    CHARGE:  cpu time    0.02: real time    0.02
+    FORLOC:  cpu time    0.00: real time    0.00
+    FORNL :  cpu time    0.11: real time    0.11
+    STRESS:  cpu time    0.34: real time    0.34
+    FORHAR:  cpu time    0.00: real time    0.00
+    MIXING:  cpu time    0.00: real time    0.00
+
+  FORCE on cell =-STRESS in cart. coord.  units (eV):
+  Direction    XX          YY          ZZ          XY          YZ          ZX
+  --------------------------------------------------------------------------------------
+  Alpha Z     4.07526     4.07526     4.07526
+  Ewald     -22.85397   -22.85397   -22.85397    -0.00000     0.00000    -0.00000
+  Hartree    10.72019    10.72019    10.72019     0.00000     0.00000     0.00000
+  E(xc)     -11.78607   -11.78608   -11.78608    -0.00001    -0.00000    -0.00001
+  Local      22.93137    22.93131    22.93131    -0.00002    -0.00002    -0.00002
+  n-local   -18.23024   -17.98207   -17.91790     0.09161    -0.06017     0.07425
+  augment    -5.46609    -5.46603    -5.46603    -0.00002    -0.00000    -0.00002
+  Kinetic    22.38944    20.03144    18.80342    -1.46222     0.51123    -0.84556
+  Fock        0.00000     0.00000     0.00000     0.00000     0.00000     0.00000
+  -------------------------------------------------------------------------------------
+  Total      -0.01461    -0.01461    -0.01461     0.00000    -0.00000     0.00000
+  in kB      -1.15048    -1.15048    -1.15048     0.00000    -0.00000     0.00000
+  external pressure =       -1.15 kB  Pullay stress =        0.00 kB
+
+
+ VOLUME and BASIS-vectors are now :
+ -----------------------------------------------------------------------------
+  energy-cutoff  :      520.00
+  volume of cell :       20.34
+      direct lattice vectors                 reciprocal lattice vectors
+     1.719751330  1.719751330  1.719751330     0.581479417  0.000000000  0.000000000
+    -0.000000000  3.439502660 -0.000000000    -0.290739708  0.290739708 -0.000000000
+    -0.000000000  0.000000000  3.439502660    -0.290739708 -0.000000000  0.290739708
+
+  length of vectors
+     2.978696680  3.439502660  3.439502660     0.581479417  0.411168039  0.411168039
+
+
+ FORCES acting on ions
+    electron-ion (+dipol)            ewald-force                    non-local-force                 convergence-correction
+ -----------------------------------------------------------------------------------------------
+   -.935E-15 -.521E-15 -.121E-15   0.637E-16 -.624E-16 -.904E-17   0.229E-25 0.494E-23 0.662E-23   0.273E-14 0.344E-17 0.173E-14
+ -----------------------------------------------------------------------------------------------
+   -.935E-15 -.521E-15 -.121E-15   0.637E-16 -.624E-16 -.904E-17   0.229E-25 0.494E-23 0.662E-23   0.273E-14 0.344E-17 0.173E-14
+
+
+ POSITION                                       TOTAL-FORCE (eV/Angst)
+ -----------------------------------------------------------------------------------
+      0.00000     -0.00000     -0.00000        -0.000000     -0.000000      0.000000
+ -----------------------------------------------------------------------------------
+    total drift:                                0.000000     -0.000000      0.000000
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+  FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)
+  ---------------------------------------------------
+  free  energy   TOTEN  =        -1.924600 eV
+
+  energy  without entropy=       -1.924600  energy(sigma->0) =       -1.924600
+
+ d Force = 0.0000000E+00[ 0.000E+00, 0.000E+00]  d Energy = 0.2419271E-02-0.242E-02
+ d Force = 0.0000000E+00[ 0.000E+00, 0.000E+00]  d Ewald  = 0.8841900E+00-0.884E+00
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+    POTLOK:  cpu time    0.04: real time    0.04
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+--------------------------------------------------------------------------------------------------------
+
+
+ reached required accuracy - stopping structural energy minimisation
+     LOOP+:  cpu time    1.78: real time    2.01
+    4ORBIT:  cpu time    0.00: real time    0.00
+
+
+ total charge
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        2.106   0.106   0.000   2.211
+
+
+ magnetization (x)
+
+# of ion     s       p       d       tot
+----------------------------------------
+  1        0.000   0.000   0.000   0.000
+
+ BZINTS: Fermi energy: -0.197129;  3.000000 electrons
+         Band energy: -95.135004;  BLOECHL correction: -0.193653
+
+ total amount of memory used by VASP on root node    32757. kBytes
+========================================================================
+
+   base      :      30000. kBytes
+   nonlr-proj:        224. kBytes
+   fftplans  :        722. kBytes
+   grid      :       1583. kBytes
+   one-center:          6. kBytes
+   wavefun   :        222. kBytes
+
+
+ General timing and accounting informations for this job:
+ ========================================================
+
+                  Total CPU time used (sec):       10.592
+                            User time (sec):        8.669
+                          System time (sec):        1.924
+                         Elapsed time (sec):       12.567
+
+                   Maximum memory used (kb):       32448.
+                   Average memory used (kb):           0.
+
+                          Minor page faults:        57339
+                          Major page faults:           99
+                 Voluntary context switches:          688

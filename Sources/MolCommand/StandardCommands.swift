@@ -333,6 +333,7 @@ extension CommandRegistry {
         r.register(chargesCommand)    // ChargesCommand.swift
         r.register(cellCommand)       // CrystalCommand.swift
         r.register(supercellCommand)
+        r.register(assemblyCommand)   // AssemblyCommand.swift
         r.register(densityCommand)    // DensityCommand.swift
         r.register(excitedCommand)
         r.register(nmrCommand)        // NMRCommand.swift

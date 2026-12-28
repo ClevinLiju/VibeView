@@ -30,12 +30,15 @@ export function fmt(x, digits = 4) {
   return Number(x).toFixed(digits);
 }
 
-export function decodeF32(b64) {
-  if (!b64) return new Float32Array(0);
+/** The engine's binary arrays (little-endian, base64) as typed arrays of `Type`. */
+export function decodeArray(b64, Type) {
+  if (!b64) return new Type(0);
+  if (Uint8Array.fromBase64) return new Type(Uint8Array.fromBase64(b64).buffer);   // about three times faster
   const bin = atob(b64); const buf = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  return new Float32Array(buf.buffer);
+  return new Type(buf.buffer);
 }
+export const decodeF32 = (b64) => decodeArray(b64, Float32Array);
 
 /** Segmented control. options: [{value, label, title}] */
 export function segmented(options, value, onChange, cls = '') {

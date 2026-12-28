@@ -21,6 +21,8 @@ import { runChargeCommand } from './charges.js';
 import { analyseWavefunction } from './wavefunction.js';
 import { showDensity } from './densities.js';
 import { runCellCommand } from './unit-cell.js';
+import { toggleSequence } from './sequence-viewer.js';
+import { openLigandDiagram } from './ligand-diagram.js';
 import { openSupportingInfo } from './supporting-info.js';
 
 export const CATALOG = [
@@ -113,6 +115,8 @@ export const CATALOG = [
   { id: 'panel.results', title: 'Show or hide results', category: 'Window', key: 'Ctrl+Alt+R' },
   { id: 'panel.console', title: 'Show or hide the console', category: 'Window', key: 'Ctrl+Shift+C' },
   { id: 'view.drawing2d', title: 'Show or hide the 2D structure', category: 'View', key: 'Ctrl+Alt+D', keywords: 'skeletal drawing chemdraw smiles svg cdxml molfile 2d' },
+  { id: 'view.sequence', title: 'Show or hide the sequence', category: 'View', key: 'Ctrl+Alt+S', keywords: 'protein dna rna chain residue amino acid fasta motif seqres' },
+  { id: 'view.ligandDiagram', title: 'Ligand diagram… (contacts of a ligand with its residues, in 2D)', category: 'View', keywords: 'protein binding site interaction hydrogen bond salt bridge stacking ligplot pose 2d residue' },
   { id: 'panel.layers', title: 'Show or hide the layers panel', category: 'Window', keywords: 'overlay conformer rmsd align' },
   { id: 'layers.alignAll', title: 'Align all layers on the structure (RMSD)', category: 'Analysis', keywords: 'layers superpose kabsch rmsd overlay' },
   { id: 'layers.snapshot', title: 'Add a snapshot of the structure as a layer', category: 'Analysis', keywords: 'layers overlay compare copy' },
@@ -120,6 +124,8 @@ export const CATALOG = [
   { id: 'results.orbitals', title: 'Orbitals', category: 'Results' },
   { id: 'results.vibrations', title: 'Vibrations and IR/Raman', category: 'Results' },
   { id: 'results.uvvis', title: 'UV-Vis spectrum', category: 'Results' },
+  { id: 'results.vibrations:vcd', title: 'VCD spectrum', category: 'Results', keywords: 'vibrational circular dichroism rotational strength chiral enantiomer' },
+  { id: 'results.uvvis:ecd', title: 'ECD spectrum', category: 'Results', keywords: 'electronic circular dichroism rotatory strength chiral enantiomer cd' },
   { id: 'results.nmr', title: 'NMR spectrum', category: 'Results', keywords: 'nmr shift shielding spectrum coupling tms ppm' },
   { id: 'results.trajectory', title: 'Trajectory / energy profile', category: 'Results' },
   { id: 'calc.xtbQuick', title: 'Optimise with xtb', category: 'Calculate', key: 'Ctrl+Shift+X' },
@@ -209,6 +215,8 @@ export function installCommands(app) {
     'panel.inspector': () => togglePanel('inspector'),
     'panel.results': () => togglePanel('results'),
     'panel.console': () => togglePanel('console'),
+    'view.sequence': () => toggleSequence(app),   // sequence-viewer.js
+    'view.ligandDiagram': () => openLigandDiagram(app),   // ligand-diagram.js
     'view.drawing2d': (o) => toggleDrawingSection(app, o && typeof o === 'object' ? o : {}),
     'file.addLayer': () => app.layers?.chooseFiles(),   // layers.js
     'file.loadTrajectory': () => app.md?.choose(),   // md.js
@@ -246,7 +254,7 @@ export function installCommands(app) {
     if ((m = id.match(/^view\.axis\.(-?\w)$/))) return vp().viewAlong(m[1]);
     if ((m = id.match(/^view\.labels\.(\w+)$/))) return vp().setOptions({ labelMode: m[1] });
     if ((m = id.match(/^view\.theme\.(\w+)$/))) return vp().setOptions({ theme: m[1], background: null });
-    if ((m = id.match(/^results\.(\w+)$/))) return app.emit('results-tab', m[1]);
+    if ((m = id.match(/^results\.(\w+(?::\w+)?)$/))) return app.emit('results-tab', m[1]);
     console.warn('unknown command', id);
     toast(`Not available: ${id}`, { kind: 'warn' });
   });

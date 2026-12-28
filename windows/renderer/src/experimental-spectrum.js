@@ -1,7 +1,7 @@
 // A measured spectrum over the computed one (Results ▸ Vibrations and UV-Vis): the row of controls that loads it, says
 // what its numbers are, scales it and takes it away. The readers and the scaling are in spectrum-files.js.
 import { h, clear, toast } from './dom.js';
-import { readSpectrum, decodeText, guessUnits, fitSpectrum, measuredFits, convertX, X_UNITS, Y_KINDS } from './spectrum-files.js';
+import { readSpectrum, decodeText, guessUnits, fitSpectrum, measuredFits, convertX, X_UNITS, Y_KINDS, CD_KINDS } from './spectrum-files.js';
 
 const ACCEPT = '.csv,.txt,.tsv,.dat,.asc,.xy,.dx,.jdx,.jcm,.jcamp';
 const MAX_BYTES = 60_000_000;
@@ -20,7 +20,7 @@ function thin(x, y) {
 }
 
 /**
- * Controls for one spectrum view. `kind()`: 'ir' | 'raman' | 'uvvis'; `onChange()`: the chart must be drawn again.
+ * Controls for one spectrum view. `kind()`: 'ir' | 'raman' | 'vcd' | 'uvvis' | 'ecd'; `onChange()`: the chart must be drawn again.
  * The spectra are kept on the document (d.measured), so they are still there after switching tabs or documents.
  * Returns {el, overlay(view) → chart overlay or null, range(xUnit) → [lo, hi] or null, columns(view)}.
  */
@@ -59,7 +59,7 @@ export function measuredControls(app, d, { kind, onChange }) {
     el.append(h('span.measured-key', { 'aria-hidden': 'true' }), 
       h('button.btn.small.measured-name', { title: [s.name, s.data.title, ...s.data.notes, 'Click to use another file'].filter(Boolean).join('\n'), onclick: () => file.click() }, s.name),
       pick(X_UNITS, s.xUnit, 'Unit of the file’s x axis', (v) => { s.xUnit = v; }),
-      pick(Y_KINDS, s.yKind, 'What the file’s y values are', (v) => { s.yKind = v; }),
+      pick(kind() === 'ecd' || kind() === 'vcd' ? CD_KINDS : Y_KINDS, s.yKind, 'What the file’s y values are', (v) => { s.yKind = v; }),
       h('label', {}, '×'), height);
     if (canMeasure) {
       const match = h('input', { type: 'checkbox', checked: s.match, onchange: () => { s.match = match.checked; onChange(); } });
@@ -75,7 +75,7 @@ export function measuredControls(app, d, { kind, onChange }) {
   return {
     el, render, load,
     overlay(view) {
-      const changed = !lastView || lastView.percentT !== view.percentT || lastView.epsilon !== view.epsilon;
+      const changed = !lastView || lastView.percentT !== view.percentT || lastView.epsilon !== view.epsilon || lastView.deltaEpsilon !== view.deltaEpsilon;
       lastView = view;
       if (changed) render();
       const s = current();

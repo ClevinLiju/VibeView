@@ -46,71 +46,92 @@ public enum OrbitalLocalization {
         guard S.count == n * n else { return nil }
         let fAtom = AOIntegrals.functionAtoms(basis)
         let nAtoms = max(wf.atomicNumbers.count, (fAtom.max() ?? -1) + 1)
-        // Functions of each atom, and C / SC per occupied orbital.
-        var atomFuncs = [[Int]](repeating: [], count: nAtoms)
-        for (mu, a) in fAtom.enumerated() where a >= 0 && a < nAtoms { atomFuncs[a].append(mu) }
-        var C = (0..<nOcc).map { Array(set.orbital($0)) }
-        var SC = C.map { c -> [Double] in
-            var out = [Double](repeating: 0, count: n)
-            for mu in 0..<n { var s = 0.0; for nu in 0..<n { s += S[mu * n + nu] * c[nu] }; out[mu] = s }
+        // Occupied orbitals and SC as rows (nOcc × n), the functions of each atom together: atom a has ranges[a].
+        var functions = [[Int]](repeating: [], count: nAtoms)
+        for (mu, a) in fAtom.enumerated() where a >= 0 && a < nAtoms { functions[a].append(mu) }
+        let order = functions.flatMap { $0 } + fAtom.indices.filter { fAtom[$0] < 0 || fAtom[$0] >= nAtoms }
+        var ranges: [Range<Int>] = [], at = 0
+        for f in functions { ranges.append(at..<(at + f.count)); at += f.count }
+        let canonical = Array(set.coefficients.prefix(nOcc * n))
+        var CS = [Double](repeating: 0, count: nOcc * n)
+        PortableLA.gemmParallel(m: nOcc, n: n, k: n, canonical, S, &CS)   // S is symmetric
+        func grouped(_ x: [Double]) -> [Double] {
+            var out = [Double](repeating: 0, count: nOcc * n)
+            for i in 0..<nOcc { for (k, mu) in order.enumerated() { out[i * n + k] = x[i * n + mu] } }
             return out
         }
-        func q(_ i: Int, _ j: Int, _ a: Int) -> Double {
-            var s = 0.0
-            for mu in atomFuncs[a] { s += C[i][mu] * SC[j][mu] + C[j][mu] * SC[i][mu] }
-            return 0.5 * s
+        var C = grouped(canonical), SC = grouped(CS)
+        let used = ranges.indices.filter { !ranges[$0].isEmpty }, nu = used.count
+        // Q_A^i per orbital (nOcc × used atoms), renewed at every sweep and kept up to date by the rotations.
+        var Q = [Double](repeating: 0, count: nOcc * nu)
+        func populations() {
+            C.withUnsafeBufferPointer { c in SC.withUnsafeBufferPointer { s in
+                for i in 0..<nOcc { for (k, a) in used.enumerated() {
+                    let r = ranges[a]
+                    Q[i * nu + k] = DenseKernels.dot(c.baseAddress! + i * n + r.lowerBound, s.baseAddress! + i * n + r.lowerBound, r.count)
+                } }
+            } }
         }
-        func objective() -> Double {
-            var t = 0.0
-            for i in 0..<nOcc { for a in 0..<nAtoms { let v = q(i, i, a); t += v * v } }
-            return t
-        }
+        func objective() -> Double { Q.reduce(0) { $0 + $1 * $1 } }
+        populations()
         let before = objective()
         var sweeps = 0, converged = nOcc == 1
+        var qij = [Double](repeating: 0, count: nu)
         while !converged && sweeps < maxSweeps {
             if let isCancelled, isCancelled() { return nil }
             sweeps += 1
             var best = 0.0
-            for i in 0..<nOcc {
-                for j in (i + 1)..<nOcc {
-                    var A = 0.0, B = 0.0
-                    for a in 0..<nAtoms where !atomFuncs[a].isEmpty {
-                        let qii = q(i, i, a), qjj = q(j, j, a), qij = q(i, j, a)
-                        let d = qii - qjj
-                        A += qij * qij - 0.25 * d * d
-                        B += qij * d
-                    }
-                    let r = (A * A + B * B).squareRoot()
-                    let gain = A + r
-                    guard r > 1e-14, gain > tolerance * 1e-3 else { continue }
-                    best = max(best, gain)
-                    let alpha = 0.25 * atan2(B, -A)
-                    let c = cos(alpha), s = sin(alpha)
-                    for mu in 0..<n {
-                        let ci = C[i][mu], cj = C[j][mu]
-                        C[i][mu] = c * ci + s * cj; C[j][mu] = -s * ci + c * cj
-                        let si = SC[i][mu], sj = SC[j][mu]
-                        SC[i][mu] = c * si + s * sj; SC[j][mu] = -s * si + c * sj
+            C.withUnsafeMutableBufferPointer { cb in SC.withUnsafeMutableBufferPointer { sb in Q.withUnsafeMutableBufferPointer { qb in
+                for i in 0..<nOcc {
+                    let ci = cb.baseAddress! + i * n, si = sb.baseAddress! + i * n, qi = qb.baseAddress! + i * nu
+                    for j in (i + 1)..<max(nOcc, i + 1) {
+                        let cj = cb.baseAddress! + j * n, sj = sb.baseAddress! + j * n, qj = qb.baseAddress! + j * nu
+                        var A = 0.0, B = 0.0
+                        for (k, a) in used.enumerated() {
+                            let o = ranges[a].lowerBound, m = ranges[a].count
+                            let ij = 0.5 * (DenseKernels.dot(ci + o, sj + o, m) + DenseKernels.dot(cj + o, si + o, m))
+                            let d = qi[k] - qj[k]
+                            qij[k] = ij
+                            A += ij * ij - 0.25 * d * d
+                            B += ij * d
+                        }
+                        let r = (A * A + B * B).squareRoot()
+                        let gain = A + r
+                        guard r > 1e-14, gain > tolerance * 1e-3 else { continue }
+                        best = max(best, gain)
+                        let alpha = 0.25 * atan2(B, -A)
+                        let c = cos(alpha), s = sin(alpha)
+                        DenseKernels.rotate(ci, cj, c, s, n)
+                        DenseKernels.rotate(si, sj, c, s, n)
+                        for k in 0..<nu {
+                            let x = qi[k], y = qj[k], t = 2 * c * s * qij[k]
+                            qi[k] = c * c * x + s * s * y + t
+                            qj[k] = s * s * x + c * c * y - t
+                        }
                     }
                 }
-            }
+            } } }
+            populations()
             converged = best < tolerance
         }
         let after = objective()
 
         // ⟨F⟩ from the canonical energies: U_ki = c_kᵀ S c_i (canonical k, localised i).
-        let canon = (0..<nOcc).map { Array(set.orbital($0)) }
+        let canon = grouped(canonical)
+        var U = [Double](repeating: 0, count: nOcc * nOcc)
+        U.withUnsafeMutableBufferPointer { u in SC.withUnsafeBufferPointer { s in canon.withUnsafeBufferPointer { c in
+            DenseKernels.product(m: nOcc, n: nOcc, k: n, s.baseAddress!, n, 1, c.baseAddress!, 1, n, u.baseAddress!, nOcc, parallel: true)
+        } } }
         var out: [Orbital] = []
         for i in 0..<nOcc {
             var e = 0.0
-            for k in 0..<nOcc {
-                var u = 0.0
-                for mu in 0..<n { u += canon[k][mu] * SC[i][mu] }
-                e += u * u * (k < set.energies.count ? set.energies[k] : 0)
-            }
-            var pops = (0..<nAtoms).map { (atom: $0, population: q(i, i, $0)) }
+            for k in 0..<nOcc { let u = U[i * nOcc + k]; e += u * u * (k < set.energies.count ? set.energies[k] : 0) }
+            var pops = (0..<nAtoms).map { (atom: $0, population: 0.0) }
+            for (k, a) in used.enumerated() { pops[a].population = Q[i * nu + k] }
             pops.sort { $0.population > $1.population }
-            out.append(Orbital(coefficients: C[i], energy: e, atoms: Array(pops.prefix(4)), label: ""))
+            var coefficients = [Double](repeating: 0, count: n)
+            for (k, mu) in order.enumerated() { coefficients[mu] = C[i * n + k] }
+            out.append(Orbital(coefficients: coefficients, energy: e, atoms: Array(pops.prefix(4)), label: ""))
         }
         out.sort { $0.energy < $1.energy }
         label(&out, atomicNumbers: wf.atomicNumbers)

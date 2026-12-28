@@ -161,6 +161,9 @@ body { background: transparent; }
 #viewport-wrap { position: relative; flex: 1; min-height: 200px; overflow: hidden; }
 #viewport { position: absolute; inset: 0; }
 #viewport canvas.gl { display: block; outline: none; }
+/* Keyboard focus of the 3D view (keyboard-nav.js): the canvas fills the frame, so the ring is drawn over it. */
+#viewport-wrap.kb-focus::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; border: 3px solid var(--accent); box-shadow: inset 0 0 0 1px var(--panel); border-radius: 0 0 calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #viewport[data-tool="place"] canvas.gl { cursor: crosshair; }
 #viewport[data-tool="link"] canvas.gl { cursor: cell; }
 #viewport[data-tool="gauge"] canvas.gl { cursor: crosshair; }
@@ -1331,6 +1334,17 @@ input.sv-field[type="text"] { flex: none; width: 46px; height: 22px; padding: 1p
 .live-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-text { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
+/* Conformer averages of spectra (spectra-ensemble.js) */
+.ensemble-panel { position: fixed; z-index: 60; width: 430px; max-width: calc(100vw - 16px); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); }
+.ensemble-weights { display: flex; align-items: center; gap: 8px; }
+.ensemble-list { max-height: 220px; overflow-y: auto; }
+.ensemble-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ensemble-name.current { font-weight: 600; }
+.ensemble-note { color: var(--text-2); }
+.ensemble-error { margin-bottom: 6px; font-size: 12px; color: var(--err); }
+.ensemble-error[hidden] { display: none; }
+.dens-excited[hidden], .dens-excited[hidden] + .pane-split { display: none; }
+
 /* A measured spectrum over the computed one (experimental-spectrum.js) */
 .measured-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 1 1 auto; min-width: 0; }
 .measured-tools .measured-key { flex: none; width: 16px; height: 3px; border-radius: 2px; background: var(--measured); }
@@ -1394,3 +1408,21 @@ input.sv-field[type="text"] { flex: none; width: 46px; height: 22px; padding: 1p
   /* Colours that are information keep themselves: swatches, keys, periodic table, colour wells. */
   .measured-key, .dp-key i, .dp-well, input[type="color"], .ptable .el, .ptp-el { forced-color-adjust: none; }
 }
+
+/* ---------- clusters (clusters.js) ---------- */
+.cluster-sub { font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.cluster-add { padding-top: 10px; }
+.cluster-script { width: 100%; box-sizing: border-box; font: 12px/1.4 var(--mono); resize: vertical; }
+.cluster-test:not(:empty) { margin: 4px 0 8px; font-size: 12.5px; line-height: 1.5; }
+.cluster-step { display: flex; gap: 8px; }
+.cluster-step > span:last-child { overflow-wrap: anywhere; min-width: 0; }
+.cluster-mark { font-weight: 700; flex: none; }
+.cluster-step.ok .cluster-mark { color: var(--ok); }
+.cluster-step.bad .cluster-mark { color: var(--err); }
+.cluster-key { border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 12px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cluster-key code { font: 12px var(--mono); user-select: text; overflow-wrap: anywhere; }
+.jobview .tools.cluster-job { font-size: 12px; align-items: flex-start; }
+.jobview .tools.cluster-job[hidden], .cluster-panel[hidden] { display: none; }
+.cluster-job-text { min-width: 0; flex: 1 1 320px; overflow-wrap: anywhere; user-select: text; }
+.cluster-job-text .warn, .settings-caption.warn { color: var(--warn); }
+.jobview .cluster-log { flex: none; max-height: 90px; padding: 4px 0 0; font-size: 11px; white-space: pre-wrap; }

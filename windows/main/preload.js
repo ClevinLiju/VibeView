@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('vibeview', {
   cancelXtbInstall: () => ipcRenderer.invoke('xtb:cancel'),   // installXtb() then resolves with {ok: false, cancelled: true}
   uninstallXtb: () => ipcRenderer.invoke('xtb:uninstall'),
   onXtbInstallProgress: (fn) => on('xtb-install-progress', fn),
+  /** Pictures in File Explorer: on/off, null when they are not installed. With a boolean: switches them. */
+  explorerPictures: (on) => ipcRenderer.invoke('explorer:pictures', on),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   setTitle: (t) => ipcRenderer.invoke('window:setTitle', t),
@@ -82,6 +84,7 @@ contextBridge.exposeInMainWorld('vibeview', {
   clipboardRead: () => ipcRenderer.invoke('clipboard:read'),
   editRole: (role) => ipcRenderer.invoke('edit:role', role),
   smokeDone: (r) => ipcRenderer.invoke('smoke:done', r),
+  smokeKey: (key) => ipcRenderer.invoke('smoke:key', key),
   smokeLog: (line) => ipcRenderer.send('smoke:log', String(line)),
   smokeWriteFile: (name, b64) => ipcRenderer.invoke('smoke:writeFile', name, b64),
   // AI agents (main/agent-server.js, renderer/src/agent.js)

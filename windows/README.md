@@ -48,7 +48,7 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
   engine, render, write a screenshot of the window (`out.png`) and of the viewport at 1200×900
   (`out-viewport.png`), print a one-line summary and exit (code 0 on success). `VIBEVIEW_SMOKE_TAB=orbitals`
   (or `vibrations`, `trajectory`, …) selects a results tab first; `VIBEVIEW_SMOKE_ORBITAL=HOMO` also computes
-  that orbital surface. `VIBEVIEW_SMOKE_EXPORT=all` (or a list of `struct`, `image`, `csv`, `gif`, `webm`) runs File >
+  that orbital surface. `VIBEVIEW_SMOKE_EXPORT=all` (or a list of `struct`, `image`, `csv`, `gif`, `webm`, `chart`) runs File >
   Export on every open document: each structure format (all frames where the format allows) is written next to the
   screenshot and re-opened in the engine, plus PNG/JPEG, the CSV tables and animated GIFs of the trajectory and of a
   vibrational mode (800×600, 12 fps). Several files can follow `--smoke-test`.

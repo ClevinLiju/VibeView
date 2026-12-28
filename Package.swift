@@ -43,5 +43,5 @@ let package = Package(
     name: "MolScope",
     products: products,
     targets: targets,
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

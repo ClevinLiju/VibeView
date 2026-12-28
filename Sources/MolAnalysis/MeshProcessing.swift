@@ -17,15 +17,24 @@ public enum MeshProcessing {
         guard n > 0 else { return mesh }
         let inv = 1.0 / max(tolerance, 1e-12)
         var map = [UInt32](repeating: 0, count: n)
-        var table = [SIMD3<Int64>: UInt32](minimumCapacity: n)
         var first: [Int] = []
+        first.reserveCapacity(n)
+        // Open addressing: a slot holds a position in `first` and `keys`, or −1.
+        var keys: [SIMD3<Int64>] = []
+        keys.reserveCapacity(n)
+        var size = 16
+        while size < 2 * n { size *= 2 }
+        var slots = [Int32](repeating: -1, count: size)
         for i in 0..<n {
             let v = mesh.vertices[i]
             let key = SIMD3<Int64>(Int64((Double(v.x) * inv).rounded()), Int64((Double(v.y) * inv).rounded()), Int64((Double(v.z) * inv).rounded()))
-            if let j = table[key] { map[i] = j } else {
-                let j = UInt32(first.count)
-                table[key] = j; first.append(i); map[i] = j
-            }
+            var h = UInt64(bitPattern: key.x) &* 0x9E37_79B9_7F4A_7C15
+            h = (h ^ (h >> 32) ^ UInt64(bitPattern: key.y)) &* 0xC2B2_AE3D_27D4_EB4F
+            h = (h ^ (h >> 32) ^ UInt64(bitPattern: key.z)) &* 0x1656_67B1_9E37_79F9
+            var slot = Int((h ^ (h >> 29)) & UInt64(size - 1))
+            while slots[slot] >= 0, keys[Int(slots[slot])] != key { slot = (slot + 1) & (size - 1) }
+            if slots[slot] < 0 { slots[slot] = Int32(first.count); first.append(i); keys.append(key) }
+            map[i] = UInt32(slots[slot])
         }
         var out = IsoSurfaceMesh(sign: mesh.sign, isovalue: mesh.isovalue)
         out.vertices = first.map { mesh.vertices[$0] }
@@ -103,39 +112,68 @@ public enum MeshProcessing {
         return recomputeNormals(m)
     }
 
+    /// Decimation (above `maxTriangles`) and smoothing of several meshes, such as the two lobes of an orbital, side by side.
+    public static func finish(_ meshes: [IsoSurfaceMesh], maxTriangles: Int?, smoothing: Int) -> [IsoSurfaceMesh] {
+        let out = MeshList(meshes)
+        parallelLoop(meshes.count, cost: meshes.reduce(0) { $0 + $1.triangleCount } * 500) { i in
+            var m = meshes[i]
+            if let mt = maxTriangles, m.triangleCount > mt { m = decimate(m, targetTriangles: mt) }
+            if smoothing > 0 { m = taubinSmooth(m, iterations: smoothing) }
+            out.set(i, m)
+        }
+        return out.meshes
+    }
+
+    /// Results of the parallel loop, each written once.
+    private final class MeshList: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [IsoSurfaceMesh]
+        init(_ m: [IsoSurfaceMesh]) { list = m }
+        func set(_ i: Int, _ m: IsoSurfaceMesh) { lock.lock(); list[i] = m; lock.unlock() }
+        var meshes: [IsoSurfaceMesh] { lock.lock(); defer { lock.unlock() }; return list }
+    }
+
     /// CSR adjacency of unique edges, plus a flag for vertices on an open boundary.
     static func adjacency(_ m: IsoSurfaceMesh) -> (rowStart: [Int], nbrs: [UInt32], fixed: [Bool]) {
-        let n = m.vertices.count
-        var keys: [UInt64] = []
-        keys.reserveCapacity(m.indices.count)
-        var t = 0
-        while t + 2 < m.indices.count {
+        let n = m.vertices.count, corners = m.indices.count / 3 * 3
+        // Both other corners of every triangle at a vertex: a neighbour is listed once per triangle on the edge to it.
+        var start = [Int](repeating: 0, count: n + 1)
+        for t in 0..<corners { start[Int(m.indices[t]) + 1] += 2 }
+        for v in 0..<n { start[v + 1] += start[v] }
+        var fill = start
+        var lists = [UInt32](repeating: 0, count: 2 * corners)
+        for t in stride(from: 0, to: corners, by: 3) {
             let a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2]
-            t += 3
-            for (u, v) in [(a, b), (b, c), (c, a)] { keys.append(UInt64(min(u, v)) << 32 | UInt64(max(u, v))) }
+            var k = fill[Int(a)]; lists[k] = b; lists[k + 1] = c; fill[Int(a)] = k + 2
+            k = fill[Int(b)]; lists[k] = a; lists[k + 1] = c; fill[Int(b)] = k + 2
+            k = fill[Int(c)]; lists[k] = a; lists[k + 1] = b; fill[Int(c)] = k + 2
         }
-        keys.sort()
         var fixed = [Bool](repeating: false, count: n)
-        var uniq: [UInt64] = []
-        var i = 0
-        while i < keys.count {
-            var j = i
-            while j < keys.count && keys[j] == keys[i] { j += 1 }
-            uniq.append(keys[i])
-            if j - i == 1 { fixed[Int(keys[i] >> 32)] = true; fixed[Int(keys[i] & 0xffff_ffff)] = true }
-            i = j
+        var row = [Int](repeating: 0, count: n + 1)
+        var kept = 0   // the unique, ascending neighbours are written back over the lists
+        for v in 0..<n {
+            let s = start[v], e = start[v + 1]
+            var i = s + 1
+            while i < e {   // insertion sort: a vertex has about six neighbours
+                let x = lists[i]
+                var j = i
+                while j > s, lists[j - 1] > x { lists[j] = lists[j - 1]; j -= 1 }
+                lists[j] = x
+                i += 1
+            }
+            i = s
+            while i < e {
+                let x = lists[i]
+                var j = i + 1
+                while j < e, lists[j] == x { j += 1 }
+                if j - i == 1 { fixed[v] = true }
+                lists[kept] = x; kept += 1
+                i = j
+            }
+            row[v + 1] = kept
         }
-        var deg = [Int](repeating: 0, count: n + 1)
-        for k in uniq { deg[Int(k >> 32) + 1] += 1; deg[Int(k & 0xffff_ffff) + 1] += 1 }
-        for v in 0..<n { deg[v + 1] += deg[v] }
-        var fill = deg
-        var nbrs = [UInt32](repeating: 0, count: deg[n])
-        for k in uniq {
-            let a = Int(k >> 32), b = Int(k & 0xffff_ffff)
-            nbrs[fill[a]] = UInt32(b); fill[a] += 1
-            nbrs[fill[b]] = UInt32(a); fill[b] += 1
-        }
-        return (deg, nbrs, fixed)
+        lists.removeLast(lists.count - kept)
+        return (row, lists, fixed)
     }
 
     /// Mean magnitude (Å) of the umbrella Laplacian over interior vertices: a simple roughness measure.

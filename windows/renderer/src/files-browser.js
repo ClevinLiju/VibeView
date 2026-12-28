@@ -47,7 +47,8 @@ export function fileKind(name, format) {
   const byExt = { xyz: 'xyz', pdb: 'pdb', ent: 'pdb', cif: 'pdb', mmcif: 'pdb', mol: 'mol', sdf: 'sdf', sd: 'sdf', mol2: 'mol2', pdbqt: 'pdbqt', cml: 'cml', gjf: 'gaussianInput', com: 'gaussianInput',
     gau: 'gaussianInput', log: 'gaussianOutput', out: 'gaussianOutput', fchk: 'formattedCheckpoint', fch: 'formattedCheckpoint', cube: 'cube', cub: 'cube',
     molden: 'molden', mold: 'molden', input: 'molden', inp: 'orcaInput', orcaout: 'orcaOutput', hess: 'orcaHessian', qcin: 'qchemInput', in: 'qchemInput',
-    qcout: 'qchemOutput', xtbout: 'xtbOutput', wfn: 'aimWavefunction', wfx: 'aimWavefunction', vasp: 'poscar', poscar: 'poscar', gro: 'gro' };
+    qcout: 'qchemOutput', xtbout: 'xtbOutput', wfn: 'aimWavefunction', wfx: 'aimWavefunction', vasp: 'poscar', poscar: 'poscar', gro: 'gro',
+    pwo: 'espressoOutput', pwout: 'espressoOutput', arc: 'mopacOutput', coord: 'turbomoleData', tmol: 'turbomoleData' };
   const f = format || byExt[ext] || (/^(poscar|contcar)/i.test(name) ? 'poscar' : null);
   const cif = ext === 'cif' || ext === 'mmcif';
   switch (f) {
@@ -67,6 +68,9 @@ export function fileKind(name, format) {
     case 'xtbOutput': return { icon: IC.output, tint: TINT.xtb, name: 'xtb output' };
     case 'gamessOutput': case 'gamessUKOutput': case 'nwchemOutput': case 'diracOutput':
       return { icon: IC.output, tint: null, name: { gamessOutput: 'GAMESS output', gamessUKOutput: 'GAMESS-UK output', nwchemOutput: 'NWChem output', diracOutput: 'DIRAC output' }[f] };
+    case 'vaspOutput': case 'espressoOutput': case 'cp2kOutput': return { icon: IC.output, tint: TINT.crystal, name: { vaspOutput: 'VASP output', espressoOutput: 'Quantum ESPRESSO output', cp2kOutput: 'CP2K output' }[f] };
+    case 'psi4Output': case 'mopacOutput': case 'turbomoleOutput': return { icon: IC.output, tint: null, name: { psi4Output: 'Psi4 output', mopacOutput: 'MOPAC output', turbomoleOutput: 'Turbomole output' }[f] };
+    case 'turbomoleData': return { icon: IC.atom, tint: null, name: 'Turbomole data' };
     case 'formattedCheckpoint': return { icon: IC.gridFill, tint: TINT.gaussian, name: 'Formatted checkpoint' };
     case 'molden': return { icon: IC.grid, tint: TINT.molden, name: 'Molden orbitals' };
     case 'aimWavefunction': return { icon: IC.grid, tint: null, name: 'AIM wavefunction' };

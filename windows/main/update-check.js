@@ -49,7 +49,7 @@ function newestWindowsRelease(list) {
     const version = r.tag_name.slice(TAG_PREFIX.length).replace(/^v/i, '');
     if (!components(version).length || typeof r.html_url !== 'string' || !/^https:\/\/github\.com\//.test(r.html_url)) continue;
     if (best && !isNewer(version, best.version)) continue;
-    const exe = (r.assets || []).find((a) => /setup.*\.exe$/i.test(a?.name || ''));
+    const exe = (r.assets || []).find((a) => (process.arch === 'arm64' ? /arm64-installer\.exe$/i : /setup.*\.exe$/i).test(a?.name || ''));
     best = { version, tag: r.tag_name, pageURL: r.html_url, setupURL: /^https:/.test(exe?.browser_download_url || '') ? exe.browser_download_url : null, notes: String(r.body || ''), published: r.published_at || null };
   }
   return best;
@@ -154,7 +154,7 @@ class UpdateChecker {
     const res = await dialog.showMessageBox(win || undefined, {
       type: 'info', title: 'VibeView',
       message: `VibeView ${r.version} for Windows is available`,
-      detail: `You have ${current}. The release page has the installer (VibeView-Setup-${r.version}.exe); run it to update.` + (notes ? `\n\n${notes}` : ''),
+      detail: `You have ${current}. The release page has the installer (${process.arch === 'arm64' ? `VibeView-${r.version}-arm64-installer.exe` : `VibeView-Setup-${r.version}.exe`}); run it to update.` + (notes ? `\n\n${notes}` : ''),
       buttons: ['View Release', 'Later', 'Skip This Version'], defaultId: 0, cancelId: 1, noLink: true,
     });
     if (res.response === 0) shell.openExternal(r.pageURL);

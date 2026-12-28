@@ -169,7 +169,8 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
   `vibeview_status` gives it as `full_control_ends`. `agents.json` says `full` only for "never" (which is also how files of
   0.8.1 and earlier are read), and holds the end of an hour as `fullUntil`.
 - What agents ask for is kept in `%APPDATA%\VibeView\logs\agents.log` (Help ▸ Open Logs Folder), with the outcome.
-- **Settings ▸ General ▸ Never go online** stops every lookup, the update check and the xtb download, for agents and for you.
+- **Settings ▸ General ▸ Never go online** stops every lookup, the update check, the xtb download and every connection to a computing cluster, for agents and for you.
+- **Clusters** (Settings ▸ Clusters: calculations sent over SSH) are out of reach of agents at every permission level: no tool, pipe method or console command leads to them.
 
 ### Wire protocol (if you build your own client)
 

@@ -15,6 +15,7 @@ import { buildDrawingSection } from './drawing2d.js';
 import { buildChargesSection } from './charges.js';
 import { buildSurfaceSection } from './surfaces.js';
 import { buildUnitCellSection } from './unit-cell.js';
+import { buildAssemblySection } from './assembly.js';
 
 const BOND_ORDERS = [{ value: '1', label: 'Single' }, { value: '1.5', label: 'Aromatic' }, { value: '2', label: 'Double' }, { value: '3', label: 'Triple' }];
 
@@ -155,6 +156,7 @@ export function buildInspector(app) {
     selSection,
     buildChargesSection(app),   // charges.js: hidden without charges
     buildSurfaceSection(app),   // surfaces.js: switch in the header, details while on
+    buildAssemblySection(app),  // assembly.js: proteins and nucleic acids; hidden for anything else
     buildUnitCellSection(app),  // unit-cell.js: crystals (CIF, POSCAR, extended XYZ); hidden without a cell
     buildSymmetrySection(app),  // symmetry-layer.js: point group, tolerance, Symmetrize, elements
     buildNamingSection(app),    // naming.js: Identify on PubChem

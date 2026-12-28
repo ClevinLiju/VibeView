@@ -84,7 +84,7 @@ public enum MolecularSurface {
         f.withUnsafeMutableBufferPointer { fb in
             let base = fb.baseAddress!
             nonisolated(unsafe) let fp = base
-            DispatchQueue.concurrentPerform(iterations: nx) { i in
+            DispatchQueue.concurrentPerform(iterations: nx) { [lo, bySlab] i in
                 if isCancelled?() == true { return }
                 defer { progress?.step() }
                 let x = lo.x + Double(i) * h

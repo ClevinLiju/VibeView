@@ -18,6 +18,8 @@ const ASK_TEXT = 'Like View & build, but instead of refusing a command, VibeView
 const FRONTEND_COMMANDS = [
   ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
   ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
+  ['sequence [show|hide|fasta [chain]|find <motif>]', 'Sequences of the chains: show them, print FASTA, or find and select a motif (X: any residue)'],
+  ['ligand list | ligand diagram [name] | ligand close', 'Ligands of a protein; the 2D diagram and list of the residues one touches (e.g. ligand diagram HEM 142 A)'],
   ['coords [xyz|zmatrix|table]', 'Show the Coordinates tab (XYZ text by default; zmatrix.js)'],
   ['traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off]', 'MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure (md.js)'],
 ];
@@ -255,7 +257,8 @@ export function installAgent(app) {
         };
       }
       if (modes?.modes?.length) {
-        out.vibrations = modes.modes.map((m, i) => ({ mode: i + 1, wavenumber: m.frequency, ir_intensity: m.irIntensity ?? null, raman_activity: m.ramanActivity ?? null, symmetry: m.symmetry ?? null }));
+        out.vibrations = modes.modes.map((m, i) => ({ mode: i + 1, wavenumber: m.frequency, ir_intensity: m.irIntensity ?? null, raman_activity: m.ramanActivity ?? null, symmetry: m.symmetry ?? null,
+          ...(m.rotationalStrength != null ? { vcd_rotational_strength: m.rotationalStrength } : {}) }));
       }
       if (levels?.columns?.length) {
         out.frontier_orbitals = levels.columns.map((c) => {
@@ -264,7 +267,8 @@ export function installAgent(app) {
         });
       }
       if (result?.excitedStates?.length) {
-        out.excited_states = result.excitedStates.map((x) => ({ state: x.index + 1, energy_eV: x.energyEV, wavelength_nm: x.wavelengthNM, oscillator_strength: x.oscillatorStrength ?? null, multiplicity: x.multiplicity == null ? null : String(x.multiplicity) }));
+        out.excited_states = result.excitedStates.map((x) => ({ state: x.index + 1, energy_eV: x.energyEV, wavelength_nm: x.wavelengthNM, oscillator_strength: x.oscillatorStrength ?? null, multiplicity: x.multiplicity == null ? null : String(x.multiplicity),
+          ...(x.rotatoryLength != null ? { rotatory_strength_length: x.rotatoryLength } : {}), ...(x.rotatoryVelocity != null ? { rotatory_strength_velocity: x.rotatoryVelocity } : {}) }));
       }
       if (result?.charges && Object.keys(result.charges).length) out.atomic_charges = result.charges;
       return out;

@@ -6,7 +6,7 @@ import Foundation
 //
 // The table: method | parameters of a request that works | further parameter names to try. $W is a water molecule,
 // $O a structure with a wavefunction, $V one with normal modes, $F one with frames, $X a crystal, $T one with an MD
-// trajectory, $L a layer of $F, $C a collection.
+// trajectory, $L a layer of $F, $C a collection, $K a cluster (the self-test has no ssh: nothing is connected to).
 // Left out on purpose: requests that reach the network (lookup.*), start programs (calc.run, xtb.run, autoopt.surff;
 // calc.preview reads the same parameters) or change My Fragments and the folders in use (calc.setFolder, fragments.save…delete).
 
@@ -120,6 +120,9 @@ extension SelfTest {
     analysis.spectrum|{"docId":"$V","kind":"raman","fwhm":20,"xMin":400,"xMax":4000,"points":500,"excitationNM":532}|
     analysis.spectrum|{"docId":"$O","kind":"dos","fwhm":0.5,"xMin":-30,"xMax":10,"points":500}|occupiedYB64
     analysis.spectrum|{"docId":"$O","kind":"uvvis","fwhm":0.3,"xMin":150,"xMax":700,"points":500,"axis":"nm"}|
+    analysis.spectrum|{"docId":"$V","kind":"vcd","fwhm":20,"scale":0.97,"points":500,"enantiomer":true,"ensemble":{"docIds":["$V","$W"]}}|
+    analysis.spectrum|{"docId":"$O","kind":"ecd","fwhm":0.3,"points":500,"axis":"energyEV","gauge":"velocity","shift":-0.2,"enantiomer":true}|
+    analysis.populations|{"docIds":["$V","$W"],"basis":"auto","temperature":298.15,"pressure":1,"frequencyScale":1,"quasiRRHO":true}|
     analysis.thermo|{"docId":"$V","temperature":298.15,"pressure":1,"symmetryNumber":2,"frequencyScale":1,"quasiRRHO":100}|
     analysis.secondaryStructure|{"docId":"$W","frame":0,"source":"auto"}|
     analysis.molecularSurface|{"docId":"$W","kind":"ses","probe":1.4,"colouring":"charge","spacing":0.5,"atoms":[0,1],"hydrogens":true,"charges":[-0.4,0.2,0.2],"valueRange":[-1,1],"frame":0}|valuesB64 chargeScheme chains coloring
@@ -171,6 +174,20 @@ extension SelfTest {
     files.list|{"folder":"Z:/none"}|
     files.convert|{"path":"Z:/none/x.xyz","format":"pdb"}|destination
     cancel|{"id":99999999}|
+    cluster.list|{}|x
+    cluster.hosts|{}|x
+    cluster.templates|{"scheduler":"slurm"}|
+    cluster.save|{"cluster":{"id":"","name":"fuzz","host":"hpc.example.org","user":"me","port":22,"scheduler":"slurm","folder":"~/vibeview","cores":4,"memoryMB":8000,"wallTime":"24:00:00","modules":{"orca":"orca"},"templates":{}}}|
+    cluster.delete|{"clusterId":"zz"}|
+    cluster.test|{"cluster":{"id":"","name":"t","host":"hpc.example.org","scheduler":"torque","port":22}}|
+    cluster.acceptHostKey|{"fingerprint":"SHA256:x"}|
+    cluster.forgetHostKey|{"names":["hpc.example.org"]}|
+    cluster.prepare|{"clusterId":"$K","docId":"$W","spec":{"program":"orca","task":"optimize","method":"B3LYP","basis":"def2-SVP","nprocs":4,"memoryMB":4000},"resources":{"cores":4,"memoryMB":5000,"wallTime":"1-00:00:00","partition":"p","account":"a","modules":"orca"},"script":"x"}|
+    cluster.submit|{"clusterId":"$K","docId":"$W","spec":{"program":"xtb","task":"optimize"},"resources":{"cores":4},"script":"x"}|
+    cluster.poll|{"clusterId":"$K"}|
+    cluster.cancel|{"jobId":"zz"}|
+    cluster.fetch|{"jobId":"zz"}|
+    cluster.forget|{"jobId":"zz"}|
     """#
 
     /// JSON text put in place of a parameter.
@@ -207,7 +224,7 @@ extension SelfTest {
         return out
     }
 
-    static func runFuzz(check: (String, Bool, String) -> Void, dataDirectory: String?) async {
+    static func runFuzz(check: (String, Bool, String) -> Void, dataDirectory: String?, share: Int = 0, of shares: Int = 1) async {
         let sent = Collector()
         let writer = OutputWriter()
         writer.setSink { sent.add($0) }
@@ -243,6 +260,10 @@ extension SelfTest {
             if line.contains("$L"), let f = d["$F"] {
                 d["$L"] = await send("layer.add", #"{"docId":"\#(f)"}"#)?["result"]?["layer"]?["layerId"]?.stringValue ?? ""
             }
+            if line.contains("$K") {
+                let c = #"{"cluster":{"name":"\#(UUID().uuidString)","host":"hpc.example.org"}}"#
+                d["$K"] = await send("cluster.save", c)?["result"]?["cluster"]?["id"]?.stringValue ?? ""
+            }
             if line.contains("$T"), let dir = dataDirectory {
                 let md = URL(fileURLWithPath: dir).appendingPathComponent("io/md")
                 let p: JSON = ["path": .string(md.appendingPathComponent("water_box.gro").path)]
@@ -253,14 +274,14 @@ extension SelfTest {
             }
             return d
         }
-        func close(_ d: [String: String]) async { for (k, v) in d where k != "$C" && k != "$L" { _ = await send("doc.close", #"{"docId":"\#(v)"}"#) } }
+        func close(_ d: [String: String]) async { for (k, v) in d where k != "$C" && k != "$L" && k != "$K" { _ = await send("doc.close", #"{"docId":"\#(v)"}"#) } }
         let first = await documents()
         check("fuzz: documents", first.values.allSatisfy { !$0.isEmpty }, "\(first)")
         await close(first)
 
         let changing: Set<String> = ["edit.apply", "edit.pasteFragment", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom", "xyztext.apply",
                                      "crystal.supercell", "crystal.wrap", "autoopt.uff", "autoopt.apply", "structure.fromSMILES", "layer.remove"]
-        for line in fuzzTable.split(separator: "\n") {
+        for (row, line) in fuzzTable.split(separator: "\n").enumerated() where row % shares == share {
             let f = line.split(separator: "|", maxSplits: 1).map(String.init)
             let bar = f[1].lastIndex(of: "|")!
             let method = f[0], extra = f[1][f[1].index(after: bar)...].split(separator: " ").map(String.init)
@@ -285,6 +306,7 @@ extension SelfTest {
             await close(docs)
             check("fuzz: \(method)", bad.isEmpty, bad.isEmpty ? "\(n) requests" : bad.prefix(4).joined(separator: "; "))
         }
+        guard share == 0 else { return }   // the rest once
         // The console
         var docs = await documents()
         var bad: [String] = []

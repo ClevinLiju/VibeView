@@ -634,11 +634,12 @@ export function dataTables(app, d) {
   if (s.modeCount > 0) {
     out.push({ id: 'modes', label: 'Vibrational modes', make: async () => {
       const r = await loadModes(d);
-      return csvRows([['mode', 'frequency (cm-1)', 'IR intensity (km/mol)', 'Raman activity', 'symmetry', 'reduced mass', 'force constant', 'description'],
-        ...r.modes.map((m) => [m.index + 1, m.frequency, m.irIntensity, m.ramanActivity, m.symmetry, m.reducedMass, m.forceConstant, m.label])]);
+      return csvRows([['mode', 'frequency (cm-1)', 'IR intensity (km/mol)', 'Raman activity', 'symmetry', 'reduced mass', 'force constant', 'description', ...(s.hasVCD ? ['rotational strength (1e-44 esu2 cm2)'] : [])],
+        ...r.modes.map((m) => [m.index + 1, m.frequency, m.irIntensity, m.ramanActivity, m.symmetry, m.reducedMass, m.forceConstant, m.label, ...(s.hasVCD ? [m.rotationalStrength] : [])])]);
     } });
     out.push({ id: 'ir', label: 'IR spectrum (broadened, 10 cm⁻¹ FWHM)', make: async () => spectrumCSV(await request('analysis.spectrum', { docId: d.docId, kind: 'ir', fwhm: 10 })) });
     out.push({ id: 'raman', label: 'Raman spectrum', make: async () => spectrumCSV(await request('analysis.spectrum', { docId: d.docId, kind: 'raman', fwhm: 10 })) });
+    if (s.hasVCD) out.push({ id: 'vcd', label: 'VCD spectrum', make: async () => spectrumCSV(await request('analysis.spectrum', { docId: d.docId, kind: 'vcd', fwhm: 10 })) });
     out.push({ id: 'thermo', label: 'Thermochemistry (298.15 K, 1 atm)', make: async () => {
       const t = await request('analysis.thermo', { docId: d.docId });
       return csvRows([['quantity', 'Hartree', 'kcal/mol'], ...t.rows.map((r) => [r.label, r.hartree, r.kcal])]);
@@ -646,9 +647,11 @@ export function dataTables(app, d) {
   }
   if (s.excitedStateCount > 0) {
     out.push({ id: 'uvvis', label: 'UV-Vis spectrum', make: async () => spectrumCSV(await request('analysis.spectrum', { docId: d.docId, kind: 'uvvis' })) });
+    if (s.hasECD) out.push({ id: 'ecd', label: 'ECD spectrum', make: async () => spectrumCSV(await request('analysis.spectrum', { docId: d.docId, kind: 'ecd' })) });
     out.push({ id: 'states', label: 'Excited states', make: async () => {
       const r = await result();
-      return csvRows([['state', 'energy (eV)', 'wavelength (nm)', 'oscillator strength', 'multiplicity', 'symmetry'], ...(r.excitedStates || []).map((x) => [x.index, x.energyEV, x.wavelengthNM, x.oscillatorStrength, x.multiplicity, x.symmetry])]);
+      return csvRows([['state', 'energy (eV)', 'wavelength (nm)', 'oscillator strength', 'multiplicity', 'symmetry', ...(s.hasECD ? ['R length (1e-40 cgs)', 'R velocity (1e-40 cgs)'] : [])],
+        ...(r.excitedStates || []).map((x) => [x.index, x.energyEV, x.wavelengthNM, x.oscillatorStrength, x.multiplicity, x.symmetry, ...(s.hasECD ? [x.rotatoryLength, x.rotatoryVelocity] : [])])]);
     } });
   }
   if (s.orbitalCount > 0) {
@@ -962,6 +965,15 @@ export async function runSmokeExports(app, spec, log) {
         const p = await write(`export-${base}.${format === 'png' ? 'png' : 'jpg'}`, b64);
         log(`image ${format}: ${Math.round(b64.length * 0.75 / 1024)} KB -> ${shortPath(p)}`);
       }
+    }
+    // "chart" (not part of "all"): the plot of the open results tab, as its Export… button writes it.
+    if (want.has('chart')) {
+      await sleep(1200);
+      const x = document.querySelector('.chart-export')?.export;
+      if (!x) { log('chart: no plot with an export button on show'); results.push(false); continue; }
+      const files = [['png', x.png()], ['svg', enc(x.svg())], ...(x.csv ? [['csv', enc(x.csv())]] : [])];
+      for (const [ext, b64] of files) log(`chart ${ext}: ${Math.round(b64.length * 0.75 / 1024)} KB -> ${shortPath(await write(`chart-${x.name()}.${ext}`.replace(/[^\w.-]+/g, '_'), b64))}`);
+      results.push(files.every(([, b]) => b.length > 200));
     }
     // "raytrace" or "raytrace=<samples>[x<width>]" (not part of "all"): a ray-traced PNG of the view, plus the GPU
     // export at the same size for comparison (export-<doc>-gpu.png).

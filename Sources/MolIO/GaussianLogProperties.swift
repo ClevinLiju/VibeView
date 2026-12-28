@@ -258,7 +258,33 @@ extension GaussianLogParser {
             j += 1
         }
         log.excitedStates.append(.init(index: idx, label: label, multiplicity: mult, symmetry: sym, energyEV: e,
-                                       wavelengthNM: nm, oscillatorStrength: fv, s2: s2, totalEnergy: nil, transitions: trans))
+                                       wavelengthNM: nm, oscillatorStrength: fv, s2: s2, totalEnergy: nil, transitions: trans,
+                                       rotatoryLength: rotatoryLength[idx], rotatoryVelocity: rotatoryVelocity[idx]))
+        return j
+    }
+
+    /// The rows under "state  XX  YY  ZZ  R(velocity)  E-M Angle" or "state  XX  YY  ZZ  R(length)  R(au)" (Gaussian 03:
+    /// "state  X  Y  Z  R(length)"). With #P, the velocity rows have the tensors of each state between them.
+    mutating func handleRotatoryStrengths(_ i: Int, _ t: Substring) -> Int {
+        let head = tokens(t)
+        guard let col = head.firstIndex(where: { $0 == "R(length)" || $0 == "R(velocity)" }) else { return i + 1 }
+        let length = head[col] == "R(length)"
+        if !length { rotatoryLength = [:] }   // velocity comes first: a new set of states
+        var found: [Int: Double] = [:]
+        var j = i + 1, next = 1
+        while j < n {
+            let u = glTrim(lines[j])
+            guard let c = u.first, c.isNumber || u.hasPrefix("Total R(") || u.hasPrefix("R(velocity) tensor") || u.hasPrefix("R(length) tensor"),
+                  !u.hasPrefix("1/2") else { break }
+            // Tensor rows ("1  -0.668170D+00 …") have three values, the states' rows as many as the header or more.
+            let tk = glNumberTokens(u)
+            if tk.count > col, Int(tk[0]) == next, !tk[1].contains("D") {
+                if let v = parseFortranDouble(tk[col]) { found[next] = v }
+                next += 1
+            }
+            j += 1
+        }
+        if length { rotatoryLength = found } else { rotatoryVelocity = found }
         return j
     }
 }

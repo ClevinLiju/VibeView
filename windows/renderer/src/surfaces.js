@@ -11,7 +11,7 @@
 // 'surface-command'). Also wires Settings ▸ Viewer ▸ Fast sphere drawing to the viewport (impostors.js).
 import * as THREE from 'three';
 import * as API from './api.js';
-import { h, clear, select, toast } from './dom.js';
+import { h, clear, select, toast, decodeArray as decode } from './dom.js';
 import { element } from './elements.js';
 import { chainPalette } from './colour-palette.js';
 import { sliderValueField } from './slider-value.js';
@@ -35,12 +35,6 @@ const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace
 const UNIFORM = srgb(0.74, 0.78, 0.86);
 const WHITE_H = srgb(0.96, 0.96, 0.96), PHILIC = srgb(0.15, 0.62, 0.66), PHOBIC = srgb(0.93, 0.55, 0.16), GREY = srgb(0.92, 0.92, 0.92);
 const WHITE_Q = srgb(0.97, 0.97, 0.97), NEG = srgb(0.84, 0.10, 0.11), POS = srgb(0.13, 0.30, 0.86);
-
-function decode(b64, Type) {
-  const bin = atob(b64); const buf = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  return new Type(buf.buffer);
-}
 
 /** Teal (−4.5, hydrophilic) – white – orange (+4.5, hydrophobic); grey off amino acids. */
 function hydropathyColour(v, out) {

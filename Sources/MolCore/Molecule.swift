@@ -51,6 +51,8 @@ public struct Molecule: Sendable, Codable, Equatable {
     public var title: String = ""
     /// Periodic cell (crystals, POSCAR, extended XYZ); nil for molecules. UnitCell.swift.
     public var cell: UnitCell? = nil
+    /// Biological assembly of the source file these atoms were built from (MolIO AssemblyBuilder); nil: the file's own atoms.
+    public var assembly: String? = nil
 
     public init(atoms: [Atom] = [], bonds: [Bond] = [], charge: Int = 0, multiplicity: Int = 1, title: String = "", cell: UnitCell? = nil) {
         self.atoms = atoms

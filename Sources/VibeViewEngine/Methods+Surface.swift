@@ -136,8 +136,8 @@ extension Engine {
         case "chain":
             var chainOf = [Int](repeating: 0, count: m.atoms.count)
             var names: [String] = []
-            if let path = pdbPath, let parsed = PDBCache.shared.get(path), let recs = parsed.models.first {
-                let (_, _, atomChain, _) = SecondaryStructure.fromRecords(m, records: recs)
+            if let path = pdbPath, let parsed = PDBCache.shared.get(path, assembly: m.assembly), let recs = parsed.models.first {
+                let (_, _, atomChain, _) = SecondaryStructure.fromRecords(m, records: recs, recordOf: SecondaryStructure.recordOfAtoms(m, recs))
                 var order: [String: Int] = [:]
                 for (i, c) in atomChain.enumerated() {
                     let key = c ?? ""
@@ -153,8 +153,8 @@ extension Engine {
             out.chainNames = names
         case "hydrophobicity":
             var h = [Float](repeating: .nan, count: m.atoms.count)
-            if let path = pdbPath, let parsed = PDBCache.shared.get(path), let recs = parsed.models.first {
-                let (residues, _, _, _) = SecondaryStructure.fromRecords(m, records: recs)
+            if let path = pdbPath, let parsed = PDBCache.shared.get(path, assembly: m.assembly), let recs = parsed.models.first {
+                let (residues, _, _, _) = SecondaryStructure.fromRecords(m, records: recs, recordOf: SecondaryStructure.recordOfAtoms(m, recs))
                 for r in residues {
                     guard let v = MolecularSurface.hydropathy(r.name) else { continue }
                     for a in r.atoms where a < h.count { h[a] = Float(v) }

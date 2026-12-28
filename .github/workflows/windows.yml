@@ -1,7 +1,9 @@
 name: windows
 
 # The Windows port: checks, self-test, agent bridge test and installer on every push. A windows-v* tag also makes a draft
-# release with checksums and a provenance attestation, which the owner publishes. Local equivalent: scripts\windows\build.ps1
+# release with checksums and a provenance attestation, which the owner publishes. Local equivalents: scripts\windows\check.ps1
+# and scripts\windows\build.ps1. The checks and the shipped engine are two different compiles (Package.swift, VIBEVIEW_SHIP),
+# so they run as two jobs side by side; a release needs both.
 on:
   push:
     branches: [windows-port]
@@ -17,12 +19,11 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  build:
+  checks:
     runs-on: windows-latest
     timeout-minutes: 180
     env:
       SWIFT_VERSION: '6.4.3'
-      NODE_VERSION: '22.12.0'
     defaults:
       run:
         shell: pwsh
@@ -46,14 +47,56 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          path: |
-            .build-win
-            .build-ship
-          key: spm-win-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.swift', 'Sources/**') }}
-          restore-keys: spm-win-${{ env.SWIFT_VERSION }}-
+          path: .build-win
+          key: spm.build-win-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.swift', 'Sources/**') }}
+          restore-keys: spm.build-win-${{ env.SWIFT_VERSION }}-
 
       - name: Checks
-        run: swift run -c release --scratch-path .build-win molscope-check
+        # Optimised but compiled file by file: several times quicker than -c release (see check.ps1).
+        run: swift run -c debug -Xswiftc -O --scratch-path .build-win molscope-check --jobs 4 --times
+
+  # x64, and ARM64 on GitHub's ARM64 computers, where the engine's self-test runs natively. A failure for ARM64 is reported but
+  # does not stop the x64 release.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-latest, swift: amd64, optional: false }
+          - { arch: arm64, os: windows-11-arm, swift: arm64, optional: true }
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
+    timeout-minutes: 180
+    env:
+      SWIFT_VERSION: '6.4.3'
+      NODE_VERSION: '22.12.0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@581df1ffa3f3e786ddc73ff37364ee231f9644c5 # v0.3.0
+        with:
+          branch: swift-${{ env.SWIFT_VERSION }}-release
+          tag: ${{ env.SWIFT_VERSION }}-RELEASE
+          build_arch: ${{ matrix.swift }}
+
+      - name: Visual Studio developer environment
+        run: scripts\windows\vsdevenv.ps1 -ExportGitHubEnv
+
+      # Not for tags: what is released is built from the sources alone.
+      - name: Cache SwiftPM build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .build-ship
+          key: spm.build-ship-${{ matrix.arch }}-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.swift', 'Sources/**') }}
+          restore-keys: spm.build-ship-${{ matrix.arch }}-${{ env.SWIFT_VERSION }}-
 
       - name: Stage engine and run its self-test
         run: scripts\windows\stage-engine.ps1 -Configuration release -ScratchPath .build-ship
@@ -69,6 +112,14 @@ jobs:
           if ($env:GITHUB_REF -like 'refs/tags/windows-v*') { $version = $env:GITHUB_REF_NAME -replace '^windows-v', '' }
           scripts\windows\build.ps1 -SkipEngine -Version $version
 
+      - name: Explorer extension tests
+        run: windows\shell-extension\build.ps1 -Test -Arch ${{ matrix.arch }}
+
+      # Installs, updates and uninstalls the Explorer extension on the build server; see the script.
+      - name: Explorer extension, installed and removed
+        run: windows\shell-extension\test\registration-test.ps1 -Arch ${{ matrix.arch }}
+        continue-on-error: true
+
       - name: Known vulnerabilities in the build tools
         run: npm audit --audit-level=high
         working-directory: windows
@@ -83,6 +134,7 @@ jobs:
         env:
           VIBEVIEW_PIPE: vibeview-ci
         run: |
+          node node_modules/electron/install.js   # npm no longer downloads electron.exe by itself
           VIBEVIEW_AGENTS=1 VIBEVIEW_SMOKE_AGENT=100 node_modules/electron/dist/electron.exe . \
             --smoke-test ../Sources/MolChecks/TestData/io/mol_ethanol.mol --screenshot ../.scratch/ci/app.png &
           sleep 15
@@ -90,15 +142,15 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: VibeView-windows
+          name: VibeView-windows-${{ matrix.arch }}
           path: |
-            windows/dist/VibeView-Setup-*.exe
+            windows/dist/VibeView-*.exe
             windows/dist/VibeView-*.zip
           if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/windows-v')
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,7 +159,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: VibeView-windows
+          pattern: VibeView-windows-*
+          merge-multiple: true
           path: dist
 
       - name: Checksums

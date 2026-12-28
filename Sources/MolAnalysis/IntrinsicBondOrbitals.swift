@@ -188,58 +188,73 @@ public enum IntrinsicOrbitals {
         let nAtoms = max(wf.atomicNumbers.count, (ia.atoms.max() ?? -1) + 1)
         var atomIAOs = [[Int]](repeating: [], count: nAtoms)
         for (k, a) in ia.atoms.enumerated() where a >= 0 && a < nAtoms { atomIAOs[a].append(k) }
-        let used = atomIAOs.indices.filter { !atomIAOs[$0].isEmpty }
-        // Orbitals as rows of IAO coefficients.
-        var Q = (0..<nOcc).map { i in (0..<nI).map { ia.occupied[$0 * nOcc + i] } }
-        func pops(_ i: Int) -> [Double] { used.map { a in atomIAOs[a].reduce(0) { $0 + Q[i][$1] * Q[i][$1] } } }
-        func objectiveNow() -> Double { (0..<nOcc).reduce(0) { t, i in pops(i).reduce(t) { $0 + pow($1, Double(exponent)) } } }
+        let used = atomIAOs.indices.filter { !atomIAOs[$0].isEmpty }, nu = used.count
+        // Orbitals as rows of IAO coefficients (nOcc × nI), the IAOs of each atom together: used atom k has ranges[k].
+        let order = used.flatMap { atomIAOs[$0] }
+        var ranges: [Range<Int>] = [], at = 0
+        for a in used { ranges.append(at..<(at + atomIAOs[a].count)); at += atomIAOs[a].count }
+        guard order.count == nI else { return .failure(.numerical) }
+        var Q = [Double](repeating: 0, count: nOcc * nI)
+        for i in 0..<nOcc { for (k, m) in order.enumerated() { Q[i * nI + k] = ia.occupied[m * nOcc + i] } }
+        // n_A(i) per orbital, renewed at every sweep and kept up to date by the rotations.
+        var pop = [Double](repeating: 0, count: nOcc * nu)
+        func populations() {
+            Q.withUnsafeBufferPointer { q in
+                for i in 0..<nOcc { for (k, r) in ranges.enumerated() {
+                    let x = q.baseAddress! + i * nI + r.lowerBound
+                    pop[i * nu + k] = DenseKernels.dot(x, x, r.count)
+                } }
+            }
+        }
+        func objectiveNow() -> Double { pop.reduce(0) { $0 + pow($1, Double(exponent)) } }
+        populations()
         let before = objectiveNow()
         var sweeps = 0, converged = nOcc == 1
-        var qii = [Double](repeating: 0, count: used.count), qjj = qii, qij = qii
+        var qii = [Double](repeating: 0, count: nu), qjj = qii, qij = qii
         while !converged && sweeps < maxSweeps {
             if let isCancelled, isCancelled() { return .failure(.numerical) }
             sweeps += 1
             var largest = 0.0
-            for i in 0..<nOcc {
-                for j in (i + 1)..<nOcc {
-                    for (k, a) in used.enumerated() {
-                        var ii = 0.0, jj = 0.0, ij = 0.0
-                        for m in atomIAOs[a] { let x = Q[i][m], y = Q[j][m]; ii += x * x; jj += y * y; ij += x * y }
-                        qii[k] = ii; qjj[k] = jj; qij[k] = ij
-                    }
-                    let (phi, _, _) = jacobiAngle(qii: qii, qjj: qjj, qij: qij, exponent: exponent)
-                    guard abs(phi) > 1e-12 else { continue }
-                    largest = max(largest, abs(phi))
-                    let c = cos(phi), s = sin(phi)
-                    for m in 0..<nI {
-                        let x = Q[i][m], y = Q[j][m]
-                        Q[i][m] = c * x + s * y; Q[j][m] = -s * x + c * y
+            Q.withUnsafeMutableBufferPointer { qb in
+                for i in 0..<nOcc {
+                    let x = qb.baseAddress! + i * nI
+                    for j in (i + 1)..<max(nOcc, i + 1) {
+                        let y = qb.baseAddress! + j * nI
+                        for (k, r) in ranges.enumerated() {
+                            qii[k] = pop[i * nu + k]; qjj[k] = pop[j * nu + k]
+                            qij[k] = DenseKernels.dot(x + r.lowerBound, y + r.lowerBound, r.count)
+                        }
+                        let (phi, _, _) = jacobiAngle(qii: qii, qjj: qjj, qij: qij, exponent: exponent)
+                        guard abs(phi) > 1e-12 else { continue }
+                        largest = max(largest, abs(phi))
+                        let c = cos(phi), s = sin(phi)
+                        DenseKernels.rotate(x, y, c, s, nI)
+                        for k in 0..<nu {
+                            let t = 2 * c * s * qij[k]
+                            pop[i * nu + k] = c * c * qii[k] + s * s * qjj[k] + t
+                            pop[j * nu + k] = s * s * qii[k] + c * c * qjj[k] - t
+                        }
                     }
                 }
             }
+            populations()
             converged = largest < tolerance.squareRoot() * 1e-2
         }
         let after = objectiveNow()
 
         // AO coefficients C_i = Σ_k IAO_k Q_ik; ⟨F⟩ from the canonical energies (the IAO basis is orthonormal).
         let set = spin == .beta ? (wf.beta ?? wf.alpha) : wf.alpha
+        var rows = [Double](repeating: 0, count: nOcc * nI)   // back in the order of the IAOs
+        for i in 0..<nOcc { for (k, m) in order.enumerated() { rows[i * nI + m] = Q[i * nI + k] } }
+        let coefficients = Mat(rows: nOcc, cols: nI, v: rows) * Mat(rows: n1, cols: nI, v: ia.coefficients).transposed()
+        let U = Mat(rows: nOcc, cols: nI, v: rows) * Mat(rows: nI, cols: nOcc, v: ia.occupied)
         var out: [OrbitalLocalization.Orbital] = []
         for i in 0..<nOcc {
-            var coef = [Double](repeating: 0, count: n1)
-            for mu in 0..<n1 {
-                var s = 0.0
-                for k in 0..<nI { s += ia.coefficients[mu * nI + k] * Q[i][k] }
-                coef[mu] = s
-            }
             var e = 0.0
-            for k in 0..<nOcc {
-                var u = 0.0
-                for m in 0..<nI { u += ia.occupied[m * nOcc + k] * Q[i][m] }
-                e += u * u * (k < set.energies.count ? set.energies[k] : 0)
-            }
-            var p = zip(used, pops(i)).map { (atom: $0.0, population: $0.1) }
+            for k in 0..<nOcc { let u = U.v[i * nOcc + k]; e += u * u * (k < set.energies.count ? set.energies[k] : 0) }
+            var p = used.enumerated().map { (atom: $0.element, population: pop[i * nu + $0.offset]) }
             p.sort { $0.population > $1.population }
-            out.append(.init(coefficients: coef, energy: e, atoms: Array(p.prefix(4)), label: ""))
+            out.append(.init(coefficients: Array(coefficients.v[(i * n1)..<((i + 1) * n1)]), energy: e, atoms: Array(p.prefix(4)), label: ""))
         }
         out.sort { $0.energy < $1.energy }
         OrbitalLocalization.label(&out, atomicNumbers: wf.atomicNumbers)
@@ -270,7 +285,7 @@ public enum IntrinsicOrbitals {
     }
 }
 
-/// Row-major dense matrix with the few operations the IAO construction needs (CBLAS products, Cholesky solves,
+/// Row-major dense matrix with the few operations the IAO construction needs (products, Cholesky solves,
 /// symmetric orthonormalisation).
 struct Mat {
     var rows: Int, cols: Int
@@ -293,38 +308,72 @@ struct Mat {
     }
     mutating func add(_ b: Mat, scale: Double) { for k in v.indices { v[k] += scale * b.v[k] } }
 
-    /// Lower-triangular L with L Lᵀ = self (symmetric positive definite), nil if not positive definite.
+    /// Lower-triangular L with L Lᵀ = self (symmetric positive definite), nil if not positive definite. Blocked: a panel
+    /// of 64 columns at a time, then one packed product updates the rest.
     func cholesky() -> Mat? {
-        let n = rows
-        var L = [Double](repeating: 0, count: n * n)
-        for j in 0..<n {
-            var d = v[j * n + j]
-            for k in 0..<j { d -= L[j * n + k] * L[j * n + k] }
-            guard d > 1e-14 else { return nil }
-            let ljj = d.squareRoot()
-            L[j * n + j] = ljj
-            for i in (j + 1)..<n {
-                var s = v[i * n + j]
-                for k in 0..<j { s -= L[i * n + k] * L[j * n + k] }
-                L[i * n + j] = s / ljj
+        let n = rows, nb = 64
+        var L = v
+        let ok = L.withUnsafeMutableBufferPointer { b -> Bool in
+            guard let l = b.baseAddress else { return true }
+            var p = 0
+            while p < n {
+                let e = min(p + nb, n)
+                for j in p..<e {
+                    let rj = l + j * n + p
+                    let d = l[j * n + j] - DenseKernels.dot(rj, rj, j - p)
+                    guard d > 1e-14 else { return false }
+                    let ljj = d.squareRoot()
+                    l[j * n + j] = ljj
+                    for i in (j + 1)..<max(e, j + 1) { l[i * n + j] = (l[i * n + j] - DenseKernels.dot(l + i * n + p, rj, j - p)) / ljj }
+                }
+                let below = n - e, chunk = 32
+                DenseKernels.forEach((below + chunk - 1) / chunk, parallel: below > 200) { t in
+                    for i in (e + t * chunk)..<min(n, e + (t + 1) * chunk) {
+                        let ri = l + i * n + p
+                        for j in p..<e { ri[j - p] = (ri[j - p] - DenseKernels.dot(ri, l + j * n + p, j - p)) / l[j * n + j] }
+                    }
+                }
+                DenseKernels.product(m: below, n: below, k: e - p, l + e * n + p, n, 1, l + e * n + p, 1, n, l + e * n + e, n,
+                                     alpha: -1, accumulate: true, lower: true, parallel: true)
+                p = e
             }
+            for i in 0..<n { for j in (i + 1)..<max(n, i + 1) { l[i * n + j] = 0 } }
+            return true
         }
-        return Mat(rows: n, cols: n, v: L)
+        return ok ? Mat(rows: n, cols: n, v: L) : nil
     }
 
     /// X with (L Lᵀ) X = B, self being the Cholesky factor L.
     func choleskySolve(_ b: Mat) -> Mat {
-        let n = rows, m = b.cols
+        let n = rows, m = b.cols, nb = 64
         var x = b.v
-        // L y = b (forward), then Lᵀ x = y (backward), all right-hand sides at once.
-        for i in 0..<n {
-            for k in 0..<i { let l = v[i * n + k]; if l != 0 { for c in 0..<m { x[i * m + c] -= l * x[k * m + c] } } }
-            let d = v[i * n + i]; for c in 0..<m { x[i * m + c] /= d }
-        }
-        for i in stride(from: n - 1, through: 0, by: -1) {
-            for k in (i + 1)..<n { let l = v[k * n + i]; if l != 0 { for c in 0..<m { x[i * m + c] -= l * x[k * m + c] } } }
-            let d = v[i * n + i]; for c in 0..<m { x[i * m + c] /= d }
-        }
+        guard n > 0, m > 0 else { return Mat(rows: n, cols: m, v: x) }
+        x.withUnsafeMutableBufferPointer { xb in v.withUnsafeBufferPointer { lb in
+            let x = xb.baseAddress!, l = lb.baseAddress!
+            // L y = b (forward), then Lᵀ x = y (backward), all right-hand sides at once, 64 unknowns at a time.
+            var p = 0
+            while p < n {
+                let e = min(p + nb, n)
+                for i in p..<e {
+                    for k in p..<i { DenseKernels.axpy(-l[i * n + k], x + k * m, x + i * m, m) }
+                    let d = l[i * n + i]; for c in 0..<m { x[i * m + c] /= d }
+                }
+                DenseKernels.product(m: n - e, n: m, k: e - p, l + e * n + p, n, 1, x + p * m, m, 1, x + e * m, m,
+                                     alpha: -1, accumulate: true, parallel: true)
+                p = e
+            }
+            var e = n
+            while e > 0 {
+                let p = max(0, e - nb)
+                for i in Swift.stride(from: e - 1, through: p, by: -1) {
+                    for k in (i + 1)..<max(e, i + 1) { DenseKernels.axpy(-l[k * n + i], x + k * m, x + i * m, m) }
+                    let d = l[i * n + i]; for c in 0..<m { x[i * m + c] /= d }
+                }
+                DenseKernels.product(m: p, n: m, k: e - p, l + p * n, 1, n, x + p * m, m, 1, x, m,
+                                     alpha: -1, accumulate: true, parallel: true)
+                e = p
+            }
+        } }
         return Mat(rows: n, cols: m, v: x)
     }
 

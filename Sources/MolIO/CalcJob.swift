@@ -47,6 +47,14 @@ public struct CalcJobPlan: Sendable, Equatable {
     }
 }
 
+extension CalcJobPlan {
+    /// Only what CalcJobResults.collect needs, for a job whose results are read in a later session.
+    public init(readingResultsOf program: QCProgram, baseName: String, inputFileName: String, outputFileName: String, companionFileNames: [String]) {
+        self.init(program: program, baseName: baseName, files: [CalcJobFile(name: inputFileName, contents: "")], executableName: program.rawValue,
+                  arguments: [], environment: [:], captureStdout: true, outputFileName: outputFileName, companionFileNames: companionFileNames)
+    }
+}
+
 public enum CalcJobPlanner {
     /// A plan for `spec`. Throws `MolIOError.unsupported` when `spec.validationErrors()` is not empty.
     /// `baseName` must be a plain file stem (letters, digits, "-", "_", "."); it names the input and log.

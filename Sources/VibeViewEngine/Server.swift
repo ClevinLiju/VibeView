@@ -128,6 +128,8 @@ final class Engine: @unchecked Sendable {
     let sources = StructureLookup()
     /// Overlay layers per document (Methods+Layers.swift).
     let layers = LayerStore()
+    /// Computing clusters and their jobs (ClusterService.swift).
+    let clusters = ClusterService()
     let out: OutputWriter
 
     init(out: OutputWriter = .shared) { self.out = out }
@@ -202,7 +204,7 @@ final class Engine: @unchecked Sendable {
         if DocumentQueue.orderedMethods.contains(method) { return true }
         if method.hasPrefix("layer.") || method.hasPrefix("fragments.") { return true }
         return ["calc.run", "xtb.run", "md.load", "md.close", "session.save", "files.convert", "collection.open", "collection.close",
-                "drawing.export", "command.writeExport"].contains(method)
+                "drawing.export", "command.writeExport", "cluster.submit", "cluster.cancel", "cluster.save", "cluster.delete"].contains(method)
     }
 
     static let openingMethods: Set<String> = ["doc.new", "doc.open", "doc.openText", "session.load", "collection.entry", "calc.parseGeometry"]
@@ -307,7 +309,12 @@ final class Engine: @unchecked Sendable {
         case "analysis.modes": return try await analysisModes(p)
         case "analysis.spectrum": return try await analysisSpectrum(p)
         case "analysis.thermo": return try await analysisThermo(p)
+        case "analysis.populations": return try await analysisPopulations(p)       // Methods+Ensemble.swift
         case "analysis.secondaryStructure": return try await analysisSecondaryStructure(p)
+        case "protein.sequence": return try await proteinSequence(p)       // Methods+ProteinSequence.swift
+        case "protein.ligandDiagram": return try await proteinLigandDiagram(p)   // Methods+ProteinLigand.swift
+        case "protein.assemblies": return try await proteinAssemblies(p)   // Methods+ProteinAssembly.swift
+        case "protein.setAssembly": return try await proteinSetAssembly(p)
         case "analysis.molecularSurface": return try await analysisMolecularSurface(p)   // Methods+Surface.swift
         // calculations
         case "calc.orcaVersion": return try await calcOrcaVersion(p)   // Methods+AutoOptimize.swift
@@ -329,6 +336,21 @@ final class Engine: @unchecked Sendable {
         case "calc.preflight": return try await calcPreflight(p)       // Methods+Jobs.swift
         case "job.files": return try await jobFiles(p)
         case "job.readFile": return try await jobReadFile(p)
+        // clusters (Methods+Clusters.swift)
+        case "cluster.list": return try await clusterList()
+        case "cluster.hosts": return await clusterHosts()
+        case "cluster.templates": return try clusterTemplates(p)
+        case "cluster.save": return try await clusterSave(p)
+        case "cluster.delete": return try await clusterDelete(p)
+        case "cluster.test": return try await clusterTest(p)
+        case "cluster.acceptHostKey": return try await clusterAcceptHostKey(p)
+        case "cluster.forgetHostKey": return try await clusterForgetHostKey(p)
+        case "cluster.prepare": return try await clusterPrepare(p)
+        case "cluster.submit": return try await clusterSubmit(p)
+        case "cluster.poll": return try await clusterPoll(p)
+        case "cluster.cancel": return try await clusterCancel(p)
+        case "cluster.fetch": return try await clusterFetch(p)
+        case "cluster.forget": return try await clusterForget(p)
         // lookup
         case "lookup.suggest": return try await lookupSuggest(p)
         case "lookup.structure": return try await lookupStructure(p)

@@ -86,9 +86,13 @@ public struct GaussianLog: Sendable, Codable, Equatable {
         public var depolarizationU: Double?
         public var symmetry: String?
         public var displacements: [Vec3]
+        /// "Rot. str." of freq=VCD, 1e-44 esu²·cm².
+        public var rotationalStrength: Double? = nil
         public var normalMode: NormalMode {
-            NormalMode(frequency: frequency, irIntensity: irIntensity ?? 0, ramanActivity: ramanActivity,
-                       symmetry: symmetry, displacements: displacements)
+            var m = NormalMode(frequency: frequency, irIntensity: irIntensity ?? 0, ramanActivity: ramanActivity,
+                               symmetry: symmetry, displacements: displacements)
+            m.rotationalStrength = rotationalStrength
+            return m
         }
     }
 
@@ -168,6 +172,9 @@ public struct GaussianLog: Sendable, Codable, Equatable {
         public var s2: Double?
         public var totalEnergy: Double?       // Hartree, "Total Energy, E(TD-HF/TD-DFT)"
         public var transitions: [Transition]
+        /// Rotatory strengths, 1e-40 erg·esu·cm/G.
+        public var rotatoryLength: Double? = nil
+        public var rotatoryVelocity: Double? = nil
     }
 
     // MARK: Stored properties
@@ -291,6 +298,10 @@ struct GaussianLogParser {
     var stdModes: [GaussianLog.Vibration] = []
     var hpModes: [GaussianLog.Vibration] = []
     var lastLowFreqLine = -10
+
+    // rotatory strengths by state number: printed before the "Excited State" lines they belong to
+    var rotatoryLength: [Int: Double] = [:]
+    var rotatoryVelocity: [Int: Double] = [:]
 
     // orbital state
     var alphaLastVirtual = false
@@ -417,6 +428,10 @@ struct GaussianLogParser {
             case "o":
                 if t.hasPrefix("on scan point") { handleScanPointText(t) }
                 i += 1
+            case "s":
+                // "state  XX  YY  ZZ  R(length)  R(au)" under "Rotatory Strengths (R) in cgs (10**-40 erg-esu-cm/Gauss)"
+                if t.hasPrefix("state"), t.fastContains("R(length)") || t.fastContains("R(velocity)") { i = handleRotatoryStrengths(i, t) }
+                else { i += 1 }
             case "P":
                 if t.hasPrefix("Point Number:") { handlePointNumber(t) }
                 else if t.hasPrefix("Predicted change in Energy") { handlePredicted(i, t) }
@@ -519,6 +534,10 @@ struct GaussianLogParser {
 
         log.hasHighPrecisionModes = !hpModes.isEmpty
         log.vibrations = hpModes.isEmpty ? stdModes : hpModes
+        // The high-precision table can lack properties that the standard one prints for the same modes.
+        if !hpModes.isEmpty, hpModes.count == stdModes.count {
+            for k in stdModes.indices where log.vibrations[k].rotationalStrength == nil { log.vibrations[k].rotationalStrength = stdModes[k].rotationalStrength }
+        }
 
         var r = CalculationResult()
         // Geometries with an SCF energy (a geometry printed without one is an unfinished step of a running or cut
@@ -562,6 +581,7 @@ struct GaussianLogParser {
                 ExcitationAmplitude(from: $0.from, to: $0.to, coefficient: $0.coefficient, spin: $0.spin.map { $0 == .beta ? .beta : .alpha })
             }
             if !amps.isEmpty { s.amplitudes = amps }
+            s.rotatoryLength = d.rotatoryLength; s.rotatoryVelocity = d.rotatoryVelocity
             return s
         }
         r.mullikenCharges = log.mullikenCharges

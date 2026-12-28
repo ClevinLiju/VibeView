@@ -17,6 +17,7 @@ const { convertCom } = require('./com-convert');
 const { EngineClient, resolveEnginePath, mockEngine } = require('./engine');
 const { buildMenu } = require('./menu');
 const xtbInstall = require('./xtb-install');
+const explorerPictures = require('./explorer-pictures');
 const { AgentBridge } = require('./agent-server');
 const { FolderWatcher } = require('./folder-watch');
 const { CrashReporting } = require('./crash-report');
@@ -26,6 +27,7 @@ const { PAGE_URL, registerScheme, servePage, moveStorage, hasStorage } = require
 const APP_ROOT = path.resolve(__dirname, '..');
 const OPENABLE = ['xyz', 'pdb', 'cif', 'vasp', 'poscar', 'mmcif', 'ent', 'mol', 'mol2', 'pdbqt', 'sdf', 'cml', 'gjf', 'com', 'log', 'out', 'fchk', 'fch', 'cube', 'cub', 'molden', 'input', 'wfn', 'wfx',
   'vibeview', 'inp', 'in', 'hess', 'zmat', 'gzmat', 'trj',
+  'xml', 'pwo', 'pwout', 'arc', 'coord', 'tmol',   // vasprun.xml, Quantum ESPRESSO, MOPAC, Turbomole
   'gro', 'xtc', 'trr', 'dcd', 'mdcrd'];   // MD structures and trajectories (renderer md.js)
 
 // ---------- command line ----------
@@ -69,6 +71,10 @@ function main() {
   // VIBEVIEW_SMOKE_PROFILE=shared opts out (for tests of saving itself).
   const smokeIsolated = !!cli.smoke && process.env.VIBEVIEW_SMOKE_PROFILE !== 'shared';
   if (smokeIsolated) app.setPath('sessionData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'vibeview-smoke-')));
+  if (smokeIsolated) {   // nor the user's clusters and ssh config (a development engine reads these; the installed one ignores them)
+    process.env.VIBEVIEW_CLUSTERS_DIR ||= path.join(app.getPath('sessionData'), 'clusters');
+    process.env.VIBEVIEW_SSH_CONFIG ||= path.join(app.getPath('sessionData'), 'no-ssh-config');
+  }
   registerScheme(protocol);
   const hadStorage = hasStorage(app.getPath('sessionData'));   // before this start makes any
   const logDir = path.join(userDir, 'logs');
@@ -153,7 +159,8 @@ function main() {
   let settingsNow = null;
   const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; } catch { return {}; } };
   const neverOnline = () => (settingsNow ??= readSettings()).neverOnline === true;
-  const ONLINE_METHODS = new Set(['lookup.suggest', 'lookup.structure', 'lookup.download', 'lookup.identify']);
+  const ONLINE_METHODS = new Set(['lookup.suggest', 'lookup.structure', 'lookup.download', 'lookup.identify',
+    'cluster.test', 'cluster.submit', 'cluster.poll', 'cluster.cancel', 'cluster.fetch']);
   const OFFLINE_TEXT = 'VibeView is set to never go online (Settings ▸ General ▸ Confidential).';
 
   /** Why the engine may not write where the window says, or null: a new file needs a Save dialog, as for file:write* below;
@@ -369,6 +376,8 @@ function main() {
   });
   ipcMain.handle('xtb:cancel', () => { if (xtbBusy) xtbAbort.abort(); });
   ipcMain.handle('xtb:uninstall', () => { if (xtbBusy) throw new Error('an xtb install is running'); return xtbInstall.uninstall(app.getPath('appData')); });
+  // Only an installed VibeView has the Explorer handlers; a development or smoke run never touches their setting.
+  ipcMain.handle('explorer:pictures', (_e, on) => (!app.isPackaged || cli.smoke ? null : typeof on === 'boolean' ? explorerPictures.set(on) : explorerPictures.status()));
   ipcMain.handle('settings:load', () => (settingsNow = readSettings()));
   ipcMain.handle('settings:save', (_e, s) => { if (!s || typeof s !== 'object') return; settingsNow = s; if (smokeIsolated) return; try { fs.mkdirSync(userDir, { recursive: true }); atomicWrite(settingsPath, JSON.stringify(s, null, 1)); } catch { } });
   // ----- window chrome (renderer titlebar.js): the title bar is ours, the native menus pop up from its text buttons -----
@@ -473,7 +482,7 @@ function main() {
     crashedLastRun = false;   // answered (window-restore.js)
     updates?.scheduleAtLaunch(() => win);
     const files = pendingOpen.splice(0);
-    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null, saveDialog: process.env.VIBEVIEW_SMOKE_SAVE || null });
+    if (cli.smoke) win.webContents.send('smoke-test', { files, screenshot: cli.screenshot, tab: process.env.VIBEVIEW_SMOKE_TAB || null, orbital: process.env.VIBEVIEW_SMOKE_ORBITAL || null, ui: process.env.VIBEVIEW_SMOKE_UI || null, view: process.env.VIBEVIEW_SMOKE_VIEW || null, console: process.env.VIBEVIEW_SMOKE_CONSOLE || null, exportSpec: process.env.VIBEVIEW_SMOKE_EXPORT || null, dialog: process.env.VIBEVIEW_SMOKE_DIALOG || null, zmatrix: process.env.VIBEVIEW_SMOKE_ZMATRIX || null, build: process.env.VIBEVIEW_SMOKE_BUILD || null, measure: process.env.VIBEVIEW_SMOKE_MEASURE || null, lookup: process.env.VIBEVIEW_SMOKE_LOOKUP || null, layer: process.env.VIBEVIEW_SMOKE_LAYER || null, drawing: process.env.VIBEVIEW_SMOKE_DRAWING || null, agent: process.env.VIBEVIEW_SMOKE_AGENT || null, clipboard: process.env.VIBEVIEW_SMOKE_CLIPBOARD || null, focus: process.env.VIBEVIEW_SMOKE_FOCUS || null, sketch: process.env.VIBEVIEW_SMOKE_SKETCH || null, smiles: process.env.VIBEVIEW_SMOKE_SMILES || null, filesSpec: process.env.VIBEVIEW_SMOKE_FILES || null, collection: process.env.VIBEVIEW_SMOKE_COLLECTION || null, energy: process.env.VIBEVIEW_SMOKE_ENERGY || null, restore: process.env.VIBEVIEW_SMOKE_RESTORE || null, shortcuts: process.env.VIBEVIEW_SMOKE_SHORTCUTS || null, keys: process.env.VIBEVIEW_SMOKE_KEYS || null, drop: process.env.VIBEVIEW_SMOKE_DROP || null, charges: process.env.VIBEVIEW_SMOKE_CHARGES || null, cell: process.env.VIBEVIEW_SMOKE_CELL || null, md: process.env.VIBEVIEW_SMOKE_MD || null, surface: process.env.VIBEVIEW_SMOKE_SURFACE || null, progress: process.env.VIBEVIEW_SMOKE_PROGRESS || null, settings: process.env.VIBEVIEW_SMOKE_SETTINGS || null, saveDialog: process.env.VIBEVIEW_SMOKE_SAVE || null, sequence: process.env.VIBEVIEW_SMOKE_SEQUENCE || null, assembly: process.env.VIBEVIEW_SMOKE_ASSEMBLY || null, ligand: process.env.VIBEVIEW_SMOKE_LIGAND || null });
     else for (const f of files) win.webContents.send('open-file', f);
   });
   ipcMain.handle('smoke:done', async (_e, { ok, message, viewportPngB64 }) => {
@@ -492,6 +501,15 @@ function main() {
     setTimeout(() => app.exit(ok ? 0 : 1), 100);
   });
   ipcMain.on('smoke:log', (_e, line) => process.stdout.write(`[renderer] ${line}\n`));
+  // Smoke test only (VIBEVIEW_SMOKE_KEYS): one real key press, e.g. "Ctrl+Right" (keyboard-nav.js).
+  ipcMain.handle('smoke:key', async (_e, name) => {
+    if (!cli.smoke || typeof name !== 'string' || !win) throw new Error('smoke mode only');
+    const dbg = win.webContents.debugger;   // the hidden window counts as focused, so that :focus and focus events work
+    if (!dbg.isAttached()) { dbg.attach('1.3'); await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); }
+    const parts = name.split('+'), keyCode = parts.pop() || 'Plus';
+    const modifiers = parts.filter(Boolean).map((m) => ({ Ctrl: 'control', Shift: 'shift', Alt: 'alt' })[m]).filter(Boolean);
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers });
+  });
   // Smoke test only (VIBEVIEW_SMOKE_EXPORT): export.js writes its files next to the screenshot.
   ipcMain.handle('smoke:writeFile', (_e, name, b64) => {
     if (!cli.smoke || typeof name !== 'string' || typeof b64 !== 'string') throw new Error('smoke mode only');
