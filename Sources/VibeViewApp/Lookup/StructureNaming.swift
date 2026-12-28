@@ -63,6 +63,7 @@ enum StructureNaming {
         } catch let e as ComputeError {
             r.status = e == .offline ? .offline : e == .timeout ? .timeout : .error
             r.message = e == .offline ? "PubChem couldn't be reached (offline?)."
+                : e == .onlineAccessOff ? e.localizedDescription
                 : e == .timeout ? "PubChem didn't answer in time."
                 : "PubChem couldn't identify the structure (\(e.localizedDescription))."
         } catch {

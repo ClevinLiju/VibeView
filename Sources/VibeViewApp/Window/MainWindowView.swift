@@ -96,6 +96,7 @@ struct MainWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: .vibeviewShowJobQueue)) { _ in openWindow(id: "job-queue") }
         .onReceive(NotificationCenter.default.publisher(for: .vibeviewShowEnergyDiagram)) { _ in openWindow(id: "energy-diagram") }
         .sheet(isPresented: $editor.showPubChem) { NameLookupSheet(editor: editor) }
+        .sheet(isPresented: $editor.showSupportingInfo) { SupportingInfoSheet(editor: editor) }
         .sheet(isPresented: $editor.showFromZMatrix) { FromZMatrixSheet(editor: editor) }
         .sheet(isPresented: $editor.showXTBSettings) { XTBSettingsSheet(editor: editor, isPresented: $editor.showXTBSettings) }
         .overlay(alignment: .top) {

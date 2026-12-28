@@ -1,0 +1,230 @@
+SYNTHETIC TEST FILE - hand-written for VibeView's MolChecks to the DIRAC 25 output layout.
+It was NOT produced by DIRAC; numbers are plausible but invented. Sections are abridged
+(numerical-gradient displacements cut to one per iteration).
+
+  ** interface to 32-bit integer MPI enabled **
+
+DIRAC serial starts by allocating 64000000 words (    488.28 MB -      0.477 GB) of memory
+    out of the allowed maximum of 2147483648 words (  16384.00 MB -     16.000 GB)
+
+ *******************************************************************************
+ *          Direct Iterative Relativistic All-electron Calculations            *
+ *    Release DIRAC25 (2025), written by                                       *
+ *******************************************************************************
+
+Contents of the input file
+--------------------------
+
+**DIRAC
+.TITLE
+  generic system
+.WAVE FUNCTION
+.OPTIMIZE
+*OPTIMIZE
+.NUMGRA
+**MOLECULE
+*BASIS
+.DEFAULT
+STO-2G
+**HAMILTONIAN
+.X2C
+**WAVE FUNCTION
+.SCF
+*END OF
+
+
+Contents of the molecule file
+-----------------------------
+
+3
+ H2O molecule, bent geometry
+O     0.0000000000   0.0000000000  -0.0559574339
+H     0.0000000000   0.6000000000   0.4440425661
+H     0.0000000000  -0.6000000000   0.4440425661
+
+  Cartesian coordinates in XYZ format (Angstrom)
+  ----------------------------------------------
+
+    3
+
+O      0.0000000000   0.0000000000  -0.0559574339
+H      0.0000000000   0.6000000000   0.4440425661
+H      0.0000000000  -0.6000000000   0.4440425661
+
+
+ * Exact-Two-Component (X2C) Hamiltonian
+
+              >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+              >>>>>>>>>> 1st Order Geometry Optimization >>>>>>>>>>
+              >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+   Charge of molecule : 0
+
+   Sum of all contributions to the energy
+   Total energy                             :    -72.854968165875903
+
+
+                                   Eigenvalues
+                                   -----------
+
+
+* Fermion symmetry E1
+  * Closed shell, f = 1.0000
+-19.81951776956687  ( 2)    -1.43430481062776  ( 2)    -0.71080646438594  ( 2)    -0.48374900756054  ( 2)    -0.39368519535328  ( 2)
+  * Virtual eigenvalues, f = 0.0000
+  0.44038103153096  ( 2)     0.57169647094582  ( 2)
+* HOMO - LUMO gap:
+
+    E(LUMO) :     0.44038103 au (symmetry E1 )
+
+  Cartesian coordinates in XYZ format (Angstrom)
+  ----------------------------------------------
+
+    3
+
+O      0.0000000000   0.0000000000  -0.0509574339
+H      0.0000000000   0.6000000000   0.4440425661
+H      0.0000000000  -0.6000000000   0.4440425661
+
+   Sum of all contributions to the energy
+   Total energy                             :    -72.854423348290311
+
+
+                                Next geometry (au)
+                                ------------------
+
+ O          0.0000000000            0.0000000000           -0.2449929364
+ H    1     0.0000000000            1.2987786243            0.9087431941
+ H    2     0.0000000000           -1.2987786243            0.9087431941
+
+
+                             Optimization information
+                             ------------------------
+
+ Iteration number               :       0
+ End of optimization            :       F
+ Energy at this geometry is     :     -72.854968165876
+ Norm of gradient               :  8.525159D-01 (the threshold is: 1.00D-04)
+ Norm of step                   :  5.000000D-01 (the threshold is: 1.00D-04)
+ Updated trust radius           : 5.000000D-01
+ Total Hessian index            :       0
+
+
+                                   Eigenvalues
+                                   -----------
+
+   #      Current value  Previous value      Change
+ -----------------------------------------------------
+   1          0.290769        0.000000        0.290769
+   2          0.845280        0.000000        0.845280
+
+
+  Cartesian coordinates in XYZ format (Angstrom)
+  ----------------------------------------------
+
+    3
+
+O      0.0000000000   0.0000000000  -0.1296441286
+H      0.0000000000   0.6872851436   0.4808836011
+H      0.0000000000  -0.6872851436   0.4808836011
+
+   Total energy                             :    -72.992671771022
+
+
+                                   Eigenvalues
+                                   -----------
+
+
+* Fermion symmetry E1
+  * Closed shell, f = 1.0000
+-20.24411530811111  ( 2)    -1.26802164212345  ( 2)    -0.61623701919191  ( 2)    -0.45009998112233  ( 2)    -0.39101040022222  ( 2)
+  * Virtual eigenvalues, f = 0.0000
+  0.59013140000000  ( 2)     0.73120044000000  ( 2)
+* HOMO - LUMO gap:
+
+
+                                Next geometry (au)
+                                ------------------
+
+ O          0.0000000000            0.0000000000           -0.1403034880
+ H    1     0.0000000000            1.4560840856            1.1133591469
+ H    2     0.0000000000           -1.4560840856            1.1133591469
+
+
+                             Optimization information
+                             ------------------------
+
+ Iteration number               :       1
+ End of optimization            :       F
+ Energy at this geometry is     :     -72.992671771022
+ Energy change from last geom.  : -1.377036D-01 (the threshold is: 1.00D-04)
+ Norm of gradient               :  2.188000D-01 (the threshold is: 1.00D-04)
+ Norm of step                   :  1.779600D-01 (the threshold is: 1.00D-04)
+ Total Hessian index            :       0
+
+
+  Cartesian coordinates in XYZ format (Angstrom)
+  ----------------------------------------------
+
+    3
+
+O      0.0000000000   0.0000000000  -0.0742454084
+H      0.0000000000   0.7705265147   0.5891642877
+H      0.0000000000  -0.7705265147   0.5891642877
+
+   Total energy                             :    -73.012999405275
+
+
+                                   Eigenvalues
+                                   -----------
+
+
+* Fermion symmetry E1
+  * Closed shell, f = 1.0000
+-20.24020011112222  ( 2)    -1.26401230000000  ( 2)    -0.61421000000000  ( 2)    -0.45301120000000  ( 2)    -0.39211200000000  ( 2)
+  * Virtual eigenvalues, f = 0.0000
+  0.58810000000000  ( 2)     0.72913400000000  ( 2)
+* HOMO - LUMO gap:
+
+
+                               Final geometry (au)
+                               -------------------
+
+ O          0.0000000000            0.0000000000           -0.1403034880
+ H    1     0.0000000000            1.4560840856            1.1133591469
+ H    2     0.0000000000           -1.4560840856            1.1133591469
+
+
+                             Optimization information
+                             ------------------------
+
+ Iteration number               :       2
+ End of optimization            :       T
+      ****  Geometry optimization has converged  ****
+ Energy at this geometry is     :     -73.012999405275
+ Energy change from last geom.  : -2.032763D-02 (the threshold is: 1.00D-04)
+ Norm of gradient               :  3.248946D-05 (the threshold is: 1.00D-04)
+ Norm of step                   :  1.666677D-04 (the threshold is: 1.00D-04)
+ Total Hessian index            :       0
+
+
+          <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+          <<<<<<<<<<<<<<<<<<<<  End of Minimization <<<<<<<<<<<<<<<<<<<<
+          <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+
+
+@ Iter          Energy     Change    GradNorm  Index   StepLen    TrustRad #Rej
+@ -----------------------------------------------------------------------------
+@   0         -72.854968   0.000D+00 8.525D-01    0    0.500000    0.500000   0
+@   1         -72.992672  -1.377D-01 2.188D-01    0    0.177960*   0.600000   0
+@   2         -73.012999  -2.033D-02 3.249D-05    0    0.000167*   0.600000   0
+
+ Geometry converged in            3  iterations!
+
+ Energy at final geometry is       :     -73.012999405275 a.u.
+
+*****************************************************
+********** E N D   of   D I R A C  output  **********
+*****************************************************
+
+>>>> Total WALL time used in DIRAC: 1min 13s

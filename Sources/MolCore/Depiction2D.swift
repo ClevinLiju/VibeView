@@ -49,6 +49,7 @@ public struct Depiction: Sendable, Equatable {
         for (i, a) in molecule.atoms.enumerated() {
             var b = Atom(id: i, atomicNumber: a.atomicNumber, position: Vec3(points[i].x * bondLength, points[i].y * bondLength, 0))
             b.customColor = a.customColor
+            b.pseudoLabel = a.pseudoLabel
             m.atoms.append(b)
         }
         for (k, b) in molecule.bonds.enumerated() { m.bonds.append(Bond(b.a, b.b, order: displayOrders[k])) }

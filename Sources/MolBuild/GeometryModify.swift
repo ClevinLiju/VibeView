@@ -20,6 +20,25 @@ public enum GeometryModify {
         }
     }
 
+    /// Slider limits for a value of `count` atoms; a distance leaves room to pull the ends apart from `start`.
+    public static func sliderRange(count: Int, start: Double) -> ClosedRange<Double> {
+        switch count {
+        case 2: 0.5...max(5, start.isFinite ? start * 2 : 5)
+        case 3: 1...179
+        default: -180...180
+        }
+    }
+
+    /// Why `v` can't be set for a value of `count` atoms, or nil when it can.
+    public static func problem(count: Int, value v: Double) -> String? {
+        if !v.isFinite { return "Not a number" }
+        switch count {
+        case 2: return v > 0.3 ? nil : "Distance must be above 0.3 Å"
+        case 3: return v > 0 && v < 180 ? nil : "Angle must be between 0° and 180°"
+        default: return nil
+        }
+    }
+
     public static func set(_ m: inout Molecule, _ a: [Int], to v: Double, moving: Moving) {
         guard (2...4).contains(a.count), a.allSatisfy({ m.atoms.indices.contains($0) }), Set(a).count == a.count else { return }
         let r = Array(a.reversed())   // reversed order measures the same value and moves atom 1's side

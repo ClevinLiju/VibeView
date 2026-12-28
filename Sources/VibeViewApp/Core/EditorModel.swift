@@ -57,14 +57,17 @@ public final class EditorModel: ObservableObject {
     @Published var profilePointIndex: Int? = nil
     @Published public var selection: Set<Int> = []          // atom indices
     @Published public var selectedBond: Bond? = nil
-    @Published public var tool: EditorTool = .rotate
+    @Published public var tool: EditorTool = .rotate {
+        didSet { if tool != .measure && gauge != nil { closeGauge(keepPicks: true) } }
+    }
     @Published public var payload: BuildPayload = .element(6)
     @Published public var measurePicks: [Int] = []          // up to 4 atom indices
     @Published public var measureMode: MeasureMode = .distance
     /// Measurements kept on screen ("monitors"); they follow edits and are saved in sessions.
-    @Published public var monitors: [Monitor] = []
-    /// Right-click Modify Bond / Angle / Dihedral session (see ModifyPanel).
-    @Published var modify: ModifySession? = nil
+    @Published public var monitors: [Monitor] = [] { didSet { monitorsChanged(from: oldValue) } }
+    /// The Gauge row that is open for editing (`GaugeSession.swift`), and the atoms its edits will move.
+    @Published var gauge: GaugeSession? = nil
+    @Published var gaugeHighlight: Set<Int> = []
     /// Link (bond) tool: first picked atom and the order new bonds get.
     @Published public var bondPick: Int? = nil
     @Published public var bondOrder: BondOrder = .single
@@ -86,6 +89,11 @@ public final class EditorModel: ObservableObject {
     @Published public var statusMessage: String = ""
     @Published public var fileURL: URL? = nil
     /// How the structure is drawn (style, labels, theme…). Synced to the renderer by `ViewportSync`.
+    /// Measured spectra laid over the computed ones (Results ▸ Vibrations, UV-Vis).
+    @Published var measuredSpectra: [MeasuredSpectrum.Kind: MeasuredOverlay] = [:]
+    @Published var showSupportingInfo = false
+    /// The running optimisation this window shows (LiveRun.swift).
+    @Published var liveRun: LiveRun?
     @Published public var renderOptions: RenderOptions = EditorModel.defaultRenderOptions()
     /// Basis + MO coefficients when the document came from a .fchk (enables orbital surfaces).
     @Published public var wavefunction: Wavefunction? = nil { didSet { excitationCache = [:]; wavefunctionAnalysis = nil; localizedOrbitals = [:]; if oldValue != wavefunction { keptOrbitals = []; orbitalMakeup = [:] } } }
@@ -201,6 +209,7 @@ public final class EditorModel: ObservableObject {
     private var lastApply = Date.distantPast
     private var redoStack: [(String, Molecule)] = []
     public var canUndo: Bool { !undoStack.isEmpty }
+    var undoCount: Int { undoStack.count }
     public var canRedo: Bool { !redoStack.isEmpty }
     public var undoActionName: String? { undoStack.last?.0 }
     public var redoActionName: String? { redoStack.last?.0 }
@@ -244,6 +253,7 @@ public final class EditorModel: ObservableObject {
         if d.bool(forKey: AppSettings.showLabelsKey) { o.labelMode = .elementIndex }
         if let c = d.string(forKey: ViewKeys.cartoonColoring), let cc = CartoonColoring(rawValue: c) { o.cartoonColoring = cc }
         o.cartoonHidesWater = d.bool(forKey: ViewKeys.cartoonHidesWater)
+        o.colourSafe = StatusColour.isSafe
         LookSettings.stored.apply(to: &o)
         o.theme = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
         // Preferences ▸ General ▸ Background for new windows ("#RRGGBB"; empty = follow the theme).
@@ -269,6 +279,7 @@ public final class EditorModel: ObservableObject {
     /// `coalesce`: a repeat of the previous action within a second replaces it instead of adding an undo step
     /// (continuous controls such as the colour wheel).
     func apply(_ actionName: String, coalesce: Bool, _ change: (inout Molecule) -> Void) {
+        commitGaugeDrag()
         var m = molecule
         change(&m)
         guard m != molecule else { return }
@@ -292,6 +303,7 @@ public final class EditorModel: ObservableObject {
         if bondPick.map({ $0 >= m.atoms.count }) == true { bondPick = nil }
         let kept = monitors.filter { $0.atoms.allSatisfy { $0 < m.atoms.count } }
         if kept != monitors { monitors = kept }
+        refreshGauge()
     }
 
     /// Replace the whole molecule (e.g. adopt an optimization frame) as one undoable step.
@@ -315,7 +327,7 @@ public final class EditorModel: ObservableObject {
     }
 
     public func undo() {
-        if modify != nil { cancelModify() }
+        commitGaugeDrag()
         guard let (name, prev) = undoStack.popLast() else { return }
         redoStack.append((name, molecule))
         selection = selection.filter { $0 < prev.atoms.count }
@@ -327,7 +339,7 @@ public final class EditorModel: ObservableObject {
     }
 
     public func redo() {
-        if modify != nil { cancelModify() }
+        commitGaugeDrag()
         guard let (name, next) = redoStack.popLast() else { return }
         undoStack.append((name, molecule))
         selection = selection.filter { $0 < next.atoms.count }

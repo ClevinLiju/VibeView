@@ -17,13 +17,14 @@ import MolIO
 // - SciFinder (CAS) has no public API and isn't queried; CAS numbers resolve through PubChem.
 
 public enum LookupSource: String, CaseIterable, Sendable, Codable {
-    case auto, pubchem, pdb, chembl, drugbank, cactus
+    case auto, pubchem, pdb, alphafold, chembl, drugbank, cactus
 
     public var displayName: String {
         switch self {
         case .auto: return "Auto"
         case .pubchem: return "PubChem"
         case .pdb: return "RCSB PDB"
+        case .alphafold: return "AlphaFold DB"
         case .chembl: return "ChEMBL"
         case .drugbank: return "DrugBank (via PubChem)"
         case .cactus: return "NCI CACTUS"
@@ -45,6 +46,14 @@ public enum LookupSourceGuess {
         return q.uppercased()
     }
 
+    /// A UniProt accession ("P69905", "A0A024R1R8"), also as "AF-P69905-F1".
+    public static func uniProtID(_ s: String) -> String? {
+        var q = s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if q.hasPrefix("AF-") { q = String(q.dropFirst(3).prefix { $0 != "-" }) }
+        let ok = q.range(of: #"^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$"#, options: .regularExpression) != nil
+        return ok ? q : nil
+    }
+
     /// The source Auto mode uses for a query, and the query as that source wants it.
     /// PDB IDs -> PDB, CHEMBL\d+ -> ChEMBL, DB\d{5} -> DrugBank (via PubChem); CAS numbers, SMILES, CIDs and names -> PubChem
     /// (Auto also adds PDB text-search hits for names, see `StructureLookup`).
@@ -54,6 +63,7 @@ public enum LookupSourceGuess {
         let compact = q.replacingOccurrences(of: " ", with: "")
         if isChEMBLID(compact) { return (.chembl, compact.uppercased()) }
         if isDrugBankID(compact) { return (.drugbank, compact.uppercased()) }
+        if let u = uniProtID(q) { return (.alphafold, u) }
         return (.pubchem, q)
     }
 }
@@ -82,6 +92,7 @@ public struct LookupHTTP: Sendable {
     public func get(_ url: URL, accept: String? = nil, timeout t: TimeInterval? = nil) async throws -> Data {
         var req = URLRequest(url: url)
         req.timeoutInterval = t ?? timeout
+        req.setValue("VibeView", forHTTPHeaderField: "User-Agent")   // AlphaFold DB refuses the networking library's own name
         if let accept { req.setValue(accept, forHTTPHeaderField: "Accept") }
         return try await send(req)
     }
@@ -249,6 +260,81 @@ public struct RCSBClient: Sendable {
         c.webURL = entryPage(e.id)
         c.isMacromolecule = true
         return c
+    }
+}
+
+// MARK: - AlphaFold DB
+
+/// Predicted structures by UniProt accession or protein name. UniProt says which proteins have a model and what they are;
+/// the model is AlphaFold DB's public file. (The database's own API turns programs away.)
+public struct AlphaFoldClient: Sendable {
+    public struct Entry: Sendable, Equatable {
+        public var accession: String
+        public var name: String
+        public var organism: String?
+        public var length: Int?
+    }
+    public var http: LookupHTTP
+    public init(http: LookupHTTP = LookupHTTP(timeout: 15)) { self.http = http }
+
+    /// File versions to ask for: the current one, then the next ones, for when the database moves on.
+    static let versions = [6, 7, 8]
+    public static func modelURL(_ accession: String, version: Int) -> URL? {
+        guard LookupSourceGuess.uniProtID(accession) == accession else { return nil }
+        return URL(string: "https://alphafold.ebi.ac.uk/files/AF-\(accession)-F1-model_v\(version).pdb")
+    }
+
+    public static func parseSearch(_ data: Data) -> [Entry] {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { return [] }
+        return rs.compactMap { r in
+            guard let acc = r["primaryAccession"] as? String, LookupSourceGuess.uniProtID(acc) == acc else { return nil }
+            let d = r["proteinDescription"] as? [String: Any]
+            let n = (d?["recommendedName"] as? [String: Any]) ?? (d?["submissionNames"] as? [[String: Any]])?.first
+            return Entry(accession: acc, name: (n?["fullName"] as? [String: Any])?["value"] as? String ?? acc,
+                         organism: (r["organism"] as? [String: Any])?["scientificName"] as? String,
+                         length: ((r["sequence"] as? [String: Any])?["length"] as? NSNumber)?.intValue)
+        }
+    }
+
+    public func entry(_ accession: String) async throws -> Entry? {
+        guard let id = LookupSourceGuess.uniProtID(accession) else { return nil }
+        return try await query("(accession:\(id))", rows: 1).first
+    }
+
+    public func search(_ text: String, rows: Int) async throws -> [Entry] {
+        // Only words reach UniProt's query syntax.
+        let words = String(text.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : " " }).trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? [] : try await query("(\(words)) AND (reviewed:true)", rows: rows)
+    }
+
+    /// UniProt entries that have an AlphaFold model.
+    private func query(_ q: String, rows: Int) async throws -> [Entry] {
+        let v = LookupHTTP.queryValue(q + " AND (database:alphafolddb)")
+        guard let u = URL(string: "https://rest.uniprot.org/uniprotkb/search?query=\(v)"
+            + "&fields=accession,protein_name,organism_name,length&size=\(rows)&format=json") else { return [] }
+        do { return Self.parseSearch(try await http.get(u, accept: "application/json")) }
+        catch ComputeError.httpStatus(let c) where c == 400 { return [] }
+    }
+
+    public static func candidate(_ e: Entry, matched: String, kind: LookupMatchKind) -> LookupCandidate {
+        let site = "https://alphafold.ebi.ac.uk"
+        let page = URL(string: "\(site)/entry/\(LookupHTTP.pathSegment(e.accession))") ?? URL(string: site)!
+        var c = LookupCandidate(cid: 0, title: e.name, depictionURL: page, matchKind: kind, matchedQuery: matched,
+                                source: .alphafold, identifier: e.accession)
+        c.details = [e.length.map { "\($0) residues" }, e.organism].compactMap { $0 }
+        c.webURL = page
+        c.isMacromolecule = true
+        c.sourceNote = "Predicted structure (AlphaFold)"
+        return c
+    }
+
+    public func download(_ accession: String) async throws -> (text: String, fileName: String) {
+        for v in Self.versions {
+            guard let u = Self.modelURL(accession, version: v) else { break }
+            do { return (String(decoding: try await http.get(u, timeout: 60), as: UTF8.self), "AF-\(accession).pdb") }
+            catch ComputeError.httpStatus(let c) where c == 404 { continue }
+        }
+        throw ComputeError.notFound("AlphaFold model of \(accession)")
     }
 }
 

@@ -33,6 +33,10 @@ enum UpdateChecker {
             if manual { info("This is a development build", "Updates are checked in the released app.") }
             return
         }
+        guard !OnlineAccess.isOff else {
+            if manual { info("VibeView is set to never go online", "Turn that off in Settings ▸ General ▸ Privacy to check for updates.") }
+            return
+        }
         UserDefaults.standard.set(Date(), forKey: lastCheckKey)
         do {
             guard let r = try await UpdateCheck.latest(repository: CrashReporting.repository) else {

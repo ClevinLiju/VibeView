@@ -400,16 +400,34 @@ extension Checks {
             // What agents can't run in View & Build mode. AgentServer passes the app's registry; the app-only commands
             // are stand-ins here so their names and aliases resolve the same way.
             var r = CommandRegistry.standard
-            for (name, aliases) in [("autoopt", ["autooptimise", "autooptimize"]), ("draw", ["depict"]), ("convert", []), ("layer", ["layers"])] {
+            for (name, aliases) in [("autoopt", ["autooptimise", "autooptimize"]), ("draw", ["depict"]), ("convert", []), ("layer", ["layers"]), ("name", ["identify"])] {
                 r.register(CommandDefinition(name: name, aliases: aliases, usage: name, summary: "") { _ in .empty })
             }
             let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
                            "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
-                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca"]
+                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca", "name", "identify", "select all; nam", "open *.xyz", "load C:/x/[a-z]*"]
             for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
             let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
-                           "select all; measure distance 1 2", "name", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
+                           "select all; measure distance 1 2", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
             for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
+            // What the user is asked about in Ask me mode.
+            let asked = AgentCommandPolicy.restriction("select all; save x.xyz", registry: r)
+            try expect(asked?.command.hasPrefix("save") == true && asked?.reason == "writes files", "\(String(describing: asked))")
+        },
+        Check("command.agentPolicy.files") {
+            let fm = FileManager.default
+            let home = fm.temporaryDirectory.appendingPathComponent("vv-agent-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: home.appendingPathComponent("Library/LaunchAgents"), withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: home) }
+            // Links into a protected place, and to a file that doesn't exist yet.
+            try fm.createSymbolicLink(at: home.appendingPathComponent("agents"), withDestinationURL: home.appendingPathComponent("Library/LaunchAgents"))
+            try fm.createSymbolicLink(at: home.appendingPathComponent("rc.xyz"), withDestinationURL: home.appendingPathComponent(".zshrc"))
+            func why(_ p: String) -> String? { AgentFilePolicy.refusal(home.appendingPathComponent(p), home: home) }
+            for p in ["a.command", "a.SH", "x.app", ".zshrc", ".ssh/a.xyz", ".ssh/deep/a.xyz", "Library/x.xyz", "library/LaunchAgents/x.xyz", "x/../Library/x.xyz",
+                      "agents/x.xyz", "x.app/Contents/a.xyz"] { try expect(why(p) != nil, "allowed: \(p)") }
+            for p in ["a.xyz", "new/a.png", "a.sh.xyz", "x.com", "Library/Mobile Documents/c/a.xyz"] { try expect(why(p) == nil, "refused: \(p): \(why(p) ?? "")") }
+            try expect(AgentFilePolicy.refusal(URL(fileURLWithPath: "/Applications/a.xyz"), home: home) != nil)
+            try expect(why("rc.xyz") != nil, "a link to a hidden file")
         },
     ]
 }

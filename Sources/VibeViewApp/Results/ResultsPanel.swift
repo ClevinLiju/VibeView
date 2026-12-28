@@ -2,18 +2,18 @@ import SwiftUI
 import MolCore
 
 enum ResultsTab: String, CaseIterable, Identifiable {
-    case md, trajectory, vibrations, orbitals, uvvis, nmr, zmatrix, summary
+    case md, trajectory, vibrations, thermo, orbitals, uvvis, nmr, zmatrix, summary
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .md: "MD"; case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .orbitals: "Orbitals"
+        case .md: "MD"; case .trajectory: "Trajectory"; case .vibrations: "Vibrations"; case .thermo: "Thermo"; case .orbitals: "Orbitals"
         case .uvvis: "UV-Vis"; case .nmr: "NMR"; case .zmatrix: "Coordinates"; case .summary: "Summary"
         }
     }
     static func available(for r: CalculationResult) -> [ResultsTab] {
         var t: [ResultsTab] = []
         if r.steps.count > 1 || r.energies.count > 1 { t.append(.trajectory) }
-        if !r.normalModes.isEmpty { t.append(.vibrations) }
+        if !r.normalModes.isEmpty { t += [.vibrations, .thermo] }
         if !r.orbitals.isEmpty { t.append(.orbitals) }
         if !r.excitedStates.isEmpty { t.append(.uvvis) }
         if let n = r.nmr, !n.shieldings.isEmpty { t.append(.nmr) }
@@ -52,6 +52,7 @@ struct ResultsPanel: View {
                         switch current {
                         case .trajectory: TrajectoryView(editor: editor, result: r)
                         case .vibrations: VibrationsView(editor: editor, result: r)
+                        case .thermo: ThermochemistryView(editor: editor, result: r)
                         case .orbitals: OrbitalsView(editor: editor, result: r)
                         case .uvvis: UVVisView(editor: editor, result: r)
                         case .nmr: NMRView(editor: editor, result: r)

@@ -650,6 +650,32 @@ extension Checks {
             try expect(r[0].molecule.atoms.contains { $0.atomicNumber == 0 }, "R# as a dummy atom")
             try expect(MDLMolFormat.atomicNumber("D") == 1 && MDLMolFormat.atomicNumber("A") == 0 && MDLMolFormat.queryBondOrder(6) == .aromatic)
         },
+        Check("io.mol.atomLabelsRoundTrip") {
+            // Ten R groups (two M  RGP lines), an alias with a prime, an alias on a carbon, and a plain placeholder.
+            var m = Molecule(title: "labels")
+            for i in 0..<13 {
+                m.addAtom(atomicNumber: i < 12 ? 0 : 6, position: Vec3(Double(i) * 1.5, 0, 0))
+                if i > 0 { m.addBond(i - 1, i) }
+                if i < 10 { m.atoms[i].pseudoLabel = "R\(i + 1)" }
+            }
+            m.atoms[10].pseudoLabel = "R'"; m.atoms[12].pseudoLabel = "OMe"
+            let text = MDLMolFormat.write(m)
+            try expect(text.contains("M  RGP  8   1   1   2   2") && text.contains("M  RGP  2   9   9  10  10") && text.contains("A   11\nR'\n"), text)
+            for t in [text, fmtCRLF(text)] {
+                let r = try MDLMolFormat.parse(t)[0].molecule
+                try expect(r.atoms.map(\.pseudoLabel) == m.atoms.map(\.pseudoLabel), "\(r.atoms.map(\.pseudoLabel))")
+                try expect(r.atoms.map(\.atomicNumber) == m.atoms.map(\.atomicNumber) && r.bonds == m.bonds)
+            }
+            // R# without a number stays a plain placeholder; a damaged M  RGP line is ignored, as before.
+            let plain = try MDLMolFormat.parse(text.replacingOccurrences(of: "M  RGP  8", with: "M  RGP  x"))[0].molecule
+            try expect(plain.atoms.count == 13)
+            let none = try MDLMolFormat.parse(text.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.hasPrefix("M  RGP") }.joined(separator: "\n"))[0].molecule
+            try expect(none.atoms[0].pseudoLabel == nil && none.atoms[0].atomicNumber == 0)
+            // V3000 (coordinates too wide for V2000): R-groups only.
+            m.atoms[12].position.x = 200_000
+            let v3 = MDLMolFormat.write(m), r3 = try MDLMolFormat.parse(v3)[0].molecule
+            try expect(v3.contains("V3000") && r3.atoms[9].pseudoLabel == "R10" && r3.atoms[10].atomicNumber == 0)
+        },
         Check("io.mol.malformedThrows") {
             let mol = try fmtFixture("mol_ethanol.mol")
             try fmtThrowsIOError("empty") { _ = try MDLMolFormat.parse("") }
@@ -809,7 +835,7 @@ extension Checks {
 
     static let ioFormatsRegistry: [Check] = [
         Check("io.registry.metadata") {
-            try expect(MoleculeFileFormat.allCases.count == 21)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx, NWChem
+            try expect(MoleculeFileFormat.allCases.count == 26)  // 9 round-1 + 7 program formats + POSCAR, crystal CIF, GRO, AIM .wfn/.wfx, NWChem, GAMESS, GAMESS-UK, DIRAC, MOL2, PDBQT
             for f in MoleculeFileFormat.allCases {
                 try expect(f.canRead && !f.fileExtensions.isEmpty && !f.displayName.isEmpty)
                 try expect(f.fileExtensions.allSatisfy { $0 == $0.lowercased() && !$0.hasPrefix(".") })

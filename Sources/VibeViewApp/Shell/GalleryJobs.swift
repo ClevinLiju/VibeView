@@ -128,6 +128,26 @@ enum GalleryJobs {
 
     // MARK: ORCA self-test (job files, editable input, orbital conversion)
 
+    /// VIBEVIEW_ORCA_SELFTEST=live: optimises the window's structure with ORCA and records what the live view shows.
+    private static func liveSelfTest(_ say: (String) -> Void, dir: URL) async {
+        for _ in 0..<50 where !EditorRegistry.live.contains(where: { !$0.molecule.atoms.isEmpty }) { try? await Task.sleep(nanoseconds: 200_000_000) }
+        guard let ed = EditorRegistry.live.last(where: { !$0.molecule.atoms.isEmpty }) else { say("FAIL no structure"); return }
+        var s = CalcSetup(molecule: ed.molecule, program: .orca)
+        s.jobType = .optimize; s.method = "B3LYP"; s.basis = "def2-SVP"; s.nprocs = 1; s.memoryMB = 1024
+        let start = ed.molecule
+        do {
+            let id = try JobQueue.shared.submit(setup: s, molecule: start, name: "live-selftest", documentURL: nil, autoOpen: false)
+            LiveRun.follow(id, in: ed)
+            var last = -1, captured = false
+            while let run = ed.liveRun {
+                if run.steps != last { last = run.steps; say("step \(run.steps) energies \(run.energies.count) \(run.energies.last ?? 0); document unchanged \(ed.molecule == start)") }
+                if run.energies.count >= 3, !captured { captured = true; try? await Task.sleep(nanoseconds: 700_000_000); WindowSnapshots.capture(to: dir) }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            say("ended: \(JobQueue.shared.job(id)?.status.label ?? "-"); document unchanged \(ed.molecule == start)")
+        } catch { say("FAIL submit: \(error.localizedDescription)") }
+    }
+
     /// With `VIBEVIEW_ORCA_SELFTEST=1`: submits a water HF/STO-3G single point (1 core) through `JobQueue.submit`
     /// with a hand-edited input, waits for the run and the automatic `orca_2mkl` step, checks that the Molden file
     /// loads with orbitals, opens the job queue, the input/output viewers and an edited Calculation Setup sheet,
@@ -146,6 +166,7 @@ enum GalleryJobs {
             var tries = 0
             while EditorRegistry.live.last == nil, tries < 100 { try? await Task.sleep(nanoseconds: 200_000_000); tries += 1 }
             guard EditorRegistry.live.last != nil else { say("FAIL no editor window"); return }
+            if AppEnv.value("ORCA_SELFTEST") == "live" { await liveSelfTest(say, dir: dir); return }
             var water = Molecule(atoms: [Atom(id: 0, atomicNumber: 8, position: Vec3(0, 0, 0.117)),
                                          Atom(id: 1, atomicNumber: 1, position: Vec3(0, 0.757, -0.469)),
                                          Atom(id: 2, atomicNumber: 1, position: Vec3(0, -0.757, -0.469))])

@@ -8,6 +8,8 @@ import MolCore
 public struct RGBA: Sendable, Hashable, Codable {
     public var r: Double, g: Double, b: Double, a: Double
     public init(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) { self.r = r; self.g = g; self.b = b; self.a = a }
+    /// 0xRRGGBB
+    public init(hex: Int) { self.init(Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255) }
     public static let white = RGBA(1, 1, 1), black = RGBA(0, 0, 0), clear = RGBA(0, 0, 0, 0)
     public static let red = RGBA(1, 0, 0), green = RGBA(0, 1, 0), blue = RGBA(0, 0, 1), yellow = RGBA(1, 1, 0)
     public func withAlpha(_ a: Double) -> RGBA { RGBA(r, g, b, a) }
@@ -25,12 +27,17 @@ public enum RenderStyle: String, Sendable, Codable, CaseIterable {
 
 /// Cartoon coloring (style `.cartoon`).
 public enum CartoonColoring: String, Sendable, Codable, CaseIterable {
-    /// One colour per chain when there are two or more chains, else by secondary structure.
+    /// The confidence for predicted models; else one colour per chain when there are two or more chains, else by
+    /// secondary structure.
     case auto
     /// Helix pink, strand yellow, loop grey.
     case secondaryStructure
     /// One color per chain.
     case chain
+    /// Mean B factor of each residue, low (blue) to high (red).
+    case bFactor
+    /// The confidence (pLDDT) of a predicted model, in the AlphaFold Database's four bands.
+    case confidence
 }
 
 /// Per-atom visibility computed by the renderer (the cartoon hides the residues it draws, and water). It rides on
@@ -223,6 +230,8 @@ public struct RenderOptions: Sendable, Hashable, Codable {
     public var cartoonColoring: CartoonColoring = .auto
     /// Hide water molecules (HOH, WAT…) while the cartoon is shown; otherwise each water is a small oxygen sphere.
     public var cartoonHidesWater: Bool = false
+    /// Chain, secondary-structure and B-factor colours that stay apart with colour-vision deficiency.
+    public var colourSafe: Bool = false
     /// Draw sugars as 3D-SNFG symbols (blue cube GlcNAc, green sphere Man…) while the cartoon is shown.
     public var glycanSymbols: Bool = true
     /// Set by the renderer (see `AtomVisibilityMask`); leave empty.
@@ -297,6 +306,6 @@ extension RenderOptions {
         if c.contains(.slabNear) { slabNear = try? c.decodeIfPresent(Double.self, forKey: .slabNear) }
         if c.contains(.slabFar) { slabFar = try? c.decodeIfPresent(Double.self, forKey: .slabFar) }
         d(.showAxes, &showAxes); d(.showScaleBar, &showScaleBar); d(.scaleBarUnit, &scaleBarUnit)
-        d(.cartoonColoring, &cartoonColoring); d(.cartoonHidesWater, &cartoonHidesWater); d(.glycanSymbols, &glycanSymbols)
+        d(.cartoonColoring, &cartoonColoring); d(.cartoonHidesWater, &cartoonHidesWater); d(.glycanSymbols, &glycanSymbols); d(.colourSafe, &colourSafe)
     }
 }

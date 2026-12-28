@@ -139,6 +139,8 @@ extension CalcSetup {
         if let d = effectiveDispersion?.keyword(for: .qchem) { r.append(d) }
         r += qchemECPLines(molecule: molecule)
         if memoryMB > 0 { r.append("MEM_TOTAL \(memoryMB)") }
+        // The orbitals, printed in the output (QChemInput.swift).
+        for k in ["PRINT_ORBITALS", "MOLDEN_FORMAT"] where !trimmedExtra.uppercased().contains(k) { r.append(k + " TRUE") }
         if multiplicity > 1 { r.append("UNRESTRICTED TRUE") }
         if readGuess { r.append("SCF_GUESS READ") }
         switch solvation {

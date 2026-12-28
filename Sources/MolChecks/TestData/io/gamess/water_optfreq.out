@@ -1,0 +1,213 @@
+SYNTHETIC TEST FILE - hand-written for VibeView's MolChecks to the GAMESS (US) 2018 output layout.
+It was NOT produced by GAMESS; numbers are plausible but invented. Sections are abridged.
+
+          ******************************************************
+          *         GAMESS VERSION = 30 SEP 2018 (R3)         *
+          *             FROM IOWA STATE UNIVERSITY             *
+          * M.W.SCHMIDT, K.K.BALDRIDGE, J.A.BOATZ, S.T.ELBERT, *
+          *   M.S.GORDON, J.H.JENSEN, S.KOSEKI, N.MATSUNAGA,   *
+          *          K.A.NGUYEN, S.J.SU, T.L.WINDUS,           *
+          *       TOGETHER WITH M.DUPUIS, J.A.MONTGOMERY       *
+          *         J.COMPUT.CHEM.  14, 1347-1363(1993)        *
+          **************** 64 BIT LINUX VERSION ****************
+
+ EXECUTION OF GAMESS BEGUN Mon Aug  5 13:05:47 2019
+
+            ECHO OF THE FIRST FEW INPUT CARDS -
+ INPUT CARD> $contrl scftyp=rhf runtyp=optimize dfttyp=b3lyp units=angs $end
+ INPUT CARD> $statpt hssend=.t. $end
+ INPUT CARD> $basis  gbasis=n31 ngauss=6 ndfunc=1 $end
+ INPUT CARD> $data
+ INPUT CARD>water
+ INPUT CARD>C1
+ INPUT CARD> O  8   0.000000    0.000000    0.119000
+ INPUT CARD> H  1   0.000000    0.760000   -0.476000
+ INPUT CARD> H  1   0.000000   -0.760000   -0.476000
+ INPUT CARD> $END
+
+     BASIS OPTIONS
+     -------------
+     GBASIS=N31          IGAUSS=       6      POLAR=POPN31
+     NDFUNC=       1     NFFUNC=       0     DIFFSP=       F
+     NPFUNC=       0      DIFFS=       F     BASNAM=
+
+
+     RUN TITLE
+     ---------
+ water
+
+ THE POINT GROUP OF THE MOLECULE IS C1
+
+ ATOM      ATOMIC                      COORDINATES (BOHR)
+           CHARGE         X                   Y                   Z
+ O           8.0     0.0000000000        0.0000000000        0.2248773927
+ H           1.0     0.0000000000        1.4361917516       -0.8995095707
+ H           1.0     0.0000000000       -1.4361917516       -0.8995095707
+
+ TOTAL NUMBER OF BASIS SET SHELLS             =   10
+ NUMBER OF CARTESIAN GAUSSIAN BASIS FUNCTIONS =   19
+ NUMBER OF ELECTRONS                          =   10
+ CHARGE OF MOLECULE                           =    0
+ SPIN MULTIPLICITY                            =    1
+ NUMBER OF OCCUPIED ORBITALS (ALPHA)          =    5
+ NUMBER OF OCCUPIED ORBITALS (BETA )          =    5
+ TOTAL NUMBER OF ATOMS                        =    3
+ THE NUCLEAR REPULSION ENERGY IS        9.1029814261
+
+     $CONTRL OPTIONS
+     ---------------
+ SCFTYP=RHF          RUNTYP=OPTIMIZE     EXETYP=RUN
+ MPLEVL=       0     CITYP =NONE         CCTYP =NONE         VBTYP =NONE
+ DFTTYP=B3LYP        TDDFT =NONE
+ MULT  =       1     ICHARG=       0     NZVAR =       0     COORD =UNIQUE
+
+ BEGINNING GEOMETRY SEARCH POINT NSERCH=   0 ...
+
+ COORDINATES OF ALL ATOMS ARE (ANGS)
+   ATOM   CHARGE       X              Y              Z
+ ------------------------------------------------------------
+ O           8.0   0.0000000000   0.0000000000   0.1190000000
+ H           1.0   0.0000000000   0.7600000000  -0.4760000000
+ H           1.0   0.0000000000  -0.7600000000  -0.4760000000
+
+ FINAL R-B3LYP ENERGY IS      -76.4072215331 AFTER  11 ITERATIONS
+
+ NSERCH:   0  E=      -76.4072215331  GRAD. MAX=  0.0123410  R.M.S.=  0.0071252
+
+ BEGINNING GEOMETRY SEARCH POINT NSERCH=   1 ...
+
+ COORDINATES OF ALL ATOMS ARE (ANGS)
+   ATOM   CHARGE       X              Y              Z
+ ------------------------------------------------------------
+ O           8.0   0.0000000000   0.0000000000   0.1215000000
+ H           1.0   0.0000000000   0.7655000000  -0.4802000000
+ H           1.0   0.0000000000  -0.7655000000  -0.4802000000
+
+ FINAL R-B3LYP ENERGY IS      -76.4083904127 AFTER   8 ITERATIONS
+
+ NSERCH:   1  E=      -76.4083904127  GRAD. MAX=  0.0019874  R.M.S.=  0.0011474
+
+ BEGINNING GEOMETRY SEARCH POINT NSERCH=   2 ...
+
+ COORDINATES OF ALL ATOMS ARE (ANGS)
+   ATOM   CHARGE       X              Y              Z
+ ------------------------------------------------------------
+ O           8.0   0.0000000000   0.0000000000   0.1219000000
+ H           1.0   0.0000000000   0.7668000000  -0.4806000000
+ H           1.0   0.0000000000  -0.7668000000  -0.4806000000
+
+ FINAL R-B3LYP ENERGY IS      -76.4084172560 AFTER   7 ITERATIONS
+
+ NSERCH:   2  E=      -76.4084172560  GRAD. MAX=  0.0000412  R.M.S.=  0.0000238
+
+      ***** EQUILIBRIUM GEOMETRY LOCATED *****
+ COORDINATES OF ALL ATOMS ARE (ANGS)
+   ATOM   CHARGE       X              Y              Z
+ ------------------------------------------------------------
+ O           8.0   0.0000000000   0.0000000000   0.1219000000
+ H           1.0   0.0000000000   0.7668000000  -0.4806000000
+ H           1.0   0.0000000000  -0.7668000000  -0.4806000000
+
+          ------------------
+          MOLECULAR ORBITALS
+          ------------------
+
+                      1          2          3          4          5
+                  -19.1338    -1.0101    -0.5261    -0.3725    -0.2915
+                     A          A          A          A          A
+    1  O  1  S    0.994203  -0.234218  -0.000000   0.100458  -0.000000
+    2  O  1  S    0.025916   0.845882   0.000000  -0.521395  -0.000000
+    3  H  2  S   -0.005627   0.156449   0.446377   0.289064  -0.000000
+    4  H  3  S   -0.005627   0.156449  -0.446377   0.289064  -0.000000
+
+                      6          7
+                    0.0656     0.1500
+                     A          A
+    1  O  1  S   -0.128351   0.000000
+    2  O  1  S    0.832526  -0.000000
+    3  H  2  S   -0.775801  -0.808915
+    4  H  3  S   -0.775801   0.808916
+ ...... END OF DFT CALCULATION ......
+
+          TOTAL MULLIKEN AND LOWDIN ATOMIC POPULATIONS
+       ATOM         MULL.POP.    CHARGE          LOW.POP.     CHARGE
+    1 O             8.659140   -0.659140         8.461310   -0.461310
+    2 H             0.670430    0.329570         0.769345    0.230655
+    3 H             0.670430    0.329570         0.769345    0.230655
+
+          ---------------------
+          ELECTROSTATIC MOMENTS
+          ---------------------
+
+ POINT   1           X           Y           Z (BOHR)    CHARGE
+                 0.000000    0.000000    0.000000        0.00 (A.U.)
+         DX          DY          DZ         /D/  (DEBYE)
+     0.000000    0.000000    2.091733    2.091733
+ ...... END OF PROPERTY EVALUATION ......
+
+          --------------------------------------------------------
+          NORMAL COORDINATE ANALYSIS IN THE HARMONIC APPROXIMATION
+          --------------------------------------------------------
+
+ MODES    1 TO    6 ARE TAKEN AS ROTATIONS AND TRANSLATIONS.
+
+     FREQUENCIES IN CM**-1, IR INTENSITIES IN DEBYE**2/AMU-ANGSTROM**2,
+     REDUCED MASSES IN AMU.
+
+                            1           2           3           4           5
+       FREQUENCY:        21.47 I      0.03        0.01        0.02       11.92
+        SYMMETRY:         A           A           A           A           A
+    REDUCED MASS:      1.00782     1.00782     6.51640     6.51640     6.51640
+    IR INTENSITY:      0.00000     0.00000     0.00000     0.00000     0.00000
+
+  1   O            X  0.00000000  0.00000000  0.24700000  0.00000000  0.00000000
+                   Y  0.00000000  0.24700000  0.00000000  0.00000000  0.00000000
+                   Z  0.00000000  0.00000000  0.00000000  0.24700000  0.00000000
+  2   H            X  0.65400000  0.00000000  0.24700000  0.00000000  0.00000000
+                   Y  0.00000000  0.24700000  0.00000000  0.00000000  0.00000000
+                   Z  0.00000000  0.00000000  0.00000000  0.24700000  0.00000000
+  3   H            X -0.65400000  0.00000000  0.24700000  0.00000000  0.00000000
+                   Y  0.00000000  0.24700000  0.00000000  0.00000000  0.00000000
+                   Z  0.00000000  0.00000000  0.00000000  0.24700000  0.00000000
+
+ TRANS. SAYVETZ    X  0.00000000  0.00000000  4.12000000  0.00000000  0.00000000
+                   Y  0.00000000  4.12000000  0.00000000  0.00000000  0.00000000
+                   Z  0.00000000  0.00000000  0.00000000  4.12000000  0.00000000
+               TOTAL  0.00000000  4.12000000  4.12000000  4.12000000  0.00000000
+
+                            6           7           8           9
+       FREQUENCY:        14.26     1638.42     3801.66     3906.21
+        SYMMETRY:         A           A           A           A
+    REDUCED MASS:      1.00782     1.08250     1.04558     1.08142
+    IR INTENSITY:      0.00000     1.53710     0.05042     0.43190
+
+  1   O            X  0.00000000  0.00000000  0.00000000  0.00000000
+                   Y  0.00000000  0.00000000  0.00000000 -0.06890000
+                   Z  0.00000000 -0.06920000  0.04870000  0.00000000
+  2   H            X  0.65400000  0.00000000  0.00000000  0.00000000
+                   Y  0.00000000  0.42950000  0.58280000  0.54680000
+                   Z  0.00000000  0.54920000 -0.38650000 -0.42490000
+  3   H            X -0.65400000  0.00000000  0.00000000  0.00000000
+                   Y  0.00000000 -0.42950000 -0.58280000  0.54680000
+                   Z  0.00000000  0.54920000 -0.38650000  0.42490000
+
+     -------------------------------
+     THERMOCHEMISTRY AT T=  298.15 K
+     -------------------------------
+
+ USING IDEAL GAS, RIGID ROTOR, HARMONIC NORMAL MODE APPROXIMATIONS.
+ P=  1.01325E+05 PASCAL.
+ THE HARMONIC ZERO POINT ENERGY IS (SCALED BY   1.000)
+        0.021255 HARTREE/MOLECULE     4665.149550 CM**-1/MOLECULE
+       13.337712 KCAL/MOL               55.805186 KJ/MOL
+
+              E         H         G         CV        CP        S
+         KCAL/MOL  KCAL/MOL  KCAL/MOL CAL/MOL-K CAL/MOL-K CAL/MOL-K
+ ELEC.      0.000     0.000     0.000     0.000     0.000     0.000
+ TRANS.     0.889     1.481   -10.205     2.981     4.968    34.608
+ ROT.       0.889     0.889    -3.413     2.981     2.981    10.802
+ VIB.      13.339    13.339    13.338     0.010     0.010     0.004
+ TOTAL     15.117    15.709    -0.280     5.972     7.959    45.414
+
+ TOTAL WALL CLOCK TIME=          3.4 SECONDS, CPU UTILIZATION IS    98.82%
+ EXECUTION OF GAMESS TERMINATED NORMALLY Mon Aug  5 13:05:51 2019

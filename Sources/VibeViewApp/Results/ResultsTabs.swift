@@ -70,8 +70,8 @@ struct TerminationBadge: View {
         Label(normal ? "Normal termination" : "Not terminated normally",
               systemImage: normal ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
             .font(.caption.weight(.medium))
-            .foregroundStyle(normal ? Color.green : Color.orange)
+            .foregroundStyle(normal ? StatusColour.good : StatusColour.warning)
             .padding(.horizontal, 7).padding(.vertical, 2)
-            .background((normal ? Color.green : Color.orange).opacity(0.12), in: Capsule())
+            .background((normal ? StatusColour.good : StatusColour.warning).opacity(0.12), in: Capsule())
     }
 }

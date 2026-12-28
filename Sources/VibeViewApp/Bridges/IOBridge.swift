@@ -111,6 +111,10 @@ public enum IOBridge {
             return multiFrame(recs.map(\.molecule))
         case .cml:
             return multiFrame(try CMLFormat.parse(text))
+        case .mol2:
+            return multiFrame(try Mol2Format.parse(text))
+        case .pdbqt:
+            return multiFrame(try PDBQTFormat.parse(text).withPerceivedBondOrders().models)
         case .orcaOutput:
             // Two passes over the text: the output, then any printed orbitals (each gets part of the Opening bar).
             let r = try ParseProgress.phase(0...0.6) { try OrcaOutput.parse(text).result }
@@ -118,10 +122,13 @@ public enum IOBridge {
             try ParseProgress.step(0, of: 1)   // a Cancel during the orbitals stops here
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: wf)
         case .qchemOutput:
-            let r = try QChemOutput.parse(text).result
-            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
-        case .nwchemOutput:
-            let r = try NWChemOutput.parse(text).result
+            // Two passes over the text when it prints orbitals (MOLDEN_FORMAT, SCF_FINAL_PRINT, PRINT_ORBITALS).
+            let orbitals = QChemOutputOrbitals.hasOrbitals(text)
+            let r = try ParseProgress.phase(0...(orbitals ? 0.45 : 1)) { try QChemOutput.parse(text).result }
+            let wf = orbitals ? try ParseProgress.phase(0.45...1) { try QChemOutputOrbitals.read(text)?.wavefunction } : nil
+            return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r, wavefunction: wf)
+        case .nwchemOutput, .gamessOutput, .gamessUKOutput, .diracOutput:
+            let r = try ProgramOutputs.parse(text, format: format)
             return LoadedFile(molecule: r.steps.last ?? Molecule(), result: r)
         case .orcaInput:
             return LoadedFile(molecule: try OrcaInputFile.parse(text).molecule, result: nil)
@@ -229,6 +236,7 @@ public enum IOBridge {
         case .mol?: text = MDLMolFormat.write(m)
         case .sdf?: text = MDLMolFormat.writeSDF([SDFRecord(molecule: m)])
         case .cml?: text = CMLFormat.write(m)
+        case .mol2?: text = Mol2Format.write(m)
         case .gaussianInput?, nil:
             // The same input the Calculation Setup sheet writes (its remembered method, basis, cores and memory).
             text = try MolecularFileLoader.write(m, format: .gaussianInput)

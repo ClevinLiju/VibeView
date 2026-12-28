@@ -17,6 +17,8 @@ public extension UTType {
     static let mdlMolFile = UTType(exportedAs: "io.github.clevinliju.vibeview.mol", conformingTo: .plainText)
     static let sdfFile = UTType(exportedAs: "io.github.clevinliju.vibeview.sdf", conformingTo: .plainText)
     static let cmlFile = UTType(exportedAs: "io.github.clevinliju.vibeview.cml", conformingTo: .xml)
+    static let mol2File = UTType(exportedAs: "io.github.clevinliju.vibeview.mol2", conformingTo: .plainText)
+    static let pdbqtFile = UTType(exportedAs: "io.github.clevinliju.vibeview.pdbqt", conformingTo: .plainText)
     static let orcaInput = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-input", conformingTo: .plainText)
     static let moldenFile = UTType(exportedAs: "io.github.clevinliju.vibeview.molden", conformingTo: .plainText)
     static let orcaHessian = UTType(exportedAs: "io.github.clevinliju.vibeview.orca-hessian", conformingTo: .plainText)
@@ -36,7 +38,7 @@ public struct MolFormat: Sendable, Hashable {
 
     public static let all: [MolFormat] = [
         MolFormat(name: "Gaussian Input", type: .gaussianInput, extensions: ["com", "gjf"], canWrite: true),
-        MolFormat(name: "Calculation Output", type: .gaussianOutput, extensions: ["log", "out"], canWrite: false),
+        MolFormat(name: "Calculation Output", type: .gaussianOutput, extensions: ["log", "out", "gamout", "gukout", "diracout"], canWrite: false),
         MolFormat(name: "Formatted Checkpoint", type: .formattedCheckpoint, extensions: ["fchk", "fch"], canWrite: false),
         MolFormat(name: "Cube", type: .cubeFile, extensions: ["cube", "cub"], canWrite: false),
         MolFormat(name: "XYZ", type: .xyzFile, extensions: ["xyz"], canWrite: true),
@@ -45,6 +47,8 @@ public struct MolFormat: Sendable, Hashable {
         MolFormat(name: "MDL Molfile", type: .mdlMolFile, extensions: ["mol"], canWrite: true),
         MolFormat(name: "SD File", type: .sdfFile, extensions: ["sdf", "sd"], canWrite: true),
         MolFormat(name: "CML", type: .cmlFile, extensions: ["cml"], canWrite: true),
+        MolFormat(name: "Tripos MOL2", type: .mol2File, extensions: ["mol2"], canWrite: true),
+        MolFormat(name: "AutoDock PDBQT", type: .pdbqtFile, extensions: ["pdbqt"], canWrite: false),
         MolFormat(name: "ORCA Input", type: .orcaInput, extensions: ["inp"], canWrite: false),
         MolFormat(name: "Molden", type: .moldenFile, extensions: ["molden"], canWrite: false),
         MolFormat(name: "AIM Wavefunction", type: .aimWavefunction, extensions: ["wfn", "wfx"], canWrite: false),

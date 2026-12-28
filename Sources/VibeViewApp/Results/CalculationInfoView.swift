@@ -32,7 +32,8 @@ struct CalculationInfoRows {
 
     var programLabel: String? {
         guard let p = result.extras?.program else { return nil }
-        let name = ["orca": "ORCA", "gaussian": "Gaussian", "qchem": "Q-Chem", "xtb": "xtb", "demon": "deMon"][p] ?? p
+        let name = ["orca": "ORCA", "gaussian": "Gaussian", "qchem": "Q-Chem", "xtb": "xtb", "demon": "deMon", "nwchem": "NWChem", "gamess": "GAMESS",
+                    "gamessuk": "GAMESS-UK", "dirac": "DIRAC"][p] ?? p
         return [name, result.extras?.programVersion].compactMap { $0 }.joined(separator: " ")
     }
 

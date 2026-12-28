@@ -64,6 +64,12 @@ enum QuickLookRenderer {
             // PDBx/mmCIF (.cif, .mmcif) comes in as .pdb, as in the app.
             let p = MMCIFFormat.looksLikeMMCIF(text) ? try MMCIFFormat.parse(text).pdb : try PDBFormat.parse(text)
             m = p.models.first ?? Molecule()
+        case .mol2?:
+            let f = try Mol2Format.parse(text); m = f.first ?? Molecule()
+            if f.count > 1 { details.append(("Structures", "\(f.count)")) }
+        case .pdbqt?:
+            let f = try PDBQTFormat.parse(text); m = f.models.first ?? Molecule()
+            if f.models.count > 1 { details.append(("Poses", "\(f.models.count)")) }
         case .cml?:
             m = try CMLFormat.parse(text).first ?? Molecule()
         case .formattedCheckpoint?:
@@ -76,6 +82,14 @@ enum QuickLookRenderer {
                   : fmt == .nwchemOutput ? try NWChemOutput.parse(text).result : try QChemOutput.parse(text).result
             m = r.steps.last ?? Molecule()
             details.append(("Program", fmt == .orcaOutput ? "ORCA" : fmt == .nwchemOutput ? "NWChem" : "Q-Chem"))
+            if let e = r.energies.last { details.append(("Final energy", String(format: "%.6f Eh", e))) }
+            if r.steps.count > 1 { details.append(("Geometries", "\(r.steps.count)")) }
+            if !r.normalModes.isEmpty { details.append(("Frequencies", "\(r.normalModes.count) modes")) }
+            details.append(("Termination", r.normalTermination ? "Normal" : "Not normal / incomplete"))
+        case .gamessOutput?, .gamessUKOutput?, .diracOutput?:
+            let r = try ProgramOutputs.parse(text, format: fmt!)
+            m = r.steps.last ?? Molecule()
+            details.append(("Program", fmt == .gamessOutput ? "GAMESS" : fmt == .gamessUKOutput ? "GAMESS-UK" : "DIRAC"))
             if let e = r.energies.last { details.append(("Final energy", String(format: "%.6f Eh", e))) }
             if r.steps.count > 1 { details.append(("Geometries", "\(r.steps.count)")) }
             if !r.normalModes.isEmpty { details.append(("Frequencies", "\(r.normalModes.count) modes")) }

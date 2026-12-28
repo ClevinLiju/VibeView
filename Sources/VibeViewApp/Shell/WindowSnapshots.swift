@@ -180,6 +180,14 @@ enum WindowSnapshots {
                     settingsDemoWindow = w
                 }
             }
+            if let f = AppEnv.value("MEASURED_DEMO") {
+                // A measured IR spectrum over the calculated one, or (MEASURED_DEMO=si) the supporting information sheet.
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                    guard let ed = EditorRegistry.live.last(where: { $0.result != nil }) else { return }
+                    if f == "si" { ed.showSupportingInfo = true } else { ed.loadMeasuredSpectrum(URL(fileURLWithPath: f), kind: .ir) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { captureSheets(to: URL(fileURLWithPath: AppEnv.value("SNAPSHOT_DIR") ?? NSTemporaryDirectory())) }
+            }
             if AppEnv.isSet("SKETCH_DEMO") {
                 // The 2D editor: benzene, a grown side chain ending in a C=O, and an NH3+ group.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 3) {
@@ -202,12 +210,14 @@ enum WindowSnapshots {
                     k.click(at: (k.points[b.a] + k.points[b.b]) / 2)
                     k.tool = .element(7); k.click(at: k.points[tip])     // middle carbon → N
                     k.tool = .charge(1); k.click(at: k.points[tip])
-                    k.tool = .draw
+                    let ring = k.points.indices.filter { k.molecule.neighbors(of: $0).count == 2 }.min { k.points[$0].x < k.points[$1].x }!
+                    k.tool = .draw; k.click(at: k.points[ring])
+                    k.setLabel(k.points.count - 1, "R1")
                     FileHandle.standardError.write(Data("sketch SMILES: \(k.smiles ?? "nil")\n".utf8))
                 }
             }
             if AppEnv.isSet("MODIFY_DEMO") {
-                // Open the right-click Modify Angle (or, with MODIFY_DEMO=dihedral, Dihedral) panel and preview a change.
+                // Right-click ▸ Modify Angle (or, with MODIFY_DEMO=dihedral, Dihedral): open its Gauge row and drag the slider.
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
                     guard let ed = EditorRegistry.live.last, let b = ed.molecule.bonds.first,
                           let c = ed.molecule.neighbors(of: b.b).first(where: { $0 != b.a }) else { return }
@@ -219,11 +229,14 @@ enum WindowSnapshots {
                         return [a, bc.a, bc.b, d]
                     }.first
                     if AppEnv.value("MODIFY_DEMO") == "dihedral", let q = quad {
-                        ed.beginModify(.dihedral, atoms: q)
+                        ed.beginGauge(.dihedral, atoms: q)
                     } else {
-                        ed.beginModify(.angle, atoms: [b.a, b.b, c])
+                        ed.beginGauge(.angle, atoms: [b.a, b.b, c])
                     }
-                    ed.previewModify(ed.modify.map { $0.value + 15 } ?? 0)
+                    if let g = ed.gauge {
+                        ed.dragGauge(to: GeometryModify.value(ed.molecule, g.atoms) + 15)
+                        ed.commitGaugeDrag()
+                    }
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { capture(to: url) }
@@ -404,6 +417,25 @@ enum SelfTest {
         ed.tool = .measure; ed.measurePicks = []
         r.performClick(at: screen(0)); r.performClick(at: screen(1))
         say("measure picks \(ed.measurePicks) distance \(ed.measurePicks.count == 2 ? String(format: "%.3f", ed.molecule.distance(ed.measurePicks[0], ed.measurePicks[1])) : "-")")
+        // Gauge row: a drag is one undo step, undo restores it and keeps the row, ✕ and leaving the tool close it
+        if ed.measurePicks.count == 2 {
+            let p = ed.measurePicks, start = ed.molecule, steps = ed.undoCount
+            func d() -> String { String(format: "%.3f", GeometryModify.value(ed.molecule, p)) }
+            say("gauge open=\(ed.gauge?.atoms == p) highlight=\(ed.gaugeHighlight.count) selection=\(ed.selection.count)")
+            for v in [1.6, 1.8, 2.0] { ed.dragGauge(to: v) }
+            ed.commitGaugeDrag()
+            say("gauge drag: \(d()) (want 2.000), undo steps +\(ed.undoCount - steps) (want 1)")
+            ed.undo()
+            say("gauge undo: restored=\(ed.molecule == start) row open=\(ed.gauge != nil) picks=\(ed.measurePicks == p)")
+            ed.dragGauge(to: 2.2); ed.undo()
+            say("gauge undo mid-drag: restored=\(ed.molecule == start) dragging=\(ed.gauge?.drag != nil)")
+            ed.tool = .rotate
+            say("gauge leave tool: closed=\(ed.gauge == nil && ed.gaugeHighlight.isEmpty) monitors=\(ed.monitors.count)")
+            ed.beginGauge(.distance, atoms: p.reversed())
+            say("gauge reversed atoms: monitors=\(ed.monitors.count) (want 1) open=\(ed.gauge != nil) tool=\(ed.tool)")
+            ed.monitors = []
+            say("gauge cleared: closed=\(ed.gauge == nil) picks=\(ed.measurePicks.count)")
+        }
         // select tool
         ed.tool = .select; r.performClick(at: screen(0)); say("select: \(ed.selection.sorted())")
         // Delete key in the focused 3-D view (synthesized Backspace through NSApp.sendEvent → event monitor)
@@ -427,6 +459,50 @@ enum SelfTest {
         // context menu contents
         ed.selection = [0]
         say("context menu: " + ViewportContextMenu.make(editor: ed).items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.isEnabled ? "" : "(off)") }.joined(separator: ", "))
+        // paste over a hydrogen: a methoxy group from elsewhere, joined where it was cut
+        do {
+            var anisole = try SMILES3D.build("COc1ccccc1")
+            anisole.title = ""
+            let o = anisole.atoms.firstIndex { $0.atomicNumber == 8 }!
+            let methyl = anisole.neighbors(of: o).first { anisole.neighbors(of: $0).count == 4 }!
+            CopiedFragment.remember(anisole, selection: Set([o, methyl] + anisole.neighbors(of: methyl)))
+            ed.selection = Set([ed.molecule.atoms.lastIndex { $0.atomicNumber == 1 } ?? 0])
+            let was = ed.molecule.formula, ok = ed.pasteReplacing()
+            say("paste over H: \(ok) \(was) → \(ed.molecule.formula) (want +C +O +2H), selected \(ed.selection.count); \(ed.statusMessage)")
+            ed.undo(); say("undo paste over: \(ed.molecule.formula == was)")
+            let c = ed.molecule.atoms.firstIndex { $0.atomicNumber == 6 } ?? 0
+            say("paste over C: \(ed.pasteReplacing(atom: c)) (want false); \(ed.statusMessage)")
+        } catch { say("FAIL paste over \(error)") }
+        // labels in the 2D sketch
+        do {
+            let s = SketchModel()
+            s.load(try Depictor.depict(smiles: "CCO"))
+            s.setLabel(0, " R1 "); s.setLabel(2, "OTs")
+            let b = s.build
+            let shown: [String] = (b?.labels ?? [:]).keys.sorted().map { k in "\(k + 1)=\(b!.labels[k]!)" }
+            say("sketch labels: \(b?.smiles ?? "-") \(shown) z=\(s.molecule.atoms.map(\.atomicNumber))")
+            s.setLabel(2, ""); say("label removed: \(s.smiles ?? "-") (want the O back)")
+            s.undo(); s.undo(); say("undo label: \(s.molecule.atoms.map { $0.pseudoLabel ?? "-" }), smiles \(s.smiles ?? "-")")
+        } catch { say("FAIL sketch \(error)") }
+        // the question of Ask me mode: Allow, Don't Allow, and withdrawn
+        for (k, name) in ["allow", "refuse", "withdraw"].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12 + Double(k) * 1.5) {
+                ed.showCalcSetup = false   // its sheet would come first
+                guard let w = r.view.window else { return }
+                let q = AgentQuestion(command: "save x.xyz", reason: "writes files", in: w) { a in
+                    let u = dir.appendingPathComponent("selftest-ask.txt")
+                    let old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+                    try? (old + "\(name): \(a)\n").write(to: u, atomically: true, encoding: .utf8)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    if k == 2 { q.withdraw(); return }
+                    func all(_ v: NSView) -> [NSView] { v.subviews + v.subviews.flatMap(all) }
+                    let views: [NSView] = w.attachedSheet?.contentView.map(all) ?? []
+                    let buttons = views.compactMap { $0 as? NSButton }
+                    buttons.first { $0.title == (k == 0 ? "Allow" : "Don’t Allow") }?.performClick(nil)
+                }
+            }
+        }
         // save + export
         do {
             let com = dir.appendingPathComponent("selftest.com")

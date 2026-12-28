@@ -4,7 +4,8 @@ import simd
 import MolCore
 import MolAnalysis
 
-/// Protein cartoon (style `.cartoon`): helices as flat ribbons, strands as arrows, loops as round tubes.
+/// Protein cartoon (style `.cartoon`): helices as flat ribbons, strands as arrows, loops as round tubes; DNA and RNA as
+/// a ribbon through the sugars with a rung per base.
 ///
 /// The trace is a Catmull-Rom spline through the CA atoms (strand CAs are smoothed to take out the pleat); the
 /// ribbon's width direction follows the carbonyl C=O vectors, flipped to stay consistent along the chain. Every
@@ -18,6 +19,9 @@ public enum CartoonLayerBuilder {
     static let helix = Profile(w: 1.25, h: 0.28, n: 2)
     static let strand = Profile(w: 1.05, h: 0.3, n: 5)
     static let arrowHalfWidth = 1.65
+    static let nucleic = Profile(w: 1.15, h: 0.24, n: 2.6)
+    /// Radius of a base's rung.
+    static let rungRadius = 0.24
 
     public static let helixColor = RGBA(0.88, 0.27, 0.48)
     public static let strandColor = RGBA(0.95, 0.76, 0.19)
@@ -27,12 +31,50 @@ public enum CartoonLayerBuilder {
         RGBA(0.24, 0.62, 0.50), RGBA(0.87, 0.42, 0.13), RGBA(0.47, 0.44, 0.72), RGBA(0.86, 0.22, 0.52), RGBA(0.42, 0.65, 0.17),
         RGBA(0.89, 0.67, 0.10), RGBA(0.27, 0.51, 0.80), RGBA(0.62, 0.45, 0.20), RGBA(0.20, 0.64, 0.72), RGBA(0.80, 0.33, 0.30),
     ]
+    public static let nucleicColor = RGBA(0.48, 0.65, 0.85)
+    /// Chains that stay apart with colour-vision deficiency: Okabe and Ito's set, then three of Tol's "muted" one.
+    public static let safeChainColors: [RGBA] = [0x0072B2, 0xE69F00, 0x009E73, 0xCC79A7, 0x56B4E9, 0xD55E00, 0xF0E442, 0x332288, 0x882255, 0xDDCC77].map(RGBA.init(hex:))
+    /// Low, middle and high B factor.
+    static let bFactorStops = [0x2B50C8, 0xF0F0F0, 0xC8281E].map(RGBA.init(hex:)), safeBFactorStops = [0x0072B2, 0xF0F0F0, 0xD55E00].map(RGBA.init(hex:))
+    /// Residues without a B factor.
+    static let noValueColor = RGBA(0.63, 0.64, 0.67)
+
+    /// The AlphaFold Database's confidence bands (blue to orange, told apart with any colour vision).
+    public struct ConfidenceBand: Sendable { public var above: Double; public var color: RGBA; public var label: String }
+    public static let confidenceBands = [
+        ConfidenceBand(above: 90, color: RGBA(hex: 0x0053D6), label: "Very high (over 90)"),
+        ConfidenceBand(above: 70, color: RGBA(hex: 0x65CBF3), label: "High (70–90)"),
+        ConfidenceBand(above: 50, color: RGBA(hex: 0xFFDB13), label: "Low (50–70)"),
+        ConfidenceBand(above: -.infinity, color: RGBA(hex: 0xFF7D45), label: "Very low (under 50)"),
+    ]
+
+    public static func chainPalette(_ o: RenderOptions) -> [RGBA] { o.colourSafe ? safeChainColors : chainColors }
+
+    /// Colour of a B factor at `t` (0…1), in 24 steps (each colour is a material of its own).
+    public static func bFactorColor(_ t: Double, safe: Bool) -> RGBA {
+        let s = safe ? safeBFactorStops : bFactorStops
+        let x = (min(max(t, 0), 1) * 24).rounded() / 12
+        return x < 1 ? s[0].mix(s[1], x) : s[1].mix(s[2], x - 1)
+    }
+
+    /// The B factors the colours span: the middle 90 % of the values (a few very mobile ends would wash out the
+    /// rest). nil when the file has none, or they are all the same.
+    public static func bFactorRange(_ p: ProteinStructure) -> ClosedRange<Double>? {
+        let v = p.bFactors.filter(\.isFinite).sorted()
+        guard p.bFactors.count == p.residueCount, let first = v.first, let last = v.last, first < last || p.predicted else { return nil }
+        let lo = v[Int((0.05 * Double(v.count - 1)).rounded())], hi = v[Int((0.95 * Double(v.count - 1)).rounded())]
+        return lo < hi ? lo...hi : first...last
+    }
+
     /// Water oxygens shown with the cartoon.
     public static let waterColor = RGBA(0.30, 0.52, 0.80)
 
-    /// The colouring actually used: `.auto` is by chain for two or more chains.
+    /// The colouring actually used: `.auto` is the confidence for a predicted model, else by chain for two or more
+    /// chains. A file without B factors falls back to `.auto`.
     public static func effectiveColoring(_ p: ProteinStructure, options: RenderOptions) -> CartoonColoring {
-        guard options.cartoonColoring == .auto else { return options.cartoonColoring }
+        let c = options.cartoonColoring, hasValues = bFactorRange(p) != nil
+        if c == .bFactor || c == .confidence { if hasValues { return c } } else if c != .auto { return c }
+        if c == .auto, p.predicted, hasValues { return .confidence }
         return p.chains.count >= 2 ? .chain : .secondaryStructure
     }
 
@@ -43,11 +85,12 @@ public enum CartoonLayerBuilder {
         guard p.atomCount == m.atoms.count, colors.count == m.atoms.count, case .element = options.colorScheme else { return }
         for i in 0..<m.atoms.count where p.waterAtoms[i] && m.atoms[i].customColor == nil { colors[i] = waterColor }
         guard effectiveColoring(p, options: options) == .chain else { return }
+        let palette = chainPalette(options)
         let chains = p.chains
         let idx = Dictionary(uniqueKeysWithValues: chains.enumerated().map { ($0.element, $0.offset) })
         let rec = records?.models.first.flatMap { $0.count == m.atoms.count ? $0 : nil }
         // Side-chain carbons (shown when a residue is focused) take their residue's chain colour.
-        for r in p.residues { if let k = idx[r.chain] { for a in r.atoms where a < m.atoms.count && m.atoms[a].atomicNumber == 6 && m.atoms[a].customColor == nil { colors[a] = chainColors[k % chainColors.count] } } }
+        for r in p.residues { if let k = idx[r.chain] { for a in r.atoms where a < m.atoms.count && m.atoms[a].atomicNumber == 6 && m.atoms[a].customColor == nil { colors[a] = palette[k % palette.count] } } }
         // Fallback when records don't line up: the chain of the nearest residue (by CA).
         let cas = p.residues.compactMap { r -> (Vec3, String)? in r.ca >= 0 ? (m.atoms[r.ca].position, r.chain) : nil }
         for i in 0..<m.atoms.count where m.atoms[i].atomicNumber == 6 && !p.polymerAtoms[i] && !p.waterAtoms[i] && m.atoms[i].customColor == nil {
@@ -56,7 +99,7 @@ public enum CartoonLayerBuilder {
                 let pos = m.atoms[i].position
                 chain = cas.min { simd_distance_squared($0.0, pos) < simd_distance_squared($1.0, pos) }?.1
             }
-            if let c = chain, let k = idx[c] { colors[i] = chainColors[k % chainColors.count] }
+            if let c = chain, let k = idx[c] { colors[i] = palette[k % palette.count] }
         }
     }
 
@@ -84,7 +127,7 @@ public enum CartoonLayerBuilder {
         for i in 0..<n where p.polymerAtoms[i] { st[i] = 1 }
         let drawn = drawnResidues(p)
         for (k, r) in p.residues.enumerated() {
-            if drawn[k] { if r.ca >= 0 { st[r.ca] = 2 } } else { for a in [r.n, r.ca, r.c, r.o] where a >= 0 { st[a] = 0 } }
+            if drawn[k] { if r.ca >= 0 { st[r.ca] = 2 } } else { for a in p.ss[k] == .nucleic ? r.atoms : [r.n, r.ca, r.c, r.o] where a >= 0 { st[a] = 0 } }
         }
         // Water: hidden, or just the oxygen as a small sphere (hydrogens hidden).
         for i in 0..<n where p.waterAtoms[i] && (hideWater || m(i) == 1) { st[i] = 1 }
@@ -119,6 +162,7 @@ public enum CartoonLayerBuilder {
             }
             let node = MergedGeometry.assemble("cartoon:segment:\(si)", verts: mesh.verts, normals: mesh.normals, groups: groups, materials: materials)
             layer.addChildNode(node)
+            if let rungs = rungNode(p, seg: seg, positions: P, colors: colors, materials: materials, index: si, stats: &stats) { layer.addChildNode(rungs) }
             stats.segments += 1
             stats.residues += seg.count
             stats.vertices += mesh.verts.count
@@ -128,16 +172,70 @@ public enum CartoonLayerBuilder {
         return layer
     }
 
+    /// Bases of DNA and RNA: a rod per nucleotide from the ribbon (C4') over C1' to the atom that faces the partner base.
+    static func rungNode(_ p: ProteinStructure, seg: Range<Int>, positions P: [Vec3], colors: [RGBA], materials: MaterialLibrary,
+                         index: Int, stats: inout Stats) -> SCNNode? {
+        let M = 8
+        var verts: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        var groups = MergedGeometry.Groups()
+        func f(_ v: Vec3) -> SIMD3<Float> { SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)) }
+        for r in seg where p.ss[r] == .nucleic {
+            let res = p.residues[r]
+            let line = [res.ca, res.o, res.tip].filter { $0 >= 0 }.map { P[$0] }
+            guard line.count >= 2 else { continue }
+            let g = groups.index(for: colors[r])
+            let base = UInt32(verts.count)
+            var W = Vec3(0, 0, 0)
+            for (k, q) in line.enumerated() {
+                let T = norm(line[min(k + 1, line.count - 1)] - line[max(k - 1, 0)])
+                if len2(W) < 0.5 { W = cross(T, abs(T.x) < 0.8 ? Vec3(1, 0, 0) : Vec3(0, 1, 0)) }
+                W = norm(W - T * dot(W, T))
+                let B = cross(T, W)
+                for m in 0..<M {
+                    let a = Double(m) / Double(M) * 2 * .pi
+                    let N = W * cos(a) + B * sin(a)
+                    verts.append(f(q + N * rungRadius)); normals.append(f(N))
+                }
+            }
+            for k in 0..<(line.count - 1) { for m in 0..<M {
+                let a = base + UInt32(k * M + m), a2 = base + UInt32(k * M + (m + 1) % M)
+                groups.indices[g] += [a, a2, a + UInt32(M), a2, a2 + UInt32(M), a + UInt32(M)]
+            } }
+            // The end at the partner base is closed; the other end is inside the ribbon.
+            let T = norm(line[line.count - 1] - line[line.count - 2]), cap = UInt32(verts.count), ring = Int(base) + (line.count - 1) * M
+            for m in 0..<M { verts.append(verts[ring + m]); normals.append(f(T)) }
+            for m in 1..<(M - 1) { groups.indices[g] += [cap, cap + UInt32(m), cap + UInt32(m + 1)] }
+        }
+        guard !verts.isEmpty else { return nil }
+        stats.vertices += verts.count
+        stats.triangles += groups.indices.reduce(0) { $0 + $1.count / 3 }
+        return MergedGeometry.assemble("cartoon:bases:\(index)", verts: verts, normals: normals, groups: groups, materials: materials)
+    }
+
     public static func residueColors(_ p: ProteinStructure, options: RenderOptions) -> [RGBA] {
         switch effectiveColoring(p, options: options) {
         case .chain, .auto:
+            let palette = chainPalette(options)
             let chains = p.chains
             let idx = Dictionary(uniqueKeysWithValues: chains.enumerated().map { ($0.element, $0.offset) })
-            return p.residues.map { chainColors[(idx[$0.chain] ?? 0) % chainColors.count] }
+            return p.residues.map { palette[(idx[$0.chain] ?? 0) % palette.count] }
         case .secondaryStructure:
             return p.ss.map { s in
-                switch s.kind { case .helix: return helixColor; case .strand: return strandColor; case .loop: return loopColor }
+                switch s.kind {
+                case .helix: return options.colourSafe ? RGBA(hex: 0xD55E00) : helixColor
+                case .strand: return options.colourSafe ? RGBA(hex: 0x0072B2) : strandColor
+                case .nucleic: return options.colourSafe ? RGBA(hex: 0xF0C75E) : nucleicColor
+                case .loop: return loopColor
+                }
             }
+        case .bFactor:
+            guard let range = bFactorRange(p) else { return p.residues.map { _ in noValueColor } }
+            let span = max(range.upperBound - range.lowerBound, 1e-9)
+            return p.bFactors.map { $0.isFinite ? bFactorColor(($0 - range.lowerBound) / span, safe: options.colourSafe) : noValueColor }
+        case .confidence:
+            // Some programs write the confidence as 0–1.
+            let k = (p.bFactors.filter(\.isFinite).max() ?? 0) > 1.001 ? 1.0 : 100.0
+            return p.bFactors.map { b in b.isFinite ? confidenceBands.first { b * k > $0.above }!.color : noValueColor }
         }
     }
 
@@ -199,7 +297,11 @@ public enum CartoonLayerBuilder {
             let r = p.residues[s0 + i]
             let tan = norm(ctrl[min(i + 1, n - 1)] - ctrl[max(i - 1, 0)])
             var g: Vec3
-            if r.o >= 0 && r.c >= 0 { g = P[r.o] - P[r.c] }
+            if kind[i] == .nucleic && r.o >= 0 {
+                // The ribbon's width runs across the trace and the direction to the base (C4'→C1'), so its face looks at
+                // the helix axis.
+                g = cross(tan, P[r.o] - ca[i])
+            } else if r.o >= 0 && r.c >= 0 { g = P[r.o] - P[r.c] }
             else if i > 0 && i < n - 1 { g = cross(ca[i - 1] - ca[i], ca[i + 1] - ca[i]) }
             else { g = Vec3(0, 1, 0) }
             g = g - tan * dot(g, tan)
@@ -211,10 +313,10 @@ public enum CartoonLayerBuilder {
         }
         // Strand guides smoothed (removes the residual alternation).
         var sg = guide
-        for i in 0..<n where kind[i] == .strand {
+        for i in 0..<n where kind[i] == .strand || kind[i] == .nucleic {
             sg[i] = norm(guide[i] * 2 + guide[max(i - 1, 0)] + guide[min(i + 1, n - 1)])
         }
-        func prof(_ k: SecondaryStructure.Kind) -> Profile { k == .helix ? helix : k == .strand ? strand : loop }
+        func prof(_ k: SecondaryStructure.Kind) -> Profile { k == .helix ? helix : k == .strand ? strand : k == .nucleic ? nucleic : loop }
         func isArrowEnd(_ j: Int) -> Bool { kind[j] == .strand && j > 0 && kind[j - 1] == .strand && (j == n - 1 || kind[j + 1] != .strand) }
         let smooth: (Double) -> Double = { f in f * f * (3 - 2 * f) }
 

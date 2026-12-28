@@ -229,6 +229,7 @@ struct FileKind {
     static let qchem = Color.teal
     static let xtb = Color.pink
     static let nwchem = Color.green
+    static let gamess = Color.brown
 
     init(url: URL, format: MoleculeFileFormat?) {
         let ext = url.pathExtension.lowercased()
@@ -248,6 +249,11 @@ struct FileKind {
         case .qchemOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.qchem, "Q-Chem output")
         case .xtbOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.xtb, "xtb output")
         case .nwchemOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.nwchem, "NWChem output")
+        case .gamessOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.gamess, "GAMESS output")
+        case .gamessUKOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", Self.gamess, "GAMESS-UK output")
+        case .diracOutput?: (symbol, colour, name) = ("doc.text.magnifyingglass", .indigo, "DIRAC output")
+        case .mol2?: (symbol, colour, name) = ("hexagon", .teal, "Tripos MOL2")
+        case .pdbqt?: (symbol, colour, name) = ("scribble.variable", .teal, "AutoDock PDBQT")
         case .formattedCheckpoint?: (symbol, colour, name) = ("circle.hexagongrid.fill", Self.gaussian, "Formatted checkpoint")
         case .molden?: (symbol, colour, name) = ("circle.hexagongrid", .yellow, "Molden orbitals")
         case .aimWavefunction?: (symbol, colour, name) = ("circle.hexagongrid", .orange, "AIM wavefunction")

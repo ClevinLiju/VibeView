@@ -25,6 +25,7 @@ extension EditorModel {
         pb.clearContents()
         pb.setString(XYZFormat.write(m), forType: .string)
         if let mol = try? MolecularFileLoader.write(m, format: .mol) { pb.setString(mol, forType: Self.molfilePasteboardType) }
+        CopiedFragment.remember(displayedMolecule, selection: selection)
         statusMessage = "Copied \(m.atoms.count) atom\(m.atoms.count == 1 ? "" : "s") as XYZ"
         return true
     }
@@ -36,6 +37,29 @@ extension EditorModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
         statusMessage = "Copied SMILES \(s)"
+    }
+
+    /// Paste over a hydrogen or another atom with one bond: the copied group takes its place, joined where it was cut
+    /// from the molecule it came from (or through one of its hydrogens) and turned clear of its neighbours. `atom`: nil
+    /// for the one selected atom.
+    @discardableResult
+    func pasteReplacing(atom: Int? = nil) -> Bool {
+        guard let r = atom ?? (selection.count == 1 ? selection.first : nil) else {
+            statusMessage = "Select the one atom to replace (a hydrogen, or any atom with a single bond), then paste over it"
+            return false
+        }
+        guard frameIndex == nil, mdFrame == nil else { statusMessage = "Go back to the structure first: a frame can't be edited"; return false }
+        guard let f = CopiedFragment.current() else { statusMessage = "The clipboard doesn't hold a structure"; return false }
+        do {
+            let out = try ClipboardEdit.replace(atom: r, in: molecule, with: f)
+            replaceMolecule(out.molecule, actionName: "Replace with Copied Group")
+            selection = Set(out.newAtoms)
+            statusMessage = "Replaced the atom with \(f.molecule.formula)"
+            return true
+        } catch {
+            statusMessage = "Can't paste there: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
+            return false
+        }
     }
 
     static var clipboardHasText: Bool {
@@ -95,5 +119,29 @@ extension EditorModel {
         view.onCopy = { [weak self] in self?.copyStructure() ?? false }
         view.onPaste = { [weak self] in self?.pasteStructure() ?? false }
         view.canPaste = { EditorModel.clipboardHasText }
+    }
+}
+
+/// The last copied atoms with the bonds that were cut around them, which the clipboard's text can't hold. Used while the
+/// clipboard still holds that copy; anything else on it is read as a structure.
+@MainActor
+enum CopiedFragment {
+    private static var last: (change: Int, fragment: ClipboardFragment)?
+
+    static func remember(_ m: Molecule, selection: Set<Int>) {
+        let atoms = selection.isEmpty ? Array(m.atoms.indices) : selection.sorted()
+        last = (try? ClipboardEdit.extract(m, atoms: atoms)).map { (NSPasteboard.general.changeCount, $0) }
+    }
+
+    static func current() -> ClipboardFragment? {
+        let pb = NSPasteboard.general
+        if let last, last.change == pb.changeCount { return last.fragment }
+        guard let text = pb.string(forType: EditorModel.molfilePasteboardType) ?? pb.string(forType: .string),
+              let content = ClipboardStructure.classify(text) else { return nil }
+        switch content {
+        case .coordinates(let c): return ClipboardFragment(molecule: IOBridge.prepared(c))
+        case .file(let f): return ClipboardFragment(molecule: IOBridge.prepared(f.molecule))
+        case .smiles(let s): return (try? SMILES3D.build(s)).map { ClipboardFragment(molecule: $0) }
+        }
     }
 }

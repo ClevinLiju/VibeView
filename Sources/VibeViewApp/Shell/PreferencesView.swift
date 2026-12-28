@@ -80,11 +80,11 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     /// Words that find this section in the search box.
     var keywords: [String] {
         switch self {
-        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector", "restore", "reopen", "windows", "crash", "recover"]
+        case .general: ["interface", "graphite", "theme", "dark", "background", "colour", "color", "appearance", "sidebar", "tint", "inspector", "restore", "reopen", "windows", "crash", "recover", "accessibility", "blind", "contrast", "privacy", "offline", "online", "confidential", "internet"]
         case .viewer: ["style", "ball", "stick", "labels", "material", "ambient", "occlusion", "depth", "default"]
         case .proteins: ["cartoon", "chain", "water", "focus", "residue", "pdb", "secondary"]
         case .results: ["orbital", "isovalue", "density", "spin", "excited", "nto", "surface", "probe", "hydrophobicity", "trajectory", "md", "playback", "quality", "grid", "default"]
-        case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca"]
+        case .calculations: ["method", "basis", "processors", "memory", "gaussian", "orca", "notification", "notify", "live"]
         case .xtb: ["xtb", "output", "folder", "log", "delete", "gfn"]
         case .autoOptimize: ["surff", "uff", "force field", "auto", "optimise", "optimize", "relax", "orca", "folder", "delete", "converged", "cycles", "iterations", "maxiter", "convergence", "l-opt", "optimiser", "optimizer"]
         case .programs: ["path", "executable", "gaussian", "orca", "qchem", "scratch", "molden", "formchk"]
@@ -120,6 +120,8 @@ private struct GeneralPrefs: View {
     @AppStorage(WindowRestore.reopenKey) private var reopenWindows = true
     @AppStorage(CrashReporting.offerKey) private var offerCrashReports = true
     @AppStorage(UpdateChecker.enabledKey) private var checkUpdates = true
+    @AppStorage(OnlineAccess.neverKey) private var neverOnline = false
+    @AppStorage(StatusColour.key) private var colourSafe = false
 
     var body: some View {
         Form {
@@ -152,12 +154,20 @@ private struct GeneralPrefs: View {
                 }
                 Caption("Each window can also have its own background: Inspector ▸ Display ▸ Background.")
             }
+            Section("Accessibility") {
+                Toggle("Colour-blind-safe colours", isOn: $colourSafe).onChange(of: colourSafe) { _, on in StatusColour.apply(on) }
+                Caption("Cartoons, chains and B factors use palettes that stay apart with colour blindness, and passed/failed marks are blue and orange. Applies to open windows too. Panels follow macOS's Increase Contrast.")
+            }
+            Section("Privacy") {
+                Toggle("Never go online", isOn: $neverOnline)
+                Caption("Refuses database lookups, structure names and the update check, whoever asks, AI agents included. Nothing about your structures leaves this Mac through VibeView.")
+            }
             Section("Windows") {
                 Toggle("Reopen windows when VibeView starts", isOn: $reopenWindows)
                 Caption("Windows open at quit come back, with their view and any unsaved changes. After a crash VibeView always offers to restore them.")
             }
             Section("Updates") {
-                Toggle("Check for updates automatically", isOn: $checkUpdates)
+                Toggle("Check for updates automatically", isOn: $checkUpdates).disabled(neverOnline)
                 Caption("Once a day at launch VibeView asks GitHub whether a newer version is out (nothing about you or your Mac is sent). VibeView ▸ Check for Updates… checks now.")
             }
             Section("Crashes") {
@@ -355,7 +365,10 @@ private struct ProteinPrefs: View {
                     Text("Auto (by chain for 2+ chains)").tag(CartoonColoring.auto.rawValue)
                     Text("By chain").tag(CartoonColoring.chain.rawValue)
                     Text("By secondary structure").tag(CartoonColoring.secondaryStructure.rawValue)
+                    Text("By B factor").tag(CartoonColoring.bFactor.rawValue)
+                    Text("By confidence (pLDDT)").tag(CartoonColoring.confidence.rawValue)
                 }
+                Caption("Auto shows predicted models (AlphaFold, ESMFold) by confidence. Structures without B factors fall back to Auto.")
                 Toggle("Show water as small spheres", isOn: Binding(get: { !hideWater }, set: { hideWater = !$0 }))
             }
             Section("Interaction") {
@@ -373,6 +386,8 @@ private struct CalcPrefs: View {
     @AppStorage(AppSettings.defaultBasisKey) private var basis = "6-31G(d)"
     @AppStorage(AppSettings.processorsKey) private var procs = 4
     @AppStorage(AppSettings.memoryKey) private var memory = "4GB"
+    @AppStorage(LiveRun.enabledKey) private var liveView = true
+    @AppStorage(JobAlerts.notifyKey) private var notify = true
     var body: some View {
         Form {
             Section("Calculations folder") {
@@ -394,6 +409,11 @@ private struct CalcPrefs: View {
                     }
                 }
                 Caption("Every job (Gaussian, ORCA, Q-Chem, xtb) gets its own folder here, named like aspirin-orca-20261209-143012; SURFF runs go to surff_runs. Names use _ instead of spaces.")
+            }
+            Section("While a calculation runs") {
+                Toggle("Show optimisations live in the window they were started from", isOn: $liveView)
+                Toggle("Notify me when a calculation ends", isOn: $notify)
+                Caption("Notifications come for calculations longer than 10 seconds that end while VibeView is in the background.")
             }
             Section("Defaults for new calculations") {
                 TextField("Method", text: $method)
@@ -531,7 +551,7 @@ private struct ProgramRow: View {
                 Button("Detect") { detect() }
             }
             HStack(spacing: 6) {
-                Circle().fill(found != nil ? Color.green : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
+                Circle().fill(found != nil ? StatusColour.good : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
                 Text(found?.path ?? "Not found").font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
             }

@@ -79,15 +79,14 @@ struct ViewportInteraction {
         }
     }
 
-    /// Gauge: collect as many atoms as the mode needs; the finished measurement becomes a monitor.
+    /// Gauge: collect as many atoms as the mode needs; the finished measurement becomes a monitor, open for editing.
     private func measure(_ pick: ViewportPick) {
         guard case .atom(let i) = pick else { return }
-        if editor.modify != nil { editor.modifyPick(i); return }
         let need = editor.measureMode.atomCount
-        if editor.measurePicks.count >= need { editor.measurePicks = [] }
+        if editor.measurePicks.count >= need { editor.closeGauge() }
         if editor.measurePicks.contains(i) { return }
         editor.measurePicks.append(i)
-        if editor.measurePicks.count == need { editor.addMonitor(for: editor.measurePicks) }
+        if editor.measurePicks.count == need { editor.openGauge(editor.measurePicks) }
     }
 
     /// Link: click two atoms to bond them (any fragments) with `editor.bondOrder`; click a bond to give it that
@@ -107,19 +106,6 @@ struct ViewportInteraction {
             if delete { run("Delete Bond") { try Editing.disconnect($0, first, i) } }
             else { let o = editor.bondOrder; run("Add Bond") { try Editing.connect($0, first, i, order: o) } }
         }
-    }
-}
-
-extension EditorModel {
-    func addMonitor(for picks: [Int]) {
-        let m: Monitor
-        switch picks.count {
-        case 2: m = .distance(picks[0], picks[1])
-        case 3: m = .angle(picks[0], picks[1], picks[2])
-        case 4: m = .dihedral(picks[0], picks[1], picks[2], picks[3])
-        default: return
-        }
-        if !monitors.contains(m) { monitors.append(m) }
     }
 }
 

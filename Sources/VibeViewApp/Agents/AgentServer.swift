@@ -4,6 +4,7 @@ import MolCore
 import MolBuild
 import MolRender
 import MolCommand
+import MolAnalysis
 import enum MolCompute.PrivateFolder
 
 // Local control endpoint for AI agents. The `vibeview-mcp` program (an MCP server that Claude, Gemini CLI, Codex,
@@ -12,19 +13,14 @@ import enum MolCompute.PrivateFolder
 // Settings ▸ Agents.
 //
 // Wire format: one JSON object per line. Request {"id": 1, "method": "run", "params": {...}};
-// reply {"id": 1, "result": {...}} or {"id": 1, "error": {"code": "...", "message": "..."}}.
+// reply {"id": 1, "result": {...}} or {"id": 1, "error": {"code": "...", "message": "..."}}. With "progress": true the
+// request may first be answered by lines {"id": 1, "progress": {"seconds": 3, "message": "..."}}; {"method": "cancel",
+// "params": {"id": 1}} on the same connection stops it (AgentConnection.swift).
 
 enum AgentSettings {
     static let enabledKey = "vibeview.agents.enabled"
-    /// "safe" (default): agents can look, open and build, but not write files or run programs. "full": everything.
+    /// An `AgentPermission`: "safe" (default), "ask" or "full".
     static let permissionKey = "vibeview.agents.permission"
-    static var fullControl: Bool { UserDefaults.standard.string(forKey: permissionKey) == "full" }
-
-    /// Why a command line isn't allowed in safe mode (nil = allowed). The rules are in MolCommand's AgentCommandPolicy.
-    static func safeModeRefusal(_ line: String, registry: CommandRegistry) -> String? {
-        guard !fullControl else { return nil }
-        return AgentCommandPolicy.viewAndBuildRefusal(line, registry: registry)
-    }
     /// The setting, or VIBEVIEW_AGENTS=1 in the environment (development, CI).
     static var enabled: Bool {
         ProcessInfo.processInfo.environment["VIBEVIEW_AGENTS"] == "1" || UserDefaults.standard.bool(forKey: enabledKey)
@@ -37,6 +33,14 @@ enum AgentSettings {
             .appendingPathComponent(AppInfo.name, isDirectory: true)
         try? PrivateFolder.ensure(dir)   // 0700 even if it already existed
         return dir.appendingPathComponent("agent.sock").path
+    }
+
+    /// The Python client, vibeview.py: in the app's Resources, or the repository's copy for a development build.
+    static var pythonClient: URL {
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/vibeview.py")
+        if FileManager.default.fileExists(atPath: bundled.path) { return bundled }
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return sources.appendingPathComponent("scripts/vibeview.py")
     }
 
     /// The bundled MCP program (next to the app binary), or the development build.
@@ -118,39 +122,11 @@ final class AgentServer: @unchecked Sendable {
             // Only the same user may talk to us (the socket is 0600 already; this double-checks).
             var uid: uid_t = 0, gid: gid_t = 0
             if getpeereid(client, &uid, &gid) != 0 || uid != getuid() { close(client); continue }
-            let t = Thread { [weak self] in self?.serve(client) }
+            let t = Thread { AgentConnection(client).serve() }
             t.start()
         }
     }
 
-    private func serve(_ fd: Int32) {
-        defer { close(fd) }
-        var buffer = Data()
-        var chunk = [UInt8](repeating: 0, count: 65536)
-        while true {
-            let n = read(fd, &chunk, chunk.count)
-            if n <= 0 { return }
-            buffer.append(contentsOf: chunk[0..<n])
-            // Requests are small JSON lines: a client that sends this much without a newline is not speaking the protocol.
-            if buffer.count > 64 << 20, buffer.firstIndex(of: 0x0A) == nil { return }
-            while let nl = buffer.firstIndex(of: 0x0A) {
-                let line = buffer[buffer.startIndex..<nl]
-                buffer.removeSubrange(buffer.startIndex...nl)
-                guard !line.isEmpty else { continue }
-                let reply = DispatchQueue.main.sync { MainActor.assumeIsolated { AgentHandler.reply(to: Data(line)) } }
-                var out = reply
-                out.append(0x0A)
-                out.withUnsafeBytes { p in
-                    var off = 0
-                    while off < out.count {
-                        let w = write(fd, p.baseAddress! + off, out.count - off)
-                        if w <= 0 { return }
-                        off += w
-                    }
-                }
-            }
-        }
-    }
 }
 
 struct AgentFailure: Error { let code: String; let message: String }
@@ -158,24 +134,6 @@ struct AgentFailure: Error { let code: String; let message: String }
 /// Executes agent requests against the open windows (main actor).
 @MainActor
 enum AgentHandler {
-    static func reply(to data: Data) -> Data {
-        var id: Any = NSNull()
-        let body: [String: Any]
-        do {
-            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let method = obj["method"] as? String else {
-                throw AgentFailure(code: "bad_request", message: "expected {\"id\", \"method\", \"params\"}")
-            }
-            id = obj["id"] ?? NSNull()
-            let params = obj["params"] as? [String: Any] ?? [:]
-            body = ["id": id, "result": try handle(method, params)]
-        } catch let f as AgentFailure {
-            body = ["id": id, "error": ["code": f.code, "message": f.message]]
-        } catch {
-            body = ["id": id, "error": ["code": "internal", "message": "\(error)"]]
-        }
-        return (try? JSONSerialization.data(withJSONObject: jsonSafe(body))) ?? Data("{\"error\":{\"code\":\"internal\",\"message\":\"encode\"}}".utf8)
-    }
-
     /// JSON has no NaN or infinity (a calculation that blew up can print them): those become null instead of making
     /// the whole reply fail to encode.
     static func jsonSafe(_ v: Any) -> Any {
@@ -213,15 +171,17 @@ enum AgentHandler {
         return e
     }
 
-    static func handle(_ method: String, _ p: [String: Any]) throws -> Any {
+    /// `uid`: the window a command was checked (and allowed) for.
+    static func handle(_ method: String, _ p: [String: Any], uid: Int = 0) throws -> [String: Any] {
         switch method {
         case "ping":
             return ["app": AppInfo.name, "version": AppInfo.version]
         case "state":
-            return ["app": AppInfo.name, "version": AppInfo.version,
-                    "agent_permission": AgentSettings.fullControl ? "full control" : "view & build (no saving files, exports, calculations, auto-optimise, folder listings or closing windows)",
-                    "windows": { let eds = editors, front = frontEditor(eds)
-                        return eds.enumerated().map { k, e -> [String: Any] in var d = summary(e, index: k); d["front"] = e === front; return d } }()]
+            let eds = editors, front = frontEditor(eds)
+            var out: [String: Any] = ["app": AppInfo.name, "version": AppInfo.version, "platform": "macos", "agent_permission": AgentSettings.permission.summary]
+            if let ends = AgentSettings.fullEndText { out["full_control_ends"] = ends }
+            out["windows"] = eds.enumerated().map { k, e -> [String: Any] in var d = summary(e, index: k); d["front"] = e === front; return d }
+            return out
         case "commands":
             let r = CommandRegistryAccess.app
             return ["commands": r.commands.sorted { $0.name < $1.name }.map { ["name": $0.name, "usage": $0.usage, "summary": $0.summary] }]
@@ -229,13 +189,7 @@ enum AgentHandler {
             guard let line = p["command"] as? String, !line.trimmingCharacters(in: .whitespaces).isEmpty else {
                 throw AgentFailure(code: "bad_request", message: "give a command, e.g. \"layer list\"")
             }
-            let e = try editor(p)
-            if let refusal = AgentSettings.safeModeRefusal(line, registry: e.console.executor.registry) {
-                note(e, "blocked: " + line)
-                e.console.append(.input, "agent › " + line)
-                e.console.append(.warning, refusal)
-                throw AgentFailure(code: "not_allowed", message: refusal)
-            }
+            guard let e = editor(uid: uid) else { throw AgentFailure(code: "no_window", message: "the window was closed") }
             return run(line, in: e)
         case "load_smiles":
             guard let smi = p["smiles"] as? String, !smi.isEmpty else { throw AgentFailure(code: "bad_request", message: "give a SMILES") }
@@ -288,6 +242,24 @@ enum AgentHandler {
             var out: [String: Any] = ["svg": DrawingExport.svg(drawing, colorByElement: true), "smiles": smiles]
             if let png = DrawingExport.pngData(drawing, style: DrawingStyle(), scale: 2) { out["png_base64"] = png.base64EncodedString() }
             return out
+        case "results":
+            let e = try editor(p)
+            guard let r = e.result else { throw AgentFailure(code: "empty", message: "the window has no calculation results") }
+            func number(_ key: String, _ range: ClosedRange<Double>, _ standard: Double) throws -> Double {
+                guard let v = p[key], !(v is NSNull) else { return standard }
+                guard let d = (v as? NSNumber)?.doubleValue, range.contains(d) else {
+                    throw AgentFailure(code: "bad_request", message: "\(key) must be a number from \(range.lowerBound.formatted()) to \(range.upperBound.formatted())")
+                }
+                return d
+            }
+            var c = ThermoConditions()
+            c.temperature = try number("temperature", 1...10_000, 298.15)
+            c.pressure = try number("pressure", 1e-6...1e6, 1)
+            c.frequencyScale = try number("frequency_scale", 0.5...1.5, 1)
+            c.quasiRRHO = p["quasi_rrho"] as? Bool ?? false
+            note(e, "get results")
+            return ResultsJSON.make(name: e.tableName, file: e.fileURL?.path, result: r, geometry: e.calculatedGeometry, conditions: c,
+                                    programName: CalculationInfoRows(result: r).programLabel)
         case "structure":
             let e = try editor(p)
             let fmt = ((p["format"] as? String) ?? "xyz").lowercased()
@@ -315,6 +287,8 @@ enum AgentHandler {
         console.append(.input, "agent › " + line)
         var ok = true
         var output: [String] = []
+        console.context.isAgent = true
+        defer { console.context.isAgent = false }
         for r in console.executor.execute(line) {
             ok = ok && r.success
             for m in r.messages {

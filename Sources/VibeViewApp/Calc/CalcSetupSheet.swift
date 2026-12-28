@@ -453,8 +453,10 @@ struct CalcSetupSheet: View {
         guard GeometryPreflightPrompt.confirm(editor.molecule, program: setup.program.title) else { message = "Run cancelled"; return }
         do {
             let eff = try effectiveInput.get()
-            try queue.submit(setup: setup, molecule: editor.molecule, name: Self.baseName(editor), documentURL: editor.fileURL, iterations: iterations,
+            guard InputProgramsPrompt.confirm(eff.xtbArguments?.joined(separator: " ") ?? eff.fileText, program: setup.program) else { message = "Run cancelled"; return }
+            let id = try queue.submit(setup: setup, molecule: editor.molecule, name: Self.baseName(editor), documentURL: editor.fileURL, iterations: iterations,
                              inputOverride: draft.isEdited ? eff.fileText : nil, xtbArguments: draft.isEdited ? eff.xtbArguments : nil)
+            LiveRun.follow(id, in: editor)
             editor.statusMessage = "Queued \(setup.program.title) job"
             openWindow(id: "job-queue")
             dismiss()

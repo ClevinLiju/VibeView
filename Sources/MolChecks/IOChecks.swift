@@ -4,7 +4,10 @@ import MolIO
 
 // I/O team checks (Lead 2). Sub-arrays live in IOChecks+<Area>.swift, one per worker.
 extension Checks {
-    static let io: [Check] = ioCommon + ioGaussianInput + ioGaussianOutput + ioFormats + ioOrca + ioXTB + ioMolden + ioQChem + ioFchkAndSetup + ioDetect + ioRunInfo + ioRunInfo2 + ioCompanions + ioPDBOrders + ioZMatrixTable + ioPDBProtein + ioGaussianInputCheck + ioMMCIF + ioOptTrajectory + ioCrystal + ioClipboard + ioCharges + ioMD + ioDemon + ioXYZText + ioNWChem + ioProfile + ioPreview + ioSearch + ioGuessedOrders + ioFuzz + ioGaussianResave
+    static let ioCore: [Check] = ioCommon + ioGaussianInput + ioGaussianOutput + ioFormats + ioOrca + ioXTB + ioMolden + ioQChem + ioFchkAndSetup + ioDetect + ioRunInfo + ioRunInfo2 + ioCompanions + ioPDBOrders + ioZMatrixTable + ioPDBProtein + ioGaussianInputCheck + ioMMCIF + ioOptTrajectory + ioCrystal + ioClipboard + ioCharges + ioMD + ioDemon + ioXYZText + ioNWChem + ioProfile + ioPreview + ioSearch + ioGuessedOrders + ioFuzz + ioGaussianResave
+    /// Added after 0.8.0; in a list of its own because one long chain of + is too much for the type checker.
+    static let ioMore: [[Check]] = [ioDocking, ioQChemOrbitals, ioPrograms]
+    static let io: [Check] = ioCore + ioMore.flatMap { $0 }
 
     static let ioCommon: [Check] = [
         Check("io.folderListing.foldersFirstOpenableOnly") {

@@ -34,7 +34,9 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { PerfProbe.log("didFinishLaunching"); BackgroundOpening.install(); ReadOnlyAutosave.install() }
         if IconRenderer.runIfRequested() { return }
         NSApp.activate(ignoringOtherApps: true)
+        AgentSettings.endSession()
         AgentServer.shared.sync()
+        MainActor.assumeIsolated { JobAlerts.shared.install() }
         // Give Finder / `open` requests a moment to arrive, then reopen the last run's windows (or offer recovery).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             MainActor.assumeIsolated {
@@ -88,6 +90,7 @@ final class VibeViewAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated { WindowRestore.applicationWillTerminate() }
         AgentServer.shared.stop()
+        AgentSettings.endSession()
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { !receivedFileRequest }
@@ -220,6 +223,8 @@ struct VibeViewCommands: Commands {
                     .disabled(!hasAtoms)
                 Button("Table (CSV)…") { editor?.exportTableDialog() }
                     .disabled(editor?.result == nil)
+                Button("Supporting Information…") { editor?.showSupportingInfo = true }
+                    .disabled(editor?.result == nil)
             }
         }
         CommandGroup(replacing: .undoRedo) {
@@ -238,6 +243,9 @@ struct VibeViewCommands: Commands {
             Button("Paste Structure") { editor?.pasteStructure() }
                 .keyboardShortcut("v", modifiers: [.command, .option])
                 .disabled(editor == nil)
+            Button("Paste Over Selected Atom") { editor?.pasteReplacing() }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+                .disabled(editor?.selection.count != 1)
             Button("Copy Image") { editor?.copyImage() }
                 .keyboardShortcut("c", modifiers: [.command, .shift, .option])
                 .disabled(editor == nil)
@@ -268,6 +276,8 @@ struct VibeViewCommands: Commands {
                     Text("Auto (by chain for 2+ chains)").tag(CartoonColoring.auto)
                     Text("By Chain").tag(CartoonColoring.chain)
                     Text("By Secondary Structure").tag(CartoonColoring.secondaryStructure)
+                    Text("By B Factor").tag(CartoonColoring.bFactor)
+                    Text("By Confidence (pLDDT)").tag(CartoonColoring.confidence)
                 }
                 Toggle("Cartoon Hides Water", isOn: Binding(get: { editor?.renderOptions.cartoonHidesWater ?? true },
                                                             set: { on in editor?.renderOptions.cartoonHidesWater = on }))

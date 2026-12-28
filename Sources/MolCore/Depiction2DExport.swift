@@ -5,7 +5,8 @@ import Foundation
 extension Depiction {
     /// ChemDraw CDXML. Coordinates in points (bond 14.4 pt, ACS 1996), y down. Opens in ChemDraw as an editable
     /// structure; heteroatom labels carry their hydrogens ("OH", "NH2") and formal charges.
-    public func cdxml(bondLength: Double = 14.4) -> String {
+    /// A `pseudoLabel` is written as typed, at the atom's place (R<n> as a generic nickname, anything else unspecified).
+    public func cdxml(bondLength: Double = 14.4, subscriptDigits: Bool = false) -> String {
         let (lo, hi) = bounds
         let margin = 30.0
         func X(_ i: Int) -> Double { (points[i].x - lo.x) * bondLength + margin }
@@ -28,10 +29,23 @@ extension Depiction {
         for (i, a) in molecule.atoms.enumerated() {
             let z = a.atomicNumber
             var attrs = "id=\"\(nodeBase + i)\" p=\"\(f(X(i))) \(f(Y(i)))\" Z=\"\(i + 1)\""
-            if z != 6 { attrs += " Element=\"\(z)\" NumHydrogens=\"\(hydrogenCount[i])\" NeedsClean=\"yes\"" }
+            let pseudo = a.pseudoLabel
+            if let l = pseudo {
+                attrs += PseudoLabel.rGroup(l) != nil ? " NodeType=\"GenericNickname\" GenericNickname=\"\(l)\"" : " NodeType=\"Unspecified\""
+                attrs += " NeedsClean=\"yes\""
+            } else if z != 6 { attrs += " Element=\"\(z)\" NumHydrogens=\"\(hydrogenCount[i])\" NeedsClean=\"yes\"" }
             if formalCharge[i] != 0 { attrs += " Charge=\"\(formalCharge[i])\"" }
             let labelled = z != 6 || formalCharge[i] != 0 || adj[i].isEmpty
-            if labelled {
+            if let l = pseudo {
+                let left = StructureDrawing.extendsLeft(i, points: points, adj: adj)
+                let (x0, x1) = StructureDrawing.labelExtent(l, left: left, subscriptDigits: subscriptDigits)
+                let just = left ? "Right" : "Left"
+                let (base, digits) = subscriptDigits ? PseudoLabel.splitTrailingDigits(l) : (l, "")
+                out += "<n \(attrs) AS=\"N\"><t p=\"\(f(X(i) + (left ? x1 : x0) * 10)) \(f(Y(i) + 3.5))\" LabelJustification=\"\(just)\" LabelAlignment=\"\(just)\">"
+                out += "<s font=\"3\" size=\"10\" face=\"0\">\(esc(base))</s>"
+                if !digits.isEmpty { out += "<s font=\"3\" size=\"10\" face=\"32\">\(digits)</s>" }
+                out += "</t></n>\n"
+            } else if labelled {
                 let sym = z == 0 ? "X" : Elements.element(z).symbol
                 let h = hydrogenCount[i] == 0 ? "" : hydrogenCount[i] == 1 ? "H" : "H\(hydrogenCount[i])"
                 // Bonds coming from the right put the hydrogens on the left (HO–, H2N–).
@@ -74,7 +88,7 @@ extension Depiction {
         out += pad("\(min(n, 999))", 3) + pad("\(min(nb, 999))", 3) + "  0  0  0  0  0  0  0  0999 V2000\n"
         for (i, a) in molecule.atoms.enumerated() {
             let x = String(format: "%.4f", points[i].x * bondLength), y = String(format: "%.4f", points[i].y * bondLength)
-            let sym = a.atomicNumber == 0 ? "*" : Elements.element(a.atomicNumber).symbol
+            let sym = PseudoLabel.mdlSymbol(a) ?? (a.atomicNumber == 0 ? "*" : Elements.element(a.atomicNumber).symbol)
             out += pad(x, 10) + pad(y, 10) + pad("0.0000", 10) + " " + sym.padding(toLength: 3, withPad: " ", startingAt: 0)
                 + " 0  0  0  0  0  0  0  0  0  0  0  0\n"
         }
@@ -86,6 +100,7 @@ extension Depiction {
             if let w = wedges[k] { first = w.from; second = w.from == b.a ? b.b : b.a; st = w.kind == .solid ? 1 : 6 }
             out += pad("\(first + 1)", 3) + pad("\(second + 1)", 3) + pad("\(o)", 3) + pad("\(st)", 3) + "  0  0  0\n"
         }
+        out += PseudoLabel.mdlPropertyLines(molecule)
         let charged = formalCharge.enumerated().filter { $0.element != 0 }
         for chunk in stride(from: 0, to: charged.count, by: 8) {
             let part = charged[chunk..<min(chunk + 8, charged.count)]

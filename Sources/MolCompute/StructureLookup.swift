@@ -33,6 +33,7 @@ public struct StructureLookupResult: Sendable {
 public actor StructureLookup {
     public let pubchem: NameLookup
     public let rcsb: RCSBClient
+    public let alphafold: AlphaFoldClient
     public let chembl: ChEMBLClient
     public let cactus: CactusClient
     private var byID: [String: LookupCandidate] = [:]
@@ -42,8 +43,8 @@ public actor StructureLookup {
     public static let cactusNote = "NCI CACTUS (Chemical Identifier Resolver) resolves names, CAS numbers and SMILES. It is slower than PubChem and sometimes down."
 
     public init(pubchem: NameLookup = NameLookup(), rcsb: RCSBClient = RCSBClient(), chembl: ChEMBLClient = ChEMBLClient(),
-                cactus: CactusClient = CactusClient()) {
-        self.pubchem = pubchem; self.rcsb = rcsb; self.chembl = chembl; self.cactus = cactus
+                cactus: CactusClient = CactusClient(), alphafold: AlphaFoldClient = AlphaFoldClient()) {
+        self.pubchem = pubchem; self.rcsb = rcsb; self.alphafold = alphafold; self.chembl = chembl; self.cactus = cactus
     }
 
     public func cached(_ id: String) -> LookupCandidate? { byID[id] }
@@ -58,6 +59,7 @@ public actor StructureLookup {
             case .auto: r = try await auto(q, limit: limit)
             case .pubchem: r = await pubchemSearch(q, limit: limit)
             case .pdb: r = try await pdbSearch(q, limit: limit)
+            case .alphafold: r = try await alphafoldSearch(q, limit: limit)
             case .chembl: r = try await chemblSearch(q, limit: limit)
             case .drugbank: r = await drugbankSearch(q, limit: limit)
             case .cactus: r = try await cactusSearch(q)
@@ -80,6 +82,9 @@ public actor StructureLookup {
             let r = try? await pdbSearch(g.query, limit: limit, textSearch: false)
             if let r, !r.candidates.isEmpty { return r }
             return await pubchemSearch(q, limit: limit)
+        case .alphafold:
+            if let r = try? await alphafoldSearch(g.query, limit: limit), !r.candidates.isEmpty { return r }
+            return await pubchemSearch(q, limit: limit)
         case .chembl: return try await chemblSearch(g.query, limit: limit)
         case .drugbank: return await drugbankSearch(g.query, limit: limit)
         default: break
@@ -92,13 +97,18 @@ public actor StructureLookup {
         var cs = p.candidates
         if cs.isEmpty, isName, let c = try? await cactus.candidate(q) { cs.append(c) }
         let pdb = await pdbHits
-        // Small-molecule hits first (at most 3 PDB entries after them); when PubChem has none (protein names), the
-        // PDB entries are the list.
-        cs += pdb.prefix(cs.isEmpty ? limit : 3)
+        cs = Self.merged(small: cs, pdb: pdb, limit: limit)
         p.candidates = cs
         if !cs.isEmpty { p.error = nil }
         if pdb.count > 0, p.candidates.first?.source == .pdb { p.resolvedSource = .pdb }
         return p
+    }
+
+    /// Auto's list for a name. Small-molecule hits first, with at most 3 PDB entries after them; when PubChem has none, or
+    /// only names that are not quite it (protein names find peptides and spelling suggestions), the PDB entries come first.
+    public static func merged(small: [LookupCandidate], pdb: [LookupCandidate], limit: Int) -> [LookupCandidate] {
+        if small.contains(where: { $0.matchKind == .exact || $0.matchKind == .cas }) { return small + pdb.prefix(3) }
+        return Array(pdb.prefix(limit)) + small.prefix(max(0, limit - pdb.count))
     }
 
     private func pubchemSearch(_ q: String, limit: Int) async -> StructureLookupResult {
@@ -136,6 +146,17 @@ public actor StructureLookup {
             if !cs.isEmpty || !textSearch { return StructureLookupResult(candidates: cs, source: .pdb) }
         }
         return StructureLookupResult(candidates: try await pdbText(q, rows: limit), source: .pdb)
+    }
+
+    // MARK: AlphaFold
+
+    private func alphafoldSearch(_ q: String, limit: Int) async throws -> StructureLookupResult {
+        if let id = LookupSourceGuess.uniProtID(q) {
+            let e = try await alphafold.entry(id)
+            return StructureLookupResult(candidates: e.map { [AlphaFoldClient.candidate($0, matched: q, kind: .exact)] } ?? [], source: .alphafold)
+        }
+        let es = try await alphafold.search(q, rows: limit)
+        return StructureLookupResult(candidates: es.map { AlphaFoldClient.candidate($0, matched: q, kind: .ambiguous) }, source: .alphafold)
     }
 
     // MARK: ChEMBL
@@ -230,6 +251,11 @@ public actor StructureLookup {
             var m = try Self.loadPDB(f.text, fileName: f.fileName)
             m.title = c.identifier
             return m
+        case .alphafold:
+            let f = try await alphafold.download(c.identifier)
+            var m = try Self.loadPDB(f.text, fileName: f.fileName)
+            m.title = c.title
+            return m
         case .chembl:
             return try await chemblStructure(c)
         case .cactus:
@@ -249,13 +275,14 @@ public actor StructureLookup {
         let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2, let src = LookupSource(rawValue: parts[0].lowercased()), src != .auto, src != .drugbank,
               !parts[1].isEmpty else { return nil }
-        let ident = src == .pdb || src == .chembl ? parts[1].uppercased() : parts[1]
+        let ident = src == .pdb || src == .chembl || src == .alphafold ? parts[1].uppercased() : parts[1]
         if src == .pubchem, Int(ident) == nil { return nil }
+        if src == .alphafold, LookupSourceGuess.uniProtID(ident) != ident { return nil }
         var c = LookupCandidate(cid: src == .pubchem ? Int(ident) ?? 0 : 0, title: ident,
                                 depictionURL: URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/\(LookupHTTP.pathSegment(ident))/PNG")
                                     ?? URL(string: "https://pubchem.ncbi.nlm.nih.gov")!,
                                 matchKind: .exact, matchedQuery: ident, source: src, identifier: ident)
-        c.isMacromolecule = src == .pdb
+        c.isMacromolecule = src == .pdb || src == .alphafold
         return c
     }
 
@@ -298,6 +325,13 @@ public actor StructureLookup {
     /// Downloads a PDB entry into `directory` and returns the file to open as a document: `<ID>.pdb`, or `<ID>.cif`
     /// for entries that only exist as PDBx/mmCIF (large structures such as most cryo-EM assemblies).
     public func downloadPDB(id: String, directory: URL) async throws -> (url: URL, format: String) {
+        if let c = byID[id] ?? Self.bareCandidate(id), c.source == .alphafold {
+            let f = try await alphafold.download(c.identifier)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent(f.fileName)
+            try Data(f.text.utf8).write(to: url, options: .atomic)
+            return (url, url.pathExtension)
+        }
         let ident = (byID[id] ?? Self.bareCandidate(id))?.identifier ?? LookupSourceGuess.pdbID(id) ?? id
         guard let up = LookupSourceGuess.pdbID(ident) else { throw ComputeError.notFound(id) }
         let f = try await rcsb.download(up)

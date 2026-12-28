@@ -89,6 +89,22 @@ extension StringProtocol {
     }
 }
 
+/// The text without leading and trailing spaces and tabs, as a slice (byte-level; Foundation's
+/// `trimmingCharacters(in: .whitespaces)` makes a new string and is slow when run on every line of a big output).
+@inline(__always)
+func trimBlanks<S: StringProtocol>(_ s: S) -> Substring where S.SubSequence == Substring {
+    let r: Range<Int>? = s.utf8.withContiguousStorageIfAvailable { b -> Range<Int> in
+        var lo = 0, hi = b.count
+        while lo < hi, b[lo] == 32 || b[lo] == 9 { lo += 1 }
+        while hi > lo, b[hi - 1] == 32 || b[hi - 1] == 9 { hi -= 1 }
+        return lo..<hi
+    }
+    guard let r else { return Substring(s.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))) }   // bridged text
+    let u = s.utf8
+    let lo = u.index(u.startIndex, offsetBy: r.lowerBound)
+    return s[lo..<u.index(lo, offsetBy: r.count)]
+}
+
 /// Split text into lines, accepting \n, \r\n and \r.
 /// Scans UTF-8 bytes rather than Characters (grapheme breaking made this about a second on a 30 MB output, and the
 /// big readers split their text more than once). Same result as splitting on the "\n", "\r\n" and "\r" Characters

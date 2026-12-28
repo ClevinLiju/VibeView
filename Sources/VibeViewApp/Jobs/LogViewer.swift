@@ -313,7 +313,7 @@ struct LogViewer: View {
             .frame(maxWidth: 260)
             if !query.isEmpty {
                 Text(matchCount == 0 ? "No matches" : "\(matchIndex + 1) of \(matchCount)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(matchCount == 0 ? .red : .secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(matchCount == 0 ? StatusColour.bad : .secondary)
                 Button { step(-1) } label: { Image(systemName: "chevron.up") }
                     .help("Previous match").disabled(matchCount == 0)
                 Button { step(1) } label: { Image(systemName: "chevron.down") }
@@ -337,7 +337,7 @@ struct LogViewer: View {
 
     private var statusBar: some View {
         HStack(spacing: 10) {
-            if model.isLive { Label("Live", systemImage: "dot.radiowaves.left.and.right").foregroundStyle(.green) }
+            if model.isLive { Label("Live", systemImage: "dot.radiowaves.left.and.right").foregroundStyle(StatusColour.good) }
             Text("\(model.totalLines) line\(model.totalLines == 1 ? "" : "s")").monospacedDigit()
             if model.droppedLines > 0 { Text("showing the last \(model.lines.count)").foregroundStyle(.orange) }
             if let n = model.note { Text(n).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }

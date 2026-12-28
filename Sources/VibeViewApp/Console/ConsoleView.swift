@@ -136,7 +136,7 @@ struct ConsoleView: View {
         case .input: .primary
         case .info: .secondary
         case .warning: .orange
-        case .error: .red
+        case .error: StatusColour.bad
         }
     }
 }

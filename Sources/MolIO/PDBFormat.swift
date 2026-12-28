@@ -1,5 +1,6 @@
 import Foundation
 import MolCore
+import simd
 
 /// Crystallographic cell from a CRYST1 record (lengths in Angstrom, angles in degrees).
 /// (Named PDBUnitCell to avoid clashing with MolRender.UnitCell.)
@@ -218,6 +219,7 @@ public enum PDBFormat {
         var inModel = false
         var cell: PDBUnitCell? = nil
         var titleParts: [String] = []
+        var stated: (charge: Int, multiplicity: Int)?   // chargeRemark
         var conect: [(Int, [Int], Int)] = []   // (line, serials, ...) first = center
 
         func finish() {
@@ -233,6 +235,7 @@ public enum PDBFormat {
             if !curAtoms.isEmpty {
                 var m = Molecule(atoms: curAtoms, charge: curCharge)
                 m.title = titleParts.joined(separator: " ")
+                if let s = stated { m.charge = s.charge; m.multiplicity = s.multiplicity }
                 models.append(m); records.append(curRecs)
             }
             curAtoms = []; curRecs = []; curCharge = 0
@@ -298,6 +301,11 @@ public enum PDBFormat {
                 }
                 cell = PDBUnitCell(a: ca, b: cb, c: cc, alpha: al, beta: be, gamma: ga,
                                    spaceGroup: trim(field(b, 56, 66)))
+            case "REMARK":
+                if raw.hasPrefix(chargeRemark) {
+                    let v = raw.dropFirst(chargeRemark.count).split(separator: " ").compactMap { Int($0) }
+                    if v.count == 2, abs(v[0]) < 1000, (1...100).contains(v[1]) { stated = (v[0], v[1]) }
+                }
             case "TITLE":
                 let t = trim(field(b, 11, 80))
                 if !t.isEmpty { titleParts.append(t) }
@@ -350,6 +358,12 @@ public enum PDBFormat {
     }
 
     // MARK: writing
+
+    /// PDB has no field for the total charge: it is written, with the multiplicity, as a remark that other programs skip.
+    private static let chargeRemark = "REMARK 999 VIBEVIEW CHARGE AND MULTIPLICITY "
+    private static func chargeLine(_ m: Molecule) -> String {
+        m.charge == 0 && m.multiplicity == 1 ? "" : chargeRemark + "\(m.charge) \(m.multiplicity)\n"
+    }
 
     private static func padL(_ s: String, _ n: Int) -> String {
         s.count >= n ? String(s.suffix(n)) : String(repeating: " ", count: n - s.count) + s
@@ -412,11 +426,23 @@ public enum PDBFormat {
             + " " + padR(c.spaceGroup, 11) + padL("1", 4) + "\n"
     }
 
+    /// The molecule's cell for a CRYST1 line. CRYST1 holds lengths and angles only, for a cell at the origin with a along x
+    /// and b in the xy plane; a cell lying otherwise would not fit the coordinates, so it is left out.
+    private static func standardCell(_ m: Molecule) -> PDBUnitCell? {
+        guard let c = m.cell, c.volume > 1e-6 else { return nil }
+        let l = c.lengths, g = c.angles
+        let s = UnitCell(a: l.x, b: l.y, c: l.z, alpha: g.x, beta: g.y, gamma: g.z)
+        guard simd_length(c.origin) < 1e-3, simd_length(c.a - s.a) < 1e-3, simd_length(c.b - s.b) < 1e-3, simd_length(c.c - s.c) < 1e-3,
+              max(l.x, l.y, l.z) < 99999 else { return nil }
+        return PDBUnitCell(a: l.x, b: l.y, c: l.z, alpha: g.x, beta: g.y, gamma: g.z)
+    }
+
     public static func write(_ molecule: Molecule, records: [PDBAtomRecord]? = nil, cell: PDBUnitCell? = nil) -> String {
         let recs = (records?.count == molecule.atoms.count ? records : nil) ?? defaultRecords(molecule)
         var out = ""
         if !molecule.title.isEmpty { out += "TITLE     " + String(clean(molecule.title).prefix(70)) + "\n" }
-        if let c = cell { out += crystLine(c) }
+        out += chargeLine(molecule)
+        if let c = cell ?? standardCell(molecule) { out += crystLine(c) }
         atomLines(molecule, recs, into: &out)
         out += "TER\n"
         conectLines(molecule, recs, into: &out)
@@ -427,6 +453,9 @@ public enum PDBFormat {
     public static func write(models: [Molecule]) -> String {
         var out = ""
         if let t = models.first?.title, !t.isEmpty { out += "TITLE     " + String(clean(t).prefix(70)) + "\n" }
+        if let f = models.first, models.allSatisfy({ $0.charge == f.charge && $0.multiplicity == f.multiplicity }) { out += chargeLine(f) }
+        // One CRYST1 stands for every model: only when they share the cell.
+        if let f = models.first, models.allSatisfy({ $0.cell == f.cell }), let c = standardCell(f) { out += crystLine(c) }
         for (i, m) in models.enumerated() {
             out += "MODEL     " + padL(String(i + 1), 4) + "\n"
             atomLines(m, defaultRecords(m), into: &out)

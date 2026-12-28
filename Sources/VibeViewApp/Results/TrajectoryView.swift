@@ -128,8 +128,8 @@ struct TrajectoryView: View {
                 }
                 if let c = convergedStep, let p = points.first(where: { $0.i == c }) {
                     PointMark(x: .value("Step", p.i), y: .value("ΔE", p.rel))
-                        .symbol(.diamond).symbolSize(90).foregroundStyle(Color.green)
-                        .annotation(position: .top, alignment: .center) { Text("converged").font(.caption2).foregroundStyle(.green) }
+                        .symbol(.diamond).symbolSize(90).foregroundStyle(StatusColour.good)
+                        .annotation(position: .top, alignment: .center) { Text("converged").font(.caption2).foregroundStyle(StatusColour.good) }
                 }
                 if let cur = points.first(where: { $0.i == current }) {
                     RuleMark(x: .value("Step", cur.i)).foregroundStyle(.secondary.opacity(0.6))
@@ -208,7 +208,7 @@ struct TrajectoryView: View {
         if let d = s.energyChange { parts.append(String(format: "ΔE %.2e", d)) }
         if let g = s.gradientNorm { parts.append(String(format: "|g| %.2e", g)) }
         return HStack(spacing: 4) {
-            if s.converged == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(.green) }
+            if s.converged == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(StatusColour.good) }
             Text(parts.joined(separator: " · ")).monospacedDigit().foregroundStyle(.secondary)
         }
         .help("Optimiser convergence for this step (forces in Hartree/Bohr, as printed by the program)")
@@ -291,8 +291,8 @@ struct ReactionProfileView: View {
                 }
                 if let k = profile.peakIndex, profile.points.indices.contains(k) {
                     PointMark(x: .value("x", pts[k].x), y: .value("ΔE", pts[k].y))
-                        .symbol(.diamond).symbolSize(90).foregroundStyle(Color.red)
-                        .annotation(position: .top) { Text(profile.kind == .irc ? "TS" : "max").font(.caption2).foregroundStyle(.red) }
+                        .symbol(.diamond).symbolSize(90).foregroundStyle(StatusColour.bad)
+                        .annotation(position: .top) { Text(profile.kind == .irc ? "TS" : "max").font(.caption2).foregroundStyle(StatusColour.bad) }
                 }
                 RuleMark(x: .value("x", pts[current].x)).foregroundStyle(.secondary.opacity(0.6))
                 PointMark(x: .value("x", pts[current].x), y: .value("ΔE", pts[current].y)).symbolSize(70).foregroundStyle(Color.orange)

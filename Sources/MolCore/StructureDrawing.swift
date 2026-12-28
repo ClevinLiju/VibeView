@@ -25,6 +25,10 @@ public struct StructureDrawing: Sendable, Equatable {
         public var hydrogens: Int
         public var hydrogensOnLeft: Bool
         public var charge: Int
+        /// Free-text label (`Atom.pseudoLabel`): `symbol` starts (or ends) on the atom and runs away from the bonds.
+        public var pseudo = false
+        /// Horizontal extent of a free-text label from the atom, in em.
+        public var x0 = 0.0, x1 = 0.0
         /// "H", "H2", "H3"… (empty without hydrogens).
         public var hydrogenText: String { hydrogens == 0 ? "" : hydrogens == 1 ? "H" : "H\(hydrogens)" }
         /// "+", "−", "2+", "3−"… (empty when neutral).
@@ -57,8 +61,10 @@ public struct StructureDrawing: Sendable, Equatable {
         public var labelMethyls = false
         /// Label font size relative to the bond length (ACS 1996: 10 pt on a 14.4 pt bond ≈ 0.69).
         public var fontScale = 0.62
-        public init(atomNumbers: Bool = false, labelMethyls: Bool = false) {
-            self.atomNumbers = atomNumbers; self.labelMethyls = labelMethyls
+        /// Draw the trailing digits of free-text labels as subscripts (R1 → R₁).
+        public var subscriptDigits = false
+        public init(atomNumbers: Bool = false, labelMethyls: Bool = false, subscriptDigits: Bool = false) {
+            self.atomNumbers = atomNumbers; self.labelMethyls = labelMethyls; self.subscriptDigits = subscriptDigits
         }
     }
 
@@ -82,12 +88,22 @@ public struct StructureDrawing: Sendable, Equatable {
 
         // Labels.
         var labeled = [Bool](repeating: false, count: n)
+        var boxes: [Int: (Double, Double)] = [:]          // free-text labels: horizontal extent in bond lengths
         for i in 0..<n {
             let z = m.atoms[i].atomicNumber
             let deg = adj[i].count
-            let show = z != 6 || deg == 0 || d.formalCharge[i] != 0 || (options.labelMethyls && deg == 1)
+            let pseudo = m.atoms[i].pseudoLabel
+            let show = pseudo != nil || z != 6 || deg == 0 || d.formalCharge[i] != 0 || (options.labelMethyls && deg == 1)
             guard show else { continue }
             labeled[i] = true
+            if let text = pseudo {
+                let left = Self.extendsLeft(i, points: p, adj: adj)
+                let (x0, x1) = Self.labelExtent(text, left: left, subscriptDigits: options.subscriptDigits)
+                boxes[i] = (x0 * options.fontScale, x1 * options.fontScale)
+                labels.append(Label(atom: i, at: p[i], symbol: text, atomicNumber: z, hydrogens: 0, hydrogensOnLeft: left,
+                                    charge: d.formalCharge[i], pseudo: true, x0: x0, x1: x1))
+                continue
+            }
             var mean = Vec2.zero
             for j in adj[i] { mean += p[j] - p[i] }
             // Hydrogens go left when the bonds come from the right (HO–, H2N–), right otherwise.
@@ -99,13 +115,21 @@ public struct StructureDrawing: Sendable, Equatable {
         // Bonds.
         let rings = m.smallestSetOfSmallestRings()
         let clearance = 0.36 * options.fontScale / 0.62
+        /// Bond length hidden by the label of atom `i` toward `u`; free text is cut at the edge of its real box.
+        func hidden(_ i: Int, _ u: Vec2, _ l: Double) -> Double {
+            guard let (x0, x1) = boxes[i] else { return min(clearance, l * 0.4) }
+            let pad = 0.1
+            let tx = abs(u.x) < 1e-6 ? .infinity : ((u.x > 0 ? x1 : -x0) + pad) / abs(u.x)
+            let ty = abs(u.y) < 1e-6 ? .infinity : (0.36 * options.fontScale + pad) / abs(u.y)
+            return min(tx, ty, l * 0.7)
+        }
         func trimmed(_ i: Int, _ j: Int) -> (Vec2, Vec2) {
             var a = p[i], b = p[j]
             let d = b - a, l = simd_length(d)
             guard l > 1e-6 else { return (a, b) }
             let u = d / l
-            if labeled[i] { a += u * min(clearance, l * 0.4) }
-            if labeled[j] { b -= u * min(clearance, l * 0.4) }
+            if labeled[i] { a += u * hidden(i, u, l) }
+            if labeled[j] { b -= u * hidden(j, -u, l) }
             return (a, b)
         }
         for (k, bond) in m.bonds.enumerated() {
@@ -176,6 +200,11 @@ public struct StructureDrawing: Sendable, Equatable {
             let f = options.fontScale
             for l in labels {
                 let extra = Double(l.hydrogenText.count + l.chargeText.count) * 0.55 * f
+                if l.pseudo {
+                    lo = simd_min(lo, l.at + Vec2(l.x0 * f, -0.6 * f))
+                    hi = simd_max(hi, l.at + Vec2(l.x1 * f + Double(l.chargeText.count) * 0.45 * f, 0.55 * f))
+                    continue
+                }
                 let w = 0.35 * f * Double(l.symbol.count)
                 lo = simd_min(lo, l.at - Vec2(w + (l.hydrogensOnLeft ? extra : 0), 0.45 * f))
                 hi = simd_max(hi, l.at + Vec2(w + (l.hydrogensOnLeft ? 0 : extra), 0.55 * f))
@@ -183,6 +212,26 @@ public struct StructureDrawing: Sendable, Equatable {
             for t in notes { lo = simd_min(lo, t.at - Vec2(0.2, 0.2)); hi = simd_max(hi, t.at + Vec2(0.2, 0.2)) }
             minPoint = lo; maxPoint = hi
         }
+    }
+
+    /// Free-text labels run to the left when the bonds come from the right (the rule for HO–, H2N–).
+    static func extendsLeft(_ i: Int, points p: [Vec2], adj: [[Int]]) -> Bool {
+        var x = 0.0
+        for j in adj[i] { x += p[j].x - p[i].x }
+        return !adj[i].isEmpty && x > 0.25 * Double(adj[i].count)
+    }
+
+    /// Extent (em) of a free-text label left and right of its atom: its first character (last, when it runs to the
+    /// left) is centred on the atom.
+    static func labelExtent(_ text: String, left: Bool, subscriptDigits: Bool) -> (Double, Double) {
+        let (base, digits) = subscriptDigits ? PseudoLabel.splitTrailingDigits(text) : (text, "")
+        let w = TextMetrics.width(base) + 0.7 * TextMetrics.width(digits)
+        if left {
+            let last = digits.isEmpty ? TextMetrics.width(text.suffix(1)) : 0.7 * TextMetrics.width(digits.suffix(1))
+            return (last / 2 - w, last / 2)
+        }
+        let first = TextMetrics.width(text.prefix(1))
+        return (-first / 2, w - first / 2)
     }
 
     static func ringHasBond(_ r: [Int], _ i: Int, _ j: Int) -> Bool {
@@ -252,6 +301,18 @@ public struct StructureDrawing: Sendable, Equatable {
         for l in labels {
             let color = o.colorByElement ? Self.labelColorHex(l.atomicNumber) : o.foreground
             let x = X(l.at), y = Y(l.at) + fs * 0.36
+            if l.pseudo {
+                func esc(_ s: String) -> String {
+                    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+                }
+                let (base, digits) = options.subscriptDigits ? PseudoLabel.splitTrailingDigits(l.symbol) : (l.symbol, "")
+                let sub = digits.isEmpty ? "" : "<tspan dy=\"\(f(fs * 0.2))\" font-size=\"\(f(fs * 0.7))\">\(digits)</tspan>"
+                out += "<text x=\"\(f(x + fs * (l.hydrogensOnLeft ? l.x1 : l.x0)))\" y=\"\(f(y))\" text-anchor=\"\(l.hydrogensOnLeft ? "end" : "start")\" fill=\"\(color)\">\(esc(base))\(sub)</text>\n"
+                if l.charge != 0 {
+                    out += "<text x=\"\(f(x + fs * l.x1))\" y=\"\(f(y - fs * 0.45))\" font-size=\"\(f(fs * 0.7))\" fill=\"\(color)\">\(l.chargeText)</text>\n"
+                }
+                continue
+            }
             let half = fs * 0.34 * Double(max(1, l.symbol.count))
             out += "<text x=\"\(f(x))\" y=\"\(f(y))\" text-anchor=\"middle\" fill=\"\(color)\">\(l.symbol)</text>\n"
             var tail = ""

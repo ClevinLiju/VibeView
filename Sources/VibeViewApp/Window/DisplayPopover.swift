@@ -34,7 +34,10 @@ struct DisplayPopover: View {
                         Text("Auto (chains)").tag(CartoonColoring.auto)
                         Text("By chain").tag(CartoonColoring.chain)
                         Text("Secondary structure").tag(CartoonColoring.secondaryStructure)
+                        Text("B factor").tag(CartoonColoring.bFactor)
+                        Text("Confidence (pLDDT)").tag(CartoonColoring.confidence)
                     }
+                    CartoonColourKey(editor: editor)
                     Toggle("Show water", isOn: Binding(get: { !editor.renderOptions.cartoonHidesWater }, set: { editor.renderOptions.cartoonHidesWater = !$0 }))
                 }
             }

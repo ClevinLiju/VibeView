@@ -14,8 +14,9 @@ import MolCore
 // transformation both water/STO-3G and H2CO/def2-SVP (pure d) give unit-norm basis functions and
 // orthonormal MOs (C S C^T = I). Any l-dependent constant that a program folds into its primitive
 // factor is absorbed by the contracted renormalization (all conventions share the alpha^(l/2+3/4)
-// dependence). Other programs that write coefficients for already-normalized primitives can be read
-// with `primitiveConvention: .normalizedPrimitives`.
+// dependence). The Molden description itself, and Q-Chem, Molpro, Psi4 and PySCF, give coefficients for
+// already-normalized primitives. The reader tells the two apart by the norms they give
+// (`detectConvention`), unless `primitiveConvention` says which one it is.
 //
 // SIGN CONVENTION: ORCA is documented to use the opposite sign for pure f/g functions with
 // m = +-3 and +-4 relative to the Molden standard. The reader flips those MO coefficients when the
@@ -25,9 +26,11 @@ import MolCore
 
 public struct MoldenFile: Sendable {
     public enum PrimitiveConvention: Sendable {
-        /// Coefficients multiply unnormalized primitives (ORCA's convention; default).
+        /// Whichever of the two gives contracted functions of norm 1 (default).
+        case automatic
+        /// Coefficients multiply unnormalized primitives (ORCA's convention).
         case unnormalizedPrimitives
-        /// Coefficients multiply already-normalized primitives.
+        /// Coefficients multiply already-normalized primitives (the Molden description; Q-Chem, Molpro, Psi4, PySCF).
         case normalizedPrimitives
     }
 
@@ -58,7 +61,7 @@ public struct MoldenFile: Sendable {
     }
 
     public static func read(url: URL, normalizeContractions: Bool = true,
-                            primitiveConvention: PrimitiveConvention = .unnormalizedPrimitives,
+                            primitiveConvention: PrimitiveConvention = .automatic,
                             applyOrcaSignConvention: Bool = true) throws -> MoldenFile {
         try parse(try readText(url), normalizeContractions: normalizeContractions,
                   primitiveConvention: primitiveConvention, applyOrcaSignConvention: applyOrcaSignConvention)
@@ -78,7 +81,7 @@ public struct MoldenFile: Sendable {
     }
 
     public static func parse(_ text: String, normalizeContractions: Bool = true,
-                             primitiveConvention: PrimitiveConvention = .unnormalizedPrimitives,
+                             primitiveConvention: PrimitiveConvention = .automatic,
                              applyOrcaSignConvention: Bool = true) throws -> MoldenFile {
         var sections: [Section] = []
         for (n, raw) in splitLines(text).enumerated() {
@@ -102,7 +105,7 @@ public struct MoldenFile: Sendable {
 
         // Atoms
         guard let atomsSec = sec("atoms") else { throw fail(nil, "missing [Atoms] section") }
-        let atomsInAU = !atomsSec.arg.lowercased().hasPrefix("ang")
+        let atomsInAU = !atomsSec.arg.lowercased().contains("ang")   // "Angs"; Q-Chem writes "(Angs)"
         var atoms: [Atom] = []
         var bohr: [Vec3] = []
         for (ln, raw) in atomsSec.lines {
@@ -234,7 +237,11 @@ public struct MoldenFile: Sendable {
                 nA = (total + 1) / 2; nB = total / 2
             } else {
                 nA = aMOs.filter { $0.occ > 0.5 }.count
-                nB = aMOs.filter { $0.occ > 1.5 }.count
+                let doubly = aMOs.filter { $0.occ > 1.5 }.count
+                // Q-Chem writes Occup=1 for the doubly occupied orbitals of a restricted calculation: they are taken
+                // as such when that brings the electron count closer to the nuclear charge.
+                let nuclear = atoms.reduce(0) { $0 + $1.atomicNumber }
+                nB = doubly == 0 && nA > 0 && abs(2 * nA - nuclear) < abs(nA - nuclear) ? nA : doubly
             }
             alpha.occupiedCount = nA
             var beta: MOCoefficients? = nil
@@ -278,6 +285,7 @@ public struct MoldenFile: Sendable {
         var out: [BasisSet.Shell] = []
         var atomIndex = -1
         let lines = g.lines
+        let convention = convention == .automatic ? detectConvention(g) : convention
         var i = 0
         while i < lines.count {
             let (ln, raw) = lines[i]
@@ -331,6 +339,37 @@ public struct MoldenFile: Sendable {
     static func radialNorm(_ a: Double, _ l: Int) -> Double {
         let p = Double(l) + 1.5
         return (2 * pow(2 * a, p) / tgamma(p)).squareRoot()
+    }
+
+    /// The convention of a [GTO] section, from its s and p shells: with the right one the contracted functions have
+    /// norm 1 (nearly: some basis sets are published unnormalized); with the wrong one the norms are off by powers of
+    /// the exponents. ORCA's factors leave out the angular part, 1/(4π) for s and 3/(4π) for p.
+    fileprivate static func detectConvention(_ g: Section) -> PrimitiveConvention {
+        var normalized = 0.0, unnormalized = 0.0
+        var i = 0
+        while i < g.lines.count {
+            let t = tokens(g.lines[i].1)
+            i += 1
+            guard t.count >= 2, let n = Int(t[1]), n >= 1, n <= 1000, let l = ["s": 0, "sp": 0, "l": 0, "p": 1][t[0].lowercased()] else { continue }
+            var e: [Double] = [], c: [Double] = []
+            while e.count < n, i < g.lines.count {
+                let p = tokens(g.lines[i].1).compactMap { parseFortranDouble($0) }
+                guard p.count >= 2, p[0] > 0 else { break }
+                e.append(p[0]); c.append(p[1]); i += 1
+            }
+            guard e.count == n else { continue }
+            func logNorm(_ c: [Double]) -> Double {
+                var n2 = 0.0
+                for a in e.indices { for b in e.indices {
+                    n2 += c[a] * c[b] * pow(2 * (e[a] * e[b]).squareRoot() / (e[a] + e[b]), Double(l) + 1.5)
+                } }
+                return n2 > 1e-300 && n2.isFinite ? abs(log(n2)) : 0
+            }
+            let angular = (4 * Double.pi / Double(2 * l + 1)).squareRoot()
+            normalized += logNorm(c)
+            unnormalized += logNorm(zip(c, e).map { $0 / radialNorm($1, l) * angular })
+        }
+        return normalized < unnormalized ? .normalizedPrimitives : .unnormalizedPrimitives
     }
 
     private static func adjust(_ c: [Double], _ e: [Double], _ l: Int, _ normalize: Bool, _ conv: PrimitiveConvention) -> [Double] {

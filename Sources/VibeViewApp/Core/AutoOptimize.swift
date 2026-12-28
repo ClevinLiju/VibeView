@@ -49,7 +49,7 @@ extension EditorModel {
             while !Task.isCancelled {
                 guard let self, self.autoOptimize else { return }
                 let m = self.molecule
-                let busy = self.frameIndex != nil || self.mdFrame != nil || self.isPlayingFrames || self.busyMessage != nil
+                let busy = self.frameIndex != nil || self.mdFrame != nil || self.isPlayingFrames || self.busyMessage != nil || self.gauge?.drag != nil
                 if busy || m.atoms.count < 2 || m.atoms.count > Self.cleanUpAtomLimit || m == relaxed {
                     try? await Task.sleep(nanoseconds: 150_000_000); continue
                 }

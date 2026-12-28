@@ -12,8 +12,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
     case gro
     // AIM wavefunction files (.wfn AIMPAC, .wfx AIMAll): basis primitives + MO coefficients (AIMWavefunction.swift).
     case aimWavefunction
-    // NWChem output (NWChemOutput.swift, shared parsing in ProgramOutputCommon.swift); usually .out/.nwo, found by content.
-    case nwchemOutput
+    // More program outputs (GamessUKOutput / DiracOutput / GamessOutput / NWChemOutput.swift, shared parsing in
+    // ProgramOutputCommon.swift); usually .out or .log, found by content.
+    case gamessUKOutput, diracOutput, gamessOutput, nwchemOutput
+    // Docking: Tripos MOL2 and AutoDock PDBQT (DockingFormats.swift).
+    case mol2, pdbqt
 
     public var fileExtensions: [String] {
         switch self {
@@ -37,7 +40,12 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return ["vasp", "poscar"]
         case .crystalCIF: return ["cif"]   // .cif is told apart from PDBx/mmCIF by content
         case .gro: return ["gro"]
+        case .gamessUKOutput: return ["gukout"]
+        case .diracOutput: return ["diracout"]
+        case .gamessOutput: return ["gamout"]
         case .nwchemOutput: return ["nwout", "nwo"]
+        case .mol2: return ["mol2"]
+        case .pdbqt: return ["pdbqt"]
         }
     }
 
@@ -63,20 +71,27 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         case .poscar: return "VASP POSCAR"
         case .crystalCIF: return "Crystal CIF"
         case .gro: return "GROMACS GRO"
+        case .gamessUKOutput: return "GAMESS-UK Output"
+        case .diracOutput: return "DIRAC Output"
+        case .gamessOutput: return "GAMESS Output"
         case .nwchemOutput: return "NWChem Output"
+        case .mol2: return "Tripos MOL2"
+        case .pdbqt: return "AutoDock PDBQT"
         }
     }
 
     public var canRead: Bool { true }
     public var canWrite: Bool {
         switch self {
-        case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint, .aimWavefunction, .nwchemOutput: return false
+        case .gaussianOutput, .orcaOutput, .orcaHessian, .qchemOutput, .xtbOutput, .formattedCheckpoint, .aimWavefunction, .pdbqt,
+             .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput: return false
         default: return true
         }
     }
 
     /// Output of a quantum-chemistry program (results, possibly several geometries).
-    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction, .nwchemOutput].contains(self) }
+    public var isCalculationOutput: Bool { [.gaussianOutput, .orcaOutput, .qchemOutput, .xtbOutput, .formattedCheckpoint, .orcaHessian, .molden, .aimWavefunction,
+                                               .gamessUKOutput, .diracOutput, .gamessOutput, .nwchemOutput].contains(self) }
 
     /// Extensions whose content is not decisive on its own; the content is sniffed first.
     private static let ambiguousExtensions: Set<String> = ["out", "log", "txt", "dat", "input", "inp", "in", "cif", ""]
@@ -113,7 +128,11 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
 
     public static func detect(contents: String, fileName: String? = nil) -> MoleculeFileFormat? {
         if let n = fileName, POSCARFormat.matchesFileName((n as NSString).lastPathComponent), POSCARFormat.looksLikePOSCAR(contents) { return .poscar }
-        if let f = sniff(contents) { return f }
+        if let f = sniff(contents) {
+            // A PDBQT receptor has the records of a PDB file: only the name tells them apart.
+            if f == .pdb, let n = fileName, (n as NSString).pathExtension.lowercased() == "pdbqt" { return .pdbqt }
+            return f
+        }
         if let n = fileName {
             return format(forExtension: (n as NSString).pathExtension)
         }
@@ -127,14 +146,18 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
         let head = String(contents.prefix(4096))
         let lines = splitLines(head)
         if head.contains("Entering Gaussian System") || head.contains("Gaussian, Inc.") { return .gaussianOutput }
+        if head.contains("@<TRIPOS>") { return .mol2 }
+        if head.contains("REMARK VINA RESULT:") || lines.contains("ROOT") && lines.contains(where: { $0.hasPrefix("ATOM") || $0.hasPrefix("HETATM") }) { return .pdbqt }
         if head.contains("* O   R   C   A *") || head.contains("O   R   C   A") { return .orcaOutput }
+        // The banner cut off, as some people do before they share an output
+        if head.contains("Program Version"), head.contains("-  RELEASE") { return .orcaOutput }
         if head.contains("Welcome to Q-Chem") || head.contains("Q-Chem, Inc.") { return .qchemOutput }
         if head.contains("x T B") || head.contains("* xtb version") { return .xtbOutput }
         if head.range(of: "[Molden Format]", options: .caseInsensitive) != nil { return .molden }
         if head.contains("<Number of Nuclei>") || head.contains("<Number of Primitives>") { return .aimWavefunction }
         if lines.count > 2, lines.prefix(4).contains(where: { $0.hasPrefix("GAUSSIAN") && $0.contains("MOL ORBITALS") && $0.contains("PRIMITIVES") }) { return .aimWavefunction }
         // NWChem echoes its input file before the banner, so look a little further than the usual 4 KB.
-        if NWChemOutput.looksLike(head) || NWChemOutput.looksLike(String(contents.prefix(65536))) { return .nwchemOutput }
+        if let f = programOutput(head) ?? programOutput(String(contents.prefix(65536))) { return f }
         if head.contains("$orca_hessian_file") { return .orcaHessian }
         // fchk: title, "type method basis", then "Number of atoms   I   n"
         for k in 2..<max(2, min(5, lines.count)) where lines[k].hasPrefix("Number of atoms") {
@@ -198,6 +221,17 @@ public enum MoleculeFileFormat: String, CaseIterable, Sendable, Codable {
             }
         }
         if POSCARFormat.looksLikePOSCAR(head) { return .poscar }
+        return nil
+    }
+}
+
+extension MoleculeFileFormat {
+    /// GAMESS-UK, DIRAC, GAMESS (US) and NWChem banners (GAMESS-UK before GAMESS: its banner also says GAMESS).
+    static func programOutput(_ head: String) -> MoleculeFileFormat? {
+        if GamessUKOutput.looksLike(head) { return .gamessUKOutput }
+        if DiracOutput.looksLike(head) { return .diracOutput }
+        if NWChemOutput.looksLike(head) { return .nwchemOutput }
+        if GamessOutput.looksLike(head) { return .gamessOutput }
         return nil
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 import MolCore
 import MolAnalysis
+import MolIO
 
 struct VibrationsView: View {
     @ObservedObject var editor: EditorModel
@@ -33,6 +34,7 @@ struct VibrationsView: View {
         SplitRow(fixed: .trailing, key: "vibeview.panel.vibrationTable", width: 380, range: 280...640) {
             VStack(spacing: 6) {
                 spectrumControls
+                MeasuredSpectrumBar(editor: editor, kind: measuredKind, axes: axes(computed.maxY))
                 spectrumChart
                 playbackControls
             }
@@ -73,10 +75,22 @@ struct VibrationsView: View {
         }
     }
 
-    private var spectrumChart: some View {
+    private var measuredKind: MeasuredSpectrum.Kind { kind == .ir ? .ir : .raman }
+    private var computed: (curve: [SpecPoint], maxY: Double) {
         let s = sticks
         let raw = SpectrumMath.broaden(s, profile: display.settings.profile, from: 0, to: 4000)
-        let maxY = max(raw.map(\.y).max() ?? 0, s.map(\.height).max() ?? 0, 1e-9)
+        return (raw, max(raw.map(\.y).max() ?? 0, s.map(\.height).max() ?? 0, 1e-9))
+    }
+    /// The strongest computed band sits at 15 %T, an absorbance of −log₁₀ 0.15.
+    private func axes(_ maxY: Double) -> MeasuredSpectrum.ChartAxes {
+        .init(xUnit: .wavenumber, range: 0...4000, y: showsTransmittance ? .percentT : .linear, top: showsTransmittance ? -log10(0.15) : maxY)
+    }
+
+    private var spectrumChart: some View {
+        let s = sticks
+        let (raw, maxY) = computed
+        let overlay = editor.measuredSpectra[measuredKind]
+        let measured = overlay?.points(axes(maxY)) ?? []
         let percentT = showsTransmittance
         // %T: Beer–Lambert mapping scaled so the strongest band (curve or stick) reaches 15 %T.
         let tScale = TransmittanceScale(maxIntensity: maxY, minimumPercent: 15)
@@ -85,7 +99,7 @@ struct VibrationsView: View {
         func tip(_ st: SpecStick) -> Double { percentT ? tScale.percent(st.height) : st.height }
         return Chart {
             ForEach(curve) { p in
-                LineMark(x: .value("Wavenumber", -p.x), y: .value("Intensity", p.y))
+                LineMark(x: .value("Wavenumber", -p.x), y: .value("Intensity", p.y), series: .value("Series", "computed"))
                     .foregroundStyle(Color.accentColor).lineStyle(StrokeStyle(lineWidth: 1.3))
             }
             ForEach(s) { st in
@@ -93,9 +107,10 @@ struct VibrationsView: View {
                     .foregroundStyle(st.index == editor.activeModeIndex ? Color.orange : Color.secondary.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: st.index == editor.activeModeIndex ? 3 : 1.2))
             }
+            MeasuredMarks(points: measured, isPeaks: overlay?.spectrum.isPeakList ?? false, xSign: -1, base: base)
         }
         .chartXScale(domain: -4000...0)
-        .chartYScale(domain: percentT ? 0...105 : 0...(maxY * 1.08))
+        .chartYScale(domain: percentT ? 0...105 : 0...(max(maxY, measured.map(\.y).max() ?? 0) * 1.08))
         .chartXAxis {
             AxisMarks(values: .stride(by: 500)) { v in
                 AxisGridLine(); AxisTick()
@@ -135,7 +150,7 @@ struct VibrationsView: View {
         Table(rows, selection: Binding<Int?>(get: { editor.activeModeIndex }, set: { editor.activeModeIndex = $0 })) {
             TableColumn("#") { r in Text("\(r.id + 1)").monospacedDigit() }.width(28)
             TableColumn("ν (cm⁻¹)") { r in
-                Text(r.freqText).monospacedDigit().foregroundStyle(r.mode.frequency < 0 ? Color.red : Color.primary)
+                Text(r.freqText).monospacedDigit().foregroundStyle(r.mode.frequency < 0 ? StatusColour.bad : Color.primary)
             }.width(min: 60, ideal: 74)
             TableColumn("Sym.") { r in Text(r.mode.symmetry ?? "–").foregroundStyle(.secondary) }.width(min: 36, ideal: 50)
             TableColumn("IR") { r in Text(String(format: "%.2f", r.mode.irIntensity)).monospacedDigit() }.width(min: 44, ideal: 56)

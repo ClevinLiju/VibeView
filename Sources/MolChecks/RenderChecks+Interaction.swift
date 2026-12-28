@@ -563,6 +563,15 @@ extension Checks {
             let h = Atom(id: 0, atomicNumber: 1, position: .zero)
             try expect(LabelLayerBuilder.text(for: h, index: 11, mode: .elementIndex) == "H12", "H12")
         },
+        Check("render.interaction.label.outline") {
+            let dark = RGBA(0.13, 0.13, 0.15), white = RGBA(1, 1, 1), black = RGBA(0, 0, 0)
+            let f = { LabelLayerBuilder.outlineColor(text: $0, background: $1) }
+            try expect(f(MeasurementLayerBuilder.color, dark) == dark, "no light glow around a measurement on a dark view")
+            try expect(f(MeasurementLayerBuilder.color, white) == white, "measurement on white")
+            try expect(f(MeasurementLayerBuilder.pickNumberColor, dark) == dark, "pick number on dark")
+            try expect(f(MeasurementLayerBuilder.pickNumberColor, white) == black, "pale text on white needs a dark outline")
+            try expect(f(black, dark) == white, "dark text on dark needs a light outline")
+        },
         Check("render.interaction.label.nodeCount") {
             try mainActor {
                 var o = RenderOptions(); o.labelMode = .elementIndex

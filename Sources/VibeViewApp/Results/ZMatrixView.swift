@@ -280,10 +280,10 @@ extension ZMatrixView {
             PlainTextEditor(text: Binding(get: { current }, set: { xyzDraft = $0 == generated ? nil : $0 }))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
-                    problem != nil ? Color.red.opacity(0.7) : xyzDraft != nil ? Color.orange.opacity(0.7) : Color.secondary.opacity(0.25)))
+                    problem != nil ? StatusColour.bad.opacity(0.7) : xyzDraft != nil ? Color.orange.opacity(0.7) : Color.secondary.opacity(0.25)))
             HStack {
                 if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red).lineLimit(1)
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(StatusColour.bad).lineLimit(1)
                 } else if xyzDraft != nil {
                     Label("Edited", systemImage: "pencil.circle.fill").font(.caption).foregroundStyle(.orange)
                 }
@@ -369,9 +369,9 @@ struct FromZMatrixSheet: View {
                     .map { Elements.symbol($0) + (f[$0]! > 1 ? "\(f[$0]!)" : "") }.joined()
                 Label("\(p.molecule.atoms.count) atoms (\(formula)), charge \(p.molecule.charge), multiplicity \(p.molecule.multiplicity)"
                       + (p.dummyCount > 0 ? ", \(p.dummyCount) dummy atoms dropped" : ""), systemImage: "checkmark.circle")
-                    .foregroundStyle(.green).font(.callout)
+                    .foregroundStyle(StatusColour.good).font(.callout)
             case .failure(let e):
-                Label(e.localizedDescription, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+                Label(e.localizedDescription, systemImage: "exclamationmark.triangle.fill").foregroundStyle(StatusColour.bad).font(.callout)
             }
             HStack {
                 if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }

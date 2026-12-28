@@ -28,7 +28,7 @@ final class ViewportSync {
         renderer = MoleculeRenderer(molecule: Molecule(), options: editor.renderOptions)
         PerfProbe.windowCreated(renderer)
         renderer.onSelectionChange = { [weak self] sel in
-            guard let self, let ed = self.editor, !self.pushingSelection, ed.selection != sel else { return }
+            guard let self, let ed = self.editor, !self.pushingSelection, ed.gauge == nil, ed.selection != sel else { return }
             ed.selection = sel
             if sel.count != 2 { ed.selectedBond = nil }
         }
@@ -60,16 +60,18 @@ final class ViewportSync {
                                       browsing: f != nil)
             }
             .store(in: &bag)
-        editor.$selection.removeDuplicates().sink { [weak self] sel in
+        // The atoms an open Gauge row will move are ringed like a selection, unless something is really selected.
+        Publishers.CombineLatest(editor.$selection, editor.$gaugeHighlight).map { $0.isEmpty ? $1 : $0 }
+            .removeDuplicates().sink { [weak self] sel in
             guard let self else { return }
             self.pushingSelection = true
             self.renderer.selection = sel.filter { $0 < self.shownMolecule.atoms.count }
             self.pushingSelection = false
         }.store(in: &bag)
-        Publishers.CombineLatest3(editor.$renderOptions.removeDuplicates(), editor.$measurePicks.removeDuplicates(),
-                                  editor.$monitors.removeDuplicates())
+        Publishers.CombineLatest4(editor.$renderOptions.removeDuplicates(), editor.$measurePicks.removeDuplicates(),
+                                  editor.$monitors.removeDuplicates(), editor.$tool.removeDuplicates())
             .dropFirst()
-            .sink { [weak self] o, p, mons in self?.applyOptions(o, picks: p, monitors: mons) }
+            .sink { [weak self] o, p, mons, t in self?.applyOptions(o, picks: p, monitors: mons, tool: t) }
             .store(in: &bag)
         editor.$tool.sink { [weak self] t in
             guard let r = self?.renderer else { return }
@@ -150,6 +152,15 @@ final class ViewportSync {
 
     // MARK: Sync
 
+    /// Draws the structure at `positions` (a running optimisation) without changing the document; nil goes back.
+    func showLive(_ positions: [Vec3]?) {
+        guard let ed = editor, !shownMolecule.atoms.isEmpty else { return }
+        if positions != nil, ed.frameIndex != nil || ed.mdFrame != nil || ed.activeModeIndex != nil || ed.gauge != nil { return }
+        let p = positions ?? shownMolecule.positions
+        guard p.count == shownMolecule.atoms.count, p != renderer.molecule.positions else { return }
+        renderer.updatePositions(p)
+    }
+
     private func refreshStructure(_ m: Molecule, browsing: Bool) {
         guard let ed = editor else { return }
         let sameTopology = m.atoms.count == shownMolecule.atoms.count && m.bonds == shownMolecule.bonds
@@ -175,11 +186,11 @@ final class ViewportSync {
         }
         let moved = shownMolecule != m
         shownMolecule = m
-        applyOptions(ed.renderOptions, picks: browsing ? [] : ed.measurePicks, monitors: ed.monitors)
+        applyOptions(ed.renderOptions, picks: browsing ? [] : ed.measurePicks, monitors: ed.monitors, tool: ed.tool)
         if moved && ed.molSurface != nil { surfaceTrigger.send() }
     }
 
-    private func applyOptions(_ o: RenderOptions, picks: [Int], monitors: [Monitor]) {
+    private func applyOptions(_ o: RenderOptions, picks: [Int], monitors: [Monitor], tool: EditorTool) {
         var o = o
         let n = shownMolecule.atoms.count
         let p = picks.filter { $0 < n }
@@ -193,8 +204,8 @@ final class ViewportSync {
         if let current, !list.contains(current) { list.append(current) }
         o.measurements = list
         o.unitCell = shownMolecule.cell
-        // Numbered badges on the atoms of a Modify Bond / Angle / Dihedral session.
-        o.pickNumbers = editor?.modify != nil ? p : []
+        // Numbered badges on the atoms the Gauge tool is picking or editing.
+        o.pickNumbers = tool == .measure ? p : []
         if renderer.options != o { renderer.options = o }
     }
 
@@ -324,10 +335,9 @@ struct MoleculeViewport: View {
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         Group {
-                            if editor.modify != nil { ModifyPanel(editor: editor) }
                             // Gauge and Link live in the inspector's tool card; they float here when the card can't be
                             // seen (inspector hidden, or showing its Files tab).
-                            else if !toolCardVisible && (editor.tool == .measure || !editor.monitors.isEmpty) { MeasurePanel(editor: editor) }
+                            if !toolCardVisible && (editor.tool == .measure || !editor.monitors.isEmpty) { MeasurePanel(editor: editor) }
                             else if !toolCardVisible && editor.tool == .bond { LinkPanel(editor: editor) }
                         }
                         // Tools on the right, above the inspector where their cards show.
@@ -346,6 +356,7 @@ struct MoleculeViewport: View {
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .background(.regularMaterial, in: Capsule())
                     }
+                    if let run = editor.liveRun { LiveRunCard(run: run) }
                 }
                 .padding(10)
             }

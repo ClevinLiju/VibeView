@@ -19,6 +19,12 @@ final class AppCommandContext: @preconcurrency CommandContext {
         currentDirectory = editor.fileURL?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
+    /// An AI agent's command is running: files are only written where `AgentFilePolicy` allows.
+    var isAgent = false
+    func checkWrite(_ url: URL) throws {
+        if isAgent, let why = AgentFilePolicy.refusal(url) { throw CommandError(why) }
+    }
+
     /// The window's editor (nil once the window is closed).
     var editorRef: EditorModel? { editor }
 
@@ -43,6 +49,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     }
 
     func save(to url: URL, format: MoleculeFileFormat?) throws {
+        try checkWrite(url)
         let e = try ed
         let ext = format?.fileExtensions.first ?? url.pathExtension
         guard !ext.isEmpty else { throw CommandError("give the file an extension (.xyz, .pdb, .mol, .sdf, .cml, .com)") }
@@ -181,6 +188,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     }
 
     func exportImage(to url: URL, width: Int?, height: Int?) throws {
+        try checkWrite(url)
         let e = try ed
         var o = ImageExportOptions()
         if let width { o.widthPoints = Double(width) }
@@ -190,6 +198,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     }
 
     func exportImage(_ request: ImageExportRequest, to url: URL) throws {
+        try checkWrite(url)
         let e = try ed
         let renderer = e.viewport.renderer
         if request.fit { renderer.fitToView(animated: false) }
@@ -223,11 +232,13 @@ final class AppCommandContext: @preconcurrency CommandContext {
     }
 
     func exportAnimation(_ request: AnimationExportRequest, to url: URL) throws -> String {
+        try checkWrite(url)
         do { return try ed.runAnimationExport(request, to: url) } catch let e as CommandError { throw e }
         catch { throw CommandError((error as? LocalizedError)?.errorDescription ?? "\(error)") }
     }
 
     func exportTable(_ table: CSVTableName, to url: URL) throws {
+        try checkWrite(url)
         let t: ResultTables.Table = switch table {
         case .frequencies: .frequencies; case .orbitals: .orbitals; case .states: .states; case .energies: .energies; case .charges: .charges
         }
@@ -236,6 +247,7 @@ final class AppCommandContext: @preconcurrency CommandContext {
     }
 
     func exportStructure(to url: URL, allFrames: Bool, selectedOnly: Bool) throws -> String {
+        try checkWrite(url)
         do { return try ed.writeStructure(to: url, allFrames: allFrames, selectedOnly: selectedOnly) } catch let e as CommandError { throw e }
         catch { throw CommandError((error as? LocalizedError)?.errorDescription ?? "\(error)") }
     }

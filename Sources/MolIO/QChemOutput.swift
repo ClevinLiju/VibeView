@@ -2,8 +2,9 @@ import Foundation
 import MolCore
 import simd
 
-// Q-Chem output parser, written from the public Q-Chem output layout (no program output was
-// available to calibrate against; fixtures are hand-written to the documented format).
+// Q-Chem output parser, written from the public Q-Chem output layout; the fixtures are hand-written. Geometries, orbital
+// energies (with symmetries, restricted open shells) and printed orbitals (QChemOutputOrbitals.swift) were also
+// checked against published outputs of Q-Chem 4.2, 5.1, 5.4 and 6.
 
 public struct QChemOutput: Sendable {
     public struct OrbitalEnergy: Sendable, Equatable {
@@ -44,6 +45,34 @@ public struct QChemOutput: Sendable {
     public var normalTermination: Bool = false
     public var messages: [String] = []
     public var result: CalculationResult = CalculationResult()
+
+    /// The list under "Orbital Energies (a.u.)" (from the line after it): "Alpha MOs", "-- Occupied --", rows of energies and,
+    /// with "and Symmetries", a row of labels under each ("  1 B1    1 A1"). Restricted open shells print
+    /// "-- Doubly Occupied --", "-- Singly Occupied (Occupied) --" and, for beta, "-- Singly Occupied (Vacant) --".
+    static func orbitalEnergies(_ lines: [Substring], from start: Int, end: Int) -> (alpha: [OrbitalEnergy], beta: [OrbitalEnergy], next: Int) {
+        var alpha: [OrbitalEnergy] = [], beta: [OrbitalEnergy] = []
+        var inBeta = false, occupied = true, j = start
+        while j < end {
+            let s = trimBlanks(lines[j])
+            if s.isEmpty { j += 1; continue }
+            if s.hasPrefix("---") { if alpha.isEmpty && beta.isEmpty { j += 1; continue } else { break } }
+            if s.hasPrefix("Alpha MOs") || s.hasPrefix("Beta MOs") { inBeta = s.hasPrefix("Beta"); j += 1; continue }
+            if s.hasPrefix("-- ") { occupied = s.fastContains("Occupied") && !s.fastContains("(Vacant)"); j += 1; continue }
+            let tk = tokens(s)
+            // An energy has a decimal point, a symmetry label ("1 B1") has none.
+            var row: [Double] = []
+            for x in tk where x.contains(".") {
+                if let v = parseFortranDouble(x) { row.append(v) }
+                else if let v = OrcaOutputOrbitals.fixedDecimalValues(x, count: x.filter { $0 == "." }.count) { row += v }   // "-100.123-20.456"
+            }
+            if row.isEmpty { if tk.count % 2 == 0, Int(tk[0]) != nil { j += 1; continue } else { break } }
+            for v in row {
+                if inBeta { beta.append(OrbitalEnergy(energy: v, occupied: occupied)) } else { alpha.append(OrbitalEnergy(energy: v, occupied: occupied)) }
+            }
+            j += 1
+        }
+        return (alpha, beta, j)
+    }
 
     static func fail(_ m: String) -> MolIOError { .parse(format: "Q-Chem output", line: nil, message: m) }
 
@@ -100,7 +129,6 @@ public struct QChemOutput: Sendable {
     private static func parseJob(_ lines: [Substring]) throws -> Job {
         var job = Job()
         var i = 0
-        var inBeta = false
         var stateBlocks: [(n: Int, ev: Double, mult: Int?, f: Double)] = []
         var echoedMolecule = false
         func isDash(_ s: Substring) -> Bool { s.trimmingCharacters(in: .whitespaces).hasPrefix("---") }
@@ -167,28 +195,9 @@ public struct QChemOutput: Sendable {
                 continue
             }
             if t.hasPrefix("Orbital Energies (a.u.)") {
-                job.alphaOrbitals = []; job.betaOrbitals = []
-                inBeta = false
-                var occ = true, seen = false
-                var j = i + 1
-                while j < lines.count {
-                    let s = lines[j].trimmingCharacters(in: .whitespaces)
-                    j += 1
-                    if s.isEmpty { continue }
-                    if s.hasPrefix("---") { if seen { break } else { continue } }
-                    if s.hasPrefix("Alpha MOs") { inBeta = false; continue }
-                    if s.hasPrefix("Beta MOs") { inBeta = true; continue }
-                    if s.hasPrefix("-- Occupied") { occ = true; continue }
-                    if s.hasPrefix("-- Virtual") { occ = false; continue }
-                    let tk = tokens(s)
-                    guard let first = tk.first, parseFortranDouble(first) != nil else { break }
-                    for x in tk { if let v = parseFortranDouble(x) {
-                        if inBeta { job.betaOrbitals.append(OrbitalEnergy(energy: v, occupied: occ)) }
-                        else { job.alphaOrbitals.append(OrbitalEnergy(energy: v, occupied: occ)) }
-                        seen = true
-                    } }
-                }
-                i = j - 2; continue
+                let o = orbitalEnergies(lines, from: i + 1, end: lines.count)
+                job.alphaOrbitals = o.alpha; job.betaOrbitals = o.beta
+                i = o.next; continue
             }
             if t.fastContains("Ground-State Mulliken Net Atomic Charges") {
                 job.mullikenCharges = []; job.mullikenSpins = []
@@ -277,7 +286,8 @@ public struct QChemOutput: Sendable {
         var disp = [[Vec3]](repeating: [], count: n)
         while j < lines.count {
             let tk = tokens(lines[j])
-            guard tk.count == 1 + 3 * n, Double(tk[0]) == nil else { break }
+            // The atoms are followed by " TransDip  -0.000 …", which looks like one more.
+            guard tk.count == 1 + 3 * n, Double(tk[0]) == nil, tk[0] != "TransDip" else { break }
             let v = tk.dropFirst().compactMap { parseFortranDouble($0) }
             guard v.count == 3 * n else { break }
             for m in 0..<n { disp[m].append(Vec3(v[3 * m], v[3 * m + 1], v[3 * m + 2])) }

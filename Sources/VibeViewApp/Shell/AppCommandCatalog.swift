@@ -18,6 +18,7 @@ enum AppCommandCatalog {
             c("save", "Save", "square.and.arrow.down", "File", "⌘S") { NSApp.sendAction(#selector(NSDocument.save(_:)), to: nil, from: nil) },
             c("pubchem", "Open from PubChem…", "globe", "File", "⇧⌘O", kw: ["download", "smiles", "cid", "name", "search"]) { e.showPubChem = true },
             c("export", "Export Image…", "photo", "File", "⇧⌘E", kw: ["png", "tiff", "picture", "render"]) { e.exportImage() },
+            c("supportinginfo", "Supporting Information…", "doc.text", "File", kw: ["si", "paper", "coordinates", "table", "energies", "export"], enabled: e.result != nil) { e.showSupportingInfo = true },
             c("copyimage", "Copy Image", "doc.on.clipboard", "Edit", "⇧⌘C") { e.copyImage() },
             c("undo", "Undo" + (e.undoActionName.map { " " + $0 } ?? ""), "arrow.uturn.backward", "Edit", "⌘Z", enabled: e.canUndo) { e.undo() },
             c("redo", "Redo" + (e.redoActionName.map { " " + $0 } ?? ""), "arrow.uturn.forward", "Edit", "⇧⌘Z", enabled: e.canRedo) { e.redo() },
@@ -49,6 +50,7 @@ enum AppCommandCatalog {
             c("copy.xyz", "Copy Structure (XYZ)", "doc.on.doc", "Edit", kw: ["clipboard", "coordinates"], enabled: !e.molecule.atoms.isEmpty) { e.copyStructure() },
             c("copy.smiles", "Copy SMILES", "doc.on.doc", "Edit", kw: ["clipboard"], enabled: !e.molecule.atoms.isEmpty) { e.copySMILES() },
             c("paste.structure", "Paste Structure", "doc.on.clipboard", "Edit", "⌥⌘V", kw: ["clipboard", "coordinates", "smiles"]) { e.pasteStructure() },
+            c("paste.replace", "Paste Over Selected Atom", "arrow.triangle.swap", "Edit", "⇧⌘V", kw: ["clipboard", "fragment", "substituent", "replace", "hydrogen", "group"], enabled: e.selection.count == 1) { e.pasteReplacing() },
             c("settings", "Settings…", "gearshape", "App", "⌘,", kw: ["preferences", "paths"]) { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) },
         ]
         for t in EditorTool.allCases {

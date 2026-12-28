@@ -74,8 +74,8 @@ private func statusColor(_ s: JobStatus) -> Color {
     switch s {
     case .queued: .secondary
     case .running: .blue
-    case .finished(let n): n ? .green : .orange
-    case .failed: .red
+    case .finished(let n): n ? StatusColour.good : StatusColour.warning
+    case .failed: StatusColour.bad
     case .cancelled: .secondary
     }
 }
@@ -160,7 +160,7 @@ private struct JobDetail: View {
             if let m = job.message { Label(m, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary) }
             if let r = job.failureReason {
                 Label("Gaussian stopped: \(r)", systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(StatusColour.bad).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if job.inputEdited { Label("Input edited by hand in Calculation Setup", systemImage: "pencil").font(.callout).foregroundStyle(.orange) }
             if let c = job.commandLine { Text(c).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
@@ -221,7 +221,7 @@ private struct ProgramFooter: View {
             ForEach(QCProgram.allCases) { p in
                 let url = queue.locations[p]
                 HStack(spacing: 5) {
-                    Circle().fill(url != nil ? Color.green : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
+                    Circle().fill(url != nil ? StatusColour.good : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
                     Text(p.title).font(.caption.bold())
                     Text(url?.path ?? "not found").font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle).frame(maxWidth: 170, alignment: .leading)

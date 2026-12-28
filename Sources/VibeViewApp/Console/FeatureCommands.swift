@@ -60,6 +60,7 @@ extension CommandRegistry {
                     return CommandOutput("drawing \(file) (Build 3D to use it)")
                 }
                 let url = inv.url(file)
+                try inv.context.checkWrite(url)
                 let d: Depiction
                 if args.count > 1 {
                     do { d = try Depictor.depict(smiles: args[1]) } catch { throw CommandError("not a valid SMILES: \(error)") }
@@ -118,7 +119,7 @@ extension CommandRegistry {
         })
 
         register(CommandDefinition(name: "convert", aliases: [], usage: "convert <file> <format|out.ext>",
-                                   summary: "Write a structure file in another format (xyz, pdb, mol, sdf, cml, cif, vasp, com, inp, qcin) next to it, or to the file named.") { inv in
+                                   summary: "Write a structure file in another format (xyz, pdb, mol, mol2, sdf, cml, cif, vasp, com, inp, qcin) next to it, or to the file named.") { inv in
             let args = inv.arguments
             guard args.count == 2 else { throw CommandError("usage: convert <file> <format|out.ext>  e.g. convert opt.log xyz") }
             let src = inv.url(args[0])
@@ -130,10 +131,11 @@ extension CommandRegistry {
             } else {
                 let u = inv.url(target)
                 guard let f = FileConversion.format(named: u.pathExtension) else {
-                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, sdf, cml, cif, vasp, com, inp or qcin")
+                    throw CommandError("can't write “\(target)”: use xyz, pdb, mol, mol2, sdf, cml, cif, vasp, com, inp or qcin")
                 }
                 format = f; dest = u
             }
+            try inv.context.checkWrite(dest ?? src.deletingPathExtension().appendingPathExtension(format.fileExtensions.first ?? "txt"))
             do {
                 let out = try FileConversion.convert(src, to: format, destination: dest)
                 Task { @MainActor in FolderStore.shared.refresh() }

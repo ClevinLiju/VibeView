@@ -90,7 +90,7 @@ enum DrawingExport {
         case "svg": data = Data(svg(d, colorByElement: style.colorByElement).utf8)
         case "png": data = pngData(d, style: style, scale: pngScale)
         case "pdf": data = pdfData(d, style: style)
-        case "cdxml": data = Data(depiction.cdxml().utf8)
+        case "cdxml": data = Data(depiction.cdxml(subscriptDigits: d.options.subscriptDigits).utf8)
         case "mol": data = Data(depiction.molfile2D().utf8)
         default: throw CommandFailure("2D drawings save as .svg, .png, .pdf, .cdxml (ChemDraw) or .mol (2D molfile)")
         }

@@ -9,6 +9,8 @@ public enum ComputeError: Error, LocalizedError, Sendable, Equatable {
     case processFailed(code: Int32, stderr: String)
     case parse(String)
     case cancelled
+    /// Settings ▸ General ▸ Never go online.
+    case onlineAccessOff
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +25,7 @@ public enum ComputeError: Error, LocalizedError, Sendable, Equatable {
             return "Process failed with exit code \(c): \(e.trimmingCharacters(in: .whitespacesAndNewlines).suffix(600))"
         case .parse(let m): return "Could not parse output: \(m)"
         case .cancelled: return "The operation was cancelled."
+        case .onlineAccessOff: return "VibeView is set to never go online (Settings ▸ General ▸ Privacy)."
         }
     }
 }

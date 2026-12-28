@@ -32,6 +32,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/VibeView"
 cp "$(dirname "$BIN")/vibeview-mcp" "$APP/Contents/MacOS/vibeview-mcp"
+cp "$ROOT/scripts/vibeview.py" "$APP/Contents/Resources/vibeview.py"
 # SwiftPM resource bundles (if any target ships resources)
 BINDIR="$(dirname "$BIN")"
 for b in "$BINDIR"/*.bundle; do
@@ -65,7 +66,7 @@ uti() { # uti desc conforms exts...
 # name | uti | role | conforms | extensions  (must match Sources/VibeViewApp/Core/MoleculeDocument.swift)
 FORMATS=(
   "Gaussian Input|io.github.clevinliju.vibeview.gaussian-input|Editor|public.plain-text|com gjf"
-  "Calculation Output|io.github.clevinliju.vibeview.gaussian-output|Viewer|public.plain-text|log out"
+  "Calculation Output|io.github.clevinliju.vibeview.gaussian-output|Viewer|public.plain-text|log out gamout gukout diracout"
   "ORCA Input|io.github.clevinliju.vibeview.orca-input|Viewer|public.plain-text|inp"
   "Molden File|io.github.clevinliju.vibeview.molden|Viewer|public.plain-text|molden"
   "AIM Wavefunction|io.github.clevinliju.vibeview.aim-wavefunction|Viewer|public.plain-text|wfn wfx"
@@ -78,6 +79,8 @@ FORMATS=(
   "MDL Molfile|io.github.clevinliju.vibeview.mol|Editor|public.plain-text|mol"
   "SD File|io.github.clevinliju.vibeview.sdf|Editor|public.plain-text|sdf sd"
   "Chemical Markup Language|io.github.clevinliju.vibeview.cml|Editor|public.xml|cml"
+  "Tripos MOL2|io.github.clevinliju.vibeview.mol2|Editor|public.plain-text|mol2"
+  "AutoDock PDBQT|io.github.clevinliju.vibeview.pdbqt|Viewer|public.plain-text|pdbqt"
   "VASP Structure|io.github.clevinliju.vibeview.vasp|Editor|public.plain-text|vasp poscar"
   "GROMACS Structure|io.github.clevinliju.vibeview.gro|Editor|public.plain-text|gro"
   "MD Trajectory|io.github.clevinliju.vibeview.md-trajectory|Viewer|public.data|xtc trr dcd mdcrd"

@@ -25,17 +25,19 @@ enum InterfaceStyle: String, CaseIterable, Identifiable {
 /// Background for floating panels (layers, measurements…): material in Classic, a flat card in Graphite.
 struct PanelCardBackground: ViewModifier {
     @AppStorage(InterfaceStyle.key) private var style = InterfaceStyle.classic.rawValue
+    @Environment(\.colorSchemeContrast) private var contrast
     var radius: CGFloat = 12
 
     func body(content: Content) -> some View {
         if style == InterfaceStyle.graphite.rawValue {
             content
                 .background(InterfaceStyle.cardFill.opacity(0.97), in: RoundedRectangle(cornerRadius: radius))
-                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(InterfaceStyle.cardEdge))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.white.opacity(0.6) : InterfaceStyle.cardEdge))
                 .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
         } else {
             content
                 .background(Color(nsColor: .windowBackgroundColor).opacity(0.94), in: RoundedRectangle(cornerRadius: radius))
+                .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.primary.opacity(0.6)) } }
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
         }
     }

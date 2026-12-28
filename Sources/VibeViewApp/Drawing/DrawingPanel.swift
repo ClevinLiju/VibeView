@@ -24,7 +24,7 @@ struct DrawingPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if model.mode == .edit {
-                SketchEditor(sketch: model.sketch, editor: editor, style: paperStyle, paper: graphite, onBuild: build)
+                SketchEditor(sketch: model.sketch, editor: editor, style: paperStyle, paper: graphite, subscriptDigits: $model.subscriptDigits, onBuild: build)
             } else {
                 smilesField
                 ZStack {
@@ -117,6 +117,7 @@ struct DrawingPanel: View {
         HStack(spacing: 12) {
             Toggle("Atom numbers", isOn: $model.atomNumbers)
             Toggle("Colour", isOn: $model.style.colorByElement).help("Colour heteroatom labels by element")
+            if model.hasLabels { Toggle("Subscripts", isOn: $model.subscriptDigits).help("Draw the digits at the end of atom labels as subscripts: R₁") }
             Toggle("Explicit H", isOn: $model.showHydrogens).help("Draw every hydrogen as its own atom instead of folding them into labels")
         }
         .toggleStyle(.checkbox).controlSize(.small)
@@ -144,7 +145,7 @@ struct DrawingPanel: View {
         Button("Copy SVG") { if let d = model.drawing { DrawingExport.copySVG(d, colorByElement: model.style.colorByElement) } }
         Button("Copy SMILES") { copy(model.text) }
         Button("Copy ChemDraw (CDXML)") {
-            if let d = model.depiction { DrawingExport.copyText(d.cdxml(), kinds: [NSPasteboard.PasteboardType("com.cambridgesoft.chemdraw.cdxml")]) }
+            if let d = model.depiction { DrawingExport.copyText(d.cdxml(subscriptDigits: model.subscriptDigits), kinds: [NSPasteboard.PasteboardType("com.cambridgesoft.chemdraw.cdxml")]) }
         }
         Button("Copy Molfile (2D)") { if let d = model.depiction { DrawingExport.copyText(d.molfile2D()) } }
         Divider()
@@ -173,14 +174,19 @@ struct DrawingPanel: View {
 
     enum BuildTarget { case replace, newWindow, layer }
 
-    private func build(_ target: BuildTarget) { build(target, smiles: model.text) }
+    private func build(_ target: BuildTarget) { build(target, smiles: model.text, labels: model.isTyped ? [:] : model.structureLabels) }
 
-    private func build(_ target: BuildTarget, smiles: String) {
+    /// `labels`: free-text labels of the SMILES's atoms, put back on the built ones.
+    private func build(_ target: BuildTarget, smiles: String, labels: [Int: String]) {
         let smi = smiles.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !smi.isEmpty else { return }
         editor.busyMessage = "Building 3D structure…"
         Task.detached(priority: .userInitiated) {
-            let result = Result { try SMILES3D.build(smi) }
+            let result = Result {
+                var m = try SMILES3D.build(smi)
+                for (k, l) in labels where k < m.atoms.count { m.atoms[k].pseudoLabel = l }
+                return m
+            }
             await MainActor.run {
                 editor.busyMessage = nil
                 switch result {
@@ -217,6 +223,12 @@ final class DrawingPanelModel: ObservableObject {
     /// True while the text is a SMILES typed by the user (not the structure's own).
     private(set) var isTyped = false
     private var structureSMILES = ""
+    /// Free-text labels of the structure by position in its SMILES.
+    private(set) var structureLabels: [Int: String] = [:]
+    /// Trailing digits of free-text labels as subscripts (R1 → R₁).
+    @Published var subscriptDigits = UserDefaults.standard.object(forKey: "vibeview.draw.subscriptDigits") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(subscriptDigits, forKey: "vibeview.draw.subscriptDigits"); rebuildDrawing() }
+    }
     private var source: Molecule?
     private var sourceCharges: [Int]?
     /// Stereo of a typed SMILES (nil: read from the structure's 3D coordinates).
@@ -255,7 +267,10 @@ final class DrawingPanelModel: ObservableObject {
             if !isTyped { source = nil; setText(""); depiction = nil; status = "Too large to draw in 2D (\(heavy) heavy atoms; the limit is \(Self.maxHeavyAtoms))."; rebuildDrawing() }
             return
         }
-        structureSMILES = SMILES.write(m)
+        let written = SMILES.writeOrdered(m)
+        structureSMILES = written.smiles
+        structureLabels = [:]
+        for (k, i) in written.order.enumerated() { if let l = m.atoms[i].pseudoLabel { structureLabels[k] = l } }
         guard !isTyped else { return }
         source = m; sourceCharges = nil; sourceStereo = nil
         setText(structureSMILES)
@@ -304,8 +319,10 @@ final class DrawingPanelModel: ObservableObject {
     }
 
     private func rebuildDrawing() {
-        drawing = depiction.map { StructureDrawing($0, options: .init(atomNumbers: atomNumbers)) }
+        drawing = depiction.map { StructureDrawing($0, options: .init(atomNumbers: atomNumbers, subscriptDigits: subscriptDigits)) }
     }
+
+    var hasLabels: Bool { drawing?.labels.contains(where: \.pseudo) ?? false }
 
     func refreshTilt(theme: RenderTheme) {
         guard mode == .tilt, let d = depiction else { return }
@@ -356,7 +373,8 @@ private struct SketchEditor: View {
     @ObservedObject var editor: EditorModel
     var style: DrawingStyle
     var paper: Bool
-    var onBuild: (DrawingPanel.BuildTarget, String) -> Void
+    @Binding var subscriptDigits: Bool
+    var onBuild: (DrawingPanel.BuildTarget, String, [Int: String]) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -364,7 +382,7 @@ private struct SketchEditor: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(paper ? Color.white : Color(nsColor: .textBackgroundColor))
                 RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08))
-                SketchCanvas(sketch: sketch, style: style).clipShape(RoundedRectangle(cornerRadius: 10))
+                SketchCanvas(sketch: sketch, style: style, subscriptDigits: subscriptDigits).clipShape(RoundedRectangle(cornerRadius: 10))
                 if sketch.isEmpty {
                     VStack(spacing: 8) {
                         Text("Click to place a carbon, click an atom to grow a chain, drag between atoms to bond them. Pick a ring or an element above.")
@@ -395,15 +413,18 @@ private struct SketchEditor: View {
                 .fixedSize()
                 .disabled(sketch.isEmpty)
                 .help("Build a 3D structure from the drawing (hydrogens added, UFF cleanup) and show it in the 3D view")
+                if sketch.molecule.atoms.contains(where: { $0.pseudoLabel != nil }) {
+                    Toggle("Subscripts", isOn: $subscriptDigits).toggleStyle(.checkbox).controlSize(.small).help("Draw the digits at the end of atom labels as subscripts: R₁")
+                }
                 Spacer()
                 if !editor.molecule.atoms.isEmpty {
                     Button("Load Structure") { sketch.load(Depictor.depict(editor.molecule)) }
                         .help("Replace the sketch with the 2D drawing of the 3D structure")
                 }
                 Menu {
-                    Button("Copy ChemDraw (CDXML)") { DrawingExport.copyText(sketch.depiction.cdxml(), kinds: [NSPasteboard.PasteboardType("com.cambridgesoft.chemdraw.cdxml")]) }
+                    Button("Copy ChemDraw (CDXML)") { DrawingExport.copyText(sketch.depiction.cdxml(subscriptDigits: subscriptDigits), kinds: [NSPasteboard.PasteboardType("com.cambridgesoft.chemdraw.cdxml")]) }
                     Button("Copy Molfile (2D)") { DrawingExport.copyText(sketch.depiction.molfile2D()) }
-                    Button("Copy Image (PDF + PNG)") { DrawingExport.copyImage(StructureDrawing(sketch.depiction), style: style) }
+                    Button("Copy Image (PDF + PNG)") { DrawingExport.copyImage(StructureDrawing(sketch.depiction, options: .init(subscriptDigits: subscriptDigits)), style: style) }
                 } label: { Image(systemName: "square.and.arrow.up") }
                 .fixedSize().disabled(sketch.isEmpty)
             }
@@ -411,7 +432,7 @@ private struct SketchEditor: View {
     }
 
     private func render(_ t: DrawingPanel.BuildTarget) {
-        guard let s = sketch.smiles else { return }
-        onBuild(t, s)
+        guard let b = sketch.build else { return }
+        onBuild(t, b.smiles, b.labels)
     }
 }

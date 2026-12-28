@@ -372,7 +372,7 @@ public struct PickEvent: Sendable {
             || old.showBondOrders != options.showBondOrders || old.aromaticStyle != options.aromaticStyle || old.dashedBonds != options.dashedBonds
             || old.showHydrogens != options.showHydrogens || old.geometryQuality != options.geometryQuality || old.atomImpostors != options.atomImpostors
             || old.cartoonColoring != options.cartoonColoring || old.cartoonHidesWater != options.cartoonHidesWater
-            || old.glycanSymbols != options.glycanSymbols
+            || old.glycanSymbols != options.glycanSymbols || old.colourSafe != options.colourSafe
         if old.material != options.material { geometryChanged = true }
         if geometryChanged {
             rebuildAll()
@@ -382,7 +382,8 @@ public struct PickEvent: Sendable {
                 || old.pickNumbers != options.pickNumbers
                 || old.showHydrogenBonds != options.showHydrogenBonds || old.hydrogenBondMaxDistance != options.hydrogenBondMaxDistance
                 || old.hydrogenBondMinAngle != options.hydrogenBondMinAngle || old.hydrogenBondColor != options.hydrogenBondColor
-                || old.selectionColor != options.selectionColor || old.hoverColor != options.hoverColor || old.theme != options.theme {
+                || old.selectionColor != options.selectionColor || old.hoverColor != options.hoverColor || old.theme != options.theme
+                || old.resolvedBackground != options.resolvedBackground {
                 rebuildOverlays()
             }
         }

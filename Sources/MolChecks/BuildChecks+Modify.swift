@@ -52,6 +52,18 @@ extension Checks {
             try expect(GeometryModify.chain([4, 6, 2], in: m) == nil)            // not a chain
             try expect(GeometryModify.chain([0], in: m) == nil)
         },
+        Check("build.modify.sliderRangeAndLimits") {
+            try expect(GeometryModify.sliderRange(count: 2, start: 1.5) == 0.5...5)
+            try expect(GeometryModify.sliderRange(count: 2, start: 8) == 0.5...16, "far-apart atoms get a longer slider")
+            try expect(GeometryModify.sliderRange(count: 3, start: 109) == 1...179)
+            try expect(GeometryModify.sliderRange(count: 4, start: 60) == -180...180)
+            for (n, v) in [(2, 0.3), (2, .nan), (3, 0), (3, 180), (4, .infinity)] as [(Int, Double)] {
+                try expect(GeometryModify.problem(count: n, value: v) != nil, "\(n) \(v)")
+            }
+            for (n, v) in [(2, 1.5), (3, 120), (4, -180), (4, 270)] as [(Int, Double)] {
+                try expect(GeometryModify.problem(count: n, value: v) == nil, "\(n) \(v)")
+            }
+        },
         Check("build.modify.rejectsBadInput") {
             var m = modChain()
             let before = m

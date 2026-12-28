@@ -14,6 +14,7 @@ final class SketchModel: ObservableObject {
         case chain         // drag from an atom (or empty space) to draw a zig-zag chain
         case charge(Int)   // +1 / -1
         case erase
+        case label         // click atom: type a free-text label (R1, Ar)
     }
 
     @Published private(set) var molecule = Molecule()
@@ -25,8 +26,17 @@ final class SketchModel: ObservableObject {
     @Published var hover: Hit = .none
     /// Atoms of the zig-zag chain being dragged (preview).
     @Published var chainPreview: [Vec2] = []
-    private var undoStack: [(Molecule, [Vec2], [Int])] = []
-    private var redoStack: [(Molecule, [Vec2], [Int])] = []
+    /// The element each atom had before it was labelled (0: none).
+    private var unlabelled: [Int] = []
+    /// The atom whose label is being typed.
+    @Published var editingLabel: Int?
+    private typealias State = (molecule: Molecule, points: [Vec2], charges: [Int], unlabelled: [Int])
+    private var state: State {
+        get { (molecule, points, charges, unlabelled) }
+        set { (molecule, points, charges, unlabelled) = newValue; hover = .none; editingLabel = nil }
+    }
+    private var undoStack: [State] = []
+    private var redoStack: [State] = []
 
     enum Hit: Equatable { case none, atom(Int), bond(Int) }
 
@@ -37,7 +47,10 @@ final class SketchModel: ObservableObject {
     var depiction: Depiction { Depiction.sketch(molecule, points: points, charges: charges) }
 
     /// SMILES of the sketch (implicit hydrogens), or nil when empty.
-    var smiles: String? {
+    var smiles: String? { build?.smiles }
+
+    /// The SMILES to build in 3D and the free-text labels of its atoms (by position in the SMILES, which can't hold them).
+    var build: (smiles: String, labels: [Int: String])? {
         guard !isEmpty else { return nil }
         // Hydrogens explicit, so charged atoms keep theirs ([NH3+], not [N+]).
         let d = depiction
@@ -50,55 +63,57 @@ final class SketchModel: ObservableObject {
                 m.bonds.append(Bond(i, h)); q.append(0)
             }
         }
-        return SMILES.write(m, formalCharges: q)
+        let w = SMILES.writeOrdered(m, formalCharges: q)
+        var labels: [Int: String] = [:]
+        for (k, i) in w.order.enumerated() { if let l = m.atoms[i].pseudoLabel { labels[k] = l } }
+        return (w.smiles, labels)
     }
 
     // MARK: Editing primitives
 
     private func snapshot() {
-        undoStack.append((molecule, points, charges))
+        undoStack.append(state)
         if undoStack.count > 200 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
 
     func undo() {
         guard let s = undoStack.popLast() else { return }
-        redoStack.append((molecule, points, charges))
-        (molecule, points, charges) = s
-        hover = .none
+        redoStack.append(state)
+        state = s
     }
 
     func redo() {
         guard let s = redoStack.popLast() else { return }
-        undoStack.append((molecule, points, charges))
-        (molecule, points, charges) = s
-        hover = .none
+        undoStack.append(state)
+        state = s
     }
 
     func clear() {
         guard !isEmpty else { return }
         snapshot()
-        molecule = Molecule(); points = []; charges = []; hover = .none
+        state = (Molecule(), [], [], [])
     }
 
     /// Start from an existing depiction (e.g. the 3D structure's drawing).
     func load(_ d: Depiction) {
         snapshot()
         var m = Molecule(title: d.molecule.title)
-        for (i, a) in d.molecule.atoms.enumerated() { m.atoms.append(Atom(id: i, atomicNumber: a.atomicNumber, position: .zero)) }
+        for (i, a) in d.molecule.atoms.enumerated() {
+            var atom = Atom(id: i, atomicNumber: a.atomicNumber, position: .zero)
+            atom.pseudoLabel = a.pseudoLabel
+            m.atoms.append(atom)
+        }
         for (k, b) in d.molecule.bonds.enumerated() { m.bonds.append(Bond(b.a, b.b, order: d.displayOrders[k])) }
-        molecule = m
         let c = centroid(d.points)
-        points = d.points.map { $0 - c }
-        charges = d.formalCharge
-        hover = .none
+        state = (m, d.points.map { $0 - c }, d.formalCharge, [Int](repeating: 0, count: m.atoms.count))
     }
 
     @discardableResult
     private func addAtom(_ z: Int, at p: Vec2) -> Int {
         let i = molecule.atoms.count
         molecule.atoms.append(Atom(id: i, atomicNumber: z, position: .zero))
-        points.append(p); charges.append(0)
+        points.append(p); charges.append(0); unlabelled.append(0)
         return i
     }
 
@@ -177,7 +192,7 @@ final class SketchModel: ObservableObject {
             case .atom(let i):
                 snapshot()
                 if molecule.atoms[i].atomicNumber == z { grow(from: i, element: z, order: .single) }
-                else { molecule.atoms[i].atomicNumber = z }
+                else { molecule.atoms[i].atomicNumber = z; molecule.atoms[i].pseudoLabel = nil }
             case .bond: break
             }
         case .bond(let order):
@@ -195,6 +210,8 @@ final class SketchModel: ObservableObject {
             }
         case .charge(let q):
             if case .atom(let i) = hit { snapshot(); charges[i] += q }
+        case .label:
+            if case .atom(let i) = hit { editingLabel = i }
         case .erase:
             switch hit {
             case .atom(let i): snapshot(); deleteAtom(i)
@@ -203,6 +220,19 @@ final class SketchModel: ObservableObject {
             }
         }
         hover = hitTest(p)
+    }
+
+    /// Free text on an atom makes it a generic atom, drawn as typed; empty text gives its element back.
+    func setLabel(_ i: Int, _ text: String) {
+        editingLabel = nil
+        guard molecule.atoms.indices.contains(i) else { return }
+        let new = PseudoLabel.clean(text)
+        guard new != molecule.atoms[i].pseudoLabel else { return }
+        snapshot()
+        let z = molecule.atoms[i].atomicNumber
+        if new != nil { if z != 0 { unlabelled[i] = z }; molecule.atoms[i].atomicNumber = 0 }
+        else if z == 0 { molecule.atoms[i].atomicNumber = unlabelled[i] }
+        molecule.atoms[i].pseudoLabel = new
     }
 
     /// Drag from `a` to `b`: a bond to an existing atom, or to a new atom (snapped to one bond length).
@@ -280,7 +310,7 @@ final class SketchModel: ObservableObject {
 
     private func deleteAtom(_ i: Int) {
         molecule.bonds.removeAll { $0.a == i || $0.b == i }
-        molecule.atoms.remove(at: i); points.remove(at: i); charges.remove(at: i)
+        molecule.atoms.remove(at: i); points.remove(at: i); charges.remove(at: i); unlabelled.remove(at: i)
         for k in molecule.bonds.indices {
             if molecule.bonds[k].a > i { molecule.bonds[k].a -= 1 }
             if molecule.bonds[k].b > i { molecule.bonds[k].b -= 1 }

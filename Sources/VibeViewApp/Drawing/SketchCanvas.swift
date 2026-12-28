@@ -8,6 +8,10 @@ struct SketchCanvas: View {
     var style: DrawingStyle
     /// Points per bond length.
     var scale: CGFloat = 32
+    var subscriptDigits = false
+    @FocusState private var focused: Bool
+    @FocusState private var labelFocused: Bool
+    @State private var labelText = ""
     @State private var dragStart: CGPoint?
     @State private var dragNow: CGPoint?
 
@@ -15,7 +19,7 @@ struct SketchCanvas: View {
         GeometryReader { geo in
             let size = geo.size
             Canvas { ctx, sz in
-                let d = StructureDrawing(sketch.depiction, options: .init())
+                let d = StructureDrawing(sketch.depiction, options: .init(subscriptDigits: subscriptDigits))
                 // hover highlight under the drawing
                 if case .atom(let i) = sketch.hover, sketch.points.indices.contains(i) {
                     let c = toView(sketch.points[i], sz)
@@ -41,7 +45,7 @@ struct SketchCanvas: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        if dragStart == nil { dragStart = v.startLocation }
+                        if dragStart == nil { dragStart = v.startLocation; finishLabel(save: true); focused = true }
                         dragNow = v.location
                         if case .chain = sketch.tool { sketch.previewChain(from: toModel(v.startLocation, size), to: toModel(v.location, size)) }
                     }
@@ -58,7 +62,39 @@ struct SketchCanvas: View {
                 case .ended: sketch.hover = .none
                 }
             }
+            .focusable().focusEffectDisabled().focused($focused)
+            // T or ⇧L: label the atom under the pointer, or pick the Label tool.
+            .onKeyPress(characters: CharacterSet(charactersIn: "tTL"), phases: .down) { k in
+                guard k.modifiers.isSubset(of: [.shift, .capsLock]) else { return .ignored }
+                if case .atom(let i) = sketch.hover { sketch.editingLabel = i } else { sketch.tool = .label }
+                return .handled
+            }
+            .overlay(alignment: .topLeading) {
+                if let i = sketch.editingLabel, sketch.points.indices.contains(i) {
+                    let p = toView(sketch.points[i], size)
+                    TextField("R1", text: $labelText)
+                        .textFieldStyle(.roundedBorder).frame(width: 76).multilineTextAlignment(.center)
+                        .focused($labelFocused)
+                        .onSubmit { finishLabel(save: true); focused = true }
+                        .onExitCommand { finishLabel(save: false); focused = true }
+                        .onChange(of: labelFocused) { was, now in if was && !now { finishLabel(save: true) } }
+                        .position(x: min(max(p.x, 40), size.width - 40), y: min(max(p.y, 14), size.height - 14))
+                        .accessibilityLabel("Atom label")
+                }
+            }
+            .onChange(of: sketch.editingLabel) { _, i in
+                guard let i, sketch.molecule.atoms.indices.contains(i) else { return }
+                labelText = sketch.molecule.atoms[i].pseudoLabel ?? ""
+                DispatchQueue.main.async { labelFocused = true }
+            }
+            .onAppear { focused = true }
         }
+    }
+
+    /// Enter or clicking away sets the label, Escape leaves it.
+    private func finishLabel(save: Bool) {
+        guard let i = sketch.editingLabel else { return }
+        if save { sketch.setLabel(i, labelText) } else { sketch.editingLabel = nil }
     }
 
     private func toView(_ v: Vec2, _ size: CGSize) -> CGPoint {
@@ -90,6 +126,7 @@ struct SketchToolbar: View {
                 Divider().frame(height: 18)
                 tool(.charge(1), "plus.circle", "Add a positive charge to an atom")
                 tool(.charge(-1), "minus.circle", "Add a negative charge to an atom")
+                tool(.label, "character.cursor.ibeam", "Label (T): click an atom and type any text, such as R1, Ar or X; an empty label removes it")
                 tool(.erase, "eraser", "Erase: click an atom or bond")
             }
             HStack(spacing: 4) {

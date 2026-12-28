@@ -2,7 +2,7 @@ import Foundation
 import MolCore
 import simd
 
-// Shared plumbing for program output parsers without a dedicated reader (NWChem; GAMESS-UK, DIRAC and GAMESS (US) on the port branches): each parser collects what it
+// Shared plumbing for program output parsers without a dedicated reader (GAMESS-UK, DIRAC, GAMESS (US) and NWChem): each parser collects what it
 // recognizes into a `ProgramOutputData` and `makeResult` maps it onto the program-neutral `CalculationResult`
 // exactly like the Q-Chem / ORCA parsers do (steps parallel to energies and stepInfo, orbitals, charges, ...).
 
@@ -150,9 +150,12 @@ enum ProgramOutputText {
 }
 
 /// Entry point used by `MolecularFileLoader` for the formats parsed here.
-enum ProgramOutputs {
-    static func parse(_ text: String, format: MoleculeFileFormat) throws -> CalculationResult {
+public enum ProgramOutputs {
+    public static func parse(_ text: String, format: MoleculeFileFormat) throws -> CalculationResult {
         switch format {
+        case .gamessUKOutput: return try GamessUKOutput.parse(text).result
+        case .diracOutput: return try DiracOutput.parse(text).result
+        case .gamessOutput: return try GamessOutput.parse(text).result
         case .nwchemOutput: return try NWChemOutput.parse(text).result
         default: throw MolIOError.unsupported("\(format.displayName) is not a program output handled here")
         }

@@ -13,25 +13,29 @@ import MolCore
 /// DSSP-like secondary-structure letter of one residue.
 public enum SecondaryStructure: Character, Sendable, Hashable, CaseIterable {
     case alphaHelix = "H", helix310 = "G", piHelix = "I", strand = "E", bridge = "B", turn = "T", loop = "L"
+    /// A nucleotide of DNA or RNA.
+    case nucleic = "N"
 
-    /// The three cartoon shapes.
-    public enum Kind: String, Sendable, Hashable, CaseIterable { case helix, strand, loop }
+    /// The cartoon shapes.
+    public enum Kind: String, Sendable, Hashable, CaseIterable { case helix, strand, loop, nucleic }
     public var kind: Kind {
         switch self {
         case .alphaHelix, .helix310, .piHelix: return .helix
         case .strand: return .strand
+        case .nucleic: return .nucleic
         default: return .loop
         }
     }
 }
 
-/// One amino-acid residue with its backbone atom indices (-1 = absent).
+/// One amino-acid residue with its backbone atom indices (-1 = absent), or a nucleotide: `ca` is then C4', `c` C3',
+/// `o` C1' and `tip` the base atom that faces the partner base (`n` stays absent).
 public struct ProteinResidue: Sendable, Hashable {
     public var chain: String
     public var seq: Int
     public var iCode: String
     public var name: String
-    public var n = -1, ca = -1, c = -1, o = -1, h = -1
+    public var n = -1, ca = -1, c = -1, o = -1, h = -1, tip = -1
     /// Every atom of the residue (backbone + side chain).
     public var atoms: [Int] = []
     public var isProline = false
@@ -51,12 +55,18 @@ public struct PDBProteinRecords: Sendable {
     public struct AtomRecord: Sendable, Hashable {
         public var name: String, resName: String, chainID: String, resSeq: Int, iCode: String
         public var position: Vec3
+        /// B factor, or the confidence (pLDDT) in a predicted model.
+        public var tempFactor: Double = 0
     }
     /// One array per MODEL.
     public var models: [[AtomRecord]]
     public var ranges: [SecondaryStructureRange]
+    /// A predicted model (AlphaFold, ESMFold): the B factor column holds the confidence (pLDDT, 0–100).
+    public var predicted: Bool
 
-    public init(models: [[AtomRecord]], ranges: [SecondaryStructureRange]) { self.models = models; self.ranges = ranges }
+    public init(models: [[AtomRecord]], ranges: [SecondaryStructureRange], predicted: Bool = false) {
+        self.models = models; self.ranges = ranges; self.predicted = predicted
+    }
 
     /// Reads ATOM/HETATM coordinates, residue fields and HELIX/SHEET records.
     public static func parse(_ text: String) -> PDBProteinRecords {
@@ -84,7 +94,8 @@ public struct PDBProteinRecords: Sendable {
                 guard b.count >= 54, let x = Double(field(b, 31, 38)), let y = Double(field(b, 39, 46)),
                       let z = Double(field(b, 47, 54)) else { continue }
                 cur.append(AtomRecord(name: field(b, 13, 16), resName: field(b, 18, 20), chainID: field(b, 22, 22),
-                                      resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z)))
+                                      resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z),
+                                      tempFactor: Double(field(b, 61, 66)) ?? 0))
             case "ENDMDL", "END":
                 if !cur.isEmpty { models.append(cur); cur = [] }
             case "HELIX":
@@ -103,7 +114,8 @@ public struct PDBProteinRecords: Sendable {
             }
         }
         if !cur.isEmpty { models.append(cur) }
-        return PDBProteinRecords(models: models, ranges: ranges)
+        let predicted = text.prefix(4096).range(of: "ALPHAFOLD|ESMFOLD|PLDDT", options: [.regularExpression, .caseInsensitive]) != nil
+        return PDBProteinRecords(models: models, ranges: ranges, predicted: predicted)
     }
 }
 
@@ -123,7 +135,12 @@ public struct ProteinStructure: Sendable, Equatable {
     /// (`file`, `computed` or `none`).
     public var residueSource: Source
     public var ssSource: Source
+    /// Mean B factor (or confidence) per residue, from the file; empty when it has none. NaN for a residue without one.
+    public var bFactors: [Double] = []
+    /// The B factors are the confidence of a predicted model.
+    public var predicted = false
 
+    public var nucleotideCount: Int { ss.reduce(0) { $0 + ($1 == .nucleic ? 1 : 0) } }
     public var residueCount: Int { residues.count }
     public var isEmpty: Bool { residues.isEmpty }
     public var helixCount: Int { count(.helix) }
@@ -158,6 +175,8 @@ public enum ProteinAnalysis {
     public static func analyze(_ m: Molecule, records: PDBProteinRecords? = nil, mode: Mode = .auto) -> ProteinStructure {
         var residues: [ProteinResidue] = []
         var waters = [Bool](repeating: false, count: m.atoms.count)
+        var nucleotides: [ProteinResidue] = []
+        var usedRecords: [PDBProteinRecords.AtomRecord]?
         var residueSource = ProteinStructure.Source.topology
         if let rec = records, !rec.models.isEmpty {
             // The model whose coordinates match best (trajectory frames of a multi-model file).
@@ -165,12 +184,13 @@ public enum ProteinAnalysis {
             if let same = order.firstIndex(where: { rec.models[$0].count == m.atoms.count }) { order.swapAt(0, same) }
             for k in order.prefix(4) {
                 let (r, w) = fromRecords(m, records: rec.models[k])
-                if !r.isEmpty { residues = r; waters = w; residueSource = .file; break }
+                let nu = nucleotideResidues(m, records: rec.models[k])
+                if !r.isEmpty || !nu.isEmpty { residues = r; nucleotides = nu; usedRecords = rec.models[k]; waters = w; residueSource = .file; break }
             }
         }
-        if residues.isEmpty { residues = fromTopology(m) }
+        if residues.isEmpty && nucleotides.isEmpty { residues = fromTopology(m) }
         let R = residues.count
-        guard R > 0 else {
+        guard R > 0 || !nucleotides.isEmpty else {
             var e = ProteinStructure.empty
             e.atomCount = m.atoms.count; e.polymerAtoms = [Bool](repeating: false, count: m.atoms.count); e.waterAtoms = waters
             return e
@@ -179,22 +199,33 @@ public enum ProteinAnalysis {
         var segments: [Range<Int>] = []
         var segOf = [Int](repeating: 0, count: R)
         var start = 0
-        for r in 1..<max(R, 1) {
+        if R > 1 { for r in 1..<R {
             let a = residues[r - 1], b = residues[r]
             let linked = a.chain == b.chain && simd_distance(m.atoms[a.c].position, m.atoms[b.n].position) < 2.0
             if !linked { segments.append(start..<r); start = r }
             segOf[r] = segments.count
-        }
-        segments.append(start..<R)
+        } }
+        if R > 0 { segments.append(start..<R) }
 
         var ss = [SecondaryStructure](repeating: .loop, count: R)
         var ssSource = ProteinStructure.Source.none
-        if let rec = records, mode != .computed, !rec.ranges.isEmpty, residueSource == .file {
+        if R == 0 {
+            // Nucleic acids only.
+        } else if let rec = records, mode != .computed, !rec.ranges.isEmpty, residueSource == .file {
             applyRanges(rec.ranges, residues: residues, ss: &ss)
             ssSource = .file
         } else if mode != .file {
             ss = dssp(m, residues: residues, segment: segOf)
             ssSource = .computed
+        }
+
+        // Nucleic acids after the proteins: one segment per strand of linked nucleotides.
+        for (k, r) in nucleotides.enumerated() {
+            let joined = k > 0 && nucleotides[k - 1].chain == r.chain
+                && simd_distance(m.atoms[nucleotides[k - 1].ca].position, m.atoms[r.ca].position) < 8.0
+            if joined { segments[segments.count - 1] = segments[segments.count - 1].lowerBound..<(R + k + 1) }
+            else { segments.append((R + k)..<(R + k + 1)) }
+            ss.append(.nucleic); residues.append(r)
         }
 
         var polymer = [Bool](repeating: false, count: m.atoms.count)
@@ -205,8 +236,17 @@ public enum ProteinAnalysis {
                 if waters[y] && !waters[x] { waters[x] = true }
             }
         }
-        return ProteinStructure(atomCount: m.atoms.count, residues: residues, ss: ss, segments: segments, polymerAtoms: polymer,
-                                waterAtoms: waters, residueSource: residueSource, ssSource: ssSource)
+        var out = ProteinStructure(atomCount: m.atoms.count, residues: residues, ss: ss, segments: segments, polymerAtoms: polymer,
+                                   waterAtoms: waters, residueSource: residueSource, ssSource: ssSource)
+        if let recs = usedRecords, recs.contains(where: { $0.tempFactor != 0 }) {
+            let match = recordMatcher(m, records: recs)
+            out.bFactors = residues.map { r in
+                let v = r.atoms.compactMap { match($0).map { recs[$0].tempFactor } }.filter(\.isFinite)
+                return v.isEmpty ? .nan : v.reduce(0, +) / Double(v.count)
+            }
+            out.predicted = records?.predicted ?? false
+        }
+        return out
     }
 
     // MARK: Residues from PDB records
@@ -217,10 +257,72 @@ public enum ProteinAnalysis {
         return (x << 42) | (y << 21) | z
     }
 
-    static func fromRecords(_ m: Molecule, records: [PDBProteinRecords.AtomRecord]) -> ([ProteinResidue], [Bool]) {
+    /// The record of an atom: matched by position. MD frames move every atom away from the file's coordinates: when
+    /// hardly any atom matches by position but the counts line up, the records are taken in order.
+    static func recordMatcher(_ m: Molecule, records: [PDBProteinRecords.AtomRecord]) -> (Int) -> Int? {
         var byPos: [Int64: Int] = [:]
         byPos.reserveCapacity(records.count)
         for (k, a) in records.enumerated() { byPos[posKey(a.position)] = k }
+        if records.count == m.atoms.count {
+            let sample = Array(stride(from: 0, to: m.atoms.count, by: max(1, m.atoms.count / 200)))
+            let hits = sample.filter { byPos[posKey(m.atoms[$0].position)] != nil }.count
+            if hits * 2 < sample.count { return { $0 } }
+        }
+        return { byPos[posKey(m.atoms[$0].position)] }
+    }
+
+    static let nucleotideNames: Set<String> = ["A", "C", "G", "U", "T", "I", "DA", "DC", "DG", "DT", "DU", "DI",
+                                               "ADE", "CYT", "GUA", "THY", "URA", "RA", "RC", "RG", "RU"]
+
+    /// DNA and RNA: residues with the sugar's C4', C3' and C1' that are standard nucleotides or linked to a neighbour
+    /// (modified bases such as 2MG); a lone ATP or NAD stays a ligand.
+    static func nucleotideResidues(_ m: Molecule, records: [PDBProteinRecords.AtomRecord]) -> [ProteinResidue] {
+        struct Key: Hashable { var chain: String, seq: Int, iCode: String, name: String }
+        struct Unit { var residue: ProteinResidue; var p = -1, o3 = -1, n1 = -1, n3 = -1, n9 = -1; var names = Set<String>() }
+        guard records.contains(where: { $0.name == "C4'" || $0.name == "C4*" }) else { return [] }
+        let match = recordMatcher(m, records: records)
+        var at: [Key: Int] = [:], units: [Unit] = []
+        for i in m.atoms.indices {
+            guard let k = match(i) else { continue }
+            let r = records[k]
+            let key = Key(chain: r.chainID, seq: r.resSeq, iCode: r.iCode, name: r.resName)
+            let g = at[key] ?? units.count
+            if g == units.count {
+                at[key] = g
+                units.append(Unit(residue: ProteinResidue(chain: r.chainID, seq: r.resSeq, iCode: r.iCode, name: r.resName)))
+            }
+            units[g].residue.atoms.append(i)
+            let name = r.name.replacingOccurrences(of: "*", with: "'")
+            guard units[g].names.insert(name).inserted else { continue }   // first alternate location wins
+            switch name {
+            case "C4'": units[g].residue.ca = i
+            case "C3'": units[g].residue.c = i
+            case "C1'": units[g].residue.o = i
+            case "O3'": units[g].o3 = i
+            case "P": units[g].p = i
+            case "N1": units[g].n1 = i
+            case "N3": units[g].n3 = i
+            case "N9": units[g].n9 = i
+            default: break
+            }
+        }
+        let sugars = units.filter { $0.residue.ca >= 0 && $0.residue.c >= 0 && $0.residue.o >= 0 && ($0.n1 >= 0 || $0.n3 >= 0) }
+        func linked(_ a: Int, _ b: Int) -> Bool {
+            guard a >= 0, b < sugars.count, sugars[a].o3 >= 0, sugars[b].p >= 0 else { return false }
+            return simd_distance(m.atoms[sugars[a].o3].position, m.atoms[sugars[b].p].position) < 2.1
+        }
+        return sugars.indices.compactMap { k in
+            let u = sugars[k]
+            guard nucleotideNames.contains(u.residue.name.uppercased()) || linked(k - 1, k) || linked(k, k + 1) else { return nil }
+            var r = u.residue
+            // Purines (sugar on N9) pair with N1, pyrimidines with N3.
+            r.tip = u.n9 >= 0 ? (u.n1 >= 0 ? u.n1 : u.n3) : (u.n3 >= 0 ? u.n3 : u.n1)
+            return r
+        }
+    }
+
+    static func fromRecords(_ m: Molecule, records: [PDBProteinRecords.AtomRecord]) -> ([ProteinResidue], [Bool]) {
+        let match = recordMatcher(m, records: records)
         // Residues are runs of consecutive records with the same chain/number/insertion code/name.
         var run = [Int](repeating: 0, count: records.count)
         var runs = 0
@@ -232,16 +334,8 @@ public enum ProteinAnalysis {
         var groups = [ProteinResidue?](repeating: nil, count: records.isEmpty ? 0 : runs + 1)
         var names = [[String]](repeating: [], count: groups.count)
         var waters = [Bool](repeating: false, count: m.atoms.count)
-        // MD frames move every atom away from the file's coordinates: when hardly any atom matches by position but
-        // the counts and elements line up, the records are taken in order.
-        var byIndex = false
-        if records.count == m.atoms.count {
-            let sample = Array(stride(from: 0, to: m.atoms.count, by: max(1, m.atoms.count / 200)))
-            let hits = sample.filter { byPos[posKey(m.atoms[$0].position)] != nil }.count
-            byIndex = hits * 2 < sample.count
-        }
         for (i, a) in m.atoms.enumerated() {
-            guard let k = byIndex ? i : byPos[posKey(a.position)] else { continue }
+            guard let k = match(i) else { continue }
             let rec = records[k]
             if waterNames.contains(rec.resName.uppercased()) { waters[i] = true; continue }
             let g = run[k]
@@ -487,13 +581,13 @@ public extension PDBProteinRecords {
         guard MMCIFFormat.looksLikeMMCIF(text), let f = try? MMCIFFormat.parse(text) else { return parse(text) }
         let models = zip(f.pdb.models, f.pdb.atomRecords).map { m, recs in
             zip(m.atoms, recs).map { a, r in
-                AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, position: a.position)
+                AtomRecord(name: r.name, resName: r.resName, chainID: r.chainID, resSeq: r.resSeq, iCode: r.iCode, position: a.position, tempFactor: r.tempFactor)
             }
         }
         let ranges = f.secondary.compactMap { s -> SecondaryStructureRange? in
             guard let c = s.kind.first, let ss = SecondaryStructure(rawValue: c) else { return nil }
             return SecondaryStructureRange(chain: s.chain, startSeq: s.startSeq, startICode: s.startICode, endSeq: s.endSeq, endICode: s.endICode, ss: ss)
         }
-        return PDBProteinRecords(models: models, ranges: ranges)
+        return PDBProteinRecords(models: models, ranges: ranges, predicted: text.contains("_ma_qa_metric"))
     }
 }

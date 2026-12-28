@@ -1,5 +1,6 @@
 import AppKit
 import MolCore
+import MolBuild
 import MolRender
 import MolCommand
 
@@ -69,6 +70,9 @@ enum ViewportContextMenu {
         del.isEnabled = n > 0 && ed.frameIndex == nil
         m.addItem(del)
         m.addItem(colorMenu(editor: ed))
+        if n == 1, let i = ed.selection.first, ed.frameIndex == nil, ed.molecule.neighbors(of: i).count == 1, EditorModel.clipboardHasText {
+            m.addItem(ClosureMenuItem("Replace with Copied Group") { ed.pasteReplacing(atom: i) })
+        }
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Select All") { ed.selectAll() })
         let clear = ClosureMenuItem("Deselect") { ed.selection = []; ed.selectedBond = nil }
@@ -132,7 +136,7 @@ enum ViewportContextMenu {
         }
     }
 
-    /// GaussView-style Modify Bond / Angle / Dihedral. Atoms come from the right-clicked bond, a bonded
+    /// Modify Bond / Angle / Dihedral: opens the measurement in the Gauge card. Atoms come from the right-clicked bond, a bonded
     /// selection of the right size, or the right-clicked atom; the rest are picked in the view.
     private static func addModifyItems(to m: NSMenu, editor ed: EditorModel, hit: PickTarget) {
         let mol = ed.molecule
@@ -140,7 +144,7 @@ enum ViewportContextMenu {
         if case .bond(let k) = hit, mol.bonds.indices.contains(k) { hitBond = [mol.bonds[k].a, mol.bonds[k].b] }
         var hitAtom: Int? = nil
         if case .atom(let i) = hit { hitAtom = i }
-        let chain = ModifySession.chain(ed.selection, in: mol)
+        let chain = GeometryModify.chain(ed.selection, in: mol)
         let editable = ed.frameIndex == nil && mol.atoms.count >= 2
         let kinds: [(MeasureMode, String, String)] = [(.distance, "Modify Bond…", "ruler"),
                                                       (.angle, "Modify Angle…", "angle"),
@@ -151,7 +155,7 @@ enum ViewportContextMenu {
             else if kind == .distance, let b = hitBond { atoms = b }
             else if let a = hitAtom { atoms = [a] }
             else { atoms = [] }
-            let item = ClosureMenuItem(title) { ed.beginModify(kind, atoms: atoms) }
+            let item = ClosureMenuItem(title) { ed.beginGauge(kind, atoms: atoms) }
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.isEnabled = editable && mol.atoms.count >= kind.atomCount
             m.addItem(item)

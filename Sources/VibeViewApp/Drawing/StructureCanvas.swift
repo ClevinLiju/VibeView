@@ -86,6 +86,16 @@ struct StructureCanvas: View {
         for l in d.labels {
             let color = DrawingStyle.labelColor(l.atomicNumber, style: style)
             let c = pt(l.at)
+            if l.pseudo {   // free text (R1, Ar) runs away from the bonds; the widths in the drawing are Helvetica's
+                let (base, digits) = d.options.subscriptDigits ? PseudoLabel.splitTrailingDigits(l.symbol) : (l.symbol, "")
+                let t = Text(base).font(.custom("Helvetica", size: fs)).foregroundColor(color)
+                    + Text(digits).font(.custom("Helvetica", size: fs * 0.7)).baselineOffset(-fs * 0.2).foregroundColor(color)
+                ctx.draw(ctx.resolve(t), at: CGPoint(x: c.x + fs * CGFloat(l.hydrogensOnLeft ? l.x1 : l.x0), y: c.y), anchor: l.hydrogensOnLeft ? .trailing : .leading)
+                if l.charge != 0 {
+                    ctx.draw(ctx.resolve(Text(l.chargeText).font(small).baselineOffset(fs * 0.45).foregroundColor(color)), at: CGPoint(x: c.x + fs * CGFloat(l.x1), y: c.y), anchor: .leading)
+                }
+                continue
+            }
             let sym = ctx.resolve(Text(l.symbol).font(font).foregroundColor(color))
             let symSize = sym.measure(in: CGSize(width: 1000, height: 1000))
             ctx.draw(sym, at: c, anchor: .center)

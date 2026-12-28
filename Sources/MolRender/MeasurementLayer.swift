@@ -51,7 +51,7 @@ public enum MeasurementLayerBuilder {
             }
         }
         func label(_ text: String, at p: Vec3, into parent: SCNNode) {
-            let n = LabelLayerBuilder.labelNode(text: text, color: color, height: h, anchorOffset: 0.05, planes: &planes)
+            let n = LabelLayerBuilder.labelNode(text: text, color: color, background: options.resolvedBackground, height: h, anchorOffset: 0.05, planes: &planes)
             n.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
             parent.addChildNode(n)
         }
@@ -104,7 +104,7 @@ public enum MeasurementLayerBuilder {
         }
         // Order badges on the atoms being picked (Modify Bond / Angle / Dihedral).
         for (k, i) in options.pickNumbers.enumerated() where molecule.atoms.indices.contains(i) {
-            let n = LabelLayerBuilder.labelNode(text: "\(k + 1)", color: pickNumberColor, height: h * 1.4, anchorOffset: 0.28, planes: &planes)
+            let n = LabelLayerBuilder.labelNode(text: "\(k + 1)", color: pickNumberColor, background: options.resolvedBackground, height: h * 1.4, anchorOffset: 0.28, planes: &planes)
             let p = molecule.atoms[i].position
             n.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
             n.name = "pickNumber:\(k + 1)"

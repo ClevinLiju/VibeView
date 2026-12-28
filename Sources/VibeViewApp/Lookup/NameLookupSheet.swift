@@ -52,6 +52,7 @@ final class NameLookupModel: ObservableObject {
         switch s {
         case .auto: "caffeine, 50-78-2, 1CRN, CHEMBL25, DB00945…"
         case .pubchem: "caffeine, 50-78-2, c1ccccc1, 2244…"
+        case .alphafold: "P69905, or a protein name…"
         case .pdb: "1CRN, 4HHB, hemoglobin, lysozyme…"
         case .chembl: "CHEMBL25, imatinib…"
         case .drugbank: "DB00945, ibuprofen…"
@@ -64,6 +65,7 @@ final class NameLookupModel: ObservableObject {
         case .auto: "Auto picks the database from what you type: PDB IDs go to the RCSB, CHEMBL… IDs to ChEMBL, DB… IDs to DrugBank; names search PubChem and the PDB. SciFinder has no public interface, so it isn't searched."
         case .pubchem: "Structures come from PubChem (NIH) 3D conformers."
         case .pdb: "Entries come from the RCSB Protein Data Bank and open as PDB / mmCIF documents."
+        case .alphafold: "Predicted models from the AlphaFold Protein Structure Database (Google DeepMind and EMBL-EBI, CC BY 4.0). The cartoon shows the confidence (pLDDT)."
         case .chembl: "Records come from ChEMBL (EMBL-EBI); 3D coordinates from PubChem by InChIKey, or built from the ChEMBL 2D structure."
         case .drugbank: StructureLookup.drugBankNote
         case .cactus: StructureLookup.cactusNote
@@ -87,11 +89,11 @@ struct NameLookupSheet: View {
                 Image(systemName: "text.magnifyingglass").font(.title2).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Find a Structure").font(.headline)
-                    Text("Search PubChem, the RCSB PDB, ChEMBL, DrugBank or NCI CACTUS by name, CAS number, SMILES or ID.").font(.callout).foregroundStyle(.secondary)
+                    Text("Search PubChem, the RCSB PDB, the AlphaFold Database, ChEMBL, DrugBank or NCI CACTUS by name, CAS number, SMILES or ID.").font(.callout).foregroundStyle(.secondary)
                 }
             }
             Picker("Database", selection: $model.source) {
-                ForEach(LookupSource.allCases, id: \.self) { Text($0 == .drugbank ? "DrugBank" : $0.displayName).tag($0) }
+                ForEach(LookupSource.allCases, id: \.self) { Text($0 == .drugbank ? "DrugBank" : $0 == .alphafold ? "AlphaFold" : $0.displayName).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
             .onChange(of: model.source) { if !model.query.isEmpty { model.search() } }
@@ -149,7 +151,7 @@ struct NameLookupSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 720)
+        .frame(width: 760)
         .onAppear {
             if let src = initialSource { model.source = src }
             if let q = initialQuery { model.query = q; model.search() }
@@ -245,7 +247,7 @@ private struct CandidateRow: View {
 
 enum LookupBadge {
     static func name(_ s: LookupSource) -> String {
-        switch s { case .pdb: "PDB"; case .chembl: "ChEMBL"; case .drugbank: "DrugBank"; case .cactus: "CACTUS"; case .pubchem, .auto: "PubChem" }
+        switch s { case .pdb: "PDB"; case .alphafold: "AlphaFold"; case .chembl: "ChEMBL"; case .drugbank: "DrugBank"; case .cactus: "CACTUS"; case .pubchem, .auto: "PubChem" }
     }
 }
 

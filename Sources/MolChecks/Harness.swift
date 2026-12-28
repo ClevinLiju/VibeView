@@ -37,6 +37,8 @@ let allChecks: [Check] = ([
     Checks.buildCore + Checks.buildCalc + Checks.buildPlacement + Checks.buildGroups + Checks.buildCatalog + Checks.buildModify + Checks.buildModifyMoving + Checks.buildAtomColors + Checks.buildManipulate + Checks.buildUserFragments,
     Checks.wavefunction,   // IOChecks+Wavefunction.swift (.wfn/.wfx, printed MO coefficients)
     Checks.nmr,            // NMRChecks.swift (shieldings, couplings, shifts, multiplets)
+    Checks.buildClipboard,   // BuildChecks+Clipboard.swift (copy/paste fragments, replace atom with fragment)
+    Checks.resultsTools,   // ResultsToolsChecks.swift (measured spectra, supporting information, nucleic acids, live steps)
 ] as [[Check]]).flatMap { $0 }  // each team registers an array (fix by Lead 5, see CONTRACTS change log)
 
 @main

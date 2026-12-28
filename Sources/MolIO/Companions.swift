@@ -125,9 +125,9 @@ public enum CompanionFiles {
     public static func merge(into loaded: inout LoadedMolecularFile, primaryURL url: URL) -> [CompanionFile] {
         var report: [CompanionFile] = []
         // Orbitals rebuilt from coefficients printed in a log (5-6 decimals) are a fallback: a companion .fchk,
-        // Molden or .wfn of the same run is preferred (GaussianLogOrbitals / OrcaOutputOrbitals).
+        // Molden or .wfn of the same run is preferred (GaussianLogOrbitals / OrcaOutputOrbitals / QChemOutputOrbitals).
         var printed: Wavefunction? = nil
-        if loaded.format == .gaussianOutput || loaded.format == .orcaOutput { printed = loaded.wavefunction; loaded.wavefunction = nil }
+        if [.gaussianOutput, .orcaOutput, .qchemOutput].contains(loaded.format) { printed = loaded.wavefunction; loaded.wavefunction = nil }
         defer { if loaded.wavefunction == nil { loaded.wavefunction = printed } }
         let atomCount = loaded.molecule.atoms.count
         func compatible(_ n: Int) -> Bool { atomCount == 0 || n == atomCount }

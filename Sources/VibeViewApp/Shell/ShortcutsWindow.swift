@@ -35,6 +35,8 @@ enum ShortcutCatalog {
             e("⌘C", "Copy the selection or structure as XYZ (3D view focused)"),
             e("⌘V", "Paste coordinates, a structure file or SMILES (3D view focused)"),
             e("⌥⌘V", "Paste structure (from anywhere in the window)"),
+            e("⇧⌘V", "Paste over the selected atom (a hydrogen or another atom with one bond)"),
+            e("T or ⇧L", "Label the atom under the pointer in the 2D editor (R1, Ar…)"),
             e("⌥⇧⌘C", "Copy image"),
             e("⌥⌘A", "Select all atoms"),
             e("⇧⌘I", "Invert selection"),
