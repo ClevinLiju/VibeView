@@ -141,6 +141,10 @@ static bool capture(HWND w, Image& out) {
     SelectObject(dc, old); DeleteObject(b); DeleteDC(dc);
     return true;
 }
+static thread_local const char* gStep = "";              // where the last preview of this thread went wrong
+static thread_local DWORD gError = 0;                    // and Windows' error code after DoPreview
+static HRESULT unexpected(const char* step) { gStep = step; return E_UNEXPECTED; }
+
 static HRESULT preview(const std::string& data, int w, int h, Image* first, Image* turned, int black = -1) {
     Com<IPreviewHandler> p;
     HRESULT hr = make(kPreview, IID_PPV_ARGS(p.out()));
@@ -151,17 +155,20 @@ static HRESULT preview(const std::string& data, int w, int h, Image* first, Imag
     Com<IStream> s;
     s.p = SHCreateMemStream(reinterpret_cast<const BYTE*>(data.data()), UINT(data.size()));
     const HWND parent = hiddenParent(w, h);
+    if (!parent) { gStep = "no window to show it in"; return HRESULT_FROM_WIN32(GetLastError()); }
     RECT r{0, 0, w, h};
     init->Initialize(s.p, STGM_READ);
     site->SetSite(nullptr);
     p->SetWindow(parent, &r);
     if (black >= 0) { visuals->SetBackgroundColor(black ? RGB(32, 32, 32) : RGB(255, 255, 255)); visuals->SetTextColor(black ? RGB(255, 255, 255) : RGB(0, 0, 0)); }
+    SetLastError(0);
     hr = p->DoPreview();
+    gError = GetLastError();
     HWND own = nullptr;
     if (SUCCEEDED(hr)) {
-        if (FAILED(ole->GetWindow(&own)) || GetParent(own) != parent) hr = E_UNEXPECTED;
+        if (FAILED(ole->GetWindow(&own)) || GetParent(own) != parent) hr = unexpected("the preview has no window of its own");
         else {
-            if (first && !capture(own, *first)) hr = E_UNEXPECTED;
+            if (first && !capture(own, *first)) hr = unexpected("the preview cannot be drawn");
             if (turned) {
                 SendMessageW(own, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(w / 2, h / 2));
                 for (int k = 1; k <= 8; k++) SendMessageW(own, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(w / 2 + 12 * k, h / 2 + 5 * k));
@@ -176,9 +183,9 @@ static HRESULT preview(const std::string& data, int w, int h, Image* first, Imag
                 if (!capture(own, lower) || lower.w != r.right || lower.h != r.bottom) hr = E_UNEXPECTED;
             }
         }
-    } else if (SUCCEEDED(ole->GetWindow(&own))) hr = E_UNEXPECTED;  // no window may stay behind a failure
+    } else if (SUCCEEDED(ole->GetWindow(&own))) hr = unexpected("a window stayed behind a failure");
     p->Unload();
-    if (SUCCEEDED(ole->GetWindow(&own))) hr = E_UNEXPECTED;
+    if (SUCCEEDED(ole->GetWindow(&own))) hr = unexpected("the window stayed after Unload");
     DestroyWindow(parent);
     return hr;
 }
@@ -243,6 +250,38 @@ static void leaks(const std::vector<std::string>& files, int rounds) {
     check(user1 <= user0 + 2, "USER objects leak");
     check(handles1 <= handles0 + 8, "handles leak");
     check(grown < 16, "memory leaks");
+}
+
+/// Several threads at once, as dllhost.exe does it.
+static void several(const std::vector<std::string>& good) {
+    std::atomic<int> wrong{0}, calls{0};
+    std::vector<std::thread> threads;
+    std::vector<Image> reference;
+    for (const std::string& g : good) { Image m; thumbnail(g, 96, &m); reference.push_back(std::move(m)); }
+    const auto report = [&](unsigned t, size_t i, size_t k, const char* what, HRESULT hr, DWORD error = 0) {
+        if (wrong++ < 40) printf("    thread %u, call %zu, sample %zu: %s (0x%08lX, error %lu)\n", t, i, k, what, static_cast<unsigned long>(hr), error);
+    };
+    for (unsigned t = 0; t < 8; t++) threads.emplace_back([&, t] {
+        (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        for (size_t i = 0; i < good.size() * 3; i++, calls++) {
+            const size_t k = (i * 7 + t * 5) % good.size();
+            Image m;
+            const HRESULT hr = thumbnail(good[k], 96, &m);
+            if (FAILED(hr)) report(t, i, k, "no thumbnail", hr);
+            else if (m.px != reference[k].px) report(t, i, k, "another thumbnail", hr);
+            if (i % 11 == 0) {
+                Image a;
+                gStep = "";
+                gError = 0;
+                const HRESULT shown = preview(good[k], 160, 200, &a, nullptr);
+                if (FAILED(shown)) report(t, i, k, *gStep ? gStep : "no preview", shown, gError);
+            }
+        }
+        CoUninitialize();
+    });
+    for (auto& t : threads) t.join();
+    printf("threads: %d calls on 8 threads, %d wrong\n", calls.load(), wrong.load());
+    check(wrong == 0, "threads");
 }
 
 static int all(const fs::path& data, const fs::path& out) {
@@ -320,24 +359,7 @@ static int all(const fs::path& data, const fs::path& out) {
     check(FAILED(thumbnail("", 256, nullptr)), "an empty file");
     printf("damaged files: %d without a crash\n", runs);
 
-    // Several threads at once, as dllhost.exe does it.
-    std::atomic<int> wrong{0}, calls{0};
-    std::vector<std::thread> threads;
-    std::vector<Image> reference;
-    for (const std::string& g : good) { Image m; thumbnail(g, 96, &m); reference.push_back(std::move(m)); }
-    for (unsigned t = 0; t < 8; t++) threads.emplace_back([&, t] {
-        (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        for (size_t i = 0; i < good.size() * 3; i++, calls++) {
-            const size_t k = (i * 7 + t * 5) % good.size();
-            Image m;
-            if (FAILED(thumbnail(good[k], 96, &m)) || m.px != reference[k].px) wrong++;
-            if (i % 11 == 0) { Image a; if (FAILED(preview(good[k], 160, 200, &a, nullptr))) wrong++; }
-        }
-        CoUninitialize();
-    });
-    for (auto& t : threads) t.join();
-    printf("threads: %d calls on 8 threads, %d wrong\n", calls.load(), wrong.load());
-    check(wrong == 0, "threads");
+    for (int k = 0; k < 4; k++) several(good);
 
     // Wrong use of the interfaces.
     {
@@ -390,6 +412,14 @@ int wmain(int argc, wchar_t** argv) {
             if (LoadLibraryExW(fs::absolute(argv[1]).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32) != dll) break;
         }
         printf("%d checks, %d failed\n", gChecks, gFailures);
+        code = gFailures ? 1 : 0;
+    } else if (mode == L"threads" && argc >= 4) {        // explorer-test <dll> threads <folder> [rounds]
+        std::vector<std::string> good;
+        for (const auto& e : fs::recursive_directory_iterator(argv[3])) if (e.is_regular_file()) {
+            std::string text = readFile(e.path());
+            if (SUCCEEDED(thumbnail(text, 48, nullptr))) good.push_back(std::move(text));
+        }
+        for (int k = argc > 4 ? _wtoi(argv[4]) : 1; k > 0; k--) several(good);
         code = gFailures ? 1 : 0;
     } else if (mode == L"thumb" && argc >= 6) {
         Image m;
