@@ -58,15 +58,22 @@ public struct ClusterScript: Sendable, Equatable {
         public init(name: String, contents: String) { self.name = name; self.contents = contents }
     }
 
-    /// Writes `files` into a new folder and submits job.sh there. The job id is also written on the cluster, before it is
-    /// answered, so that a connection lost at the wrong moment doesn't lose the job.
-    public static func submit(_ c: ClusterConfig, folder: String, files: [Upload]) throws -> ClusterScript {
-        guard ClusterRules.isFileName(folder), files.contains(where: { $0.name == ClusterTemplate.scriptName }),
+    /// Writes `files` into the job's folder and submits job.sh there. The job id is also written on the cluster, before it is
+    /// answered, so that a connection lost at the wrong moment doesn't lose the job; `key` tells whose id it is.
+    /// The folder may exist, but not with a file that this job sends or writes (`outputs`): nothing is ever overwritten.
+    public static func submit(_ c: ClusterConfig, folder: String, files: [Upload], outputs: [String] = [], key: String = "") throws -> ClusterScript {
+        guard ClusterRules.isJobFolder(folder), outputs.allSatisfy(ClusterRules.isFileName), key.isEmpty || ClusterRules.isFileName(key), files.contains(where: { $0.name == ClusterTemplate.scriptName }),
               Set(files.map(\.name)).count == files.count else { throw ClusterError("bad_request", "the job's folder or files have names that can't be used") }
         var b = ["trap '' HUP", "exec 2>&1", "umask 077", "vv_fail() { vv_say failed; echo \"$1\"; vv_say end; exit 0; }",
                  "command -v \(c.scheduler.submitProgram) > /dev/null 2>&1 || vv_fail scheduler",
-                 "mkdir -p \"$vv_base\" || vv_fail folder", "vv_dir=\"$vv_base\"/\(ShellQuote.single(folder))", "mkdir \"$vv_dir\" || vv_fail folder",
-                 "cd \"$vv_dir\" || vv_fail folder"]
+                 "vv_dir=\(ShellQuote.jobFolder(folder))", "vv_new=; [ -d \"$vv_dir\" ] || vv_new=1", "mkdir -p \"$vv_dir\" || vv_fail folder", "cd \"$vv_dir\" || vv_fail folder"]
+        var names: [String] = []
+        for n in files.map(\.name) + outputs + [ClusterTemplate.exitName, ClusterTemplate.logName, jobIdName] where !names.contains(n) { names.append(n) }
+        guard names.allSatisfy(ClusterRules.isFileName) else { throw ClusterError("bad_request", "the job has file names that can't be used on the cluster") }
+        b += ["for vv_n in \(names.map(ShellQuote.single).joined(separator: " ")); do if [ -e \"$vv_n\" ] || [ -L \"$vv_n\" ]; then vv_fail \"exists $vv_n\"; fi; done"]
+        // When it can't be sent after all, the files written so far go again (none was there before), so that it can be sent
+        // to the same folder once the trouble is mended.
+        b += ["vv_undo() { rm -f \(files.map { ShellQuote.single($0.name) }.joined(separator: " ")); if [ -n \"$vv_new\" ]; then cd / && rmdir \"$vv_dir\"; fi; } 2> /dev/null"]
         for f in files {
             guard ClusterRules.isFileName(f.name) else { throw ClusterError("bad_request", "'\(ServerText.line(f.name))' can't be used as a file name on the cluster") }
             var t = f.contents.replacingOccurrences(of: "\r\n", with: "\n")
@@ -76,12 +83,14 @@ public struct ClusterScript: Sendable, Equatable {
             // Quoted delimiter: the text is taken as it is. Random, so no line of the text can end it.
             let mark = "VV_" + random(16)
             // The size is compared as well: a full disk or quota doesn't always make cat fail.
-            b += ["cat > \(ShellQuote.single(f.name)) << '\(mark)' || vv_fail write", t + mark,
-                  "[ \"$(( $(wc -c < \(ShellQuote.single(f.name))) ))\" -eq \(t.utf8.count) ] || vv_fail write"]
+            b += ["cat > \(ShellQuote.single(f.name)) << '\(mark)' || { vv_undo; vv_fail write; }", t + mark,
+                  "[ \"$(( $(wc -c < \(ShellQuote.single(f.name))) ))\" -eq \(t.utf8.count) ] || { vv_undo; vv_fail write; }"]
         }
         let parsable = c.scheduler == .slurm ? "sbatch --parsable" : "qsub"
         b += ["vv_out=$(\(parsable) \(ClusterTemplate.scriptName) 2>&1 < /dev/null); vv_code=$?",
-              "if [ \"$vv_code\" -eq 0 ]; then printf '%s\\n' \"$vv_out\" > \(jobIdName); fi",
+              "if [ \"$vv_code\" -eq 0 ]; then printf '%s\\n' \"$vv_out\"\(key.isEmpty ? "" : " 'for \(key)'") > \(jobIdName)",
+              // After a time-out the queue may have taken the job all the same: then it needs its files.
+              "else case \"$vv_out\" in *[Tt]'imed out'*) ;; *) vv_undo ;; esac; fi",
               "vv_say \"submitted $vv_code\"", "printf '%s\\n' \"$vv_out\" | head -c 4000"]
         return wrap(c, b)
     }
@@ -94,8 +103,11 @@ public struct ClusterScript: Sendable, Equatable {
         public var outputName: String
         /// Bytes of the output already seen; nil: only its end.
         public var offset: Int?
-        public init(folder: String, remoteId: String?, outputName: String, offset: Int?) {
-            self.folder = folder; self.remoteId = remoteId; self.outputName = outputName; self.offset = offset
+        /// Set while the submission is unconfirmed: what lies in the folder counts only when its vibeview.jobid names this
+        /// key, since a folder the user chose may hold an older job.
+        public var key: String
+        public init(folder: String, remoteId: String?, outputName: String, offset: Int?, key: String = "") {
+            self.folder = folder; self.remoteId = remoteId; self.outputName = outputName; self.offset = offset; self.key = key
         }
     }
     public static let maxTail = 192 << 10
@@ -103,7 +115,7 @@ public struct ClusterScript: Sendable, Equatable {
     /// The state of all jobs of the cluster in one go, and what is new in their outputs.
     public static func poll(_ c: ClusterConfig, _ jobs: [Watch]) throws -> ClusterScript {
         for j in jobs {
-            guard ClusterRules.isFileName(j.folder), ClusterRules.isFileName(j.outputName), j.remoteId.map({ ClusterRules.isJobId($0, c.scheduler) }) ?? true
+            guard ClusterRules.isJobFolder(j.folder), ClusterRules.isFileName(j.outputName), j.key.isEmpty || ClusterRules.isFileName(j.key), j.remoteId.map({ ClusterRules.isJobId($0, c.scheduler) }) ?? true
             else { throw ClusterError("bad_request", "a job has a name or number that can't be used") }
         }
         let ids = jobs.compactMap(\.remoteId)
@@ -131,8 +143,13 @@ public struct ClusterScript: Sendable, Equatable {
                 b += ["vv_q=$(qstat -f \(ids.joined(separator: " ")) 2>&1); vv_code=$?", "vv_say \"qstat $vv_code\"", "printf '%s\\n' \"$vv_q\" | head -c 2000000"]
             }
         }
-        b += ["vv_job() {", "vv_say \"job $1\"", "cd \"$vv_base/$2\" 2> /dev/null || { [ -d \"$vv_base\" ] && echo folder=missing; return 0; }",
+        b += ["vv_job() {", "vv_say \"job $1\"",
+              // Missing only where the folder around it is there: otherwise the disk may just not be mounted. A job that may
+              // never have arrived has perhaps no folder around it either.
+              "cd \"$2\" 2> /dev/null || { vv_p=${2%/*}; if [ -n \"$5\" ]; then while [ -n \"$vv_p\" ] && [ ! -d \"$vv_p\" ]; do vv_p=${vv_p%/*}; done; fi",
+              "[ -n \"$vv_p\" ] && [ -d \"$vv_p\" ] && echo folder=missing; return 0; }",
               "echo folder=here",
+              "if [ -n \"$5\" ]; then grep -q -x \"for $5\" \(jobIdName) 2> /dev/null || return 0; fi",
               "if [ -f \(ClusterTemplate.exitName) ]; then echo \"exit=$(head -c 20 \(ClusterTemplate.exitName))\"; fi",
               "if [ -f \(jobIdName) ]; then vv_say \"id $1\"; head -c 400 \(jobIdName); fi",
               "if [ -f \(ClusterTemplate.logName) ]; then vv_say \"log $1\"; tail -n 12 \(ClusterTemplate.logName) | head -c 4000; fi",
@@ -140,7 +157,7 @@ public struct ClusterScript: Sendable, Equatable {
               // A first look, a file that was started over, or more than fits: only the end.
               "if [ \"$vv_from\" -lt 0 ] || [ \"$vv_from\" -gt \"$vv_size\" ] || [ $((vv_size - vv_from)) -gt \(maxTail) ]; then vv_from=$((vv_size - \(maxTail))); [ \"$vv_from\" -ge 0 ] || vv_from=0; fi",
               "if [ \"$vv_size\" -gt \"$vv_from\" ]; then vv_say \"tail $1 $vv_from\"; tail -c \"+$((vv_from + 1))\" \"$3\" | head -c \(maxTail); fi; fi", "}"]
-        for (i, j) in jobs.enumerated() { b.append("vv_job \(i) \(ShellQuote.single(j.folder)) \(ShellQuote.single(j.outputName)) \(j.offset ?? -1)") }
+        for (i, j) in jobs.enumerated() { b.append("vv_job \(i) \(ShellQuote.jobFolder(j.folder)) \(ShellQuote.single(j.outputName)) \(j.offset ?? -1) \(ShellQuote.single(j.key))") }
         return wrap(c, scheduler: !ids.isEmpty, b)
     }
 
@@ -149,6 +166,23 @@ public struct ClusterScript: Sendable, Equatable {
         let program = c.scheduler == .slurm ? "scancel" : "qdel"
         return wrap(c, ["vv_out=$(\(program) \(remoteId) 2>&1 < /dev/null); vv_code=$?", "vv_say \"cancelled $vv_code\"", "printf '%s\\n' \"$vv_out\" | head -c 4000"])
     }
+
+    /// The folders in `path` ("~", "/", or a path), to choose one; only names, and nothing hidden.
+    public static func browse(_ c: ClusterConfig, path: String) throws -> ClusterScript {
+        guard path == "~" || path == "/" || ClusterRules.isRemoteFolder(path) else { throw ClusterError("bad_request", ClusterRules.folderHelp) }
+        let place = path == "~" ? "\"$HOME\"" : path == "/" ? "/" : ShellQuote.folder(path)
+        return wrap(c, scheduler: false, [
+            "cd \(place) 2> /dev/null || { vv_say missing; vv_say end; return 0; }",
+            "vv_short() { case \"$1\" in \"$HOME\") echo '~' ;; \"$HOME\"/*) printf '~%s\\n' \"${1#\"$HOME\"}\" ;; *) printf '%s\\n' \"$1\" ;; esac; }",
+            "vv_say here", "vv_short \"$(pwd)\"", "vv_say parent", "vv_short \"$(cd .. && pwd)\"", "[ -w . ] && vv_say writable",
+            // The usual names for the large disks are often set only by the profile files.
+            "vv_say places",
+            "bash -lc 'printf \"%s\\n\" \"$SCRATCH\" \"$WORK\" \"$WORKDIR\" \"$PROJECT\"' < /dev/null 2> /dev/null | grep '^/' | head -n 8",
+            "vv_say folders", "vv_n=0",
+            "for vv_d in */; do [ -d \"$vv_d\" ] || continue; printf '%s\\n' \"${vv_d%/}\"; vv_n=$((vv_n + 1)); if [ \"$vv_n\" -ge \(maxFolders) ]; then vv_say more; break; fi; done",
+        ])
+    }
+    public static let maxFolders = 2000
 
     public struct Wanted: Sendable, Equatable {
         public var name: String
@@ -159,10 +193,10 @@ public struct ClusterScript: Sendable, Equatable {
     /// Sends the wanted files, each after a marker with its number in the list and its size. The names are ours: what
     /// else lies in the folder is not looked at.
     public static func fetch(_ c: ClusterConfig, folder: String, files: [Wanted]) throws -> ClusterScript {
-        guard ClusterRules.isFileName(folder), files.allSatisfy({ ClusterRules.isFileName($0.name) }) else {
+        guard ClusterRules.isJobFolder(folder), files.allSatisfy({ ClusterRules.isFileName($0.name) }) else {
             throw ClusterError("bad_request", "the job has file names that can't be used")
         }
-        var b = ["cd \"$vv_base\"/\(ShellQuote.single(folder)) 2> /dev/null || { vv_say missing; vv_say end; return 0; }",
+        var b = ["cd \(ShellQuote.jobFolder(folder)) 2> /dev/null || { vv_say missing; vv_say end; return 0; }",
                  "vv_send() {", "[ -f \"$2\" ] || return 0", "vv_size=$(( $(wc -c < \"$2\") ))",
                  "if [ \"$vv_size\" -gt \"$3\" ]; then vv_say \"large $1 $vv_size\"; return 0; fi",
                  "vv_say \"file $1 $vv_size\"", "head -c \"$vv_size\" \"$2\"", "}"]

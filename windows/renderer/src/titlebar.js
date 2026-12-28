@@ -24,21 +24,24 @@ export function buildTitleBar(app) {
   const libBtn = btn(TB_ICONS.sidebarLeft, 'Show or hide the library (Ctrl+Alt+L)', () => app.command('panel.library'), '.lib-toggle');
   const menus = h('nav.tb-menus', { role: 'menubar', 'aria-label': 'Menu' });
   let menuBtns = [];
-  let openMenu = null;
+  let openMenu = null, closing = false;
   const popup = async (b) => {
     if (openMenu) return;
     openMenu = b; b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
     const r = b.getBoundingClientRect();
     try { await api.popupMenu(b.dataset.menu, r.left, r.bottom + 4); } finally {
       b.classList.remove('open'); b.setAttribute('aria-expanded', 'false');
-      // A click on the same title closes the native menu and would reopen it straight away: ignore that one.
+      // A press on the same title closes the native menu first and arrives here just after.
       setTimeout(() => { openMenu = null; }, 120);
     }
   };
   const renderMenus = (names) => {
     clear(menus);
     menuBtns = names.map((n) => h('button.tb-menu', { type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { menu: n },
-      onmousedown: (e) => { if (e.button === 0) { e.preventDefault(); popup(e.currentTarget); } },
+      // Opened when the button is released: a menu that does not fit below the title is moved up by Windows, under the
+      // pointer, and the release would choose the item there. A press that has just closed this menu does not reopen it.
+      onmousedown: (e) => { if (e.button === 0) { e.preventDefault(); closing = openMenu === e.currentTarget; } },
+      onclick: (e) => { if (!closing) popup(e.currentTarget); closing = false; },
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); popup(e.currentTarget); } } }, n));
     menus.append(...menuBtns);
   };

@@ -65,11 +65,13 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
     {
       label: '&View',
       submenu: [
-        c('&Ball and Stick', 'view.style.ballAndStick', 'Alt+1'),
-        c('&Tube', 'view.style.tube', 'Alt+2'),
-        c('&Wireframe', 'view.style.wireframe', 'Alt+3'),
-        c('&Space Filling', 'view.style.spaceFilling', 'Alt+4'),
-        { type: 'separator' },
+        // Kept short enough for the menu to fit under the title bar of a small screen.
+        { label: 'S&tyle', submenu: [
+          c('&Ball and Stick', 'view.style.ballAndStick', 'Alt+1'),
+          c('&Tube', 'view.style.tube', 'Alt+2'),
+          c('&Wireframe', 'view.style.wireframe', 'Alt+3'),
+          c('&Space Filling', 'view.style.spaceFilling', 'Alt+4'),
+        ] },
         c('&Display Settings…', 'view.display'),   // the ⋯ Display popover over the 3D view (look-panel.js)
         { type: 'separator' },
         c('&Fit to Window', 'view.fit', 'Ctrl+0'),
@@ -119,7 +121,9 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('La&yers', 'panel.layers'),
         c('Command &Palette…', 'panel.palette', 'Ctrl+K'),
         { type: 'separator' },
-        { role: 'zoomIn', label: 'Larger Interface' }, { role: 'zoomOut', label: 'Smaller Interface' }, { role: 'resetZoom', label: 'Actual Size', accelerator: 'Ctrl+Shift+0' },
+        { label: 'Interface Si&ze', submenu: [
+          { role: 'zoomIn', label: '&Larger' }, { role: 'zoomOut', label: '&Smaller' }, { role: 'resetZoom', label: '&Actual Size', accelerator: 'Ctrl+Shift+0' },
+        ] },
         { role: 'togglefullscreen' },
         ...(dev ? [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }] : [{ type: 'separator' }, { role: 'toggleDevTools', accelerator: 'Ctrl+Shift+I' }]),
       ],

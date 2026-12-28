@@ -159,6 +159,9 @@ public enum ClusterRules {
         }
     }
 
+    /// A job's folder: a name within the cluster's working folder (jobs of 0.9.0), or a path the user chose.
+    public static func isJobFolder(_ s: String) -> Bool { s.contains("/") ? isRemoteFolder(s) : isFileName(s) }
+
     /// "24:00:00", "1-12:00:00" → "24:00:00", "36:00:00" (hours:minutes:seconds, read by Slurm, PBS Pro and Torque alike).
     public static func wallTime(_ s: String) -> String? {
         var rest = Substring(s.trimmingCharacters(in: .whitespaces)), days = 0
@@ -200,6 +203,9 @@ public enum ClusterRules {
 public enum ShellQuote {
     /// `'text'` for a POSIX shell: nothing inside is expanded.
     public static func single(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    /// A folder that passed ClusterRules.isJobFolder, for a script in which vv_base is the cluster's working folder.
+    static func jobFolder(_ s: String) -> String { s.contains("/") ? folder(s) : "\"$vv_base\"/" + single(s) }
 
     /// A folder that passed ClusterRules.isRemoteFolder; "~/" stands for the home folder.
     static func folder(_ s: String) -> String {

@@ -184,6 +184,51 @@ extension SelfTest {
             check("cluster.fetch opens the result", f["result"]?["ok"]?.boolValue == true && docs?["atomCount"]?.intValue == 3 && (docs?["modeCount"]?.intValue ?? 0) > 0, docs?["title"]?.stringValue ?? "")
         }
 
+        // The folder: chosen by the user, never with anything overwritten in it.
+        let mine = fake.home.appendingPathComponent("project/water"), list = fake.home.appendingPathComponent("project")
+        try? fm.createDirectory(at: mine, withIntermediateDirectories: true)
+        for n in ["B2", "B10", "a b", ".hidden"] { try? fm.createDirectory(at: list.appendingPathComponent(n), withIntermediateDirectories: true) }
+        try? Data("x".utf8).write(to: list.appendingPathComponent("file.txt"))
+        let b1 = await call("cluster.browse", ["clusterId": .string(cid), "path": "~/project"])["result"]
+        let at = b1?["path"]?.stringValue ?? ""
+        check("cluster.browse", b1?["folders"]?.arrayValue?.compactMap(\.stringValue) == ["B2", "B10", "water"] && b1?["left"]?.intValue == 1 && at == "~/project" && b1?["parent"]?.stringValue == "~"
+              && b1?["writable"]?.boolValue == true && b1?["more"]?.boolValue == false && b1?["places"]?.arrayValue?.first?.stringValue == "~", b1?.serialized() ?? "")
+        let b2 = await call("cluster.browse", ["clusterId": .string(cid), "path": .string(at + "/water")])
+        let b3 = await call("cluster.browse", ["clusterId": .string(cid), "path": "~/nowhere"]), b4 = await call("cluster.browse", ["clusterId": .string(cid), "path": "~/$(x)"])
+        let b5 = await call("cluster.browse", ["clusterId": .string(cid), "path": "/usr"]), b6 = await call("cluster.browse", ["clusterId": .string(cid), "path": "/"]), b7 = await call("cluster.browse", ["clusterId": .string(cid)])
+        check("cluster.browse outside the home folder", b5["result"]?["path"]?.stringValue == "/usr" && b5["result"]?["parent"]?.stringValue == "/" && b5["result"]?["folders"]?.arrayValue?.contains("bin") == true
+              && b6["result"]?["path"]?.stringValue == "/" && b6["result"]?["parent"]?.stringValue == nil && b7["result"]?["path"]?.stringValue == "~", "\(b5.serialized()) \(b6.serialized())")
+        check("cluster.browse an empty folder, a missing one, a command", b2["result"]?["folders"]?.arrayValue?.isEmpty == true && code(b3) == "remote_folder" && code(b4) == "bad_request", "\(err(b2)) \(err(b3)) \(err(b4))")
+        let suggested = await call("cluster.prepare", .object(request))["result"]?["folder"]?.stringValue ?? ""
+        let wantedFolder = await call("cluster.prepare", .object(request.merging(["folder": "~/project/water/"]) { $1 }))["result"]?["folder"]?.stringValue ?? ""
+        check("cluster.prepare folder", suggested.hasPrefix("~/vibeview/water-orca-") && wantedFolder == "~/project/water", "\(suggested) \(wantedFolder)")
+        try? Data("mine".utf8).write(to: mine.appendingPathComponent("notes.txt"))
+        let before = fake.submitted
+        var bads: [String] = []
+        for f in ["water", "/", "/a/../b", "~/a b", "~/$(x)", "~/a;b"] where code(await submit("", ["folder": .string(f)])) != "bad_request" { bads.append(f) }
+        for m in ["quota", "badpartition"] { _ = await submit(m, ["folder": "~/project/water"]); _ = await submit(m, ["folder": "~/project/new"]) }
+        let left = ((try? fm.contentsOfDirectory(atPath: mine.path)) ?? []).sorted()
+        check("cluster.submit refused leaves the chosen folder as it was", bads.isEmpty && fake.submitted == before && left == ["notes.txt"] && !fm.fileExists(atPath: list.appendingPathComponent("new").path), "\(bads) \(left)")
+        let own = await submit("", ["folder": "~/project/water/"])
+        let ownJob = own["result"]?["job"], ownId = ownJob?["jobId"]?.stringValue ?? ""
+        check("cluster.submit into a chosen folder", ownJob?["folder"]?.stringValue == "~/project/water" && text(mine.appendingPathComponent("job.inp")) == nasty && text(mine.appendingPathComponent("notes.txt")) == "mine", err(own))
+        let second = await submit("", ["folder": "~/project/water"])
+        try? Data("0\n".utf8).write(to: mine.appendingPathComponent("vibeview.exit"))
+        try? Data(output.utf8).write(to: mine.appendingPathComponent("job.out"))
+        fake.job(ownJob?["remoteId"]?.stringValue ?? "", "COMPLETED")
+        p = await poll()
+        let third = await submit("", ["folder": "~/project/water"])
+        let got = await call("cluster.fetch", ["jobId": .string(ownId)])
+        check("cluster.submit never overwrites", code(second) == "bad_request" && code(third) == "remote_exists" && fake.submitted == before + 1 && text(mine.appendingPathComponent("job.out")) == output, "\(err(second)) \(err(third))")
+        check("cluster.fetch from a chosen folder", state(p, ownId) == "finished|" && text(URL(fileURLWithPath: ownJob?["directory"]?.stringValue ?? "/none").appendingPathComponent("job.out")) == output, state(p, ownId) + err(got))
+        // The connection breaks before the job arrives in a folder with an older job: that job's files aren't taken for it.
+        let ghost = await submit("lost-before", ["folder": "~/project/water"])["result"]?["job"]?["jobId"]?.stringValue ?? "?"
+        let deep = await submit("lost-before", ["folder": "~/not/there/yet"])["result"]?["job"]?["jobId"]?.stringValue ?? "?"
+        _ = await poll(); p = await poll()
+        let ghostNumber = p["result"]?["jobs"]?.arrayValue?.first { $0["jobId"]?.stringValue == ghost }?["remoteId"]?.stringValue
+        check("cluster.poll an older job in the folder", state(p, ghost).hasPrefix("unconfirmed") && ghostNumber == nil && log(ghost).isEmpty && state(p, deep).hasPrefix("failed|it never reached"), state(p, ghost) + " " + state(p, deep))
+        _ = await call("cluster.forget", ["jobId": .string(ghost)])
+
         // Cancelled, stopped by the queue, vanished
         func started() async -> (id: String, number: String, folder: URL) {
             let j = await submit()["result"]?["job"]

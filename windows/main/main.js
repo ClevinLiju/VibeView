@@ -160,7 +160,7 @@ function main() {
   const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; } catch { return {}; } };
   const neverOnline = () => (settingsNow ??= readSettings()).neverOnline === true;
   const ONLINE_METHODS = new Set(['lookup.suggest', 'lookup.structure', 'lookup.download', 'lookup.identify',
-    'cluster.test', 'cluster.submit', 'cluster.poll', 'cluster.cancel', 'cluster.fetch']);
+    'cluster.test', 'cluster.browse', 'cluster.submit', 'cluster.poll', 'cluster.cancel', 'cluster.fetch']);
   const OFFLINE_TEXT = 'VibeView is set to never go online (Settings ▸ General ▸ Confidential).';
 
   /** Why the engine may not write where the window says, or null: a new file needs a Save dialog, as for file:write* below;

@@ -10,9 +10,9 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const LONG_METHODS = new Set([
   'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.excitedDensity', 'analysis.volumeSurface', 'analysis.wavefunction',
   'analysis.localizedOrbitals', 'analysis.orbitalMakeup', 'analysis.molecularSurface', 'session.save', 'doc.save', 'doc.export', 'doc.exportAs', 'files.convert',
-  'collection.open', 'md.load', 'energy.read', 'doc.openText',
+  'doc.attachCheckpoint', 'collection.open', 'md.load', 'energy.read', 'doc.openText',
   'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
-  'cluster.test', 'cluster.submit', 'cluster.poll', 'cluster.cancel',
+  'cluster.test', 'cluster.browse', 'cluster.submit', 'cluster.poll', 'cluster.cancel',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;
 // Ray-traced exports at print size and high sample counts can take longer (cancellable from the status bar).

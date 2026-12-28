@@ -76,6 +76,23 @@ extension SelfTest {
               && view["localizationMethod"]?.stringValue == "pipekMezey", "\(err(sv)) \(err(sl)) \(sl)")
 
         guard let dir = dataDirectory else { return }
+        do {   // the user chooses the checkpoint of an output
+            let wfn = URL(fileURLWithPath: dir).appendingPathComponent("io/wfn"), fm = FileManager.default
+            let tmp = fm.temporaryDirectory.appendingPathComponent("vv-attach-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: tmp) }
+            try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+            for n in ["w2.log"] { try? fm.copyItem(at: wfn.appendingPathComponent(n), to: tmp.appendingPathComponent("run.log")) }
+            let d = await call("doc.open", ["path": .string(tmp.appendingPathComponent("run.log").path)])["result"]?["docId"]?.stringValue ?? ""
+            check("formchk: what its errors mean", Formchk.unreadable("Error termination in NtrErr:\nNtrErr Called from FileIO.", name: "a.chk")?.contains("another Gaussian version") == true
+                  && Formchk.unreadable("Missing data for FChkPn.", name: "a.chk") != nil && Formchk.unreadable("disk full", name: "a.chk") == nil, "")
+            func attach(_ n: String, _ force: Bool = false) async -> JSON {
+                await call("doc.attachCheckpoint", ["docId": .string(d), "path": .string(wfn.appendingPathComponent(n).path), "force": .bool(force)])
+            }
+            let atoms = await attach("w4.fchk", true), energy = await attach("w3.fchk"), kind = await attach("w2.log"), right = await attach("w2.fchk")
+            check("data: attach a checkpoint", right["result"]?["hasWavefunction"]?.boolValue == true && right["result"]?["companions"]?.arrayValue?.contains { $0["fileName"]?.stringValue == "w2.fchk" } == true, err(right))
+            check("data: attach another calculation's checkpoint", atoms["error"] != nil && energy["error"]?["code"]?.stringValue == "other_calculation" && kind["error"]?["code"]?.stringValue == "bad_request",
+                  "\(err(atoms)) \(err(energy)) \(err(kind))")
+        }
         let base = URL(fileURLWithPath: dir).appendingPathComponent("analysis")
 
         // Both localisations of STO-3G water: a core, two O–H bonds and two lone pairs.

@@ -34,8 +34,12 @@ enum WavefunctionDiagnostics {
             }
             if chk.note.contains("formchk not found") {
                 parts.append("The orbitals are in the binary checkpoint \(c), but formchk was not found. Add the Gaussian folder to PATH or set GAUSS_EXEDIR (or set the formchk path in Calculation Setup), then reopen the file; or run `formchk \(c) \(stem).fchk` and open the .fchk.")
+            } else if let r = chk.note.range(of: "automatic formchk failed: "), ["from another calculation", "can't read", "no finished calculation"].contains(where: chk.note.contains) {
+                var why = String(chk.note[r.upperBound...])
+                if why.hasSuffix(")") { why.removeLast() }
+                parts.append(why.prefix(1).uppercased() + why.dropFirst() + (why.hasSuffix(".") ? "" : "."))
             } else if let r = chk.note.range(of: "automatic formchk failed") {
-                parts.append("The orbitals are in the binary checkpoint \(c), but the automatic conversion failed (\(chk.note[r.lowerBound...].trimmingCharacters(in: CharacterSet(charactersIn: "() ")))). Run `formchk \(c) \(stem).fchk` and open the .fchk.")
+                parts.append("The orbitals are in the binary checkpoint \(c), but the automatic conversion did not give them (\(chk.note[r.lowerBound...].trimmingCharacters(in: CharacterSet(charactersIn: "() ")))). Run `formchk \(c) \(stem).fchk` and open the .fchk.")
             } else {
                 parts.append("The orbitals are in the binary checkpoint \(c). Convert it with `formchk \(c) \(stem).fchk` and open the .fchk.")
             }

@@ -121,6 +121,42 @@ public enum CompanionFiles {
         return out.map { (url: $0.0, role: $0.1) }
     }
 
+    /// The checkpoint a Gaussian log names in its last %chk line, when that name is not the log's own: its .fchk and .chk
+    /// next to the log. Such names are used again for other calculations, so what they hold must be compared with the log
+    /// (`mismatch`).
+    public static func namedCheckpoints(log url: URL) -> [URL] {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
+        var name: String?
+        data.withUnsafeBytes { (b: UnsafeRawBufferPointer) in   // logs can be hundreds of MB: only lines that start with "%chk" are decoded
+            var i = 0
+            while i + 5 < b.count {
+                guard b[i] == UInt8(ascii: "%"), b[i + 1] | 32 == UInt8(ascii: "c"), b[i + 2] | 32 == UInt8(ascii: "h"), b[i + 3] | 32 == UInt8(ascii: "k") else { i += 1; continue }
+                var from = i
+                while from > 0, b[from - 1] == 32 { from -= 1 }
+                var end = i
+                while end < b.count, b[end] != 10, b[end] != 13 { end += 1 }
+                let s = String(decoding: b[i..<end], as: UTF8.self)
+                i = end
+                guard from == 0 || b[from - 1] == 10 || b[from - 1] == 13, let eq = s.firstIndex(of: "=") else { continue }
+                let v = s[s.index(after: eq)...].trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+                if let last = v.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last { name = String(last) }
+            }
+        }
+        guard var stem = name else { return [] }
+        if stem.lowercased().hasSuffix(".chk") { stem = String(stem.dropLast(4)) }
+        guard !stem.isEmpty, !stem.contains(":"), stem.lowercased() != baseName(of: url.lastPathComponent).lowercased() else { return [] }
+        let dir = url.deletingLastPathComponent()
+        return [".fchk", ".fch", ".chk"].map { dir.appendingPathComponent(stem + $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Why a formatted checkpoint is not that of this output (other atoms, or an energy the output does not have), or nil.
+    public static func mismatch(_ fc: FormattedCheckpoint, elements: [Element], energies: [Double]) -> String? {
+        guard fc.molecule.atoms.map(\.element) == elements else { return "it has other atoms" }
+        guard let last = energies.last else { return "the output has no energy to compare it with" }
+        guard let e = fc.scfEnergy ?? fc.totalEnergy else { return "it has no energy" }
+        return abs(e - last) < 2e-6 ? nil : "its energy is \(String(format: "%.6f", e)) Eh, the output ends with \(String(format: "%.6f", last)) Eh"
+    }
+
     /// Maximum size of a cube companion that is loaded automatically (bytes).
     public static let maxCubeBytes = 64 * 1024 * 1024
     /// Maximum number of cube companions loaded automatically.
@@ -139,7 +175,16 @@ public enum CompanionFiles {
         let atomCount = loaded.molecule.atoms.count
         func compatible(_ n: Int) -> Bool { atomCount == 0 || n == atomCount }
         var cubes = 0
-        for (u, role) in candidates(for: url) {
+        let own = candidates(for: url)
+        var named: Set<String> = []   // files found by the %chk name of the log
+        var all = own
+        if loaded.format == .gaussianOutput, !own.contains(where: { $0.role == .wavefunction || $0.url.pathExtension.lowercased() == "chk" }) {
+            for u in namedCheckpoints(log: url) {
+                named.insert(u.path)
+                all.append((u, u.pathExtension.lowercased() == "chk" ? .binary : .wavefunction))
+            }
+        }
+        for (u, role) in all {
             func add(_ used: Bool, _ note: String) { report.append(CompanionFile(url: u, role: role, used: used, note: note)) }
             switch role {
             case .binary:
@@ -160,6 +205,9 @@ public enum CompanionFiles {
                     if isFchk {
                         let fc = try FormattedCheckpoint.read(url: u)
                         wf = fc.wavefunction; orbs = fc.calculationResult.orbitals; n = fc.molecule.atoms.count
+                        if named.contains(u.path), let why = mismatch(fc, elements: loaded.molecule.atoms.map(\.element), energies: loaded.result?.energies ?? []) {
+                            add(false, "from another calculation: \(why)"); continue
+                        }
                     } else if l.hasSuffix(".wfn") || l.hasSuffix(".wfx") {
                         let a = try AIMWavefunctionFile.read(url: u)
                         wf = a.wavefunction; orbs = a.orbitals; n = a.nuclei.count

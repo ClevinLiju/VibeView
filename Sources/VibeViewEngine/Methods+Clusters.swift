@@ -13,8 +13,9 @@ import MolCompute
 // cluster.save {cluster} → {cluster};  cluster.delete {clusterId}
 // cluster.test {cluster} → {ok, steps: [{name, ok, text}], scheduler, code, hostKey: {type, fingerprint, names}|null}
 // cluster.acceptHostKey {fingerprint} → {name};  cluster.forgetHostKey {names}
-// cluster.prepare {clusterId, …calc.run, resources?} → {script, resources, name, files, warnings}
-// cluster.submit {clusterId, …calc.run, resources, script} → {job, warnings, repairs}
+// cluster.browse {clusterId, path} → {path, parent, folders, places, writable, more, left}      path: "~", "/" or a folder
+// cluster.prepare {clusterId, …calc.run, resources?} → {script, resources, name, files, warnings, folder}      folder: suggested
+// cluster.submit {clusterId, …calc.run, resources, script, folder?} → {job, warnings, repairs}
 // cluster.poll {clusterId} → {jobs, trouble}              and job.log events with the new lines of the outputs
 // cluster.cancel {jobId} → {job};  cluster.fetch {jobId} → {job, docId, summary, ok, error, files, left};  cluster.forget {jobId}
 
@@ -90,6 +91,29 @@ extension Engine {
         }
     }
 
+    /// "~/vibeview/water-orca-20261228-201500"
+    private static func suggestedFolder(_ c: ClusterConfig, _ title: String, _ program: QCProgram) -> String {
+        var base = c.folder
+        while base.hasSuffix("/") { base.removeLast() }
+        return "\(base)/\(CalcFolders.safeName(title))-\(program.rawValue)-\(CalcFolders.stamp())"
+    }
+
+    /// The folder that was asked for, or nil for the suggested one.
+    private static func chosenFolder(_ p: Params) throws -> String? {
+        var folder = (p.optString("folder") ?? "").trimmingCharacters(in: .whitespaces)
+        if folder.isEmpty { return nil }
+        while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+        guard ClusterRules.isRemoteFolder(folder) else {
+            throw RPCError.badRequest("The folder on the cluster must be a path such as ~/water or /scratch/yourname/water, with only letters, digits and . _ - + = @ , (no spaces, variables or '..').")
+        }
+        return folder
+    }
+
+    func clusterBrowse(_ p: Params) async throws -> JSON {
+        let l = try await clusters.browse(try p.string("clusterId"), path: p.optString("path") ?? "~")
+        return obj(["path": l.path, "parent": l.parent, "folders": l.folders.json, "places": l.places.json, "writable": l.writable, "more": l.more, "left": l.left])
+    }
+
     /// The job script as it would be sent.
     func clusterPrepare(_ p: Params) async throws -> JSON {
         let c = try await clusters.cluster(try p.string("clusterId"))
@@ -102,6 +126,7 @@ extension Engine {
         let template = c.templates[calc.spec.program.rawValue] ?? ClusterTemplate.standard(c.scheduler, calc.spec.program)
         let script = ClusterTemplate.fill(template, ClusterTemplate.values(calc.plan, name: name, resources: r, scheduler: c.scheduler))
         return obj(["script": script, "resources": try JSON.encode(r), "name": name, "files": calc.plan.files.map(\.name) + [ClusterTemplate.scriptName],
+                    "folder": try Self.chosenFolder(p) ?? Self.suggestedFolder(c, calc.title, calc.spec.program),
                     "warnings": ClusterTemplate.warnings(p.optString("script") ?? script, plan: calc.plan, resources: r,
                                                          memoryMB: calc.editedText == nil || calc.spec.memoryMB > 0 ? calc.spec.memoryMB : 0)])
     }
@@ -115,14 +140,14 @@ extension Engine {
             throw RPCError.badRequest("the job script is empty or too long")
         }
         let program = calc.spec.program
+        let id = UUID().uuidString.lowercased()
+        let folder = try Self.chosenFolder(p) ?? "\(Self.suggestedFolder(c, calc.title, program))-\(id.prefix(4))"
         let dir = Engine.defaultJobDirectory(name: calc.title, program: program.rawValue)
         var plan = calc.plan
         plan.files.append(CalcJobFile(name: ClusterTemplate.scriptName, contents: script))
         do { try plan.write(to: dir) } catch { throw RPCError.io("could not write job files to \(dir.path): \(error.localizedDescription)") }
-        let id = UUID().uuidString.lowercased()
         let job = ClusterJob(id: "c-" + id.prefix(12), clusterId: c.id, clusterName: c.name, remoteId: nil,
-                             folder: "\(CalcFolders.safeName(calc.title))-\(program.rawValue)-\(CalcFolders.stamp())-\(id.prefix(4))",
-                             directory: dir.path, program: program.rawValue, task: calc.spec.task.rawValue, title: calc.title, baseName: plan.baseName,
+                             folder: folder, directory: dir.path, program: program.rawValue, task: calc.spec.task.rawValue, title: calc.title, baseName: plan.baseName,
                              inputFile: plan.inputFileName, outputFile: plan.outputFileName, companions: plan.companionFileNames, state: .unconfirmed, sent: Date())
         do {
             let sent = try await clusters.submit(job, files: plan.files.map { .init(name: $0.name, contents: $0.contents) })

@@ -9,7 +9,8 @@ struct ClusterJob: Codable, Sendable, Equatable {
     var clusterName: String
     /// Number in the queue; nil while the submission is unconfirmed.
     var remoteId: String?
-    /// The job's folder within the cluster's working folder, and its folder on this computer.
+    /// The job's folder on the cluster (a path; in jobs of 0.9.0 a name within the cluster's working folder), and its folder
+    /// on this computer.
     var folder: String
     var directory: String
     var program: String
@@ -254,13 +255,35 @@ actor ClusterService {
         return r
     }
 
+    struct Listing: Sendable { var path: String; var parent: String?; var folders: [String]; var places: [String]; var writable: Bool; var more: Bool; var left: Int }
+
+    /// The folders in a folder of the cluster. Names that a job's folder can't have are only counted.
+    func browse(_ clusterId: String, path: String) async throws -> Listing {
+        let c = try cluster(clusterId)
+        let r = try await client().run(c, ClusterScript.browse(c, path: path), timeout: 60)
+        guard let here = r.first("here") else { throw ClusterError("remote_folder", "\(path) is not on \(c.name), or you may not open it.") }
+        let at = here.text.trimmingCharacters(in: .newlines)
+        func usable(_ s: String) -> Bool { s == "/" || s == "~" || ClusterRules.isRemoteFolder(s) }
+        guard usable(at) else { throw ClusterError("remote_folder", "This folder's path has characters that a job's folder can't have: \(ServerText.line(at))") }
+        func lines(_ name: String) -> [String] { (r.first(name)?.text ?? "").split(separator: "\n").map(String.init) }
+        let up = lines("parent").first ?? at
+        let all = lines("folders"), good = all.filter { !$0.contains("/") && ClusterRules.isRemoteFolder((at == "/" ? "" : at) + "/" + $0) }
+        var places = ["~"]
+        for p in lines("places") where ClusterRules.isRemoteFolder(p) && !places.contains(p) { places.append(p) }
+        return Listing(path: at, parent: up != at && usable(up) ? up : nil, folders: good.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, places: places,
+                       writable: r.first("writable") != nil, more: r.first("more") != nil, left: all.count - good.count)
+    }
+
     // MARK: Jobs
 
     /// Sends the files and submits. The job is written down before anything is sent; when the connection breaks at a
     /// moment that leaves its fate open, it stays in the list and the next check finds out. It is never sent twice.
     func submit(_ job: ClusterJob, files: [ClusterScript.Upload]) async throws -> ClusterJob {
         let c = try cluster(job.clusterId)
-        let script = try ClusterScript.submit(c, folder: job.folder, files: files)
+        if jobs.contains(where: { $0.clusterId == c.id && $0.state.isActive && $0.folder == job.folder }) {
+            throw RPCError.badRequest("Another job is still running in \(job.folder). Choose another folder.")
+        }
+        let script = try ClusterScript.submit(c, folder: job.folder, files: files, outputs: Self.wanted(job).map(\.name), key: job.id)
         jobs.append(job)
         try saveJobs()
         func drop(_ e: Error) throws -> Never {
@@ -278,9 +301,12 @@ actor ClusterService {
         }
         if let f = reply.first("failed") {
             let why = ServerText.line(reply.first("begin")?.text ?? "", max: 300)
-            switch f.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let what = f.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch what {
+            case _ where what.hasPrefix("exists "):
+                try drop(ClusterError("remote_exists", "\(job.folder) on \(c.name) already has a file named \(ServerText.line(String(what.dropFirst(7)), max: 80)). Nothing was changed: choose another folder, or a new one in it."))
             case "scheduler": try drop(ClusterError("no_scheduler", "\(c.scheduler.submitProgram) was not found on \(c.name). Test the connection in Settings ▸ Clusters."))
-            case "folder": try drop(ClusterError("remote_folder", "The job's folder can't be made in \(c.folder) on \(c.name)" + (why.isEmpty ? "." : ": \(why)")))
+            case "folder": try drop(ClusterError("remote_folder", "The job's folder \(job.folder) can't be made on \(c.name)" + (why.isEmpty ? "." : ": \(why)")))
             default: try drop(ClusterError("remote_write", "The files could not be written on \(c.name). Is the disk or your quota full?" + (why.isEmpty ? "" : " (\(why))")))
             }
         }
@@ -313,7 +339,7 @@ actor ClusterService {
         let mine = Array(jobs.filter { $0.clusterId == clusterId && $0.state.isActive }.prefix(200))
         guard !mine.isEmpty, polling.insert(clusterId).inserted else { return News(jobs: jobs.filter { $0.clusterId == clusterId }) }
         defer { polling.remove(clusterId) }
-        let watches = mine.map { ClusterScript.Watch(folder: $0.folder, remoteId: $0.remoteId, outputName: $0.outputFile, offset: seen[$0.id]?.offset) }
+        let watches = mine.map { ClusterScript.Watch(folder: $0.folder, remoteId: $0.remoteId, outputName: $0.outputFile, offset: seen[$0.id]?.offset, key: $0.remoteId == nil && $0.folder.contains("/") ? $0.id : "") }
         let reply = try await client().run(c, ClusterScript.poll(c, watches))
         let asked = mine.map { m in jobs.first { $0.id == m.id }?.cancelAsked ?? false }   // may have been cancelled meanwhile
         let (polls, trouble) = ClusterQueue.readPoll(reply, watches, c.scheduler, asked: asked)
@@ -330,7 +356,7 @@ actor ClusterService {
                     // Its files may still be on their way, or sbatch still running.
                     missed[m.id, default: 0] += 1
                     if missed[m.id]! >= 2, now.timeIntervalSince(m.sent) > 120 || p.folderMissing {
-                        status = .init(.failed, p.folderMissing ? "it never reached the cluster: send it again" : "its files arrived, but it was not submitted: send it again")
+                        status = .init(.failed, p.folderMissing ? "it never reached the cluster: send it again" : "it was not submitted: send it again")
                     }
                 }
             } else if status?.state == .lost {

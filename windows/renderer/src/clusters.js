@@ -174,7 +174,7 @@ export function clusterJobRow(app, current) {
     const p = c.polls.get(r.clusterId);
     const parts = [`${r.clusterName}${r.remoteId ? `, job ${r.remoteId}` : ''}: ${STATE[r.state]}${r.reason ? `, ${r.reason}` : ''}`, `sent ${time(r.sent)}`];
     if (r.ended) parts.push(`ended ${time(r.ended)}`); else if (r.checked) parts.push(`asked ${time(r.checked)}`);
-    clear(text).append(h('div', {}, parts.join(' · ')));
+    clear(text).append(h('div', {}, parts.join(' · ')), h('div.cluster-sub', {}, `Folder on the cluster: ${r.folder.includes('/') ? r.folder : `${c.list.find((k) => k.id === r.clusterId)?.folder ?? '…'}/${r.folder}`}`));
     if (r.active && p?.error) text.append(h('div.warn', {}, `Last try: ${p.error}${p.stopped ? ' VibeView does not ask again by itself: use Check now.' : ''}`));
     if (!r.active && r.state !== 'finished' && r.log) text.append(h('pre.cluster-log', {}, r.log));
     check.hidden = !r.active; check.disabled = !!p?.busy;
@@ -189,7 +189,7 @@ export function clusterJobRow(app, current) {
  * code editor. The script shown is the one that is sent: Submit waits until it matches the input.
  */
 export function clusterPanel(app, { source, makeEditor, onChange }) {
-  const st = { id: '', edited: false, made: '', touched: {}, seq: 0, pending: false, error: '' };
+  const st = { id: '', edited: false, made: '', touched: {}, seq: 0, pending: false, error: '', folder: '', suggested: '' };   // folder: '' until the user chooses one
   const num = (key, width, title) => { const el = h('input', { type: 'number', min: 1, title, style: { width }, oninput: () => touch(key, el.value ? Math.round(Number(el.value)) : undefined) }); return el; };
   const word = (key, width, placeholder, title = '') => { const el = h('input', { type: 'text', placeholder, title, spellcheck: false, style: { width }, oninput: () => touch(key, el.value.trim()) }); return el; };
   const inputs = { cores: num('cores', '70px', 'Cores the job asks for'), memoryMB: num('memoryMB', '90px', 'Memory of the whole job in MB, somewhat more than the program may use'),
@@ -199,10 +199,20 @@ export function clusterPanel(app, { source, makeEditor, onChange }) {
   const badge = h('span.calc-badge', { hidden: true, title: 'The script is sent exactly as edited; the fields above no longer change it.' }, 'edited (manual)');
   const reset = h('button.btn.small', { hidden: true, title: 'Make the script from the template and the fields above again', onclick: () => { st.edited = false; refresh(); } }, 'Reset to template');
   const notes = h('div.engine-notes');
+  // The job's own folder on the cluster: a new one in the cluster's working folder unless another is chosen.
+  const earlier = h('datalist', { id: 'cluster-folders' });
+  const folder = h('input', { type: 'text', style: { flex: '1 1 auto', width: 'auto', minWidth: 0 }, spellcheck: false, list: 'cluster-folders', 'aria-label': 'Folder on the cluster', title: 'The job runs here. The folder is made if it does not exist; files in it are never overwritten.',
+    oninput: () => { st.folder = folder.value.trim(); refreshSoon(); } });
+  const browse = h('button.btn.small', { onclick: async () => {
+    const own = (folder.value.trim() || st.suggested).replace(/\/+$/, '');
+    const p = await openFolderBrowser(app, app.clusters.list.find((c) => c.id === st.id), parentOf(own), (st.suggested || own).split('/').pop());
+    if (p) { folder.value = st.folder = p; refresh(); }
+  } }, 'Browse…');
   const partitionField = field('', h('div.row', { style: { margin: 0 } }, inputs.partition, inputs.account));
   const root = h('div.cluster-panel', { hidden: true },
     h('div.grid3', {}, field('Job: cores / memory (MB)', h('div.row', { style: { margin: 0 } }, inputs.cores, inputs.memoryMB)), field('Wall time', inputs.wallTime), partitionField),
     field('Modules', inputs.modules),
+    field('Folder on the cluster', h('div.row', { style: { margin: 0 } }, folder, browse, earlier)),
     h('div.calc-input-head', {}, h('span', {}, 'Job script'), h('span.hint', {}, 'sent with the input, as shown'), badge, h('span.grow'), reset),
     editor.root, notes);
   let timer = null;
@@ -217,9 +227,10 @@ export function clusterPanel(app, { source, makeEditor, onChange }) {
     if (!p) { st.pending = false; if (!st.edited) editor.value = ''; onChange(); return; }
     st.pending = true; onChange();
     try {
-      const r = await request('cluster.prepare', { ...p, clusterId: st.id, resources: st.touched, ...(st.edited ? { script: editor.value } : {}) });
+      const r = await request('cluster.prepare', { ...p, clusterId: st.id, resources: st.touched, folder: st.folder, ...(st.edited ? { script: editor.value } : {}) });
       if (my !== st.seq) return;
       st.resources = r.resources; st.made = r.script; st.error = '';
+      if (!st.folder) { st.suggested = r.folder; if (document.activeElement !== folder) folder.value = r.folder; }
       if (!st.edited) editor.value = r.script;
       for (const [k, el] of Object.entries(inputs)) if (!(k in st.touched) && document.activeElement !== el) el.value = r.resources[k] ?? '';
       clear(notes).append(...r.warnings.map((w) => h('div', {}, w)));
@@ -232,20 +243,74 @@ export function clusterPanel(app, { source, makeEditor, onChange }) {
   }
 
   return {
-    root, refresh, refreshSoon, inputs, editor,
+    root, refresh, refreshSoon, inputs, editor, folder, browse,
     get id() { return st.id; },
     get cluster() { return app.clusters.list.find((c) => c.id === st.id) ?? null; },
     get ready() { return !st.pending && !st.error && !!editor.value.trim(); },
     get why() { return st.error || (st.pending ? 'The job script is being made' : 'There is no job script yet'); },
     get edited() { return st.edited; },
     set(id) {
-      if (id !== st.id) { st.touched = {}; st.edited = false; }   // another cluster has other defaults, and another script
+      if (id !== st.id) { st.touched = {}; st.edited = false; st.folder = st.suggested = folder.value = ''; }   // another cluster has other defaults, another script and other disks
       st.id = id; root.hidden = !id; editor.value = '';
       partitionField.querySelector('.field-label').textContent = this.cluster?.scheduler === 'slurm' ? 'Partition / account' : 'Queue / project';
+      const names = [...new Set([...app.jobs.values()].filter((j) => j.remote?.clusterId === id && j.remote.folder?.includes('/')).map((j) => parentOf(j.remote.folder)))];
+      clear(earlier).append(...names.map((x) => h('option', { value: x + '/' })));
       refresh();
     },
-    params: () => ({ clusterId: st.id, resources: st.touched, script: editor.value }),
+    params: () => ({ clusterId: st.id, resources: st.touched, script: editor.value, folder: folder.value.trim() || st.suggested }),
   };
+}
+
+const parentOf = (p) => { const i = p.lastIndexOf('/'); return i > 0 ? p.slice(0, i) : p.startsWith('/') ? '/' : '~'; };
+const inFolder = (p, name) => (p === '/' ? '/' : p + '/') + name;
+
+/** Chooses a folder on the cluster. Resolves with its path, or null. `jobName`: the new folder that is suggested in it. */
+export function openFolderBrowser(app, cluster, start, jobName) {
+  let at = null, result = null, seq = 0;
+  const path = h('input', { type: 'text', spellcheck: false, 'aria-label': 'Folder', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(path.value.trim()); } } });
+  const up = h('button.btn.small', { title: 'The folder above', onclick: () => at?.parent && go(at.parent) }, 'Up');
+  const places = h('div.cluster-places'), list = h('div.cluster-folders', { tabIndex: -1 }), errors = h('div.errors');
+  const name = h('input', { type: 'text', spellcheck: false, value: jobName, 'aria-label': 'Name of the new folder', oninput: () => mark() });
+  const fresh = h('input', { type: 'checkbox', checked: true, onchange: () => mark() });
+  const target = h('div.cluster-sub');
+  const chosen = () => (!at ? '' : fresh.checked ? (name.value.trim() ? inFolder(at.path, name.value.trim()) : '') : at.path);
+  const ok = h('button.btn.primary', { disabled: true, onclick: () => { result = chosen(); dlg.close(); } }, 'Choose');
+  const mark = () => {
+    const p = chosen();
+    name.disabled = !fresh.checked;
+    ok.disabled = !p || p === '/' || p === '~' || (fresh.checked && name.value.includes('/'));
+    target.textContent = !at ? '' : ok.disabled ? 'Choose a folder in here, or a new one for the job.' : `The job runs in ${p}${at.writable ? '' : '. You may not have the right to write here.'}`;
+  };
+  async function go(p) {
+    const my = ++seq;
+    errors.textContent = ''; list.classList.add('busy');
+    try {
+      const r = await request('cluster.browse', { clusterId: cluster.id, path: p || '~' });
+      if (my !== seq) return;
+      at = r; path.value = r.path; up.disabled = !r.parent;
+      clear(places).append(...r.places.map((x) => h('button.btn.small', { onclick: () => go(x) }, x === '~' ? 'Home' : x)));
+      clear(list).append(...r.folders.map((f) => h('button.cluster-folder', { onclick: () => go(inFolder(r.path, f)) }, f)),
+        ...(r.folders.length ? [] : [h('div.cluster-sub', {}, 'No folders in here.')]));
+      if (r.more) list.append(h('div.cluster-sub', {}, 'There are more: type the path above.'));
+      if (r.left) list.append(h('div.cluster-sub', {}, `${r.left} not shown: a job can’t run in a folder with spaces or special characters in its name.`));
+      list.scrollTop = 0;
+    } catch (e) {
+      if (my !== seq) return;
+      errors.textContent = e.message;
+      if (!at && p !== '~' && e.code === 'remote_folder') { list.classList.remove('busy'); return go('~'); }   // the working folder is made by the first job
+    }
+    list.classList.remove('busy'); mark();
+  }
+  let done;
+  const closed = new Promise((r) => { done = r; });
+  const dlg = modal(`Folder on ${cluster.name}`, h('div.cluster-browser', {},
+    h('div.row', {}, path, h('button.btn.small', { onclick: () => go(path.value.trim()) }, 'Go'), up), places, list,
+    h('div.row', {}, h('label.check', {}, fresh, 'New folder for this job:'), name), target, errors),
+  { width: 560, footer: [h('button.btn', { onclick: () => dlg.close() }, 'Cancel'), ok], onClose: () => { seq++; done(result); } });
+  closed.ui = { dlg, go, ok, list, path, errors, fresh, name, at: () => at };
+  openFolderBrowser.last = closed.ui;   // for the smoke test
+  go(start);
+  return closed;
 }
 
 // ---------- Settings ▸ Clusters ----------
@@ -371,7 +436,7 @@ export async function smokeClusters(app, arg, log, openCalcSetup) {
   if (o.stop === 'offline') {   // "Never go online" (a smoke run does not write the settings)
     await api.saveSettings({ ...app.settings, neverOnline: true });
     const codes = [];
-    for (const m of ['test', 'submit', 'poll', 'cancel', 'fetch']) codes.push(await request(`cluster.${m}`, {}).then(() => 'ran', (e) => e.code));
+    for (const m of ['test', 'browse', 'submit', 'poll', 'cancel', 'fetch']) codes.push(await request(`cluster.${m}`, {}).then(() => 'ran', (e) => e.code));
     await d.test();
     log(`clusters offline: ${codes.join(' ')}; ${d.errors.textContent}`);
     return { ok: codes.every((x) => x === 'never_online') };
@@ -385,11 +450,24 @@ export async function smokeClusters(app, arg, log, openCalcSetup) {
   hd.runOn(c.list[0].id);
   if (!await until(() => hd.panel.ready && hd.buttons().run)) return fail(`script not ready: ${hd.panel.why}`);
   log(`clusters script:\n${hd.panel.editor.value}`);
+  if (o.folder) {   // chosen in the browser: a new folder for the job within o.folder
+    const all = [];
+    hd.panel.browse.click();
+    const b = openFolderBrowser.last;
+    if (!await until(() => b.at())) return fail(`folders: ${b.errors.textContent}`);
+    all.push(b.at().path);
+    await b.go(o.folder); await wait(200);
+    log(`clusters folders: ${all[0]} → ${b.at().path}: ${[...b.list.querySelectorAll('.cluster-folder')].map((x) => x.textContent).join(', ')}; ${b.errors.textContent}`);
+    if (o.stop === 'browse') return { ok: b.at().path === o.folder };
+    b.ok.click();
+    if (!await until(() => hd.panel.ready && hd.panel.folder.value.startsWith(o.folder + '/'))) return fail(`folder: ${hd.panel.folder.value} ${hd.panel.why}`);
+    log(`clusters folder: ${hd.panel.folder.value}`);
+  }
   if (o.stop === 'setup') { hd.dialog.root.querySelector('.modal-body').scrollTop = 1e6; return { ok: true }; }
   hd.run();
   if (!await until(() => [...app.jobs.values()].some((j) => j.remote))) return fail(`not submitted: ${hd.dialog.root.querySelector('.errors')?.textContent}`);
   const job = [...app.jobs.values()].find((j) => j.remote);
-  log(`clusters job: ${job.remote.remoteId} ${job.remote.state}`);
+  log(`clusters job: ${job.remote.remoteId} ${job.remote.state} in ${job.remote.folder}`);
   for (const want of ['queued', 'running', 'finished']) {   // the made-up queue moves on with every question
     for (let i = 0; i < 3 && job.remote.state !== want; i++) await c.check(job.remote.clusterId, true);
     log(`clusters ${want}: ${job.remote.state} ${job.remote.reason} ${job.lines.length} lines`);

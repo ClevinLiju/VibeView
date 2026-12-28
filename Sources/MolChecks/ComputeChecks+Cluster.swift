@@ -103,6 +103,9 @@ extension Checks {
     try expect(s.text.hasPrefix("vv_main() {\n") && s.text.hasSuffix("\n}\nvv_main\n") && !s.text.contains("\r"), "the whole script stands in a function")
     try expect(s.text.contains("\na $(b)\nEOF\nVV_") && s.text.contains("-eq 11 ]"), s.text)
     try refused { _ = try ClusterScript.submit(config, folder: "w", files: [.init(name: "../x", contents: ""), .init(name: "job.sh", contents: "")]) }
+    try expect(try ClusterScript.submit(config, folder: "~/a/b", files: [.init(name: "job.sh", contents: "")]).text.contains("vv_dir=\"$HOME\"/'a/b'\n"), "a chosen folder")
+    for bad in ["~", "/", "/a/../b", "~/$(x)", "~/a b"] { try refused { _ = try ClusterScript.submit(config, folder: bad, files: [.init(name: "job.sh", contents: "")]) } }
+    try refused { _ = try ClusterScript.browse(config, path: "a;b") }
     try refused { _ = try ClusterScript.submit(config, folder: "a/b", files: [.init(name: "job.sh", contents: "")]) }
     try refused { _ = try ClusterScript.submit(config, folder: "w", files: [.init(name: "job.sh", contents: "a\0b")]) }
     try refused { _ = try ClusterScript.cancel(config, remoteId: "1;ls") }

@@ -343,6 +343,10 @@ is either a clarification of something the table leaves open, or an additive fie
   point the engine at formchk. `doc.close` cancels a pending conversion, and a closed document gets no event. The event is never
   sent before the `doc.open` response. The same applies to files opened by the console `open` command and by `session.load`.
 - DocSummary extra field: `formchkPending: bool`.
+- A log without a checkpoint of its own name uses the one its last `%chk` line names, if that is next to it and has the log's atoms and
+  final SCF energy (within 2·10⁻⁶ Eh). `doc.attachCheckpoint {docId, path, force?}` → DocSummary takes any .chk/.fchk the user names:
+  `other_calculation` when atoms or energy differ (`force` accepts another energy, never other atoms), `checkpoint_unreadable` when
+  formchk can't read it (written by another Gaussian version or on another kind of computer).
 
 **Lookup**
 - `lookup.suggest` candidates also carry `matchedQuery` and `depictionURL`. When nothing is found, `error` explains why
@@ -1020,16 +1024,20 @@ fragments are a front-end setting (`pinnedFragments`).
   names}|null}`. `hostKey` comes with `code: "host_key_unknown"`; `cluster.acceptHostKey {fingerprint}` → `{name}` takes only a key that was
   returned before and writes it to VibeView’s own known_hosts; `cluster.forgetHostKey {names}` removes keys from that file only.
 - `cluster.prepare {clusterId, …calc.run, resources?: {cores, memoryMB, wallTime, partition, account, modules}, script?}` → `{script, resources,
-  name, files, warnings}`; `cluster.submit {…, resources, script}` → `{job, warnings, repairs}` sends `inputText` and `script` as they are
+  name, files, warnings, folder}` (`folder`: the one passed in, or a suggested new one in the cluster's working folder);
+  `cluster.submit {…, resources, script, folder?}` → `{job, warnings, repairs}` runs the job in `folder`, which is made if it does not
+  exist and refused with `remote_exists` if it has a file the job would write. It sends `inputText` and `script` as they are
   (`needs_approval` as in `calc.run`). `calc.preview` and `calc.checkInput` take `remote: true` (the Gaussian of this computer doesn’t matter).
+- `cluster.browse {clusterId, path?: "~"|"/"|folder}` → `{path, parent, folders, places, writable, more, left}`: the folders in a folder
+  (hidden ones left out, at most 2000; `left` counts names a job's folder can't have), and `places` such as the home folder and `$SCRATCH`.
 - `cluster.poll {clusterId}` → `{jobs, trouble}`, one connection for all open jobs of the cluster; new lines of their outputs come as
   `job.log` events (`stream: "file"`). `cluster.cancel {jobId}` → `{job}`. `cluster.fetch {jobId}` → `{job, docId, summary, ok, error, files,
   left: [{name, size}]}`. `cluster.forget {jobId}` only takes it off the list.
 - Error codes: `host_key_unknown`, `host_key_changed`, `host_key_other`, `login_refused`, `unreachable`, `ssh_config`, `connection_lost`,
-  `connection_failed`, `no_shell`, `no_scheduler`, `remote_folder`, `remote_write`, `submit_refused`, `cancel_failed`, `no_output`, `bad_answer`.
+  `connection_failed`, `no_shell`, `no_scheduler`, `remote_folder`, `remote_exists`, `remote_write`, `submit_refused`, `cancel_failed`, `no_output`, `bad_answer`.
 - ssh is `C:\Windows\System32\OpenSSH\ssh.exe` with `BatchMode=yes` and `StrictHostKeyChecking=yes`; arguments are a list, the commands go through
   standard input to `/bin/sh -s`. The key of an unknown host is read by a second connection with every way to log in turned off.
   The connecting methods are in `ONLINE_METHODS` (main.js), so `Never go online` refuses them; no agent tool or console command leads to any.
 - Development builds only: `VIBEVIEW_SSH` (another ssh program), `VIBEVIEW_SSH_CONFIG`, `VIBEVIEW_CLUSTERS_DIR`. The engine itself can play a cluster:
   `vibeview-engine --fake-cluster <folder> slurm|pbspro|torque <output file>`, then `VIBEVIEW_SSH=<engine>` and `VIBEVIEW_FAKE_SSH=<folder>`; its jobs
-  move on each time they are asked about. Smoke hook: `VIBEVIEW_SMOKE_DIALOG=cluster:{"cluster": {…}, "stop": "key"|"tested"|"offline"|"settings"|"setup"|"queued"|"running"|"jobs"}`.
+  move on each time they are asked about. Smoke hook: `VIBEVIEW_SMOKE_DIALOG=cluster:{"cluster": {…}, "folder"?: "~/project", "stop": "key"|"tested"|"offline"|"settings"|"browse"|"setup"|"queued"|"running"|"jobs"}`.

@@ -41,6 +41,29 @@ extension Checks {
             // unrelated stems are not picked up
             try expect(!comps.contains { $0.fileName.hasPrefix("water_scan") || $0.fileName.hasPrefix("h2co") })
         },
+        Check("io.companions.gaussianNamedCheckpoint") {
+            // A log that names its checkpoint differently: used only when atoms and energy are the log's.
+            let d = try tempDir("chk"); defer { try? FileManager.default.removeItem(at: d) }
+            let wfn = testDataURL("io/wfn"), log = d.appendingPathComponent("run7.log"), chk = d.appendingPathComponent("old name.fchk")
+            let text = try String(contentsOf: wfn.appendingPathComponent("w2.log"), encoding: .utf8)
+            func load(_ link0: String, _ source: String) throws -> (file: LoadedMolecularFile, companions: [CompanionFile]) {
+                try (link0 + "\n" + text).write(to: log, atomically: true, encoding: .utf8)
+                try? FileManager.default.removeItem(at: chk)
+                try FileManager.default.copyItem(at: wfn.appendingPathComponent(source), to: chk)
+                return try MolecularFileLoader.loadWithCompanions(url: log)
+            }
+            for l in [" %chk=old name.chk", " %Chk=/scratch/me/old name", " %chk=C:\\G09W\\Scratch\\old name.chk", " %chk=first.chk\n %mem=1GB\n %chk=old name.chk"] {
+                let r = try load(l, "w2.fchk")
+                try expect(r.companions.contains { $0.fileName == "old name.fchk" && $0.used } && r.file.wavefunction != nil, "\(l): \(r.companions)")
+            }
+            for (l, source, why) in [(" %chk=old name.chk", "w3.fchk", "energy"), (" %chk=old name.chk", "w4.fchk", "atoms")] {
+                let c = try load(l, source).companions
+                try expect(c.contains { !$0.used && $0.note.contains("another calculation") && $0.note.contains(why) }, "\(source): \(c)")
+            }
+            for l in [" title with %chk=old name.chk", " %chk=", " %chk=run7.chk", " %chkbasis", " %chk=a:b"] {
+                try expect(try load(l, "w2.fchk").companions.isEmpty, l)
+            }
+        },
         Check("io.companions.h2coHess") {
             // copy only the .out + .hess, strip the frequency block from the log so the .hess fills the gap
             let d = try tempDir("h2co"); defer { try? FileManager.default.removeItem(at: d) }

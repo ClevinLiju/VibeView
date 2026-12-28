@@ -227,6 +227,7 @@ final class Engine: @unchecked Sendable {
         // documents
         case "doc.new": return try await docNew(p)
         case "doc.open": return try await docOpen(p)
+        case "doc.attachCheckpoint": return try await docAttachCheckpoint(p)
         case "doc.openText": return try await docOpenText(p)
         case "doc.close": return try await docClose(p)
         case "doc.list": return await docList()
@@ -345,6 +346,7 @@ final class Engine: @unchecked Sendable {
         case "cluster.test": return try await clusterTest(p)
         case "cluster.acceptHostKey": return try await clusterAcceptHostKey(p)
         case "cluster.forgetHostKey": return try await clusterForgetHostKey(p)
+        case "cluster.browse": return try await clusterBrowse(p)
         case "cluster.prepare": return try await clusterPrepare(p)
         case "cluster.submit": return try await clusterSubmit(p)
         case "cluster.poll": return try await clusterPoll(p)

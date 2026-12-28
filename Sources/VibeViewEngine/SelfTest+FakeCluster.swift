@@ -67,7 +67,8 @@ struct FakeCluster: Sendable {
     var submitted: Int { Int(get("count")) ?? 0 }
     var logins: Int { self.get("logins").count }
 
-    func jobFolder(_ name: String) -> URL { home.appendingPathComponent("vibeview").appendingPathComponent(name) }
+    /// "~/a/b", or a name within the working folder.
+    func jobFolder(_ s: String) -> URL { s.hasPrefix("~/") ? home.appendingPathComponent(String(s.dropFirst(2))) : home.appendingPathComponent("vibeview").appendingPathComponent(s) }
 
     // MARK: The ssh side
 

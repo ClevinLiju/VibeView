@@ -228,18 +228,22 @@ export function buildFilesBrowser(app) {
         const row = h('div.fb-subhost', {},
           h('button', { role: 'menuitem', 'aria-haspopup': 'true', disabled, title: disabled ? 'xtb outputs hold no structure to convert' : 'Write this file in another format next to it' },
             h('span.check'), 'Convert To', h('span.grow'), h('span.fb-subarrow', {}, '\u203a')), sub);
+        let leaving = null;
         const show = () => {
-          if (disabled) return;
+          clearTimeout(leaving);
+          if (disabled || !sub.hidden) return;
           sub.hidden = false;
-          const r = row.getBoundingClientRect(); const m = sub.getBoundingClientRect();
-          // To the right of the menu, or to its left when the window has no room there.
-          const menuBox = row.closest('.ctxmenu')?.getBoundingClientRect() || r;
-          if (menuBox.right + m.width + 4 > window.innerWidth) { sub.style.left = 'auto'; sub.style.right = `${window.innerWidth - menuBox.left + 2}px`; }
-          else { sub.style.right = 'auto'; sub.style.left = `${menuBox.right + 2}px`; }
-          sub.style.top = `${Math.max(4, Math.min(r.top - 4, window.innerHeight - m.height - 4))}px`;
+          const r = row.getBoundingClientRect(), m = sub.getBoundingClientRect(), menuBox = row.closest('.ctxmenu').getBoundingClientRect();
+          // Beside the menu: to its right, or to its left when the window has no room there. The place is given from the
+          // row (position: absolute): the menu's glass makes position: fixed count from the menu, not from the window.
+          const right = menuBox.right + 2, left = menuBox.left - m.width - 2;
+          const x = right + m.width <= window.innerWidth - 4 || left < 4 && window.innerWidth - menuBox.right >= menuBox.left ? right : left;
+          const y = Math.max(4, Math.min(r.top - 5, window.innerHeight - m.height - 4));
+          sub.style.left = `${x - r.left}px`; sub.style.top = `${y - r.top}px`;
         };
         row.addEventListener('mouseenter', show);
-        row.addEventListener('mouseleave', () => { sub.hidden = true; });
+        // Not at once: on its way to the list the pointer crosses the edge of the menu.
+        row.addEventListener('mouseleave', () => { clearTimeout(leaving); leaving = setTimeout(() => { sub.hidden = true; }, 250); });
         row.firstChild.addEventListener('click', (ev) => { ev.stopPropagation(); show(); });
         return row;
       },
@@ -379,7 +383,12 @@ export async function smokeFiles(app, spec, log) {
             const b = items.find((x) => x.textContent.includes(`(.${fmt})`)) || items.find((x) => x.textContent.toLowerCase().includes(fmt));
             if (!b) log(`files: no Convert To target ${fmt}`); else { b.click(); await new Promise((res) => setTimeout(res, 1500)); }
             log(`files: converted ${file} → ${fmt}`);
-          } else log(`files: Convert To targets ${document.querySelectorAll('.ctxmenu .fb-submenu button').length}`);
+          } else {
+            const m = document.querySelector('.ctxmenu').getBoundingClientRect(), s = host.querySelector('.fb-submenu').getBoundingClientRect(), row = host.getBoundingClientRect();
+            const beside = Math.min(Math.abs(s.left - m.right), Math.abs(m.left - s.right)) < 4, level = s.top <= row.top && s.bottom >= row.bottom;
+            const inside = s.left >= 0 && s.top >= 0 && s.right <= window.innerWidth && s.bottom <= window.innerHeight;
+            log(`files: Convert To targets ${host.querySelectorAll('.fb-submenu button').length}, ${s.left < m.left ? 'left' : 'right'} of the menu; beside it ${beside}, level with its row ${level}, inside the window ${inside}`);
+          }
         }
         if (name.startsWith(':layer=')) {
           [...document.querySelectorAll('.ctxmenu button')].find((b) => b.textContent.includes('Open as Layer'))?.click();

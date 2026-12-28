@@ -7,7 +7,9 @@ import { measuredControls } from './experimental-spectrum.js';
 import { ICONS } from './icons.js';
 import { hasResultData } from './shell.js';
 import { buildZMatrixTab } from './zmatrix.js';
-import { sendFormchkPath } from './dialogs.js';
+import { sendFormchkPath, prompt } from './dialogs.js';
+import { openCalcSetup } from './calc-setup.js';
+import { findMethod, findBasis } from './calc-catalog.js';
 import { buildChargesSummary } from './charges.js';
 import { buildWavefunctionPane } from './wavefunction.js';
 import { buildMDTab } from './md.js';
@@ -116,6 +118,7 @@ export function buildResults(app) {
   });
   app.on('molecule', () => current?.onMolecule?.());
   installFormchkStatus(app, () => { builtFor = null; render(); });
+  app.on('results-changed', () => { builtFor = null; render(); });
   render();
 }
 
@@ -202,7 +205,7 @@ function installFormchkStatus(app, rerender) {
         app.status(`Orbitals ready: ${fileOf(p.fchk)} (made by formchk)`);
         toast(`${d.name}: formchk made ${fileOf(p.fchk)}. Orbital surfaces are available.`, { kind: 'ok',
           action: { label: 'Show orbitals', run: () => { if (app.active !== d) app.activate(d); app.emit('results-tab', 'orbitals'); } } });
-      } else if (p.errorCode !== 'cancelled') {
+      } else if (p.errorCode !== 'cancelled' && p.errorCode !== 'other_calculation') {   // a checkpoint of another calculation: the Orbitals tab says so
         toast(`${d.name}: automatic formchk failed: ${p.error || 'unknown error'}`, { kind: 'error', timeout: 0 });
       }
     } else if (name === 'job.finished' && ('fchk' in p || 'formchkError' in p) && (p.fchk || p.formchkError)) {
@@ -744,13 +747,14 @@ function buildOrbitals(app, d, body) {
       if (my === seq) running = null;
     }
   }
+  const howTo = (why) => h('button.btn.small', { onclick: () => noSurfacesPopup(app, d, why, true) }, 'How to get them…');
   async function show() {
     clearTimeout(showTimer);
     if (!selected) return;
     const orbs = d.cache.orbitals;
     if (orbs && orbs.canDrawSurfaces === false) {
       const why = noSurfacesText(d, orbs);
-      info.textContent = `${describe(selected)}. ${why.short}`;
+      info.replaceChildren(`${describe(selected)}. ${why.short} `, howTo(why));
       noSurfacesPopup(app, d, why);
       return;
     }
@@ -816,7 +820,7 @@ function buildOrbitals(app, d, body) {
         diagram.setSelected({ orbital: selected.orbital, spin: selected.spin });
         if (selected.level) diagram.ensureVisible(selected.level.energyEV);
         info.textContent = describe(selected);
-      } else if (r.canDrawSurfaces === false) info.textContent = noSurfacesText(d, r).short;
+      } else if (r.canDrawSurfaces === false) { const why = noSurfacesText(d, r); info.replaceChildren(`${why.short} `, howTo(why)); }
       if (r.canDrawSurfaces !== false && app.active === d) app.viewport.warmSurfaces(surfaceLook(app, { occupied: true }));
       renderList();
       if (!selected) { // opens on the frontier orbitals, not on the highest virtual
@@ -890,9 +894,9 @@ function noSurfacesText(d, orbs, err) {
     || `${file} lists the orbital energies but not the molecular-orbital coefficients (the wavefunction), so VibeView can draw the level diagram but not the orbital shapes.`;
   const steps = [];
   if (/gaussian/.test(prog)) {
-    steps.push(`Open the formatted checkpoint (${base}.fchk), or put it next to the log file: VibeView picks it up automatically.`);
-    steps.push(`Only a .chk? Convert it with formchk: formchk ${base}.chk ${base}.fchk (VibeView runs formchk for you when it can find it: Settings → program paths).`);
-    steps.push('Re-running? Keep %chk=… in the input, or add pop=full to print the orbital coefficients.');
+    steps.push('Choose Checkpoint…: the .chk or .fchk of this run, whatever its name. VibeView runs formchk on a .chk when Gaussian is on this computer, and checks that the file belongs to this output.');
+    steps.push('Compute Orbitals…: no checkpoint left? A single point at this geometry gives the orbitals again: with the same method and basis set, or with xtb for a quick approximate picture.');
+    steps.push('For the next runs, add pop=full gfinput to the route: the output alone is then enough. Or keep %chk=… with the output’s name.');
   } else if (/orca/.test(prog)) {
     steps.push(`Open a Molden file of the run (${base}.molden.input), or put it next to the output: VibeView picks it up automatically.`);
     steps.push(`Only the .gbw? Convert it with orca_2mkl ${base} -molden.`);
@@ -909,21 +913,50 @@ function noSurfacesText(d, orbs, err) {
   const key = err ? `error:${err.code || ''}:${err.message}` : `nosurf:${engineReason || ''}`;
   return { key, reason, steps, short: err ? `Could not draw the surface: ${err.message}` : 'Energy levels only: no orbital coefficients in this file.' };
 }
-function noSurfacesPopup(app, d, why) {
+/** The user names the checkpoint of an output without orbitals. */
+export async function attachCheckpoint(app, d, path = null) {
+  const p = path ?? (await api.openFileDialog({ title: `Checkpoint of ${d.name}`, defaultPath: d.path || undefined, filters: [{ name: 'Gaussian checkpoint', extensions: ['chk', 'fchk', 'fch'] }] }))?.[0];
+  if (!p) return false;
+  const done = (s) => {
+    d.summary = s; delete d.cache.orbitals; delete d.cache.result;
+    if (d === app.active) { app.emit('results-changed'); app.emit('results-tab', 'orbitals'); }
+    toast(`Orbitals of ${fileOf(p)} added to ${d.name}`, { kind: 'ok' });
+    return true;
+  };
+  app.status(`Reading ${fileOf(p)}…`);
+  try { return done(await request('doc.attachCheckpoint', { docId: d.docId, path: p })); } catch (e) {
+    if (e.code !== 'other_calculation' || /other atoms/.test(e.message)) { app.error('Couldn’t use the checkpoint', e); return false; }
+    const c = await prompt.ask({ type: 'warning', title: 'Another calculation?', message: e.message, detail: 'Its orbitals may belong to another geometry or method.', buttons: ['Use Anyway', 'Cancel'], defaultId: 1, cancelId: 1 });
+    if (c !== 0) return false;
+    try { return done(await request('doc.attachCheckpoint', { docId: d.docId, path: p, force: true })); } catch (x) { app.error('Couldn’t use the checkpoint', x); return false; }
+  }
+}
+/** Calculation Setup with a single point at the geometry shown, at the output's own level where VibeView knows it. */
+export function computeOrbitals(app, d) {
+  const programs = app.engineInfo?.programs || {};
+  const own = ['gaussian', 'orca', 'qchem', 'xtb'].find((p) => String(d.summary.program || '').toLowerCase().replace('-', '').includes(p));
+  const program = own && programs[own] ? own : ['gaussian', 'orca', 'xtb'].find((p) => programs[p]) || own || null;
+  const level = String(d.summary.levelOfTheory || ''), cut = level.indexOf('/');
+  const method = findMethod(cut < 0 ? level : level.slice(0, cut)), basis = cut < 0 ? null : findBasis(level.slice(cut + 1));
+  return openCalcSetup(app, program, { task: 'energy', ...(method ? { methodId: method.id } : {}), ...(basis ? { basisId: basis.id } : {}) });
+}
+function noSurfacesPopup(app, d, why, again = false) {
   let seen = popupsShown.get(d);
   if (!seen) popupsShown.set(d, (seen = new Set()));
-  if (seen.has(why.key)) return;
+  if (seen.has(why.key) && !again) return;
   seen.add(why.key);
   let dlg = null;
   const footer = [
     h('button.btn', { onclick: () => { dlg.close(); app.command('file.open'); } }, 'Open file…'),
+    d.format === 'gaussianOutput' || d.summary.format === 'gaussianOutput' ? h('button.btn', { onclick: () => { dlg.close(); attachCheckpoint(app, d); } }, 'Choose Checkpoint…') : null,
+    d.summary.atomCount && !d.summary.formchkPending ? h('button.btn', { onclick: () => { dlg.close(); computeOrbitals(app, d); } }, 'Compute Orbitals…') : null,
     h('button.btn.primary', { onclick: () => dlg.close() }, 'OK'),
   ];
   dlg = modal('Orbital surfaces unavailable', h('div.orb-popup', {},
     h('p', {}, why.reason),
     why.steps.length ? [h('div.orb-popup-h', {}, 'What you can do'), h('ul', {}, why.steps.map((t) => h('li', {}, t)))] : null,
-    h('p.orb-popup-note', {}, 'The level diagram, energies and occupations stay available. This message is shown once for this file.')),
-  { width: 520, footer });
+    h('p.orb-popup-note', {}, 'The level diagram, energies and occupations stay available. This message opens by itself once for this file; “How to get them…” in the Orbitals tab shows it again.')),
+  { width: 600, footer: footer.filter(Boolean) });
 }
 
 // ---------- Spectrum line shapes (shared by IR/Raman and UV-Vis) ----------
@@ -1760,4 +1793,19 @@ function buildPlayer(app, d, body, prof, header) {
       if (!prof) d.frame = null;
     },
   };
+}
+
+/** Smoke runs: VIBEVIEW_SMOKE_DIALOG="checkpoint:<file>|<file>…" gives the output each file in turn; "checkpoint:" opens Compute Orbitals. */
+export async function smokeCheckpoint(app, arg, log) {
+  const d = app.active, files = arg.slice('checkpoint:'.length).split('|').filter(Boolean);
+  prompt.ask = async (q) => { log(`checkpoint asked: ${q.message}`); return 1; };
+  if (!files.length) {
+    const c = computeOrbitals(app, d);
+    await new Promise((r) => setTimeout(r, 1200));
+    log(`checkpoint: setup for ${d.summary.levelOfTheory}:\n${c.editor.value}`);
+    return { ok: !!c.editor.value };
+  }
+  for (const f of files) log(`checkpoint ${fileOf(f)}: ${await attachCheckpoint(app, d, f)}, wavefunction ${d.summary.hasWavefunction}`);
+  await new Promise((r) => setTimeout(r, 800));
+  return { ok: d.summary.hasWavefunction };
 }

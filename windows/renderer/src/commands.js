@@ -1,5 +1,6 @@
 // Command catalog (menu, palette, toolbar) and the dispatcher.
 import { openComConvert } from './com-convert.js';
+import { attachCheckpoint } from './results.js';
 import { api, request } from './api.js';
 import { openPalette } from './palette.js';
 import { openPeriodicTable } from './sidebar.js';
@@ -132,6 +133,7 @@ export const CATALOG = [
   { id: 'calc.conformerSearch', title: 'Conformer search (GOAT)…', category: 'Calculate', keywords: 'goat orca conformers ensemble surff xtb' },
   { id: 'build.autoOptimise', title: 'Auto-optimise while editing (on/off)', category: 'Build', keywords: 'autoopt relax surff uff orca force field minimise optimize' },
   { id: 'calc.xtb', title: 'xtb settings…', category: 'Calculate' },
+  { id: 'results.checkpoint', title: 'Choose Gaussian checkpoint…', category: 'Calculate', keywords: 'chk fchk formchk orbitals surfaces log output' },
   { id: 'calc.setup', title: 'Calculation setup…', category: 'Calculate', key: 'Ctrl+Alt+C', keywords: 'orca gaussian qchem input' },
   { id: 'calc.jobs', title: 'Job log', category: 'Calculate', key: 'Ctrl+Alt+J' },
   { id: 'calc.energyDiagram', title: 'Energy diagram… (reaction profile from output files)', category: 'Calculate', key: 'Ctrl+Alt+E', keywords: 'reaction profile pes transition state barrier gibbs enthalpy zpe kcal export' },
@@ -230,6 +232,7 @@ export function installCommands(app) {
     'calc.xtbQuick': () => runXTB(app, defaultXTBSettings(app)),
     'calc.xtb': () => openXTBSettings(app),
     'calc.setup': () => openCalcSetup(app),
+    'results.checkpoint': () => (app.active?.summary.format === 'gaussianOutput' ? attachCheckpoint(app, app.active) : app.status('Open the Gaussian output first (.log or .out)')),
     'calc.conformerSearch': () => openCalcSetup(app, 'orca', { task: 'conformerSearch' }),   // ORCA GOAT
     'build.autoOptimise': () => app.autoOptimise?.set(),   // auto-optimise.js
     'calc.jobs': (arg) => openJobLog(app, arg),

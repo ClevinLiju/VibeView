@@ -91,6 +91,16 @@ enum Formchk {
     }
 
     /// Converts `chk` (honours task cancellation and `timeout`). Throws `RPCError` with a readable message.
+    /// What formchk prints for a checkpoint of another Gaussian version or kind of computer (these files are not portable),
+    /// and for one of a job that stopped early.
+    static func unreadable(_ output: String, name: String) -> String? {
+        if output.contains("NtrErr Called from FileIO") {
+            return "the formchk on this computer can't read \(name). It was probably written by another Gaussian version or on another kind of computer, such as a cluster. Run formchk \(name) there, and copy the .fchk here."
+        }
+        if output.contains("Missing data for FChkPn") { return "\(name) holds no finished calculation, so it has no orbitals to convert" }
+        return nil
+    }
+
     static func convert(chk: URL, executable exe: URL, log: (@Sendable (String) -> Void)? = nil) async throws -> Outcome {
         let fm = FileManager.default
         guard fm.fileExists(atPath: chk.path) else { throw RPCError.notFound("no checkpoint file \(chk.path)") }
@@ -116,6 +126,7 @@ enum Formchk {
         try Task.checkCancellation()
         let size = ((try? fm.attributesOfItem(atPath: tmp.path))?[.size] as? NSNumber)?.intValue ?? 0
         guard out.exitCode == 0, size > 0 else {
+            if let why = Self.unreadable(out.stderr + "\n" + out.stdout, name: chk.lastPathComponent) { throw RPCError(code: "checkpoint_unreadable", message: why) }
             let tail = (out.stderr + "\n" + out.stdout).split(whereSeparator: \.isNewline).suffix(4).joined(separator: " | ")
             throw RPCError.io("formchk exited with code \(out.exitCode)\(tail.isEmpty ? "" : ": " + tail)")
         }
@@ -151,7 +162,8 @@ enum Formchk {
 extension Engine {
     /// Reads `fchk` and gives its wavefunction to document `docId`. Replaces a wavefunction only when it came from
     /// that same (stale) `.fchk`. Returns the updated document.
-    func attachFormattedCheckpoint(docId: String, fchk: URL, note: String) async throws -> EngineDocument {
+    /// `verify`: the file was not found by the output's own name, so it must have the output's atoms and final energy.
+    func attachFormattedCheckpoint(docId: String, fchk: URL, note: String, verify: Bool = false) async throws -> EngineDocument {
         let fc: FormattedCheckpoint
         do { fc = try FormattedCheckpoint.read(url: fchk) } catch {
             throw RPCError.parse("could not read \(fchk.lastPathComponent): \(RPCError.from(error).message)")
@@ -163,6 +175,9 @@ extension Engine {
             let atoms = d.molecule.atoms.count
             guard atoms == 0 || n == atoms else {
                 throw RPCError.badRequest("\(fchk.lastPathComponent) has \(n) atoms, the document has \(atoms)")
+            }
+            if verify, let why = CompanionFiles.mismatch(fc, elements: d.molecule.atoms.map(\.element), energies: d.result?.energies ?? []) {
+                throw RPCError(code: "other_calculation", message: "\(fchk.lastPathComponent) is from another calculation: \(why).")
             }
             let fromSameFile = d.companions.contains { $0.role == .wavefunction && $0.used && $0.url.path == fchk.path }
             // Orbitals rebuilt from pop=full coefficients in the log (5 decimals) give way to the checkpoint's.
@@ -193,6 +208,9 @@ extension Engine {
         guard let chk = Formchk.checkpointCompanion(d) else { return d }
         let fchk = Formchk.fchkURL(for: chk)
         guard !Formchk.isUpToDate(chk: chk, fchk: fchk) else { return d }
+        // Under another name, an .fchk that was compared with the output is enough.
+        let otherName = d.path.map { CompanionFiles.baseName(of: ($0 as NSString).lastPathComponent).lowercased() } != CompanionFiles.baseName(of: chk.lastPathComponent).lowercased()
+        if otherName, d.companions.contains(where: { $0.role == .wavefunction && $0.used }) { return d }
         guard let exe = Formchk.locate(programs) else {
             let doc = try? await store.mutate(d.id) { doc -> EngineDocument in
                 if let k = doc.companions.firstIndex(where: { $0.url.path == chk.path }) {
@@ -214,7 +232,7 @@ extension Engine {
             do {
                 let outcome = try await Formchk.convert(chk: chk, executable: exe) { line in Log.info("formchk: \(line)") }
                 let u = Formchk.url(of: outcome)
-                let doc = try await self.attachFormattedCheckpoint(docId: docId, fchk: u, note: "made by formchk")
+                let doc = try await self.attachFormattedCheckpoint(docId: docId, fchk: u, note: "made by formchk", verify: otherName)
                 payload["ok"] = true
                 payload["error"] = .null
                 payload["fchk"] = .string(u.path)
@@ -242,6 +260,26 @@ extension Engine {
         }
         await jobs.setTask(jobId, task)
         return updated
+    }
+
+    /// `doc.attachCheckpoint {docId, path, force?}`: the user names the .chk or .fchk of an output that has no orbitals.
+    /// `other_calculation` when its atoms or its energy are not the output's; `force` accepts another energy.
+    func docAttachCheckpoint(_ p: Params) async throws -> JSON {
+        let id = try p.string("docId"), u = URL(fileURLWithPath: try p.string("path"))
+        let ext = u.pathExtension.lowercased()
+        guard ["chk", "fchk", "fch"].contains(ext) else { throw RPCError.badRequest("choose a Gaussian checkpoint (.chk, .fchk or .fch)") }
+        _ = try await store.get(id)
+        var fchk = u
+        if ext == "chk" {
+            fchk = Formchk.fchkURL(for: u)
+            if !Formchk.isUpToDate(chk: u, fchk: fchk) {
+                guard let exe = Formchk.locate(programs) else {
+                    throw RPCError(code: "not_installed", message: "formchk was not found. It comes with Gaussian: set its path in Settings, or convert the file where Gaussian is installed (formchk \(u.lastPathComponent)) and choose the .fchk.")
+                }
+                fchk = Formchk.url(of: try await Formchk.convert(chk: u, executable: exe) { line in Log.info("formchk: \(line)") })
+            }
+        }
+        return try await attachFormattedCheckpoint(docId: id, fchk: fchk, note: "chosen by you", verify: p.optBool("force") != true).summary()
     }
 
     /// After a Gaussian `calc.run`: convert `<checkpoint>.chk` before the results are collected. Never throws.

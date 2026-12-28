@@ -5,7 +5,7 @@ import { $ } from './dom.js';
 import { buildToolbar, buildDocTabs, buildStatusBar, installSplitters, installDragDrop } from './shell.js';
 import { buildSidebar, smokeBuild } from './sidebar.js';
 import { buildInspector } from './inspector.js';
-import { buildResults } from './results.js';
+import { buildResults, smokeCheckpoint } from './results.js';
 import { buildConsole } from './console.js';
 import { installCommands } from './commands.js';
 import { runSmokeExports } from './export.js';
@@ -189,7 +189,7 @@ async function smokeTest(app, { files, tab, orbital, ui, view, console: consoleL
       for (const line of consoleLine.split(';;')) await app.consoleRun(line);
     }
     await wait(orbital ? 4000 : 1500);
-    if (dialog) { const r = dialog.startsWith('com:') ? await smokeComConvert(app, dialog.slice(4), log) : dialog.startsWith('cluster:') ? await smokeClusters(app, dialog, log, openCalcSetup) : await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
+    if (dialog) { const r = dialog.startsWith('com:') ? await smokeComConvert(app, dialog.slice(4), log) : dialog.startsWith('checkpoint:') ? await smokeCheckpoint(app, dialog, log) : dialog.startsWith('cluster:') ? await smokeClusters(app, dialog, log, openCalcSetup) : await smokeCalcDialog(app, dialog, log); ok = ok && r.ok; message += `dialog ${dialog.split(':')[0]} ${r.ok ? 'ok' : 'FAILED'}; `; }
     if (zmatrix) { const r = await smokeZMatrix(app, zmatrix, log); ok = ok && r.ok; message += `zmatrix ${r.ok ? 'ok' : 'FAILED'}; `; await wait(400); }
     if (build) { const r = await smokeBuild(app, build, log); ok = ok && r.ok; message += `build ${r.ok ? 'ok' : 'FAILED'}; `; await wait(600); }
     if (measure?.startsWith('gauge')) { const r = await smokeGauge(app, measure, log, smokeMeasure); ok = ok && r.ok; message += `gauge ${r.ok ? 'ok' : 'FAILED'}; `; await wait(500); measure = null; } // gauge-slider.js

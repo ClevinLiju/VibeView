@@ -1076,7 +1076,7 @@ table.list.charges-compare tr.sum td { font-weight: 600; border-top: 1px solid v
 .ctxmenu .fb-subhost > button .grow { flex: 1; }
 .ctxmenu .fb-subarrow { font-size: 15px; line-height: 1; opacity: 0.7; padding-left: 12px; }
 .ctxmenu .fb-subhost:hover > button:not(:disabled) { background: var(--accent); color: var(--accent-text); }
-.ctxmenu.fb-submenu { position: fixed; min-width: 200px; z-index: 201; }
+.ctxmenu.fb-submenu { position: absolute; width: max-content; min-width: 200px; max-height: calc(100vh - 8px); overflow-y: auto; z-index: 201; }
 .ctxmenu.fb-submenu[hidden] { display: none; }
 .rs-files.fb-drop { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 8px; }
 .shortcuts-window .modal-body { padding-top: 10px; }
@@ -1419,6 +1419,15 @@ input.sv-field[type="text"] { flex: none; width: 46px; height: 22px; padding: 1p
 .cluster-mark { font-weight: 700; flex: none; }
 .cluster-step.ok .cluster-mark { color: var(--ok); }
 .cluster-step.bad .cluster-mark { color: var(--err); }
+.cluster-browser { display: flex; flex-direction: column; gap: 8px; }
+.cluster-browser .row { margin: 0; }
+.cluster-browser input[type=text] { flex: 1; min-width: 0; }
+.cluster-places { display: flex; flex-wrap: wrap; gap: 6px; }
+.cluster-folders { height: 240px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px; }
+.cluster-folders.busy { opacity: .5; }
+.cluster-folders .cluster-sub { padding: 5px 8px; }
+.cluster-folder { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.cluster-folder:hover, .cluster-folder:focus-visible { background: var(--accent-soft, rgba(127,127,127,.18)); }
 .cluster-key { border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 12px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .cluster-key code { font: 12px var(--mono); user-select: text; overflow-wrap: anywhere; }
 .jobview .tools.cluster-job { font-size: 12px; align-items: flex-start; }
