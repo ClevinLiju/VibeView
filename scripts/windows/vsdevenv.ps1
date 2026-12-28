@@ -34,6 +34,14 @@ if (-not (Get-Command swift -ErrorAction SilentlyContinue)) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
 }
 
+# cmd.exe finds no program by name when PATH is longer than 8191 characters, and npm runs everything through it. On
+# GitHub the setup steps add the whole PATH again and again: keep the first of each folder.
+function Remove-PathDuplicate {
+    $seen = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
+    $env:Path = (@($env:Path -split ';' | Where-Object { $_ -and $seen.Add($_.TrimEnd('\')) }) -join ';')
+}
+Remove-PathDuplicate
+
 if ((Test-MsvcLinkOnPath) -and $env:VSINSTALLDIR -and -not $Force) {
     Write-Verbose 'Visual Studio developer environment already loaded'
 } else {
@@ -65,6 +73,7 @@ if ((Test-MsvcLinkOnPath) -and $env:VSINSTALLDIR -and -not $Force) {
             if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
         }
     }
+    Remove-PathDuplicate
     if (-not (Test-MsvcLinkOnPath)) { throw "Loaded the VS environment from $vsPath, but MSVC link.exe is still not on PATH" }
     Write-Verbose "Visual Studio developer environment loaded from $vsPath"
 
