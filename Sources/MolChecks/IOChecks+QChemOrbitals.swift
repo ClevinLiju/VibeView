@@ -72,9 +72,16 @@ fileprivate func output(_ wf: Wavefunction, _ form: Form, basis: String = "non-s
     s += " Total energy in the final basis set =     -114.0000000000\n"
     func energies(_ m: MOCoefficients) -> String {
         func block(_ e: ArraySlice<Double>) -> String {
-            stride(from: e.startIndex, to: e.endIndex, by: 8).map { k in
-                e[k..<min(k + 8, e.endIndex)].map { String(format: "%8.3f", $0) }.joined() + "\n" + (k..<min(k + 8, e.endIndex)).map { " \(k % 9) A\($0 % 2 + 1)  " }.joined() + "\n"
-            }.joined()
+            // Step by step: one expression is too much for the type checker of Xcode 26.3.
+            var text = ""
+            for start in stride(from: e.startIndex, to: e.endIndex, by: 8) {
+                let row: Range<Int> = start..<min(start + 8, e.endIndex)
+                for k in row { text += String(format: "%8.3f", e[k]) }
+                text += "\n"
+                for k in row { text += " \(start % 9) A\(k % 2 + 1)  " }
+                text += "\n"
+            }
+            return text
         }
         return " -- Occupied --\n" + block(m.energies[..<m.occupiedCount]) + " -- Virtual --\n" + block(m.energies[m.occupiedCount...])
     }
