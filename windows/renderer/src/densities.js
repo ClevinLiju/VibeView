@@ -22,6 +22,7 @@ import { request, requestWithProgress, api } from './api.js';
 import { resultDefaults } from './result-defaults.js';
 import { surfaceLook } from './orbital-look.js';
 import { sliderValueField } from './slider-value.js';
+import { buildExtremaList } from './esp-extrema.js';
 
 /** Colours as on macOS: spin blue α excess / orange β excess; excitations green where density arrives, blue where it leaves. */
 const COLORS = {
@@ -218,11 +219,12 @@ export function buildDensityRow(app, d) {
       root.append(isovalueRow(app, d));
       if (d.density.info) root.append(h('div.dens-info.selectable', {}, d.density.info));
     }
+    if (ground === 'esp' || d.espExtrema) root.append(buildExtremaList(app, d));
   }
   render();
   if (hasWF) densityOptions(d).then((o) => { if (o.hasSpin !== hasSpin) { hasSpin = !!o.hasSpin; render(); } });
-  const off = app.on('density-changed', (doc) => { if (doc === d) render(); });
-  root.dispose = off;
+  const offs = ['density-changed', 'esp-extrema'].map((ev) => app.on(ev, (doc) => { if (doc === d) render(); }));
+  root.dispose = () => { for (const f of offs) f(); };
   return root;
 }
 

@@ -20,7 +20,7 @@ extension Engine {
             let id = try p.docId()
             let d = try await store.get(id)
             isPDB = d.format == .pdb
-            ordersFromFile = d.format.map { [.pdb, .mol, .sdf, .mol2, .cml].contains($0) } ?? true
+            ordersFromFile = Engine.ordersComeFromFile(d.format)
             if let k = p.optInt("frame"), let f = d.frame(k) { mol = d.preparedFrame(f) } else { mol = d.molecule }
         } else if let j = p["molecule"] {
             mol = try JSONShapes.molecule(from: j)
@@ -42,19 +42,10 @@ extension Engine {
                 : "The structure is too large to identify (\(heavy) heavy atoms; the limit is \(Engine.identifyHeavyAtomLimit))."
             return obj(local)
         }
-        // No hydrogens at all (PDB ligands, heavy-atom sketches): complete the valences on a copy first, so that
-        // under-valent atoms are not read as radicals or charges.
-        var work = mol
-        if heavy > 0, !mol.atoms.contains(where: { $0.atomicNumber == 1 }) {
-            // Orders perceived without hydrogens fill every valence with multiple bonds (ethanol reads as ethynol):
-            // use bond lengths instead.
-            if !ordersFromFile { Engine.geometryBondOrders(&work) }
-            Editing.addHydrogens(&work)
-            let added = work.atoms.count - mol.atoms.count
-            if added > 0 {
-                local["hydrogensAdded"] = added
-                local["completedFormula"] = work.formula
-            }
+        let (work, added) = Engine.withHydrogens(mol, ordersFromFile: ordersFromFile)
+        if added > 0 {
+            local["hydrogensAdded"] = added
+            local["completedFormula"] = work.formula
         }
         let prepared = SMILES.identificationCopy(work)
         let fc = prepared.formalCharges()

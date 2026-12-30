@@ -1,7 +1,7 @@
 import Foundation
 import MolCore
 import MolIO
-import MolCommand
+@testable import MolCommand
 
 private final class MockContext: CommandContext {
     var molecule: Molecule
@@ -73,6 +73,15 @@ extension Checks {
             let c = try CommandTokenizer.parse(#"open "my file.xyz" 'x y' plain"#)
             try expect(c[0].arguments == ["my file.xyz", "x y", "plain"], "\(c[0].arguments)")
         },
+        Check("command.tokenizer.quotedNetworkPath") {
+            #if os(Windows)
+            let far = "\\\\server\\my share\\x.xyz"
+            try expect(try CommandTokenizer.words("open \"\(far)\"") == ["open", far], "as Windows writes it")
+            try expect(try CommandTokenizer.words("open '\(far.replacingOccurrences(of: "\\", with: "\\\\"))'") == ["open", far], "escaped")
+            try expect(try CommandTokenizer.words("open \"\\\\data\\\\x.xyz\"") == ["open", "\\data\\x.xyz"], "an escaped local path")
+            try expect(try CommandTokenizer.words("label 1 \"\\\\\"") == ["label", "1", "\\"], "one backslash")
+            #endif
+        },
         Check("command.tokenizer.escapes") {
             let c = try CommandTokenizer.parse(#"echo "a\"b" "t\\x" a\ b"#)
             try expect(c[0].arguments == ["a\"b", "t\\x", "a b"], "\(c[0].arguments)")
@@ -113,6 +122,24 @@ extension Checks {
             try expect(CommandPaths.resolve("~", cwd: cwd).path == home.path, CommandPaths.resolve("~", cwd: cwd).path)
             try expect(CommandPaths.resolve("./x/../y", cwd: cwd).path == p("a/b/y"), CommandPaths.resolve("./x/../y", cwd: cwd).path)
             try expect(CommandPaths.resolve(".\\x\\..\\y", cwd: cwd).path == p("a/b/y"), CommandPaths.resolve(".\\x\\..\\y", cwd: cwd).path)
+            // The root of a drive ("C:\" was looked for in the working directory) and network paths (they lost one slash and
+            // became local ones); ".." leads neither out of the drive nor to another share or computer.
+            let share = URL(fileURLWithPath: "\\\\localhost\\none$\\a\\b", isDirectory: true)
+            for (s, from, want) in [("C:\\", cwd, "C:/"), ("C:/", cwd, "C:/"), ("C:", cwd, "C:/"), ("C:\\a\\..\\..\\..", cwd, "C:/"), ("C:\\..\\a", cwd, "C:/a"),
+                                    ("\\\\localhost\\none$\\x.xyz", cwd, "//localhost/none$/x.xyz"), ("//localhost/none$/a/../x.xyz", cwd, "//localhost/none$/x.xyz"),
+                                    ("\\\\localhost\\none$", cwd, "//localhost/none$/"), ("\\\\.\\pipe\\x", cwd, "//./pipe/x"), ("x.xyz", share, "//localhost/none$/a/b/x.xyz"),
+                                    ("..\\..\\..\\..\\other\\share\\x.xyz", share, "//localhost/none$/other/share/x.xyz")] {
+                let got = CommandPaths.resolve(s, cwd: from).path
+                try expect(got == want, "\(s): \(got)")
+            }
+            // Commands at the root of a drive, and Tab in any case of the letters.
+            let drive = String((ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows").prefix(2)), ctx = MockContext(water())
+            ctx.currentDirectory = cwd
+            let ls = ex(ctx, "ls \(drive)\\")
+            try expect(ls[0].success && ls[0].messages.contains { $0.text.lowercased() == "windows/" }, "ls \(drive)\\: \(ls[0].messages.count) names")
+            try expect(ex(ctx, "cd \(drive)\\")[0].success && ctx.currentDirectory.path.lowercased() == drive.lowercased() + "/", ctx.currentDirectory.path)
+            let tab = CommandCompleter.candidates(for: "cd \(drive)\\wind", cwd: cwd)
+            try expect(tab.contains { $0.lowercased() == drive.lowercased() + "\\windows/" }, "\(tab)")
             #else
             let cwd = URL(fileURLWithPath: "/tmp/a/b")
             try expect(CommandPaths.resolve("c.xyz", cwd: cwd).path == "/tmp/a/b/c.xyz")
@@ -139,6 +166,29 @@ extension Checks {
             try expect(r[0].success && ctx.calls == ["open:a.xyz,b.xyz,c.pdb"], "\(r) \(ctx.calls)")
             let r2 = ex(ctx, "open *.zzz")
             try expect(!r2[0].success)
+        },
+        Check("command.completion.spacesInNames") {
+            // Names with spaces were completed without quotes or escapes: the command then failed on "Program".
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vv-tab-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent("My Files/more"), withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            for n in ["a b.xyz", "it's.mol", "users' data.xyz"] { try Data("x".utf8).write(to: dir.appendingPathComponent("My Files/" + n)) }
+            for (typed, full, opened) in [("open My", "open My\\ Files/", nil), ("open My\\ Files/a", "open My\\ Files/a\\ b.xyz", "a b.xyz"),
+                                          ("open \"My Files/a", "open \"My Files/a b.xyz\"", "a b.xyz"), ("open 'My F", "open 'My Files/", nil),
+                                          ("open My\\ Files/it", "open My\\ Files/it\\'s.mol", "it's.mol"), ("open 'My Files/it", "open \"My Files/it's.mol\"", "it's.mol"),
+                                          ("open 'My Files/us", "open \"My Files/users' data.xyz\"", "users' data.xyz"), ("open \"My Files/us", "open \"My Files/users' data.xyz\"", "users' data.xyz"),
+                                          ("open My\\ Files/us", "open My\\ Files/users\\'\\ data.xyz", "users' data.xyz"),
+                                          ("pwd; open x.xyz My\\ Files/a", "pwd; open x.xyz My\\ Files/a\\ b.xyz", nil), ("cd My\\ Files/m", "cd My\\ Files/more/", nil)] as [(String, String, String?)] {
+                let c = CommandCompleter.candidates(for: typed, cwd: dir)
+                let line = String(typed.prefix(CommandCompleter.wordStart(in: typed))) + (c.first ?? "?")
+                try expect(c.count == 1 && line == full, "\(typed): \(c)")
+                guard let opened else { continue }
+                let ctx = MockContext(water()); ctx.currentDirectory = dir
+                try expect(ex(ctx, line)[0].success && ctx.calls == ["open:" + opened], "\(line): \(ctx.calls)")
+            }
+            try expect(CommandCompleter.candidates(for: "sty", cwd: dir) == ["style"] && CommandCompleter.wordStart(in: "select C; sty") == 10, "command names")
+            try expect(CommandCompleter.candidates(for: "style ", cwd: dir).contains("cartoon") && CommandCompleter.wordStart(in: "style ") == 6, "a new word")
+            try expect(CommandCompleter.wordStart(in: "open \"C:\\dir\\\" b") == 15 && CommandCompleter.wordStart(in: "") == 0, "a quoted folder before it")
         },
         Check("command.spec.basic") {
             let m = water()
@@ -326,6 +376,14 @@ extension Checks {
             try expect(CommandColor.parse("#ff0000") == CommandColor(r: 1, g: 0, b: 0))
             try expect(CommandColor.parse("#f00") == CommandColor(r: 1, g: 0, b: 0))
             try expect(CommandColor.parse("Red") != nil && CommandColor.parse("#12") == nil && CommandColor.parse("nope") == nil)
+            try expect(CommandColor.parse("ＦＦＦ") == nil && CommandColor.parse("#１２３") == nil, "full-width digits")
+        },
+        Check("command.symmetry.tolerance") {
+            let ctx = MockContext(water())
+            for line in ["symmetry tol=", "symmetry tolerance=", "symmetry tol=x", "symmetry tol=-1"] {
+                let r = ex(ctx, line)
+                try expect(r.count == 1 && !r[0].success, "\(line): \(r.map(\.text))")
+            }
         },
         Check("command.orbital.parse") {
             try expect(OrbitalSelector.parse("homo") == .homo(0))
@@ -434,11 +492,21 @@ extension Checks {
             }
             let refused = ["save x.xyz", "write x.xyz", "export image a.png", "xtb opt", "close", "convert a.log xyz",
                            "ls", "dir ~", "autoopt", "autoopt on", "autoopt surff", "autooptimise on", "autoo on",
-                           "draw fig.svg", "depict fig.PNG", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca", "name", "identify", "select all; nam", "open *.xyz", "load C:/x/[a-z]*"]
+                           "draw fig.svg", "depict fig.PNG", "draw a.svg/.", "draw a.svg/x/..", "draw v.mol/. CCO", "draw numbers fig.svg", "draw mono fig.pdf", "select all; save x.xyz", "orbital path", "mo path on", "orbital path orca", "name", "identify", "select all; nam", "cube save a.cube", "CUBE Write a.cube homo", "cub save a", "clip x; cube save a.cube", "cube subtract a b; cube write c.cube total", "open *.xyz", "load C:/x/[a-z]*"]
             for line in refused { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) != nil, "allowed: \(line)") }
             let allowed = ["autoopt off", "draw", "draw flat", "draw 'CCO'", "draw numbers", "layer add a.xyz", "cd ~", "open a.xyz",
-                           "select all; measure distance 1 2", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass"]
+                           "select all; measure distance 1 2", "smiles 'CCO' new", "orbital path off", "orbital keep homo", "orbital look glass",
+                           "cube subtract a.cube b.cube", "cube list", "dipole show", "esp extrema", "clip x"]
             for line in allowed { try expect(AgentCommandPolicy.viewAndBuildRefusal(line, registry: r) == nil, "refused: \(line)") }
+        },
+        Check("command.agentPolicy.networkPath") {
+            // Opening a path on another computer signs in there: agents are asked about it however it is written.
+            let other = ["open \\\\server\\share\\x.xyz", "open //server/share/x.xyz", "open\u{85}\\\\server\\share\\x.xyz", "open \u{301}\\\\server\\share\\x.xyz",
+                         "open \u{200D}\\\\server\\x", "select all; open \"\\\\\\\\server\\\\my share\\\\x.xyz\"", "open \"\\\\server\\my share\\x.xyz\"", "cd //server/share",
+                         "open \\\\?\\UNC\\server\\share\\x.xyz", "open \\\\.\\pipe\\x", "cube subtract \\\\server\\x\\a.cube b.cube", "cube add a.cube //server/x/b.cube", "open \\\\wsl$\\u\\..\\..\\server\\share\\x.xyz", "export image fig=//server/x.png"]
+            for line in other { try expect(AgentCommandPolicy.networkPath(line) != nil, "not seen: \(line)") }
+            let here = ["open C:\\\\data\\\\x.xyz", "open a//b.xyz", "open \\\\wsl$\\Ubuntu\\home\\x.xyz", "open \\\\?\\C:\\x.xyz", "smiles 'F/C=C\\\\F'", "measure 1 2", "open 'unfinished"]
+            for line in here { try expect(AgentCommandPolicy.networkPath(line) == nil, "taken for another computer: \(line)") }
         },
         Check("command.agentPolicy.files") {
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("vv-agent-\(UUID().uuidString)", isDirectory: true)
@@ -449,6 +517,12 @@ extension Checks {
             for p in ["a.bat", "a.PS1", "a.bat.", "a.lnk ", "a.xyz:b.exe", "App/x.xyz", "app/new/x.xyz", "App/../App/x.xyz",
                       "Start Menu/Programs/Startup/x.xyz", "AppData/Roaming/VibeView/x.xyz"] { try expect(why(p) != nil, "allowed: \(p)") }
             for p in ["a.xyz", "new/a.png", "App2/x.xyz", "a.bat.xyz", "x.gjf"] { try expect(why(p) == nil, "refused: \(p): \(why(p) ?? "")") }
+            #if os(Windows)
+            // The same folder as a network path to this PC: \\localhost\C$\… is C:\…
+            let path = AgentFilePolicy.realPath(own), share = "\\\\localhost\\" + path.prefix(1) + "$" + path.dropFirst(2)
+            try expect(AgentFilePolicy.refusal(URL(fileURLWithPath: share + "/x.xyz"), ownFolders: [own]) != nil, "allowed: \(share)")
+            try expect(AgentFilePolicy.refusal(URL(fileURLWithPath: share + "2/x.xyz"), ownFolders: [own]) == nil, "refused: \(share)2")
+            #endif
         },
     ]
 }

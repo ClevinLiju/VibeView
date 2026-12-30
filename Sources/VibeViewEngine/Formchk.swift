@@ -90,7 +90,6 @@ enum Formchk {
         case keptNewer(URL)
     }
 
-    /// Converts `chk` (honours task cancellation and `timeout`). Throws `RPCError` with a readable message.
     /// What formchk prints for a checkpoint of another Gaussian version or kind of computer (these files are not portable),
     /// and for one of a job that stopped early.
     static func unreadable(_ output: String, name: String) -> String? {
@@ -101,6 +100,7 @@ enum Formchk {
         return nil
     }
 
+    /// Converts `chk` (honours task cancellation and `timeout`). Throws `RPCError` with a readable message.
     static func convert(chk: URL, executable exe: URL, log: (@Sendable (String) -> Void)? = nil) async throws -> Outcome {
         let fm = FileManager.default
         guard fm.fileExists(atPath: chk.path) else { throw RPCError.notFound("no checkpoint file \(chk.path)") }

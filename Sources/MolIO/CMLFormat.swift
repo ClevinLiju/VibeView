@@ -6,7 +6,7 @@ import MolCore
 
 /// Chemical Markup Language (CML) reader/writer for `<molecule>` with `<atomArray>`/`<bondArray>`.
 ///
-/// Supports per-element `<atom id elementType x3 y3 z3 [x2 y2] formalCharge>` and the array form
+/// Supports per-element `<atom id elementType x3 y3 z3 [x2 y2] formalCharge isotopeNumber>` and the array form
 /// (`<atomArray atomID="a1 a2" elementType="O H" x3="..." .../>`), `<bond atomRefs2 order>` and the
 /// array form (`atomRef1`/`atomRef2`/`order` lists). Molecule `formalCharge`/`spinMultiplicity`
 /// attributes and `title` (or a child `<name>`). Each `<molecule>` that has atoms yields one Molecule.
@@ -70,7 +70,7 @@ public enum CMLFormat {
         }
 
         func addAtom(_ p: XMLParser, _ b: inout Builder, id: String?, elem: String?, x3: String?, y3: String?, z3: String?,
-                     x2: String?, y2: String?, charge: String?) {
+                     x2: String?, y2: String?, charge: String?, isotope: String?) {
             guard let e = elem, !e.isEmpty else { bad(p, "atom without elementType"); return }
             let el = e.trimmingCharacters(in: .whitespaces)
             guard let z = IOElements.atomicNumber(exact: el) ?? (el == "Du" ? 0 : nil) else {
@@ -91,11 +91,12 @@ public enum CMLFormat {
             }
             var ch = 0
             if let c = charge?.trimmingCharacters(in: .whitespaces), !c.isEmpty {
-                guard let v = Int(c.hasPrefix("+") ? String(c.dropFirst()) : c) else { bad(p, "bad formalCharge '\(c)'"); return }
+                guard let v = statedCharge(c) else { bad(p, "bad formalCharge '\(c)'"); return }
                 ch = v
             }
             let idx = b.atoms.count
             b.atoms.append(Atom(id: idx, atomicNumber: z, position: pos))
+            if let s = isotope?.trimmingCharacters(in: .whitespaces), let n = Double(s), let mass = Int(exactly: n.rounded()), Isotopes.isPossible(mass, z: z) { b.atoms[idx].isotope = mass }
             b.charges.append(ch)
             let key = id ?? "a\(idx + 1)"
             if b.ids[key] != nil { bad(p, "duplicate atom id '\(key)'"); return }
@@ -113,32 +114,33 @@ public enum CMLFormat {
                 b.title = a["title"] ?? ""
                 b.hasName = a["title"] != nil
                 if let c = a["formalCharge"] {
-                    guard let v = Int(c.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "+", with: "")) else { bad(p, "bad molecule formalCharge"); return }
+                    guard let v = statedCharge(c.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "+", with: "")) else { bad(p, "bad molecule formalCharge"); return }
                     b.formalCharge = v
                 }
                 if let m = a["spinMultiplicity"] {
-                    guard let v = Int(m.trimmingCharacters(in: .whitespaces)), v >= 1 else { bad(p, "bad spinMultiplicity"); return }
+                    guard let v = statedMultiplicity(m.trimmingCharacters(in: .whitespaces)) else { bad(p, "bad spinMultiplicity"); return }
                     b.multiplicity = v
                 }
                 stack.append(b)
             case "atom":
                 guard !stack.isEmpty else { return }
                 addAtom(p, &stack[stack.count - 1], id: a["id"], elem: a["elementType"], x3: a["x3"], y3: a["y3"], z3: a["z3"],
-                        x2: a["x2"], y2: a["y2"], charge: a["formalCharge"])
+                        x2: a["x2"], y2: a["y2"], charge: a["formalCharge"], isotope: a["isotopeNumber"] ?? a["isotope"])
             case "atomArray":
                 guard !stack.isEmpty, a["elementType"] != nil else { return }
                 let el = nums(a["elementType"])
                 let ids = nums(a["atomID"])
                 let x3 = nums(a["x3"]), y3 = nums(a["y3"]), z3 = nums(a["z3"]), x2 = nums(a["x2"]), y2 = nums(a["y2"])
-                let fc = nums(a["formalCharge"])
-                for (name, arr) in [("atomID", ids), ("x3", x3), ("y3", y3), ("z3", z3), ("x2", x2), ("y2", y2), ("formalCharge", fc)]
+                let fc = nums(a["formalCharge"]), iso = nums(a["isotopeNumber"])
+                for (name, arr) in [("atomID", ids), ("x3", x3), ("y3", y3), ("z3", z3), ("x2", x2), ("y2", y2), ("formalCharge", fc), ("isotopeNumber", iso)]
                 where !arr.isEmpty && arr.count != el.count {
                     bad(p, "atomArray attribute \(name) has \(arr.count) entries, expected \(el.count)"); return
                 }
                 for k in 0..<el.count {
                     addAtom(p, &stack[stack.count - 1], id: ids.isEmpty ? nil : ids[k], elem: el[k],
                             x3: x3.isEmpty ? nil : x3[k], y3: y3.isEmpty ? nil : y3[k], z3: z3.isEmpty ? nil : z3[k],
-                            x2: x2.isEmpty ? nil : x2[k], y2: y2.isEmpty ? nil : y2[k], charge: fc.isEmpty ? nil : fc[k])
+                            x2: x2.isEmpty ? nil : x2[k], y2: y2.isEmpty ? nil : y2[k], charge: fc.isEmpty ? nil : fc[k],
+                            isotope: iso.isEmpty ? nil : iso[k])
                     if error != nil { return }
                 }
             case "bond":
@@ -193,7 +195,9 @@ public enum CMLFormat {
                     bonds.append(Bond(i, j, order: o))
                 }
                 let q = b.formalCharge ?? b.charges.reduce(0, +)
-                molecules.append(Molecule(atoms: b.atoms, bonds: bonds, charge: q, multiplicity: b.multiplicity ?? 1, title: b.title))
+                var m = Molecule(atoms: b.atoms, bonds: bonds, charge: q, multiplicity: b.multiplicity ?? 1, title: b.title)
+                m.normalizeBonds()   // (a bond listed twice counts once)
+                molecules.append(m)
             }
         }
     }
@@ -223,6 +227,7 @@ public enum CMLFormat {
         out += "    <atomArray>\n"
         for (i, a) in m.atoms.enumerated() {
             out += "      <atom id=\"a\(i + 1)\" elementType=\"\(IOElements.symbol(a.atomicNumber))\""
+            if let n = a.isotope { out += " isotopeNumber=\"\(n)\"" }
             out += String(format: " x3=\"%.8f\" y3=\"%.8f\" z3=\"%.8f\"/>\n", a.position.x, a.position.y, a.position.z)
         }
         out += "    </atomArray>\n"

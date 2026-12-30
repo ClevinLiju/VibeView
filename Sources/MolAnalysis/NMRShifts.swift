@@ -489,10 +489,10 @@ public enum NMRSpectrum {
         let g2 = g * g
         var ys = [Double](repeating: 0, count: n)
         for l in lines {
-            // only evaluate where the line contributes > 1e-5 of its height
+            // only evaluate where the line contributes > 1e-5 of its height (limited before Int(…), which traps far outside)
             let reach = g * 300
-            let lo = max(0, Int(((l.delta - reach) - range.lowerBound) / step))
-            let hi = min(n - 1, Int(((l.delta + reach) - range.lowerBound) / step) + 1)
+            let lo = Int(max(0, min(Double(n), ((l.delta - reach) - range.lowerBound) / step)))
+            let hi = min(n - 1, Int(max(-2, min(Double(n), ((l.delta + reach) - range.lowerBound) / step))) + 1)
             guard lo <= hi else { continue }
             for i in lo...hi {
                 let d = range.lowerBound + Double(i) * step - l.delta
@@ -505,19 +505,19 @@ public enum NMRSpectrum {
     /// Default display window (ppm) for an element: the usual chemical-shift range, widened to include all lines.
     public static func defaultRange(element: Int, lines: [NMRLine]) -> ClosedRange<Double> {
         var lo: Double, hi: Double
+        let ds = lines.map(\.delta).filter(\.isFinite)
         switch element {
         case 1: lo = -1; hi = 13
         case 6: lo = -10; hi = 230
         case 9: lo = -250; hi = 50
         case 15: lo = -200; hi = 250
         default:
-            let ds = lines.map(\.delta)
             lo = (ds.min() ?? 0); hi = (ds.max() ?? 10)
             let pad = max(5, (hi - lo) * 0.1)
             lo -= pad; hi += pad
         }
-        if let mn = lines.map(\.delta).min(), mn < lo { lo = mn - (hi - lo) * 0.05 }
-        if let mx = lines.map(\.delta).max(), mx > hi { hi = mx + (hi - lo) * 0.05 }
+        if let mn = ds.min(), mn < lo { lo = mn - (hi - lo) * 0.05 }
+        if let mx = ds.max(), mx > hi { hi = mx + (hi - lo) * 0.05 }
         return lo...hi
     }
 

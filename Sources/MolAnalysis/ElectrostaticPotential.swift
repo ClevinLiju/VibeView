@@ -103,6 +103,7 @@ public struct ElectrostaticPotential: Sendable {
             for (i, ea) in A.exps.enumerated() {
                 for (j, eb) in B.exps.enumerated() {
                     let p = ea + eb
+                    if !(p > 0) { continue }   // a damaged exponent: nothing that decays, and Boys has no row for T < 0
                     let mu = ea * eb / p
                     let pref = exp(-mu * ab2)
                     let coef = factor * A.d[i] * B.d[j] * 2 * Double.pi / p
@@ -155,9 +156,10 @@ public struct ElectrostaticPotential: Sendable {
         let edge = 1.6
         func spread(_ p: Double) -> Int { p >= 3.1 ? 0 : p >= 1.24 ? 1 : p >= 0.56 ? 2 : p >= 0.28 ? 3 : 4 }
         struct Key: Hashable { var i: Int32, j: Int32, k: Int32, s: Int32 }
+        func cell(_ v: Double) -> Int32 { Int32(max(-2e9, min(2e9, (v / edge).rounded(.down)))) }   // (never beyond an Int32)
         var number: [Key: Int] = [:], members: [[Int32]] = []
         for (t, e) in terms.enumerated() {
-            let key = Key(i: Int32((e.x / edge).rounded(.down)), j: Int32((e.y / edge).rounded(.down)), k: Int32((e.z / edge).rounded(.down)), s: Int32(spread(e.p)))
+            let key = Key(i: cell(e.x), j: cell(e.y), k: cell(e.z), s: Int32(spread(e.p)))
             if let c = number[key] { members[c].append(Int32(t)) } else { number[key] = members.count; members.append([Int32(t)]) }
         }
         var sorted: [PairTerm] = [], clusters: [Cluster] = []
@@ -457,7 +459,7 @@ enum Boys {
     @inline(__always)
     static func values4(_ n: Int, _ T: SIMD4<Double>, _ F: UnsafeMutablePointer<SIMD4<Double>>) {
         typealias V4 = SIMD4<Double>
-        let large = T .>= tMax
+        let large = .!(T .< tMax)   // NaN too: it has no row in the table
         if all(large) { asymptotic(n, T, F); return }
         let t = T.replacing(with: 0, where: large)
         // Nearest table row (adding 1.5·2⁵² rounds), then F_n(T) = Σ_j F_{n+j}(T0) (T0 − T)^j / j!
@@ -508,14 +510,7 @@ public enum ESPColorMap {
     /// Fills `vertexColors` from `vertexScalars`. A nil range uses a symmetric range around the data.
     public static func colorize(_ mesh: inout IsoSurfaceMesh, range: ClosedRange<Double>? = nil) {
         guard let s = mesh.vertexScalars, !s.isEmpty else { return }
-        let r: ClosedRange<Double>
-        if let range { r = range } else {
-            let sorted = s.map(Double.init).sorted()
-            // Robust range: 2nd–98th percentile.
-            let lo = sorted[Int(Double(sorted.count - 1) * 0.02)], hi = sorted[Int(Double(sorted.count - 1) * 0.98)]
-            let m = max(abs(lo), abs(hi))
-            r = -m...m
-        }
+        let r = range ?? symmetricRange(s.map(Double.init))
         mesh.vertexColors = s.map { color(Double($0), range: r) }
     }
 }

@@ -100,6 +100,7 @@ public enum GaussianInputWriter {
             } else {
                 label = a.label ?? IOElements.symbol(a.atomicNumber)
             }
+            label = IsotopeInput.gaussianLabel(label, a)
             let showFreeze = freeze != 0 || !layerPart.isEmpty && specs[k].layer != nil
             out += label
             if showFreeze { out += " \(freeze)" }

@@ -7,10 +7,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { element, cssColor } from './elements.js';
+import { element, cssColor, isotopeSymbol } from './elements.js';
 import { CartoonLayer } from './cartoon.js';
 import { MeasureOverlay } from './measure-overlay.js';
 import { InteractionLayer } from './interactions.js';
+import { EllipsoidLayer } from './ellipsoid-layer.js';
+import { fadeMinor } from './disorder.js';
 import { ResidueFocus } from './residue-focus.js';
 import { cellCorners } from './unit-cell.js'; // periodic cell box in fit()
 import { applyImpostors, aoToggle } from './impostors.js'; // GPU sphere impostors for big structures
@@ -19,6 +21,7 @@ import { LookEffects } from './look-effects.js'; // fog, shadows, depth blur, ou
 import { LOOK_DEFAULTS, aoMapping, lookOf } from './look-settings.js';
 import { surfaceMaterial, tintSurface } from './orbital-look.js'; // orbital and density lobes
 import { decodeArray } from './dom.js';
+import { ClipPlane } from './clip-plane.js'; // Display ▸ Clipping plane
 
 // macOS RenderTheme.background (Sources/MolRender/RenderTypes.swift), sRGB:
 // light (0.93, 0.94, 0.96), dark (0.12, 0.13, 0.15), black, white. On screen macOS shows these
@@ -113,6 +116,7 @@ export const DEFAULT_OPTIONS = {
   atomScale: 0.25, bondRadius: 0.12, tubeRadius: 0.18, wireWidth: 1.5,
   showBondOrders: true, showHydrogens: true, splitBondColors: true,
   aromaticStyle: 'kekule', // kekule | dashed | circle | circleDashed (macOS RenderOptions.aromaticStyle)
+  ellipsoids: 0, // thermal ellipsoids: probability in %, 0 = off (ellipsoid-layer.js; ball and stick)
   colorScheme: 'element', // element | charge | uniform
   chargeRange: 0, // colour by charge: |q| drawn fully red / blue; 0 = the largest |q| of the structure (charges.js)
   uniformColor: '#9aa0a8',
@@ -168,7 +172,7 @@ const tmpP = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpColor = new THREE.Color();
 // Scratch vectors for the allocation-free per-frame paths (updateMatrices, bondPlaneDirInto, camera steps).
-const sA = new THREE.Vector3(), sB = new THREE.Vector3(), sC = new THREE.Vector3(), sD = new THREE.Vector3();
+const sA = new THREE.Vector3(), sB = new THREE.Vector3(), sC = new THREE.Vector3();
 const sE = new THREE.Vector3(), sF = new THREE.Vector3();
 const sQ = new THREE.Quaternion();
 
@@ -373,6 +377,7 @@ export class Viewport {
     this.hidden = new Set(); // atoms hidden by console commands
     this.cartoon = new CartoonLayer(this); // protein cartoon (style 'cartoon')
     this.interactions = new InteractionLayer(this); // dashed hydrogen bonds and weak bonds (interactions.js)
+    this.ellipsoids = new EllipsoidLayer(this); // thermal ellipsoids (ellipsoid-layer.js)
     this.residueFocus = new ResidueFocus(this); // focused residue: neighbours, polar contacts (residue-focus.js)
     this.colorOverrides = new Map(); // atom index -> css colour (console "color")
     this.arrows = null;
@@ -399,6 +404,13 @@ export class Viewport {
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envMaps = {}; // dark|light -> PMREM texture of the macOS studio environment
     this.scene.environment = this.studioEnvMap(false);
+    // The graphics driver was reset (an update, waking up): three.js sends everything to the card again, except what had
+    // been drawn there, the studio environment.
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envMaps = {};
+      this.applyLook();
+    });
 
     this.persp = new THREE.PerspectiveCamera(35, 1, 0.05, 2000);
     this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
@@ -492,7 +504,12 @@ export class Viewport {
     this.motionAt = -1e9; // performance.now() of the last camera move / animated position update
     this.perf = { full: 0, fast: 0, lastMs: 0, quality: 'auto' }; // devtools: __vibeview.viewport.perf
     // Keep translucent overlays and surfaces out of the AO G-buffer.
-    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => { this.overlayGroup.visible = visible; this.surfaces.visible = visible; this.layerGroup.visible = visible; for (const g of this.aoExcluded || []) g.visible = visible; aoToggle(this, visible); }; return p; };
+    let putAway = [];   // [object, whether it was visible]: what is hidden already stays hidden
+    const toggle = (visible) => { const p = new Pass(); p.needsSwap = false; p.render = () => {
+      if (!visible) { putAway = [this.overlayGroup, this.surfaces, this.layerGroup, ...(this.aoExcluded || [])].map((g) => [g, g.visible]); for (const [g] of putAway) g.visible = false; }
+      else { for (const [g, was] of putAway) g.visible = was; putAway = []; }
+      aoToggle(this, visible);
+    }; return p; };
     this.composer.addPass(toggle(false));
     this.composer.addPass(this.sao);
     this.composer.addPass(this.saoFast);
@@ -518,6 +535,7 @@ export class Viewport {
     this.composer.addPass(output);
     this.smaa = new SMAAPass(1, 1);
     this.composer.addPass(this.smaa);
+    this.clip = new ClipPlane(this);
     // Camera motion: pointer deltas queued by the drag* methods (applied once per frame), eased zoom, inertia.
     this.cam = { orbit: [0, 0], pan: [0, 0], roll: 0, zoom: 1, zoomGoal: null, vel: null, samples: [], lastT: 0 };
     this.frameCallbacks = new Set();
@@ -976,6 +994,7 @@ export class Viewport {
   }
   bondRadius() {
     const o = this.options;
+    if (this.ellipsoids.columns) return Math.min(o.bondRadius, 0.05); // thin sticks, as small ellipsoids would vanish in them
     switch (o.style) {
       case 'tube': return o.tubeRadius;
       case 'wireframe': return 0.02 * o.wireWidth;
@@ -1001,6 +1020,7 @@ export class Viewport {
       }
     }
     for (const [i, c] of this.colorOverrides) if (base[i]) base[i] = new THREE.Color(c);
+    fadeMinor(this, base); // minor components of a disordered crystal (disorder.js)
     this.residueFocus.dimColors(base); // atoms outside a residue focus fade toward the background
     return base;
   }
@@ -1027,12 +1047,13 @@ export class Viewport {
     if (!mol || !mol.atoms.length) { this.updateHighlights(); this.dirty = true; return; }
     const mat = this.options.material === 'flat' ? this.flatMaterial : this.material;
     const n = mol.atoms.length;
-    this.setLOD(n);
+    this.setLOD(n > 1200 && this.ellipsoids.active() ? Math.max(n, 20001) : n); // big structures: ellipsoids are meshes, not impostors, so the coarsest ones
     // Only visible atoms get an instance (in cartoon mode most atoms are hidden: zero-size instances still cost
     // their full vertex work in every pass). atomInstances[k] = atom drawn by instance k.
     const radii = this.atomRadii = new Float32Array(n);
+    const ellipsoids = this.ellipsoids.radii(); // null unless they are on
     let visible = 0;
-    for (let i = 0; i < n; i++) { radii[i] = this.atomVisible(i) ? this.atomRadius(mol.atoms[i].z) : 0; if (radii[i] > 0) visible++; }
+    for (let i = 0; i < n; i++) { radii[i] = this.atomVisible(i) ? ellipsoids?.[i] ?? this.atomRadius(mol.atoms[i].z) : 0; if (radii[i] > 0) visible++; }
     const inst = this.atomInstances = new Int32Array(visible);
     for (let i = 0, k = 0; i < n; i++) if (radii[i] > 0) inst[k++] = i;
     this.atomMesh = new THREE.InstancedMesh(this.atomGeo, mat, Math.max(1, visible));
@@ -1043,7 +1064,8 @@ export class Viewport {
     for (let k = 0; k < visible; k++) this.atomMesh.setColorAt(k, colors[inst[k]]);
     if (!visible) this.atomMesh.setColorAt(0, tmpColor.set(0xffffff));
     this.molGroup.add(this.atomMesh);
-    applyImpostors(this, mat); // impostors.js: quads + exact spheres in the shader above 1,200 atoms
+    if (ellipsoids) { this.ellipsoids.apply(this.atomMesh, mat); this.impostorAO = null; }
+    else applyImpostors(this, mat); // impostors.js: quads + exact spheres in the shader above 1,200 atoms
     // bond segments: each segment = {i, j, from(0..1), to, offset vector index, color atom}
     this.buildBondSegments();
     const segCount = this.bondSegs.length;
@@ -1173,6 +1195,7 @@ export class Viewport {
       A[o + 8] = 0; A[o + 9] = 0; A[o + 10] = r; A[o + 11] = 0;
       A[o + 12] = p.x; A[o + 13] = p.y; A[o + 14] = p.z; A[o + 15] = 1;
     }
+    this.ellipsoids.write(A, inst);
     this.atomMesh.instanceMatrix.needsUpdate = true;
     if (this.bondMesh) {
       const br = this.bondRadius();
@@ -1273,6 +1296,8 @@ export class Viewport {
     const ndc = new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
     const rc = new THREE.Raycaster();
     rc.setFromCamera(ndc, this.camera);
+    // Orthographic: the view also shows what lies behind the camera's plane, so the ray starts well before it.
+    if (this.camera.isOrthographicCamera) rc.ray.origin.addScaledVector(rc.ray.direction, -(this.distance * 20 + 200));
     return rc.ray;
   }
 
@@ -1280,20 +1305,22 @@ export class Viewport {
     const mol = this.molecule;
     if (!mol || !mol.atoms.length) return null;
     const ray = this.rayFromEvent(x, y);
+    const end = this.clip.trim(ray);   // what is cut away can't be picked
     let best = null;
     mol.atoms.forEach((a, i) => {
       if (!this.atomVisible(i)) return;
       const r = Math.max(this.atomRadius(a.z), this.options.style === 'wireframe' ? 0.22 : 0.15);
       const t = raySphere(ray.origin, ray.direction, this.positions[i], r);
-      if (t >= 0 && (!best || t < best.t)) best = { kind: 'atom', index: i, t };
+      if (t >= 0 && t <= end && (!best || t < best.t)) best = { kind: 'atom', index: i, t };
     });
-    best = this.cartoon.pick(ray, best);
+    const ribbon = this.cartoon.pick(ray, best);
+    if (ribbon && ribbon.t <= end) best = ribbon;
     const br = Math.max(this.bondRadius(), 0.12);
     if (this.options.style !== 'spaceFilling') {
       mol.bonds.forEach((b, bi) => {
         if (!this.atomVisible(b.a) || !this.atomVisible(b.b)) return;
         const r = raySegment(ray.origin, ray.direction, this.positions[b.a], this.positions[b.b]);
-        if (r.dist < br * (b.order > 1 ? 2.2 : 1.3) && (!best || r.s < best.t - 0.05)) best = { kind: 'bond', index: bi, t: r.s };
+        if (r.s <= end && r.dist < br * (b.order > 1 ? 2.2 : 1.3) && (!best || r.s < best.t - 0.05)) best = { kind: 'bond', index: bi, t: r.s };
       });
     }
     return best;
@@ -1304,7 +1331,7 @@ export class Viewport {
     const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
     const out = [];
     this.positions.forEach((p, i) => {
-      if (!this.atomVisible(i)) return;
+      if (!this.atomVisible(i) || this.clip.cuts(p)) return;
       const s = this.project(p);
       if (s.x >= ax && s.x <= bx && s.y >= ay && s.y <= by && s.z < 1) out.push(i);
     });
@@ -1429,7 +1456,8 @@ export class Viewport {
       this.arrows.children[0]?.material.dispose();
       this.arrows = null;
     }
-    if (!displacements || !this.molecule) { this.updateHighlights(); return; }
+    // (vibrations of another molecule: the file's last job can be about a different one)
+    if (!displacements || displacements.length !== this.molecule?.atoms.length) { this.updateHighlights(); return; }
     let maxLen = 0; for (const d of displacements) maxLen = Math.max(maxLen, Math.hypot(...d));
     const k = maxLen > 1e-9 ? scale / maxLen : 0;
     const items = displacements.map((d, i) => ({ i, v: v3(d).multiplyScalar(k) })).filter((x) => x.v.length() > 0.08 && this.atomVisible(x.i));
@@ -1557,6 +1585,7 @@ export class Viewport {
 
   /** Draws the scene now. `moving` selects the cheap path (when useFastPath()); exports always draw full quality. */
   renderNow(moving = false) {
+    this.clip.prepare();
     const fast = moving && this.useFastPath();
     if (!fast && !this.fastWarm && this.useFastPath()) {
       // Compile the cheap AO shaders now (overdrawn by the full frame below), not on the first drag.
@@ -1580,9 +1609,9 @@ export class Viewport {
   labelText(i) {
     const a = this.molecule.atoms[i];
     switch (this.options.labelMode) {
-      case 'element': return a.pseudoLabel || a.symbol;
+      case 'element': return a.pseudoLabel || isotopeSymbol(a);
       case 'index': return String(i + 1);
-      case 'elementIndex': return `${a.symbol}${i + 1}`;
+      case 'elementIndex': return `${isotopeSymbol(a)}${i + 1}`;
       case 'charge': return (a.charge >= 0 ? '+' : '') + Number(a.charge || 0).toFixed(2);
       case 'custom': return this.labelOverrides?.[i] ?? (a.pseudoLabel || a.label || ''); // labelOverrides: NMR δ labels (nmr.js)
       default: return '';
@@ -1598,7 +1627,7 @@ export class Viewport {
     if (mol && this.options.labelMode !== 'none') {
       ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const order = this.positions.map((p, i) => ({ i, s: this.project(p) })).filter((x) => x.s.z < 1 && this.atomVisible(x.i)).sort((a, b) => b.s.z - a.s.z);
+      const order = this.positions.map((p, i) => ({ i, s: this.project(p) })).filter((x) => x.s.z < 1 && this.atomVisible(x.i) && !this.clip.cuts(this.positions[x.i])).sort((a, b) => b.s.z - a.s.z);
       for (const { i, s } of order) {
         const t = this.labelText(i); if (!t) continue;
         const tw = ctx.measureText(t).width;
@@ -1672,6 +1701,7 @@ export class Viewport {
     this.lookExportScale = Math.max(1, Math.min(width / prev.w, height / prev.h)); // outline width scales with the export
     this.updateCamera();
     if (transparent) { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); }
+    this.clip.prepare();
     // scale the camera so the framing matches the on-screen view at a different aspect ratio
     this.composer.render();
     const out = document.createElement('canvas');

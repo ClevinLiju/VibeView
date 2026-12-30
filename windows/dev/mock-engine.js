@@ -11,7 +11,6 @@ const SYMBOLS = ['X', 'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne', 'Na'
   'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Ga', 'Ge', 'As', 'Se', 'Br', 'Kr', 'Rb', 'Sr', 'Y', 'Zr', 'Nb', 'Mo',
   'Tc', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd', 'In', 'Sn', 'Sb', 'Te', 'I', 'Xe'];
 const COV = { 1: 0.31, 5: 0.84, 6: 0.76, 7: 0.71, 8: 0.66, 9: 0.57, 14: 1.11, 15: 1.07, 16: 1.05, 17: 1.02, 35: 1.2, 53: 1.39 };
-const MASS = { 1: 1.008, 6: 12.011, 7: 14.007, 8: 15.999, 9: 18.998, 16: 32.06, 17: 35.45 };
 const zOf = (s) => { const i = SYMBOLS.findIndex((x) => x.toLowerCase() === String(s).toLowerCase()); return i > 0 ? i : (Number(s) || 6); };
 
 function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n'); }
@@ -658,7 +657,7 @@ const handlers = {
   'analysis.orbitalSurface': async (p) => {
     const m = getDoc(p).molecule; await new Promise((r) => setTimeout(r, 300));
     const c = m.atoms[p.orbital % Math.max(1, m.atoms.length)]?.pos || [0, 0, 0];
-    return { meshes: [sphereMesh([c[0], c[1] + 0.9, c[2]], 0.8, 1), sphereMesh([c[0], c[1] - 0.9, c[2]], 0.8, -1)], energy: -0.3, isOccupied: p.orbital < 5, isHOMO: p.orbital === 4, isLUMO: p.orbital === 5 };
+    return { meshes: [sphereMesh([c[0], c[1] + 0.9, c[2]], 0.8, 1), sphereMesh([c[0], c[1] - 0.9, c[2]], 0.8, -1)], isovalue: p.isovalue ?? 0.05, energy: -0.3, isOccupied: p.orbital < 5, isHOMO: p.orbital === 4, isLUMO: p.orbital === 5 };
   },
   'analysis.densitySurface': (p) => { const m = getDoc(p).molecule; return { meshes: [sphereMesh(m.atoms[0]?.pos || [0, 0, 0], 2, 1)] }; },
   'analysis.wavefunction': () => { throw err('not_found', 'no wavefunction in mock'); },

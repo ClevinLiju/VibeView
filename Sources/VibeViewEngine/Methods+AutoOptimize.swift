@@ -92,10 +92,12 @@ extension Engine {
         return obj(["path": ProgramPaths.nativePath(CalcFolders.root), "default": ProgramPaths.nativePath(CalcFolders.defaultRoot)])
     }
 
-    /// `command.agentRefusal {line}` → `{refusal}`: why an AI agent may not run `line` in View & Build mode
-    /// (MolCommand AgentCommandPolicy over this engine's registry, so aliases and prefixes count), or null.
+    /// `command.agentRefusal {line}` → `{refusal, networkPath}`: why an AI agent may not run `line` in View & Build mode
+    /// (MolCommand AgentCommandPolicy over this engine's registry, so aliases and prefixes count), or null; and a path on
+    /// another computer in it, or null.
     func commandAgentRefusal(_ p: Params) throws -> JSON {
-        obj(["refusal": AgentCommandPolicy.viewAndBuildRefusal(try p.string("line"), registry: .standard)])
+        let line = try p.string("line")
+        return obj(["refusal": AgentCommandPolicy.viewAndBuildRefusal(line, registry: .standard), "networkPath": AgentCommandPolicy.networkPath(line)])
     }
 
     /// `autoopt.uff {docId, steps?, tolerance?, frozen?}`: a few UFF steps on the document, merged into the
@@ -110,7 +112,7 @@ extension Engine {
         guard m.atoms.count > 1, m.atoms.count <= CommandRegistry.autoOptimizeAtomLimit else {
             return obj(["moved": false, "converged": true, "energy": JSON.null, "rmsGradient": JSON.null, "summary": JSON.null])
         }
-        let r = Cleanup.minimize(m, frozen: frozen, maxSteps: steps, gradientTolerance: tol)
+        let r = Cleanup.minimize(m, frozen: frozen, maxSteps: steps, gradientTolerance: tol, keepMetals: true)
         try Task.checkCancellation()
         let moved = zip(r.molecule.atoms, m.atoms).contains { a, b in
             let d = a.position - b.position

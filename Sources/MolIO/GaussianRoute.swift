@@ -35,7 +35,7 @@ public struct GaussianRoute: Sendable, Codable, Equatable {
     }
 
     static let jobTypeNames: Set<String> = [
-        "opt", "optimize", "freq", "frequency", "td", "scan", "irc", "ircmax", "sp", "force", "polar",
+        "opt", "optimize", "freq", "frequency", "td", "tda", "scan", "irc", "ircmax", "sp", "force", "polar",
         "stable", "admp", "bomd", "eet", "nmr", "volume", "cphf", "gradient",
     ]
 

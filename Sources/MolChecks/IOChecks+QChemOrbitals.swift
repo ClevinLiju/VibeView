@@ -284,7 +284,7 @@ extension Checks {
             try expect(dev < 1e-4, "C S Cᵀ deviates from 1 by \(dev)")
         },
         Check("io.qchem.orbitals.samples") {
-            guard let dir = ProcessInfo.processInfo.environment["VIBEVIEW_QCHEM_SAMPLES"] else { return }
+            guard let dir = ProcessInfo.processInfo.environment["VIBEVIEW_QCHEM_SAMPLES"] else { print("    SKIP (VIBEVIEW_QCHEM_SAMPLES names no folder)"); return }
             for n in try FileManager.default.contentsOfDirectory(atPath: dir).sorted() where n.hasSuffix(".out") {
                 let text = try readText(URL(fileURLWithPath: dir).appendingPathComponent(n))
                 let r = try QChemOutput.parse(text).result

@@ -15,6 +15,7 @@ const COMMON = [1, 6, 7, 8, 9, 15, 16, 17, 35, 53, 5, 14];
 const ICON = {
   search: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.3 10.3L14 14"/></svg>',
   clear: '<svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="var(--lib-clear-x, #fff)" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  complex: '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" stroke="currentColor"><path d="M8 8V2.5M8 8v5.5M8 8 3 5.5M8 8l5 2.5M8 8 3 10.5M8 8l5-2.5" fill="none" stroke-width="1.1"/><circle cx="8" cy="8" r="2.4" stroke="none"/><g stroke="none"><circle cx="8" cy="2" r="1.3"/><circle cx="8" cy="14" r="1.3"/><circle cx="2.6" cy="5.2" r="1.3"/><circle cx="13.4" cy="5.2" r="1.3"/><circle cx="2.6" cy="10.8" r="1.3"/><circle cx="13.4" cy="10.8" r="1.3"/></g></svg>',
   table: '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><rect x="1.5" y="1.5" width="3.4" height="3.4" rx="0.8"/><rect x="6.3" y="1.5" width="3.4" height="3.4" rx="0.8"/><rect x="11.1" y="1.5" width="3.4" height="3.4" rx="0.8"/><rect x="1.5" y="6.3" width="3.4" height="3.4" rx="0.8"/><rect x="6.3" y="6.3" width="3.4" height="3.4" rx="0.8"/><rect x="11.1" y="6.3" width="3.4" height="3.4" rx="0.8"/><rect x="1.5" y="11.1" width="3.4" height="3.4" rx="0.8"/><rect x="6.3" y="11.1" width="3.4" height="3.4" rx="0.8"/><rect x="11.1" y="11.1" width="3.4" height="3.4" rx="0.8"/></svg>',
 };
 
@@ -122,7 +123,9 @@ export function buildSidebar(app) {
   }, element(z).symbol);
   const periodicRow = h('button.lib-row.lib-periodic', { type: 'button', title: 'Periodic table (Ctrl+T)', onclick: () => app.command('build.periodic') },
     h('span.lib-row-icon', { innerHTML: ICON.table }), h('span', {}, 'Periodic Table…'));
-  const elementSection = foldSection('.lib-elements', 'element', 'Elements', tiles, periodicRow);
+  const complexRow = h('button.lib-row.lib-periodic', { type: 'button', title: 'A metal with its ligands: geometry, isomer and charge', onclick: () => app.command('build.complex') },
+    h('span.lib-row-icon', { innerHTML: ICON.complex }), h('span', {}, 'Metal Complex…'));
+  const elementSection = foldSection('.lib-elements', 'element', 'Elements', tiles, periodicRow, complexRow);
 
   // ---------- fragment library ----------
   const frags = h('div.lib-frags');
@@ -191,8 +194,10 @@ export function buildSidebar(app) {
     }
     const tableHit = !q || 'periodic table'.includes(q) || ELEMENTS.some((e) => e.z > 0 && (e.symbol.toLowerCase() === q || e.name.toLowerCase().startsWith(q)));
     periodicRow.hidden = !tableHit;
-    elementSection.hidden = !!q && !el && !tableHit;
-    if (el || tableHit) any = true;
+    const complexHit = !q || 'metal complex'.includes(q);
+    complexRow.hidden = !complexHit;
+    elementSection.hidden = !!q && !el && !tableHit && !complexHit;
+    if (el || tableHit || complexHit) any = true;
     noMatch.hidden = !q || any;
   }
 
@@ -424,6 +429,8 @@ export function openPeriodicTable(app) {
     pop.style.maxHeight = Math.max(240, window.innerHeight - top - 12) + 'px';
   };
   const onKey = (ev) => {
+    // Enter on a button reached with Tab presses it; on the chosen element, or anywhere else, it closes the table.
+    if (ev.key === 'Enter' && pop.contains(document.activeElement) && document.activeElement.matches('button:not(.ptp-el.on)')) return;
     if (ev.key === 'Escape' || ev.key === 'Enter') { ev.stopPropagation(); ev.preventDefault(); close(); }
   };
   // Clicks outside close it; the toolbar's element button toggles it itself.
@@ -482,8 +489,8 @@ export async function smokeBuild(app, spec, log) {
       }
       if (step.startsWith('type:')) {   // type:<field aria-label>=<text>, e.g. type:Rotate Z=60
         const [label, text = ''] = step.slice(5).split('=');
-        const input = document.querySelector(`input[aria-label="${label}"]`);
-        if (input) { input.value = text; input.dispatchEvent(new Event('input')); }
+        const input = document.querySelector(`:is(input, select, textarea)[aria-label="${label}"]`);
+        if (input) { input.value = text; input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input')); await new Promise((r) => setTimeout(r, 900)); }
         log('build: ' + step + (input ? '' : ' (not found)'));
         continue;
       }

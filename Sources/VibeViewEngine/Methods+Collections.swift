@@ -105,7 +105,7 @@ extension Engine {
                 let c = try MoleculeCollection.read(url: url)
                 return Unchecked((CollectionState(id: id, path: url.path, collection: c), nil))
             } catch {
-                return Unchecked((nil, (error as? MoleculeCollection.ReadError)?.message ?? error.localizedDescription))
+                return Unchecked((nil, (error as? MoleculeCollection.ReadError)?.message ?? RPCError.from(error).message))
             }
         }
         guard let s = state.value.0 else { throw RPCError.parse(state.value.1 ?? "could not read the collection") }

@@ -76,6 +76,11 @@ enum SecondaryStructure {
                 if !residues.isEmpty || !nucleotides.isEmpty { residueSource = "file"; predicted = parsed.predicted }
             }
         }
+        if let tagged = addTagged(m, to: fileRecords ?? [], recordOf: recordOf) {
+            (residues, waters, atomChainID, orphanAtoms) = fromRecords(m, records: tagged.records, recordOf: tagged.recordOf)
+            nucleotides = nucleotideResidues(m, records: tagged.records, recordOf: tagged.recordOf)
+            if !residues.isEmpty || !nucleotides.isEmpty { residueSource = "file"; (fileRecords, recordOf) = (tagged.records, tagged.recordOf) }
+        }
         if cancelled() { return nil }
         if residues.isEmpty && nucleotides.isEmpty {
             residues = fromTopology(m)
@@ -261,6 +266,19 @@ enum SecondaryStructure {
         return m.atoms.map { byPos[posKey($0.position)] ?? -1 }
     }
 
+    /// The records with one more for every atom that has none but was built as part of a residue (ResidueTag). Nil when there are no such atoms.
+    static func addTagged(_ m: Molecule, to records: [AtomRecord], recordOf: [Int]) -> (records: [AtomRecord], recordOf: [Int])? {
+        guard let tags = m.residueTags() else { return nil }
+        var records = records, at = recordOf.isEmpty ? [Int](repeating: -1, count: m.atoms.count) : recordOf
+        var added = false
+        for (i, a) in m.atoms.enumerated() where at[i] < 0 {
+            guard let t = tags[i] else { continue }
+            at[i] = records.count; added = true
+            records.append(AtomRecord(name: a.label ?? Elements.symbol(a.atomicNumber), resName: t.name, chainID: t.chain, resSeq: t.seq, iCode: "", position: a.position))
+        }
+        return added ? (records, at) : nil
+    }
+
     static func readAtomRecords(_ text: String) -> [[AtomRecord]] {
         var models: [[AtomRecord]] = []
         var cur: [AtomRecord] = [], alt: [(label: String, occupancy: Double)] = [], ends: [String: Int] = [:]
@@ -297,7 +315,7 @@ enum SecondaryStructure {
                 guard b.count >= 54, let x = Double(field(b, 31, 38)), let y = Double(field(b, 39, 46)),
                       let z = Double(field(b, 47, 54)) else { continue }
                 cur.append(AtomRecord(name: field(b, 13, 16), resName: field(b, 18, 20), chainID: field(b, 22, 22),
-                                      resSeq: Int(field(b, 23, 26)) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z), b: Double(field(b, 61, 66)) ?? 0))
+                                      resSeq: PDBFormat.number(field(b, 23, 26), width: 4) ?? 0, iCode: field(b, 27, 27), position: Vec3(x, y, z), b: Double(field(b, 61, 66)) ?? 0))
                 alt.append((field(b, 17, 17), Double(field(b, 55, 60)) ?? 1))
             } else if rec == "TER", let last = cur.last {
                 ends[last.chainID] = cur.count
@@ -484,11 +502,11 @@ enum SecondaryStructure {
         text.enumerateLines { line, _ in
             guard line.hasPrefix("HELIX ") || line.hasPrefix("SHEET ") else { return }
             let b = Array(line.utf8)
-            if line.hasPrefix("HELIX"), let s = Int(field(b, 22, 25)), let e = Int(field(b, 34, 37)) {
+            if line.hasPrefix("HELIX"), let s = PDBFormat.number(field(b, 22, 25), width: 4), let e = PDBFormat.number(field(b, 34, 37), width: 4) {
                 let cls = Int(field(b, 39, 40)) ?? 1
                 out.append(FileRange(chain: field(b, 20, 20), startSeq: s, startICode: field(b, 26, 26), endSeq: e,
                                      endICode: field(b, 38, 38), ss: cls == 5 ? "G" : (cls == 3 ? "I" : "H")))
-            } else if line.hasPrefix("SHEET"), let s = Int(field(b, 23, 26)), let e = Int(field(b, 34, 37)) {
+            } else if line.hasPrefix("SHEET"), let s = PDBFormat.number(field(b, 23, 26), width: 4), let e = PDBFormat.number(field(b, 34, 37), width: 4) {
                 out.append(FileRange(chain: field(b, 22, 22), startSeq: s, startICode: field(b, 27, 27), endSeq: e,
                                      endICode: field(b, 38, 38), ss: "E"))
             }

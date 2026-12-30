@@ -110,8 +110,9 @@ extension Molecule {
     // MARK: bulk transforms
 
     public mutating func rotate(atoms idx: some Sequence<Int>, about origin: Vec3, axis: Vec3, degrees: Double) {
-        let n = atoms.count
+        let n = atoms.count, turn = VecMath.rotationMatrix(axis: axis, degrees: degrees)
         for i in idx where i >= 0 && i < n {
+            atoms[i].turnDisplacement(turn)
             atoms[i].position = VecMath.rotate(atoms[i].position, about: origin, axis: axis, degrees: degrees)
         }
     }
@@ -209,6 +210,7 @@ extension Molecule {
         for a in other.atoms {
             var b = a
             b.id = atoms.count
+            b.disorder = nil   // it refers to the other structure's list
             atoms.append(b)
         }
         for b in other.bonds { bonds.append(Bond(b.a + off, b.b + off, order: b.order)) }
@@ -223,6 +225,7 @@ extension Molecule {
             map[i] = m.atoms.count
             var a = atoms[i]
             a.id = m.atoms.count
+            a.disorder = nil
             m.atoms.append(a)
         }
         for b in bonds {

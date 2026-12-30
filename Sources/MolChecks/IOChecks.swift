@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
-import MolIO
+@testable import MolIO
+import enum MolCompute.ProgramLocator
 
 // I/O team checks (Lead 2). Sub-arrays live in IOChecks+<Area>.swift, one per worker.
 extension Checks {
@@ -8,9 +9,9 @@ extension Checks {
     private static let ioLists: [[Check]] = [
         ioCommon, ioGaussianInput, ioGaussianOutput, ioFormats, ioOrca, ioXTB, ioMolden, ioQChem, ioCalcSpec,
         ioDetect, ioRunInfo, ioRunInfo2, ioCompanions, ioPDBOrders, ioPDBProtein, ioCatalog, ioGaussianInputCheck,
-        ioMMCIF, ioOptTrajectory, ioZMatrixTable, ioPrograms, ioCharges, ioCrystal, ioShell, ioMD, ioDemon,
+        ioMMCIF, ioOptTrajectory, ioZMatrixTable, ioPrograms, ioCharges, ioCrystal, ioDisorder, ioShell, ioMD, ioDemon,
         ioXYZText, ioProfile, ioNWChem, ioSearch, ioGuessedOrders, ioFuzz, ioReaderFuzz, ioReaderLimits,
-        ioGaussianResave, ioCalcSetup, ioDocking, ioQChemOrbitals,
+        ioGaussianResave, ioCalcSetup, ioDocking, ioQChemOrbitals, ioCalcOptions,
         ioPolymer,
         ioVasp, ioEspresso, ioCP2K, ioPsi4, ioMopac, ioTurbomole,
     ]
@@ -40,6 +41,51 @@ extension Checks {
             // Real data: every file the browser lists in the ORCA folder detects as a format.
             let orca = FolderListing.entries(in: testDataURL("io/orca")).filter { !$0.isFolder }
             try expect(!orca.isEmpty && orca.allSatisfy { MoleculeFileFormat.detect(url: $0.url) != nil }, "orca files detect")
+        },
+        Check("io.folderListing.linksAndLockedFolders") {
+            // One broken link, or one folder that may not be opened (every drive has one), used to empty the whole list; a folder that is
+            // itself a link was always empty.
+            #if os(Windows)
+            let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("vv-links-\(UUID().uuidString)")
+            let target = root.appendingPathComponent("target"), via = root.appendingPathComponent("via")
+            let box = root.appendingPathComponent("box"), locked = box.appendingPathComponent("locked")
+            func system(_ program: String, _ arguments: [String]) throws {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\System32\\" + program)
+                p.arguments = arguments
+                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                try p.run(); p.waitUntilExit()
+                try expect(p.terminationStatus == 0, "\(program) \(arguments.joined(separator: " "))")
+            }
+            func link(_ at: URL, to: URL) throws { try system("cmd.exe", ["/d", "/c", "mklink", "/J", ProgramLocator.nativePath(at), ProgramLocator.nativePath(to)]) }
+            func names(_ u: URL) -> [String] { FolderListing.entries(in: u).map { ($0.isFolder ? "/" : "") + $0.name } }
+            for u in [target, locked] { try fm.createDirectory(at: u, withIntermediateDirectories: true) }
+            defer { try? fm.removeItem(at: root) }
+            let (m, t) = fuzzTrajectory(waters: 4, frames: 2)
+            try XTCFormat.write(t).write(to: target.appendingPathComponent("run.xtc"))
+            try Data(GROFormat.write(m).utf8).write(to: target.appendingPathComponent("system.gro"))
+            try Data("x".utf8).write(to: box.appendingPathComponent("a.xyz"))
+            try link(via, to: target)
+            try link(box.appendingPathComponent("linked"), to: target)
+            try link(box.appendingPathComponent("broken"), to: root.appendingPathComponent("nowhere"))
+            try system("icacls.exe", [ProgramLocator.nativePath(locked), "/deny", "*S-1-1-0:(RD)"])   // Everyone: not to be listed
+            defer { try? system("icacls.exe", [ProgramLocator.nativePath(locked), "/remove:d", "*S-1-1-0"]) }
+            try expect(names(box) == ["/linked", "/locked", "a.xyz"], "\(names(box))")
+            try expect(names(via) == ["system.gro"] && names(target) == ["system.gro"], "through a link: \(names(via))")
+            try expect(MDTrajectoryLoader.findTopology(for: via.appendingPathComponent("run.xtc"))?.lastPathComponent == "system.gro", "the structure of a trajectory in a linked folder")
+            let nowhere = root.appendingPathComponent("nowhere")
+            try expect(FolderListing.items(in: locked) == nil && FolderListing.items(in: nowhere) == nil, "locked and missing folders")
+            try expect(FolderListing.isFolder(locked) && FolderListing.isFolder(via) && !FolderListing.isFolder(nowhere)
+                       && !FolderListing.isFolder(box.appendingPathComponent("a.xyz")), "a locked folder is there")
+            // A folder whose path is longer than the 260 characters of old Windows programs.
+            var deep = root.appendingPathComponent("deep")
+            for _ in 0..<6 { deep = deep.appendingPathComponent(String(repeating: "long folder name ", count: 3) + "x") }
+            try fm.createDirectory(at: deep, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: deep.appendingPathComponent("b.xyz"))
+            try expect(deep.path.count > 300 && names(deep) == ["b.xyz"], "a long path: \(deep.path.count) characters, \(names(deep))")
+            #else
+            print("    SKIP (Windows)")
+            #endif
         },
         Check("io.common.elements") {
             try expect(IOElements.atomicNumber(label: "C1") == 6)

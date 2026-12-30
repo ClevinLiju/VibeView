@@ -129,6 +129,8 @@ extension Molecule {
         for (k, b) in bonds.enumerated() {
             if b.a < n, b.b < n, eligible[b.a], eligible[b.b] { cand.append(k); bonds[k].order = .single }
         }
+        // Nothing to find in a metal, nor where the atoms have more bonds than these elements form (they are too close together).
+        if cand.isEmpty || cand.count > 4 * eligible.filter({ $0 }).count + 50 { return }
         var rem = [Int](repeating: 0, count: n)
         var target = [Int](repeating: 0, count: n)
         for i in 0..<n where eligible[i] {
@@ -232,11 +234,12 @@ extension Molecule {
     /// 5 + 7 atoms with one electron each; indolizine's six-ring counts 7 in its only Kekulé structure).
     public func aromaticRings() -> [[Int]] {
         let n = atoms.count
-        let rings = smallestSetOfSmallestRings().filter { (5...7).contains($0.count) }
+        let allRings = smallestSetOfSmallestRings()
+        let rings = allRings.filter { (5...7).contains($0.count) }
         if rings.isEmpty { return [] }
         let adj = adjacency()
         var ringAtom = [Bool](repeating: false, count: n)
-        for r in smallestSetOfSmallestRings() { for i in r { ringAtom[i] = true } }
+        for r in allRings { for i in r { ringAtom[i] = true } }
         var orderOf: [Int: BondOrder] = [:]
         for b in bonds { orderOf[b.a * n + b.b] = b.order }
         func ord(_ i: Int, _ j: Int) -> BondOrder? { orderOf[min(i, j) * n + max(i, j)] }

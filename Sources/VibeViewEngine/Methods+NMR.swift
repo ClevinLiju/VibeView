@@ -17,6 +17,9 @@ import MolCommand
 //         signal}], spectra: {"<Z>": {lines: [{delta, intensity, signal}], range: [lo, hi], multiplets: [{signal, pattern,
 //         constants, label}], strong: [{a, b, ratio}]}}, ensemble?}. `strong`: pairs of signals with Δν < 10 J, whose real
 //         pattern is not first order.
+//   analysis.nmrCompare {docId, element, text, referenceId?, reference?, equivalence?, ensemble?}
+//     -> {pairs: [{signal, atoms, measured, computed, scaled, assigned}], raw: {mae, rmsd, max}, scaled, slope, intercept, r2}:
+//     measured shifts typed by the user against the computed ones (MolAnalysis/NMRComparison.swift).
 //   analysis.nmrReference {path} -> {id, title, note, values, levelOfTheory, count}: the mean σ per element of a
 //     reference calculation (e.g. TMS at the same level), for use as `reference`.
 //
@@ -66,22 +69,7 @@ extension Engine {
             let r = try await averagedNMR(d, e)
             n = r.data; ensemble = r.ensemble
         }
-        let best = NMRReferenceSet.bestMatch(levelOfTheory: n.levelOfTheory)
-        let refID = p.optString("referenceId")
-        var values: [Int: Double]
-        if let id = refID {
-            values = NMRReferenceSet.builtIn.first { $0.id == id }?.values ?? [:]   // other ids: `reference` carries them
-        } else {
-            values = best.values
-        }
-        if let o = p["reference"]?.objectValue {
-            for (k, v) in o {
-                guard let z = Int(k), (1...118).contains(z) else { throw RPCError.badRequest("reference: keys are atomic numbers") }
-                if let x = v.doubleValue, x.isFinite { values[z] = x } else if v.isNull { values[z] = nil }
-            }
-        }
-        let eqName = p.optString("equivalence") ?? NMREquivalence.topological.rawValue
-        guard let eq = NMREquivalence(rawValue: eqName) else { throw RPCError.badRequest("equivalence: none, methyl or topological") }
+        let (best, refID, values, eq) = try nmrSettings(p, n)
         let multiplets = p.bool("multiplets", default: true)
         let mhz = p.optDouble("protonMHz") ?? 400
         guard mhz > 0 && mhz < 10_000 else { throw RPCError.badRequest("protonMHz: a spectrometer frequency in MHz") }
@@ -119,6 +107,46 @@ extension Engine {
             }),
             "spectra": JSON.object(spectra), "ensemble": ensemble?.json,
         ])
+    }
+
+    /// The reference values and the grouping of nuclei a request asks for.
+    private func nmrSettings(_ p: Params, _ n: NMRData) throws -> (best: NMRReferenceSet, id: String?, values: [Int: Double], equivalence: NMREquivalence) {
+        let best = NMRReferenceSet.bestMatch(levelOfTheory: n.levelOfTheory)
+        let refID = p.optString("referenceId")
+        var values: [Int: Double]
+        if let id = refID {
+            values = NMRReferenceSet.builtIn.first { $0.id == id }?.values ?? [:]   // other ids: `reference` carries them
+        } else {
+            values = best.values
+        }
+        if let o = p["reference"]?.objectValue {
+            for (k, v) in o {
+                guard let z = Int(k), (1...118).contains(z) else { throw RPCError.badRequest("reference: keys are atomic numbers") }
+                if let x = v.doubleValue, x.isFinite { values[z] = x } else if v.isNull { values[z] = nil }
+            }
+        }
+        let eqName = p.optString("equivalence") ?? NMREquivalence.topological.rawValue
+        guard let eq = NMREquivalence(rawValue: eqName) else { throw RPCError.badRequest("equivalence: none, methyl or topological") }
+        return (best, refID, values, eq)
+    }
+
+    func analysisNMRCompare(_ p: Params) async throws -> JSON {
+        let d = try await store.get(try p.docId())
+        guard var n = d.result?.nmr, !n.shieldings.isEmpty else { throw RPCError.notFound("no NMR shieldings in this result") }
+        if let e = p.optObject("ensemble") { n = try await averagedNMR(d, e).data }
+        let z = try p.int("element"), text = try p.string("text")
+        guard text.utf8.count < 200_000 else { throw RPCError.badRequest("too much text") }
+        let set = try nmrSettings(p, n)
+        let m = NMRPayload.molecule(d, n)
+        let t = NMRShiftTable(shieldings: n.shieldings, molecule: m, reference: set.values, equivalence: set.equivalence)
+        let c: NMRComparison
+        do {
+            c = try NMRComparison(measured: try NMRComparison.parse(text, elements: (m ?? d.molecule).atoms.map(\.atomicNumber)), table: t, element: z)
+        } catch let e as NMRComparison.Problem { throw RPCError.badRequest(e.description) }
+        func stats(_ s: NMRComparison.Statistics?) -> JSON { s.map { obj(["mae": $0.mae, "rmsd": $0.rmsd, "max": $0.maximum]) } ?? .null }
+        return obj(["pairs": JSON.array(c.pairs.map { obj(["signal": $0.signal, "atoms": $0.atoms, "measured": $0.measured, "computed": $0.computed,
+                                                           "scaled": $0.scaled, "assigned": $0.assigned]) }),
+                    "raw": stats(c.raw), "scaled": stats(c.scaled), "slope": c.slope, "intercept": c.intercept, "r2": c.r2])
     }
 
     /// The shieldings and couplings averaged over the conformers of `e`, in the atom order of `d`.

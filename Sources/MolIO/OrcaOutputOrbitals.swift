@@ -220,7 +220,8 @@ public struct OrcaOutputOrbitals: Sendable {
             let t = tokens(lines[i])
             if t.first?.lowercased() == "newgto", t.count >= 2 { el = t[1].lowercased(); printed.append((el!, [])); i += 1; continue }
             if t.first?.lowercased().hasPrefix("end") == true { el = nil; i += 1; continue }
-            if el != nil, t.count == 2, let np = Int(t[1]), np >= 1, np <= 1000, let l = "spdfghi".firstIndex(of: Character(t[0].lowercased())) {
+            if el != nil, t.count == 2, t[0].count == 1, let np = Int(t[1]), np >= 1, np <= 1000,
+               let letter = t[0].lowercased().first, let l = "spdfghi".firstIndex(of: letter) {
                 let lv = "spdfghi".distance(from: "spdfghi".startIndex, to: l)
                 var s = Shell(l: lv, exps: [], coefs: [])
                 for p in 0..<np {
@@ -331,7 +332,7 @@ public struct OrcaOutputOrbitals: Sendable {
                     target = k
                 default:
                     // "1f+3", "2g-4", "1f0"
-                    guard let m = Int(body.dropFirst()), abs(m) <= l, let k = BasisSet.pureOrder(l).firstIndex(of: m) else {
+                    guard let m = Int(body.dropFirst()), (-l...l).contains(m), let k = BasisSet.pureOrder(l).firstIndex(of: m) else {
                         throw Fail(description: "unexpected label \(lab)")
                     }
                     target = k

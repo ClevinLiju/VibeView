@@ -24,6 +24,38 @@ public struct LoadedMolecularFile: Sendable {
     public var companions: [CompanionFile] = []
 
     public var molecule: Molecule { molecules.last ?? Molecule() }
+
+    /// Leaves out what no calculation has and only a damaged file gives: impossible charges, multiplicities and electron counts
+    /// (the arithmetic done with them later would overflow, which ends the process), vibrations of some of the atoms only, and
+    /// orbitals in a basis with a negative exponent.
+    mutating func dropDamagedCounts() {
+        let charges = -9_999...9_999, multiplicities = 1...9_999, counts = 0...1_000_000_000
+        func damaged(_ m: Molecule) -> Bool { !charges.contains(m.charge) || !multiplicities.contains(m.multiplicity) }
+        func repair(_ ms: inout [Molecule]) {
+            for k in ms.indices where damaged(ms[k]) {
+                if !charges.contains(ms[k].charge) { ms[k].charge = 0 }
+                if !multiplicities.contains(ms[k].multiplicity) { ms[k].multiplicity = 1 }
+            }
+        }
+        repair(&molecules)
+        if result?.steps.contains(where: damaged) == true { repair(&result!.steps) }
+        // A vibration moves every atom of a structure in the file (the last job can be about another molecule), or its
+        // displacements are not given: a damaged table can end before the last atom.
+        if let r = result, !r.normalModes.isEmpty {
+            let sizes = Set([0, molecule.atoms.count] + r.steps.map(\.atoms.count))
+            if r.normalModes.contains(where: { !sizes.contains($0.displacements.count) }) { result!.normalModes.removeAll { !sizes.contains($0.displacements.count) } }
+        }
+        // Without that function the orbitals would look right and be wrong.
+        if let shells = wavefunction?.basis.shells, shells.contains(where: { $0.exponents.contains { !($0 >= 0 && $0.isFinite) } }) { wavefunction = nil }
+        if let old = result?.extras?.info {
+            var i = old
+            i.charge = i.charge.flatMap { charges.contains($0) ? $0 : nil }
+            i.multiplicity = i.multiplicity.flatMap { multiplicities.contains($0) ? $0 : nil }
+            i.electrons = i.electrons.flatMap { counts.contains($0) ? $0 : nil }
+            i.basisFunctions = i.basisFunctions.flatMap { counts.contains($0) ? $0 : nil }
+            if i != old { result!.extras!.info = i }
+        }
+    }
 }
 
 public enum MolecularFileLoader {
@@ -51,6 +83,7 @@ public enum MolecularFileLoader {
         }
         // CP2K writes the steps to <project>-pos-1.xyz: without them converting or aligning would take the starting structure.
         if f == .cp2kOutput { out.companions = CompanionFiles.mergeCP2K(into: &out, primaryURL: url) }
+        if f == .xtbOutput || f == .cp2kOutput { try checkPositions(out) }   // (their geometries come from other files)
         ReadProgress.stage(0.95, 1)
         return out
     }
@@ -61,12 +94,26 @@ public enum MolecularFileLoader {
             throw MolIOError.unsupported("unrecognized file format\(fileName.map { ": " + $0 } ?? "")")
         }
         var out = try parse(text: text, format: f)
+        out.dropDamagedCounts()
+        try checkPositions(out)
         // Readers that join atoms by distance leave every bond single: perceive the orders (GuessedBondOrders.swift).
         if f.guessesConnectivity {
             GuessedBondOrders.perceive(frames: &out.molecules)
             if var r = out.result, !r.steps.isEmpty { GuessedBondOrders.perceive(frames: &r.steps); out.result = r }
         }
         return out
+    }
+
+    /// Atoms at undefined or absurd positions (a damaged file, columns run together) can't be drawn or computed with. The
+    /// file is refused: leaving out single structures would move energies and steps out of line.
+    private static func checkPositions(_ file: LoadedMolecularFile) throws {
+        for frames in [file.molecules, file.result?.steps ?? []] {
+            for (k, m) in frames.enumerated() {
+                guard let a = m.firstMisplacedAtom else { continue }
+                let place = frames.count > 1 ? "structure \(k + 1), atom \(a + 1)" : "atom \(a + 1)"
+                throw MolIOError.parse(format: file.format.rawValue, line: nil, message: "\(place) has an impossible position")
+            }
+        }
     }
 
     private static func parse(text: String, format f: MoleculeFileFormat) throws -> LoadedMolecularFile {

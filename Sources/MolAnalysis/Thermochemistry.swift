@@ -160,7 +160,8 @@ public enum Thermochemistry {
             let pa = Geometry.principalAxes(input.molecule.positions, masses: masses).moments  // amu·Å²
             let mom = [pa.x, pa.y, pa.z].sorted()
             let toKgM2 = PhysConst.amu * 1e-20
-            linear = input.isLinear ?? (mom[0] < 1e-3 * max(mom[2], 1e-12) || mom[2] < 1e-8)
+            // Linear: (almost) nothing off the axis. The ratio alone would take a long chain for a linear molecule.
+            linear = input.isLinear ?? ((mom[0] < 1e-3 * mom[2] && mom[0] < 0.5) || mom[2] < 1e-8)
             if input.symmetryNumber == nil {
                 sigma = rotationalSymmetryNumber(pointGroup: Symmetry.detect(input.molecule).schoenflies)
             }
@@ -196,8 +197,6 @@ public enum Thermochemistry {
             let sHO = R * (x * ex / (1 - ex) - log(1 - ex))
             cvVib += R * x * x * ex / ((1 - ex) * (1 - ex))
             if let q = quasiRRHO {
-                let nuS = h * cLight * nu            // J: h·ν
-                _ = nuS
                 let freqHz = cLight * nu
                 let mu = h / (8 * Double.pi * Double.pi * freqHz)
                 let muP = mu * q.averageMoment / (mu + q.averageMoment)

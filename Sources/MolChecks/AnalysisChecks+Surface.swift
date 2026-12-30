@@ -127,6 +127,12 @@ extension Checks {
             try expect(spec.point(0, 0, 0).x <= -3 + 1e-9 && spec.point(spec.counts[0] - 1, 0, 0).x >= 4 - 1e-9)
             let capped = GridSpec.automatic(around: [Vec3(0, 0, 0)], padding: 10, spacing: 0.05, maxPoints: 100_000)
             try expect(capped.pointCount <= 100_000)
+            // Atoms as far apart as a file may put them: a coarse grid over all of them, no overflow.
+            let apart = [Vec3(-1e6, -1e6, -1e6), Vec3(1e6, 1e6, 1e6)]
+            let wide = GridSpec.automatic(around: apart, padding: 3, spacing: 0.05, maxPoints: 100_000)
+            try expect(wide.pointCount <= 100_000 && wide.point(0, 0, 0).x <= -1e6 && wide.point(wide.counts[0] - 1, 0, 0).x >= 1e6, "\(wide)")
+            _ = MolecularSurface.compute(positions: apart, radii: [1.7, 1.7], kind: .ses)
+            _ = MolecularSurface.compute(positions: apart, radii: [1.7, 1.7], kind: .vdw, spacing: 0.1)
         },
         Check("analysis.surface.cubeFiles") {
             let cube = try CubeFile.read(url: testDataURL("io/cube_water_homo.cube"))

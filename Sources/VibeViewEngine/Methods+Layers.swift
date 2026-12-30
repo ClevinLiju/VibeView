@@ -15,12 +15,14 @@ import MolIO
 //   layer.addFrames {docId, frames: [k…] | "firstLast" | "first" | "last", align?=true} → {layers}
 //   layer.list {docId}                                   → {layers}
 //   layer.remove {docId, layerId? | all: true}           → {layers (what is left)}
-//   layer.align {docId, layerId?, atoms?: heavy|all, matching?: auto|order|graph, frame?} → {layers (all, or the one)}
+//   layer.align {docId, layerId?, atoms?: heavy|all|protein, matching?: auto|order|graph, chain?, targetChain?, frame?} → {layers (all, or the one)}
 //   layer.reset {docId, layerId}                         → {layer}   (back to file coordinates)
 //   layer.rmsd {docId, path | molecule, atoms?, matching?, frame?} → {rmsd, heavyRmsd, matched, method, reordered}
 //
 // A layer: {layerId, name, formula, atomCount, molecule (aligned coordinates when aligned), fit|null, problem|null}
-// fit: {atoms, rmsd, heavyRmsd, matched, method: order|connectivity, reordered, summary}
+// fit: {atoms, rmsd, heavyRmsd, matched, method: order|connectivity, reordered, summary}; aligned on "protein" (by sequence,
+//   Methods+LayerProtein.swift): {atoms, rmsd, matched, method: "sequence", aligned, alignedRmsd, identity, chain, targetChain, summary}, and the layer has
+//   chains and targetChains, the protein chains of the layer and of the structure.
 // `frame` aligns on that frame of the document instead of its structure (the frame the viewer shows).
 
 struct EngineLayer: Sendable {
@@ -31,6 +33,7 @@ struct EngineLayer: Sendable {
         var matched: Int
         var method: AlignmentResult.Method
         var reordered: Bool
+        var protein: ProteinFit? = nil   // Methods+LayerProtein.swift
     }
     let id: String
     var name: String
@@ -40,9 +43,14 @@ struct EngineLayer: Sendable {
     var molecule: Molecule
     var fit: Fit?
     var problem: String?
+    /// The PDB or mmCIF file its residues are read from.
+    var path: String? = nil
+    /// Protein chains of the layer and of the structure, once aligned by sequence.
+    var chains: [String]? = nil, targetChains: [String]? = nil
 
     /// "0.214 Å over 12 heavy atoms" (macOS EditorModel.fitSummary).
     static func summary(_ f: Fit) -> String {
+        if let p = f.protein { return LayerProtein.summary(p) }
         let what = f.atoms == .heavy ? "heavy atoms" : "atoms"
         var s = String(format: "%.3f Å over %d %@", f.rmsd, f.matched, what)
         if f.atoms == .all { s += String(format: " (heavy %.3f Å)", f.heavyRMSD) }
@@ -52,12 +60,16 @@ struct EngineLayer: Sendable {
 
     var json: JSON {
         let fitJSON: JSON = fit.map { f in
-            obj(["atoms": f.atoms.rawValue, "rmsd": f.rmsd, "heavyRmsd": f.heavyRMSD, "matched": f.matched,
+            if let p = f.protein {
+                return obj(["atoms": "protein", "rmsd": p.rmsd, "matched": p.matched, "method": "sequence", "aligned": p.aligned, "alignedRmsd": p.alignedRMSD,
+                            "identity": p.identity, "chain": p.movingChain, "targetChain": p.targetChain, "summary": LayerProtein.summary(p)])
+            }
+            return obj(["atoms": f.atoms.rawValue, "rmsd": f.rmsd, "heavyRmsd": f.heavyRMSD, "matched": f.matched,
                  "method": f.method.rawValue, "reordered": f.reordered, "summary": EngineLayer.summary(f)])
         } ?? .null
         return obj(["layerId": id, "name": name, "formula": molecule.atoms.isEmpty ? "" : molecule.formula,
                     "atomCount": molecule.atoms.count, "molecule": JSONShapes.molecule(molecule),
-                    "fit": fitJSON, "problem": problem])
+                    "fit": fitJSON, "problem": problem, "chains": chains, "targetChains": targetChains])
     }
 }
 
@@ -96,12 +108,16 @@ enum LayerOps {
         var atoms: AlignmentAtoms = .heavy
         var order = true
         var graph = true
+        /// By sequence (Methods+LayerProtein.swift), with these chains or the most alike.
+        var protein = false
+        var chain: String?, targetChain: String?
     }
 
     static func options(_ p: Params) throws -> Options {
         var o = Options()
         if let a = p.optString("atoms") ?? p.optString("mode") {
-            guard let m = AlignmentAtoms(rawValue: a.lowercased()) else { throw RPCError.badRequest("atoms must be heavy or all (got '\(a)')") }
+            if a.lowercased() == "protein" { o.protein = true; o.chain = p.optString("chain"); o.targetChain = p.optString("targetChain"); return o }
+            guard let m = AlignmentAtoms(rawValue: a.lowercased()) else { throw RPCError.badRequest("atoms must be heavy, all or protein (got '\(a)')") }
             o.atoms = m
         }
         switch p.optString("matching")?.lowercased() ?? "auto" {
@@ -151,13 +167,16 @@ extension Engine {
         return f
     }
 
+    /// The PDB or mmCIF file of a document.
+    private func pdbPath(_ d: EngineDocument) -> String? { d.format == .pdb || d.format == .pdbqt ? d.path : nil }
+
     private func loadLayerFile(_ path: String) throws -> LoadedMolecularFile {
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path) else { throw RPCError.io("no such file: \(url.path)") }
         do { return try MolecularFileLoader.load(url: url) } catch let e as MolIOError {
             // Same fallback as doc.open: the sniffed reader failed, read as the extension's format.
             if case .parse = e, let ext = MoleculeFileFormat.format(forExtension: url.pathExtension),
-               let text = try? String(contentsOf: url, encoding: .utf8),
+               let text = try? readText(url),
                let f = try? MolecularFileLoader.load(text: text, format: ext, fileName: url.lastPathComponent) { return f }
             if case .unsupported = e { throw RPCError.parse(e.description) }
             throw RPCError.from(e)
@@ -185,10 +204,9 @@ extension Engine {
         let doAlign = p.bool("align", default: true) && !ref.atoms.isEmpty
         var out: [EngineLayer] = []
         for (name, m) in items {
-            var l = EngineLayer(id: await layers.newId(), name: name, source: m, molecule: m)
-            if doAlign { LayerOps.align(&l, onto: ref, o) }
-            out.append(l)
+            out.append(EngineLayer(id: await layers.newId(), name: name, source: m, molecule: m, path: file.format == .pdb || file.format == .pdbqt ? path : nil))
         }
+        if doAlign { out = try await alignedLayers(out, onto: ref, path: pdbPath(d), o) }
         try await addLayers(docId, out)
         return obj(["layers": JSON.array(out.map(\.json)), "added": out.count,
                     "ensemble": items.count > 1, "truncated": file.molecules.count > limit && items.count == limit])
@@ -204,8 +222,8 @@ extension Engine {
         let existing = await layers.list(docId)
         let name = p.optString("name") ?? (p["molecule"] == nil
             ? "Snapshot \(existing.filter { $0.name.hasPrefix("Snapshot") }.count + 1)" : (m.title.isEmpty ? "Layer" : m.title))
-        var l = EngineLayer(id: await layers.newId(), name: name, source: m, molecule: m)
-        if p.bool("align", default: false) { LayerOps.align(&l, onto: ref, try LayerOps.options(p)) }
+        var l = EngineLayer(id: await layers.newId(), name: name, source: m, molecule: m, path: p["molecule"] == nil ? pdbPath(d) : nil)
+        if p.bool("align", default: false) { l = try await alignedLayers([l], onto: ref, path: pdbPath(d), try LayerOps.options(p))[0] }
         try await addLayers(docId, [l])
         return ["layer": l.json]
     }
@@ -232,10 +250,9 @@ extension Engine {
         var out: [EngineLayer] = []
         for k in which {
             guard let f = d.frame(k) else { continue }
-            var l = EngineLayer(id: await layers.newId(), name: "Frame \(k + 1)", source: f, molecule: f)
-            if doAlign { LayerOps.align(&l, onto: ref, o) }
-            out.append(l)
+            out.append(EngineLayer(id: await layers.newId(), name: "Frame \(k + 1)", source: f, molecule: f, path: pdbPath(d)))
         }
+        if doAlign { out = try await alignedLayers(out, onto: ref, path: pdbPath(d), o) }
         try await addLayers(docId, out)
         return ["layers": .array(out.map(\.json))]
     }
@@ -261,11 +278,8 @@ extension Engine {
         var targets = await layers.list(docId)
         if let id = p.optString("layerId") { targets = [try await layers.get(docId, id)] }
         guard !targets.isEmpty else { throw RPCError.badRequest("no layers to align") }
-        for i in targets.indices {
-            try Task.checkCancellation()
-            LayerOps.align(&targets[i], onto: ref, o)
-            await layers.replace(docId, targets[i])
-        }
+        targets = try await alignedLayers(targets, onto: ref, path: pdbPath(d), o)
+        for l in targets { await layers.replace(docId, l) }
         let ok = targets.filter { $0.fit != nil }.count
         return obj(["layers": JSON.array(targets.map(\.json)), "aligned": ok, "failed": targets.count - ok])
     }
@@ -283,10 +297,18 @@ extension Engine {
         let ref = try layerReference(d, p)
         let o = try LayerOps.options(p)
         let m: Molecule
+        var file: String?
         if let mj = p["molecule"] { m = Preparation.prepared(try JSONShapes.molecule(from: mj), perceiveOrders: false) } else {
             let path = try p.string("path")
-            let file = try loadLayerFile(path)
-            m = LayerOps.structures(file, base: "", limit: 1).first?.1 ?? Molecule()
+            let loaded = try loadLayerFile(path)
+            m = LayerOps.structures(loaded, base: "", limit: 1).first?.1 ?? Molecule()
+            if loaded.format == .pdb || loaded.format == .pdbqt { file = path }
+        }
+        if o.protein {
+            let l = try await alignedLayers([EngineLayer(id: "", name: "", source: m, molecule: m, path: file)], onto: ref, path: pdbPath(d), o)[0]
+            guard case .object(var out) = l.json["fit"] ?? .null else { throw RPCError.badRequest(l.problem ?? "can't align these structures") }
+            out["positions"] = .array(l.molecule.atoms.flatMap { [.number($0.position.x), .number($0.position.y), .number($0.position.z)] })
+            return .object(out)
         }
         do {
             let r = try MoleculeAlignment.align(m, onto: ref, atoms: o.atoms, matchByConnectivity: o.graph, matchByOrder: o.order)

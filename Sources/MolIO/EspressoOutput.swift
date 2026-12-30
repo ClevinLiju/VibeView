@@ -210,7 +210,7 @@ public struct EspressoOutput: Sendable {
                     occupations[spin] = v; i = j
                 }
             case UInt8(ascii: "t"):
-                if t.fastHasPrefix("total magnetization "), let m = ProgramOutputText.number(after: "=", in: t), m.isFinite { magnetisation = m; polarised = true }
+                if t.fastHasPrefix("total magnetization "), let m = ProgramOutputText.number(after: "=", in: t), abs(m) < 1e7 { magnetisation = m; polarised = true }
             case UInt8(ascii: "-"):
                 if t.fastContains("SPIN UP") { spin = 0; polarised = true } else if t.fastContains("SPIN DOWN") { spin = 1; polarised = true }
                 else if t.fastContains("Dispersion (Grimme-D2)") || t.fastContains("Dispersion Correction (Grimme-D2)") { dispersion = "D2" }

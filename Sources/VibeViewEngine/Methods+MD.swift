@@ -21,7 +21,7 @@ import MolSIMD
 //   md.frameMolecule {docId, frame, whole?, align?}    → molecule   (Use This Frame: the renderer applies it as an edit)
 //   md.close  {docId}                                  → {}
 //
-// info: {loaded, path, fileName, format, frames, atoms, stride, hasTime, times (ps, per frame) | null, hasBox,
+// info: {loaded, path, fileName, format, frames, atoms, stride, cut (the file stops inside a frame), hasTime, times (ps, per frame) | null, hasBox,
 //        fitAtoms, fitKind: ca|heavy, droppedBonds: [[a, b]] (0-based bonds that come apart during the run),
 //        addedBonds: [[a, b]] (bonds across the periodic box, macOS a2142de: drawn while molecules are kept whole), bytes}
 
@@ -45,7 +45,7 @@ struct EngineMD: Sendable {
         let hasTime = t.times.count == t.frameCount && t.frameCount > 0
         return obj([
             "loaded": true, "path": t.sourcePath, "fileName": t.sourcePath.map { ($0 as NSString).lastPathComponent },
-            "format": format, "frames": t.frameCount, "atoms": t.atomCount, "stride": t.stride,
+            "format": format, "frames": t.frameCount, "atoms": t.atomCount, "stride": t.stride, "cut": t.cut,
             "hasTime": hasTime, "times": hasTime ? JSON.array(t.times.map { .number($0) }) : JSON.null,
             "hasBox": t.boxes.contains { $0 != nil }, "fitAtoms": fit.count, "fitKind": fitKind,
             "droppedBonds": JSON.array(dropped.map { .array([.number(Double($0.a)), .number(Double($0.b))]) }),
@@ -89,7 +89,7 @@ enum MDOps {
     /// Reads `url` for a structure of `atoms` atoms; GRO files bring their own frames (nil when there is only one).
     static func read(_ url: URL, atoms: Int, budgetMB: Int, every: Int?) throws -> (MDTrajectory, String)? {
         if url.pathExtension.lowercased() == "gro" {
-            let text = try String(contentsOf: url, encoding: .utf8)
+            let text = try readText(url)
             guard var t = try GROFormat.parse(text).trajectory else { return nil }
             guard t.atomCount == atoms else { throw MDFormatError.atomCount(file: t.atomCount, topology: atoms) }
             t.sourcePath = url.path

@@ -1,9 +1,85 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import MolCore
 import MolCompute
 
+/// Answers requests from a closure instead of the network.
+private final class LookupStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var answer: (@Sendable (String) -> (Int, String))?
+    static func install(_ f: (@Sendable (String) -> (Int, String))?) { lock.lock(); answer = f; lock.unlock() }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        Self.lock.lock(); let f = Self.answer; Self.lock.unlock()
+        let url = request.url!, (status, body) = f?(url.path) ?? (500, "")
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// What the stubbed server knows, and how often it was asked.
+private final class LookupState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cid = 0, busy = false, names = 404, searches = 0
+    /// `names`: the answer to requests for synonyms and similar names.
+    func set(cid c: Int, busy b: Bool, names n: Int = 404) { lock.lock(); cid = c; busy = b; names = n; lock.unlock() }
+    var searched: Int { lock.lock(); defer { lock.unlock() }; return searches }
+    func answer(_ path: String) -> (Int, String) {
+        lock.lock(); defer { lock.unlock() }
+        if path.hasSuffix("/compound/smiles/cids/JSON") { searches += 1; return (200, #"{"IdentifierList":{"CID":[\#(cid)]}}"#) }
+        if path.contains("/compound/name/") { return (200, #"{"IdentifierList":{"CID":[\#(path.contains("citrate") ? 6241 : cid)]}}"#) }
+        if path.contains("/autocomplete/") { return (names, #"{"dictionary_terms":{"compound":["caffeine","caffeine citrate"]}}"#) }
+        if path.hasSuffix("/synonyms/JSON") {
+            return (names, #"{"InformationList":{"Information":[{"CID":241,"Synonym":["benzene","71-43-2"]},{"CID":2519,"Synonym":["caffeine","58-08-2"]}]}}"#)
+        }
+        if path.contains("/cid/2519") || path.contains("/cid/6241") {
+            if path.hasSuffix("/PNG") { return (200, "a picture") }
+            return (200, #"{"PropertyTable":{"Properties":[{"CID":2519,"Title":"Caffeine","MolecularFormula":"C8H10N4O2"},{"CID":6241,"Title":"Caffeine citrate","MolecularFormula":"C14H18N4O9"}]}}"#)
+        }
+        if path.contains("/property/") {
+            let (name, formula) = path.contains("/cid/241/") ? ("Benzene", "C6H6") : ("Cyclohexane", "C6H12")
+            return busy ? (500, "") : (200, #"{"PropertyTable":{"Properties":[{"CID":\#(cid),"Title":"\#(name)","MolecularFormula":"\#(formula)"}]}}"#)
+        }
+        return path.hasSuffix("/PNG") ? (200, "a picture") : (404, "")
+    }
+}
+
 extension Checks {
     static let computeLookup: [Check] = [
+        Check("compute.lookup.cache") {
+            // Against a made-up server. Capitals matter in SMILES, and what a busy server left out is asked for again.
+            let state = LookupState()
+            LookupStub.install { state.answer($0) }
+            defer { LookupStub.install(nil) }
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.protocolClasses = [LookupStub.self]
+            let lookup = NameLookup(session: URLSession(configuration: cfg), baseURL: URL(string: "https://lookup.invalid/rest")!, throttle: PubChemThrottle(minInterval: 0))
+            func ask(_ q: String) throws -> LookupCandidate? { try computeRunAsync { await lookup.suggest(q, limit: 4) }.first }
+            state.set(cid: 241, busy: true)
+            let bare = try ask("c1ccccc1")
+            try expect(bare?.cid == 241 && bare?.formula == nil, "a busy server: \(String(describing: bare))")
+            state.set(cid: 241, busy: false)
+            try expect(try ask("c1ccccc1")?.formula == "C6H6", "asked again")
+            // The same for names: without the synonyms there is no CAS number, without similar names no citrate.
+            state.set(cid: 2519, busy: false, names: 500)
+            func all(_ q: String) throws -> [LookupCandidate] { try computeRunAsync { await lookup.suggest(q, limit: 4) } }
+            let half = try all("caffeine")
+            try expect(half.map(\.cid) == [2519] && half[0].casNumber == nil, "no names: \(half.map { ($0.cid, $0.casNumber ?? "-") })")
+            state.set(cid: 2519, busy: false, names: 200)
+            let whole = try all("caffeine")
+            try expect(whole.map(\.cid) == [2519, 6241] && whole[0].casNumber == "58-08-2", "names again: \(whole.map { ($0.cid, $0.casNumber ?? "-") })")
+            state.set(cid: 8078, busy: false)
+            let other = try ask("C1CCCCC1")
+            try expect(other?.cid == 8078 && other?.title == "Cyclohexane", "C1CCCCC1 after c1ccccc1: \(other?.title ?? "nothing")")
+            let before = state.searched
+            try expect(try ask("c1ccccc1")?.title == "Benzene" && ask("C1CCCCC1")?.title == "Cyclohexane" && state.searched == before, "complete answers are kept")
+        },
         Check("compute.lookup.classify") {
             func k(_ s: String) -> LookupQueryKind { LookupQueryKind.classify(s) }
             try expect(k("caffeine") == .name("caffeine"))
@@ -64,7 +140,7 @@ extension Checks {
             print("    6 waits: \(String(format: "%.2f", dt)) s")
             try expect(dt >= 0.97, "too fast: \(dt)")
         },
-        Check("compute.lookup.live") {
+        Check("compute.lookup.live", whenAnswered {
             let lookup = NameLookup()
             let probe: Bool = try computeRunAsync(timeout: 20) {
                 let r = await lookup.suggest("CID 2244", limit: 1)
@@ -74,7 +150,11 @@ extension Checks {
             if !probe { print("    SKIP (offline)"); return }
             func timed(_ q: String) throws -> [LookupCandidate] {
                 let t0 = Date()
-                let r = try computeRunAsync(timeout: 60) { await NameLookup().suggest(q) }
+                let (r, error) = try computeRunAsync(timeout: 60) { () -> ([LookupCandidate], ComputeError?) in
+                    let lookup = NameLookup()
+                    return (await lookup.suggest(q), await lookup.lastError)
+                }
+                if r.isEmpty, computeNoAnswer(error), let error { throw error }
                 print("    \(q): \(String(format: "%.2f", Date().timeIntervalSince(t0))) s -> " +
                       r.map { "\($0.cid) \($0.title) [\($0.matchKind)]" }.joined(separator: "; "))
                 return r
@@ -97,6 +177,6 @@ extension Checks {
             try expect(mol.atoms.count == 24, "atoms \(mol.atoms.count)")
             let zs = mol.atoms.map { $0.position.z }
             try expect((zs.max() ?? 0) - (zs.min() ?? 0) > 0.1, "planar")
-        },
+        }),
     ]
 }

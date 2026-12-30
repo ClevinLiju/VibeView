@@ -48,6 +48,10 @@ function defaults(app) {
     vsync: rd.mdVSync ?? true, maxSpeed: rd.mdMaxSpeed ?? false };
 }
 
+const ORDINAL = { one: 'st', two: 'nd', few: 'rd', other: 'th' }, ordinals = new Intl.PluralRules('en', { type: 'ordinal' });
+/** " (every 2nd frame of the file)", or '' when every frame was read. */
+const strideText = (info, what = 'of the file') => (info.stride > 1 ? ` (every ${info.stride}${ORDINAL[ordinals.select(info.stride)]} frame ${what})` : '');
+
 /** One document's trajectory: engine info, frame cache, what is shown, playback. */
 class MDController {
   constructor(app, d, info) {
@@ -338,7 +342,8 @@ export async function loadTrajectory(app, d, path, { quiet = false, frame } = {}
     app.emit('results-tab', 'md');
     c.attachView();
   }
-  app.status(`${name}: ${info.frames} frames` + (info.stride > 1 ? ` (every ${info.stride}th frame kept to stay within the memory limit in Settings ▸ Results)` : ''));
+  app.status(`${name}: ${info.frames} frames${strideText(info, 'kept to stay within the memory limit in Settings ▸ Results')}`
+    + (info.cut ? '. The file stops in the middle of a frame: the complete ones are shown' : ''));
   return c;
 }
 
@@ -474,7 +479,7 @@ export function buildMDTab(app, d, body) {
     c.pause(); c.go(series.frames[best]);
   });
   const what = c.info.fitKind === 'ca' ? 'protein Cα atoms' : 'heavy atoms of the solute';
-  about.textContent = `${c.name} · ${c.info.atoms} atoms · ${n} frames` + (c.info.stride > 1 ? ` (every ${c.info.stride}th frame of the file)` : '')
+  about.textContent = `${c.name} · ${c.info.atoms} atoms · ${n} frames${strideText(c.info)}` + (c.info.cut ? ' · the last frame in the file is incomplete' : '')
     + (c.info.hasBox ? ' · periodic box' : '') + ` · fit on ${c.info.fitAtoms} ${what}`;
 
   let seriesReq = 0;
@@ -559,7 +564,7 @@ async function consoleTraj(app, args, print) {
     if (probe.atomCount != null && probe.atomCount !== d.molecule.atoms.length) { print(`the trajectory has ${probe.atomCount} atoms but the structure has ${d.molecule.atoms.length}`, 'error'); return; }
     print(`reading ${baseName(path)}…`);
     const c = await loadTrajectory(app, d, path, { quiet: true });
-    print(c ? `${c.count} frames of ${c.atoms} atoms` + (c.info.stride > 1 ? ` (every ${c.info.stride}th frame of the file)` : '') : `${baseName(path)}: no frames read`, c ? 'success' : 'error');
+    print(c ? `${c.count} frames of ${c.atoms} atoms${strideText(c.info)}` : `${baseName(path)}: no frames read`, c ? 'success' : 'error');
     return;
   }
   if (a0 === 'speed' || a0 === 'fps') {
@@ -586,8 +591,7 @@ async function consoleTraj(app, args, print) {
   if (!c) { print('no trajectory: traj load file.xtc (or open a trajectory file)', 'error'); return; }
   switch (a0) {
     case undefined: case 'info': {
-      let s = `${c.count} frames of ${c.atoms} atoms`;
-      if (c.info.stride > 1) s += ` (every ${c.info.stride}th frame of the file)`;
+      let s = `${c.count} frames of ${c.atoms} atoms${strideText(c.info)}`;
       const t = c.info.times;
       if (t?.length) s += `, ${t[0].toFixed(1)}–${t[t.length - 1].toFixed(1)} ps`;
       if (c.info.hasBox) s += ', periodic box';

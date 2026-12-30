@@ -88,6 +88,8 @@ struct RayTraceSettings: Sendable {
     var shininess: Float = 48
     /// Unlit, flat colours (illustration look).
     var flat = false
+    /// Clipping plane: what has n·p + c < 0 isn't there (the front end closes cut atoms and bonds with caps).
+    var clip: (normal: SIMD3<Float>, constant: Float)?
     init() {}
 }
 
@@ -394,6 +396,12 @@ struct RTShader: @unchecked Sendable {
     }
 
     @inline(__always)
+    func kept(_ p: SIMD3<Float>) -> Bool {
+        guard let c = settings.clip else { return true }
+        return dot3(p, c.normal) + c.constant >= 0
+    }
+
+    @inline(__always)
     func hitPrim(_ ref: UInt32, _ o: SIMD3<Float>, _ d: SIMD3<Float>, _ tmin: Float, _ hit: inout RTHit, skipTransparent: Bool) -> Bool {
         let kind = ref >> 30, i = Int(ref & 0x3FFF_FFFF)
         switch kind {
@@ -406,8 +414,8 @@ struct RTShader: @unchecked Sendable {
             if disc < 0 { return false }
             let sq = disc.squareRoot()
             var t = -b - sq
-            if t < tmin { t = -b + sq }
-            if t < tmin || t >= hit.t { return false }
+            if t < tmin || !kept(o + d * t) { t = -b + sq }
+            if t < tmin || t >= hit.t || !kept(o + d * t) { return false }
             hit.t = t; hit.prim = ref; hit.capSign = 0
             return true
         case 1:
@@ -425,15 +433,15 @@ struct RTShader: @unchecked Sendable {
             var best: Float = .infinity, cap: Float = 0
             if abs(k2) > 1e-12 {
                 let ta = (-k1 - sq) / k2, tb = (-k1 + sq) / k2
-                if ta > tmin { let y = baoc + ta * bard; if y > 0 && y < baba { best = ta } }
-                if tb > tmin && tb < best { let y = baoc + tb * bard; if y > 0 && y < baba { best = tb } }
+                if ta > tmin { let y = baoc + ta * bard; if y > 0 && y < baba && kept(o + d * ta) { best = ta } }
+                if tb > tmin && tb < best { let y = baoc + tb * bard; if y > 0 && y < baba && kept(o + d * tb) { best = tb } }
             }
             if abs(bard) > 1e-12 {
                 let r2 = cy.radius * cy.radius
                 let t0 = -baoc / bard   // cap at a
-                if t0 > tmin && t0 < best { let q = oc + d * t0; if dot3(q, q) <= r2 { best = t0; cap = -1 } }
+                if t0 > tmin && t0 < best { let q = oc + d * t0; if dot3(q, q) <= r2 && kept(o + d * t0) { best = t0; cap = -1 } }
                 let t1 = (baba - baoc) / bard   // cap at b
-                if t1 > tmin && t1 < best { let q = oc + d * t1 - ba; if dot3(q, q) <= r2 { best = t1; cap = 1 } }
+                if t1 > tmin && t1 < best { let q = oc + d * t1 - ba; if dot3(q, q) <= r2 && kept(o + d * t1) { best = t1; cap = 1 } }
             }
             if best >= hit.t { return false }
             hit.t = best; hit.prim = ref; hit.capSign = cap
@@ -453,7 +461,7 @@ struct RTShader: @unchecked Sendable {
             let v = dot3(d, qv) * invDet
             if v < 0 || u + v > 1 { return false }
             let t = dot3(e2, qv) * invDet
-            if t < tmin || t >= hit.t { return false }
+            if t < tmin || t >= hit.t || !kept(o + d * t) { return false }
             hit.t = t; hit.prim = ref; hit.u = u; hit.v = v; hit.capSign = 0
             return true
         }

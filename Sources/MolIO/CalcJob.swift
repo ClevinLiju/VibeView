@@ -108,12 +108,6 @@ public enum CalcJobPlanner {
 }
 
 public enum CalcJobResults {
-    /// Read a finished (or failed / still running) job: the main log plus whatever companion files exist.
-    /// - ORCA: the `.hess` file supplies normal modes when the log has none; `.molden.input` (made with
-    ///   `orca_2mkl <base> -molden`) supplies the wavefunction.
-    /// - Gaussian: `<base>.fchk` (from `formchk`) supplies the wavefunction.
-    /// - xtb: the geometry comes from `xtbopt.xyz` (or the input), normal modes from `g98.out`, scan frames from `xtbscan.log`.
-    /// Throws when the main log is missing or unreadable; a truncated log parses as far as it is complete.
     /// Names the main output may have. Gaussian writes `<base>.log` on Unix but `<base>.out` with the Windows builds
     /// (G09W/G16W), so both are accepted there.
     public static func outputFileCandidates(_ plan: CalcJobPlan) -> [String] {
@@ -136,10 +130,15 @@ public enum CalcJobResults {
         return best?.0
     }
 
+    /// Read a finished (or failed / still running) job: the main log plus whatever companion files exist.
+    /// - ORCA: the `.hess` file supplies normal modes when the log has none; `.molden.input` (made with
+    ///   `orca_2mkl <base> -molden`) supplies the wavefunction.
+    /// - Gaussian: `<base>.fchk` (from `formchk`) supplies the wavefunction.
+    /// - xtb: the geometry comes from `xtbopt.xyz` (or the input), normal modes from `g98.out`, scan frames from `xtbscan.log`.
+    /// Throws when the main log is missing or unreadable; a truncated log parses as far as it is complete.
     public static func collect(_ plan: CalcJobPlan, directory: URL) throws -> LoadedMolecularFile {
         let dir = directory
         func url(_ n: String) -> URL { dir.appendingPathComponent(n) }
-        func exists(_ n: String) -> Bool { FileManager.default.fileExists(atPath: url(n).path) }
         guard let outputName = resolvedOutputFileName(plan, directory: dir) else {
             throw MolIOError.unsupported("job output \(outputFileCandidates(plan).joined(separator: " or ")) not found")
         }
@@ -165,14 +164,18 @@ public enum CalcJobResults {
         case .xtb:
             let x = try XTBOutput.parse(text)
             var geom: Molecule?
-            if let t = try? readText(url("xtbopt.xyz")), let ms = try? XYZFormat.parse(t), let m = ms.last, !m.atoms.isEmpty { geom = m }
+            // xtb uses the same names in every run: what is older than this run's input comes from an earlier one in the folder.
+            func modified(_ n: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url(n).path))?[.modificationDate] as? Date }
+            let start = modified(plan.inputFileName)?.addingTimeInterval(-2) ?? .distantPast   // (some disks count in steps of two seconds)
+            func fresh(_ n: String) -> URL? { modified(n).flatMap { $0 >= start ? url(n) : nil } }
+            if let u = fresh("xtbopt.xyz"), let t = try? readText(u), let ms = try? XYZFormat.parse(t), let m = ms.last, !m.atoms.isEmpty { geom = m }
             if geom == nil, let t = try? readText(url(plan.inputFileName)), let m = try? XYZFormat.parse(t).last { geom = m }
             var r = x.result(geometry: geom)
-            if let t = try? readText(url("xtbopt.log")), let tr = try? XTBTrajectory.parse(t), !tr.molecules.isEmpty {
+            if let u = fresh("xtbopt.log"), let t = try? readText(u), let tr = try? XTBTrajectory.parse(t), !tr.molecules.isEmpty {
                 r.steps = tr.molecules; r.energies = tr.energies
                 if let g = geom, let lastE = tr.energies.last { r.steps[r.steps.count - 1] = g; r.energies[r.energies.count - 1] = lastE }
             }
-            if exists("g98.out"), let modes = try? XTBG98Frequencies.read(url: url("g98.out")) { r.normalModes = modes }
+            if let u = fresh("g98.out"), let modes = try? XTBG98Frequencies.read(url: u) { r.normalModes = modes }
             out.result = r
             if let g = geom { out.molecules = r.steps.count > 1 ? r.steps : [g] }
         case .qchem:

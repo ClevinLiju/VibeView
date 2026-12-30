@@ -83,6 +83,13 @@ public enum CommandTokenizer {
                 inWord = true
                 i += 1
                 var closed = false
+                #if os(Windows)
+                // "\\server\my share\x.xyz" as Windows writes it. Escaped, the other backslashes are doubled too.
+                if cur.isEmpty, i + 2 < chars.count, chars[i] == "\\", chars[i + 1] == "\\", chars[i + 2] != "\\", chars[i + 2] != quote {
+                    let rest = chars[(i + 2)...].prefix { $0 != quote }
+                    if !zip(rest, rest.dropFirst()).contains(where: { $0 == "\\" && $1 == "\\" }) { cur = "\\\\"; i += 2 }
+                }
+                #endif
                 while i < chars.count {
                     let d = chars[i]
                     #if os(Windows)

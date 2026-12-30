@@ -117,6 +117,6 @@
 #inspector .fb-row.current .fb-name { color: var(--text); font-weight: 600; }
 #inspector .fb-chev { width: 10px; color: var(--text-3); }
 #inspector .fb-folder.root .fb-name { font-weight: 600; }
-#inspector .fb-note { font-size: 11.5px; color: var(--text-3); height: 22px; line-height: 22px; }
+#inspector .fb-note { font-size: 11.5px; color: var(--text-3); line-height: 16px; padding: 3px 8px 3px 0; }
 #inspector .fb-empty { padding: 36px 24px; color: var(--text-3); font-size: 12.5px; line-height: 1.45; }
 #inspector .fb-empty .btn { border-radius: var(--radius-ctl, 8px); }

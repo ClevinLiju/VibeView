@@ -562,7 +562,7 @@ public struct VaspOutput: Sendable {
         closeCalculation()
         if run.steps.isEmpty, let s = initial { run.steps = [s] }
         run.kPoints = kPoints > 0 ? kPoints : nil
-        if types.reduce(0, { $0 &+ $1.count }) == run.elements.count {
+        if types.allSatisfy({ $0.count <= run.elements.count }), types.reduce(0, { $0 + $1.count }) == run.elements.count {
             run.masses = types.flatMap { [Double](repeating: $0.mass, count: $0.count) }
             run.valence = types.reduce(0) { $0 + $1.valence * Double($1.count) }
         }

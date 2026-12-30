@@ -96,9 +96,9 @@ function patch(shader) {
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', VERT_DECL + 'void main() {')
     .replace('#include <project_vertex>', VERT_PROJECT);
-  // From here on the lighting code reads the sphere's view position instead of the quad's.
+  // From here on the lighting (and the clipping plane) reads the sphere's view position instead of the quad's.
   shader.fragmentShader = shader.fragmentShader
-    .replace('void main() {', FRAG_DECL + '#define vViewPosition impViewPos\nvoid main() {\n' + FRAG_MAIN)
+    .replace('void main() {', FRAG_DECL + '#define vViewPosition impViewPos\n#define vClipPosition impViewPos\nvoid main() {\n' + FRAG_MAIN)
     .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n\tnormal = impNormal;\n\tnonPerturbedNormal = impNormal;');
 }
 

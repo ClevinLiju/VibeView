@@ -10,7 +10,9 @@ import { request } from './api.js';
 import { element } from './elements.js';
 import { buildNamingSection } from './naming.js';
 import { buildAtomColorRow } from './atom-colors.js';
+import { stereoRow, isotopeRow } from './identity.js';
 import { buildSymmetrySection } from './symmetry-layer.js';
+import { buildSitesSection } from './disorder.js';
 import { buildDrawingSection } from './drawing2d.js';
 import { buildChargesSection } from './charges.js';
 import { buildSurfaceSection } from './surfaces.js';
@@ -66,7 +68,7 @@ export function buildInspector(app) {
     if (m?.atoms.length) {
       rows.push(infoRow('Formula', hillFormula(m)),
         infoRow('Mass', `${massOf(m).toFixed(2)} g/mol`),
-        infoRow('Size', `${m.atoms.length} atom${m.atoms.length === 1 ? '' : 's'} · ${m.bonds.length} bond${m.bonds.length === 1 ? '' : 's'}`));
+        infoRow('Size', `${m.atoms.length} atom${m.atoms.length === 1 ? '' : 's'} · ${m.bonds.length} bond${m.bonds.length === 1 ? '' : 's'}`), ...[stereoRow(app, d)].filter(Boolean));   // identity.js
     }
     chargeStep.refresh(!!d); multStep.refresh(!!d);
     rows.push(chargeStep, multStep);
@@ -97,6 +99,7 @@ export function buildInspector(app) {
     const nb = m.bonds.reduce((n, b) => n + (b.a === i || b.b === i ? 1 : 0), 0);
     const rows = [
       h('div.ins-row', {}, h('span.ins-k', {}, 'Element'), el),
+      ...[isotopeRow(app, d, [i])].filter(Boolean),   // identity.js
       h('div.ins-caption', {}, 'Position (Å)'),
       h('div.ins-xyz', {}, ...fields.map((f, k) => h('label.ins-xyz-field', {}, h('span', {}, ['x', 'y', 'z'][k]), f))),
       infoRow('Neighbours', String(nb)),
@@ -133,6 +136,8 @@ export function buildInspector(app) {
       rows.push(h('div.ins-row', {}, h('span.ins-k', {}, 'Distance'), h('span.ins-v', {}, `${v.value.toFixed(4)} Å`),
         h('button.link.ins-keep', { title: 'Keep this measurement in the view', onclick: () => app.addMeasurement(idx) }, 'Keep')));
     }
+    const isotope = isotopeRow(app, d, idx);
+    if (isotope) rows.push(isotope);
     clear(body).append(...rows);
   };
 
@@ -158,6 +163,7 @@ export function buildInspector(app) {
     buildSurfaceSection(app),   // surfaces.js: switch in the header, details while on
     buildAssemblySection(app),  // assembly.js: proteins and nucleic acids; hidden for anything else
     buildUnitCellSection(app),  // unit-cell.js: crystals (CIF, POSCAR, extended XYZ); hidden without a cell
+    buildSitesSection(app),     // disorder.js: alternative positions, thermal ellipsoids; hidden without either
     buildSymmetrySection(app),  // symmetry-layer.js: point group, tolerance, Symmetrize, elements
     buildNamingSection(app),    // naming.js: Identify on PubChem
   );
@@ -166,19 +172,25 @@ export function buildInspector(app) {
   app.on('molecule', soon);
   app.on('selection', renderSelection);
   app.on('charges', soon);
+  app.on('local-identity', soon);   // identity.js
+  app.on('stereo-labels', renderSelection);
   renderSelection();
 }
 
 const MASSES = {};
-function massOf(m) { return m.atoms.reduce((s, a) => s + (MASSES[a.z] ??= element(a.z).mass), 0); }
+function massOf(m) { return m.atoms.reduce((s, a) => s + (a.mass ?? (MASSES[a.z] ??= element(a.z).mass)), 0); }   // (a.mass: of a stated isotope)
 
-/** Hill formula (C, H, then alphabetical) for structures without an engine summary formula. */
+/** Hill formula (C, H, then alphabetical) for structures without an engine summary formula. Stated isotopes follow their
+ *  element: CHD3O, C[13C]H6O. */
 function hillFormula(m) {
-  const n = {};
-  for (const a of m.atoms) { const s = element(a.z).symbol; n[s] = (n[s] || 0) + 1; }
+  const n = {};   // element -> its symbol as written -> count
+  for (const a of m.atoms) {
+    const s = element(a.z).symbol, t = !a.isotope ? s : a.z === 1 && a.isotope === 2 ? 'D' : a.z === 1 && a.isotope === 3 ? 'T' : `[${a.isotope}${s}]`;
+    (n[s] ??= { [s]: 0 })[t] = (n[s][t] || 0) + 1;
+  }
   const keys = Object.keys(n).sort();
   const order = n.C ? ['C', ...(n.H ? ['H'] : []), ...keys.filter((k) => k !== 'C' && k !== 'H')] : keys;
-  return order.map((k) => k + (n[k] > 1 ? n[k] : '')).join('');
+  return order.flatMap((k) => Object.entries(n[k])).map(([t, c]) => (c ? t + (c > 1 ? c : '') : '')).join('');
 }
 
 export async function detectSymmetry(app) {

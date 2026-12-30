@@ -127,6 +127,7 @@ export function buildZMatrixTab(app, d, body) {
     const commit = async () => {
       const v = Number(inp.value.replace(',', '.'));
       if (inp.value === orig || inp.value === sent) return;
+      if (!inp.value.trim()) { inp.value = orig; return; }   // emptied: Number('') would be 0
       if (!Number.isFinite(v)) { inp.value = orig; toast('Not a number', { kind: 'warn' }); return; }
       sent = inp.value;
       try { await editValue(row.row, field, v); } finally { sent = orig; }

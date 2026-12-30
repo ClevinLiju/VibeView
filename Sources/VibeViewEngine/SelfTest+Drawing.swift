@@ -57,6 +57,14 @@ extension SelfTest {
         let sel = await call("drawing.depict", ["docId": .string(bigDoc), "selection": [0, 1, 2, 3]])
         check("drawing: large structure draws the selection", sel["result"]?["subset"]?.stringValue == "selection"
               && sel["result"]?["drawnAtomCount"]?.intValue == 4, err(sel))
+        // Six bonds per atom are kept, but not drawn; atoms still closer together get none.
+        func line(_ step: Double) -> String { "120\ncrowded\n" + (0..<120).map { String(format: "C %.4f 0 0\n", Double($0) * step) }.joined() }
+        let crowd = await open(line(0.25), "crowd-2d")
+        let cr = await call("drawing.depict", ["docId": .string(crowd)])
+        check("drawing: atoms on top of each other", cr["result"]?["status"]?.stringValue == "tooLarge", err(cr))
+        let heap = await open(line(1.0 / 15), "heap-2d")
+        let hm = await call("doc.molecule", ["docId": .string(heap)]), hd = await call("drawing.depict", ["docId": .string(heap)])
+        check("drawing: atoms far too close together have no bonds", hm["result"]?["bonds"]?.arrayValue?.isEmpty == true && hd["result"] != nil, err(hd))
         var chain = "320\nchain\n"
         for i in 0..<320 { chain += String(format: "C %.4f %.4f 0.0\n", Double(i) * 1.26, Double(i % 2) * 0.89) }
         let chainDoc = await open(chain, "chain-2d")

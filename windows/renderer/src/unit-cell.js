@@ -117,7 +117,7 @@ export async function makeSupercell(app, n) {
     const r = await request('crystal.supercell', { docId: d.docId, n });
     app.applyMolecule(d, r.molecule, r.summary, { fit: true });
     d.dirty = true; app.updateTitle();
-    app.viewport.fit(); // the grown cell (viewport.js extraBounds)
+    if (app.active === d) app.viewport.fit(); // the grown cell (viewport.js extraBounds)
     app.status(`Supercell ${n.join('×')}: ${r.molecule.atoms.length} atoms`);
     return true;
   } catch (e) { app.error('Supercell failed', e); return false; }

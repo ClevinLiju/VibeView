@@ -131,10 +131,10 @@ extension Checks {
             // Standard residues keep their template orders (no ligand perception on ATOM records).
             let m = try MolecularFileLoader.load(url: testDataURL("io/pdb_peptide_orders.pdb")).molecules[0]
             let f = try PDBFormat.read(url: testDataURL("io/pdb_peptide_orders.pdb"))
-            var copy = PDBResidueBondOrders.prepared(f.models[0], records: f.atomRecords[0])
-            PDBLigandBondOrders.apply(to: &copy, records: f.atomRecords[0])
-            try expect(copy.bonds.map(\.order) == m.bonds.map(\.order))
-            try expect(f.atomRecords[0].allSatisfy { !PDBLigandBondOrders.isLigandRecord($0) } || true)
+            let template = PDBResidueBondOrders.prepared(f.models[0], records: f.atomRecords[0])
+            try expect(f.atomRecords[0].allSatisfy { !PDBLigandBondOrders.isLigandRecord($0) }, "only standard residues in the file")
+            try expect(template.bonds.filter { $0.order == .double }.count > 20 && !template.bonds.contains { $0.order == .aromatic }, "orders from the templates")
+            try expect(template.bonds.map(\.order) == m.bonds.map(\.order), "the loader keeps them")
         },
     ]
 }

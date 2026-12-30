@@ -72,7 +72,7 @@ public enum ConformerEnsemble {
             for b in m.bonds where m.atoms[b.a].atomicNumber == 6 && m.atoms[b.b].atomicNumber == 6 && adj[b.a].count == 3 && adj[b.b].count == 3 {
                 guard simd_distance(m.atoms[b.a].position, m.atoms[b.b].position) < 1.40, !Graph.ringBond(adj, b.a, b.b) else { continue }
                 let p = adj[b.a].filter { $0 != b.b }, q = adj[b.b].filter { $0 != b.a }
-                guard cls[p[0]] != cls[p[1]], cls[q[0]] != cls[q[1]] else { continue }
+                guard p.count == 2, q.count == 2, cls[p[0]] != cls[p[1]], cls[q[0]] != cls[q[1]] else { continue }
                 let hiP = cls[p[0]] > cls[p[1]] ? p[0] : p[1], hiQ = cls[q[0]] > cls[q[1]] ? q[0] : q[1]
                 marks.append([min(cls[b.a], cls[b.b]), max(cls[b.a], cls[b.b]), abs(m.dihedral(hiP, b.a, b.b, hiQ)) < 90 ? 1 : -1])
             }

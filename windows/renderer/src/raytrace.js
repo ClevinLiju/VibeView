@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { requestWithProgress } from './api.js';
 import { impostorGeometry } from './impostors.js';
+import { LIFT } from './clip-plane.js';
 
 /** Samples per pixel (macOS RayTraceQuality). */
 export const RT_QUALITY = [
@@ -143,6 +144,8 @@ export function buildRayTraceScene(vp) {
         const g = o.geometry, a = alphaOf(mat), sph = isSphereGeo(g), cyl = !sph && isCylGeo(g);
         const r0 = sph ? (g.parameters?.radius ?? 1) : cyl ? (g.parameters?.radiusTop ?? 1) : 1, hh = cyl ? (g.parameters?.height ?? 1) / 2 : 0;
         const base = mat?.color || cTmp.setRGB(1, 1, 1);
+        const ellipsoids = sph && o === vp.atomMesh && !!vp.ellipsoids.columns;
+        if (ellipsoids) omitted.add('ellipse lines');
         for (let k = 0; k < o.count; k++) {
           o.getMatrixAt(k, mA); mW.multiplyMatrices(o.matrixWorld, mA);
           const c = new THREE.Color().copy(base);
@@ -150,6 +153,8 @@ export function buildRayTraceScene(vp) {
           if (sph || cyl) {
             const sx = vC.setFromMatrixColumn(mW, 0).length() * r0;
             if (!(sx > 1e-6)) continue;
+            // Thermal ellipsoids go as meshes: the ray tracer knows spheres of one radius only.
+            if (ellipsoids && Math.abs(vC.setFromMatrixColumn(mW, 1).length() - vC.setFromMatrixColumn(mW, 2).length()) + Math.abs(vC.length() - sx) > 1e-5) { addMesh(g, mW.clone(), mat, c); continue; }
             const [r, gg, b] = srgbArr(c);
             if (sph) { vA.setFromMatrixPosition(mW); spheres.push(vA.x, vA.y, vA.z, sx, r, gg, b, a); }
             else {
@@ -191,6 +196,7 @@ export function rayTraceCamera(vp) {
 
 /** render.rayTrace parameters for the current view at W×H. */
 export function rayTraceParams(vp, { width, height, samples = 16, transparent = false }) {
+  vp.clip.prepare();
   const s = buildRayTraceScene(vp);
   const o = vp.options;
   const bg = vp.backgroundColor();
@@ -203,6 +209,8 @@ export function rayTraceParams(vp, { width, height, samples = 16, transparent = 
     background: transparent ? [0, 0, 0, 0] : [...srgbArr(bg), 1],
     specular: o.material === 'flat' ? 0 : spec, shininess: shin, flat: o.material === 'flat',
     camera: rayTraceCamera(vp),
+    // Just beyond the plane, so that the caps stay, but no walls of bonds stand out of those of the atoms (clip-plane.js).
+    clip: vp.clip.on ? { normal: vp.clip.plane.normal.toArray(), constant: vp.clip.plane.constant + LIFT + 0.001 } : undefined,
     spheresB64: s.spheres.length ? b64(s.spheres) : undefined,
     cylindersB64: s.cylinders.length ? b64(s.cylinders) : undefined,
     meshes: s.meshes.map((m) => ({

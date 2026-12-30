@@ -174,6 +174,7 @@ extension BasisSet {
 }
 
 extension Wavefunction {
-    public var alphaElectrons: Int { alpha.occupiedCount }
-    public var betaElectrons: Int { betaElectronCount ?? beta?.occupiedCount ?? alpha.occupiedCount }
+    // (never negative, whatever a file states: both are ends of ranges)
+    public var alphaElectrons: Int { max(0, alpha.occupiedCount) }
+    public var betaElectrons: Int { max(0, betaElectronCount ?? beta?.occupiedCount ?? alpha.occupiedCount) }
 }

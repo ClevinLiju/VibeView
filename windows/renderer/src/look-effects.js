@@ -50,7 +50,7 @@ void main() {
   for (int k = 0; k < 8; k++) {
     float a = float(k) * 0.7853982;
     float z = sceneDist(vUv + texel * widthPx * vec2(cos(a), sin(a)));
-    slope = max(slope, min(z, z0 * 4.0 + 50.0) - z0);
+    slope = max(slope, min(z - z0, 3.0 * abs(z0) + 50.0));   // (z0 < 0: behind the camera plane, orthographic view)
   }
 #if PERSPECTIVE_CAMERA == 1
   slope /= widthPx * pixelAngle * z0;

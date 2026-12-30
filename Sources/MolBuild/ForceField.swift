@@ -61,6 +61,13 @@ final class UFFSystem {
 
     var bonds: [BondT] = [], angles: [AngleT] = [], tors: [TorsT] = [], invs: [InvT] = [], pairs: [PairT] = []
     let n: Int
+    /// Up to this many atoms every pair counts for the van der Waals terms. Above, those within reach do: all pairs of 20 000
+    /// atoms would need gigabytes, and further apart than 12 Å they pull with a few thousandths of a kcal/mol at most.
+    static let allPairsLimit = 2000
+    static let reach = 12.0
+    private var excluded = Set<Int>(), vdw: [(x1: Double, D1: Double)] = [], frozen = Set<Int>()
+    /// Where the atoms were when the near pairs were listed; nil while every pair counts.
+    private var listedAt: [Vec3]?
 
     static func atomType(_ m: Molecule, _ i: Int, nbrs: [Int], bondsOf: [Bond]) -> UFFAtomType {
         let z = m.atoms[i].atomicNumber
@@ -103,8 +110,11 @@ final class UFFSystem {
         }
     }
 
-    init(_ m: Molecule) {
+    /// `keepMetals`: the bonds and angles at metal atoms are held as they are in `m`. UFF is given no type for them here, and the
+    /// tetrahedral default would fold up an octahedral or square planar complex.
+    init(_ m: Molecule, frozen: Set<Int> = [], keepMetals: Bool = false) {
         n = m.atoms.count
+        let metal = m.atoms.map { keepMetals && Elements.element($0.atomicNumber).isMetal }
         var nbrs = [[Int]](repeating: [], count: n)
         var bondsOf = [[Bond]](repeating: [], count: n)
         for b in m.bonds where b.a < n && b.b < n && b.a != b.b {
@@ -121,7 +131,11 @@ final class UFFSystem {
             let rBO = -0.1332 * (ri + rj) * log(bo)
             let si = ti.chi.squareRoot(), sj = tj.chi.squareRoot()
             let rEN = ri * rj * (si - sj) * (si - sj) / (ti.chi * ri + tj.chi * rj)
-            let r = ri + rj + rBO - rEN
+            var r = ri + rj + rBO - rEN
+            if metal[b.a] || metal[b.b] {
+                let now = simd_distance(m.atoms[b.a].position, m.atoms[b.b].position)
+                if abs(now - r) < 0.45 { r = now }
+            }
             r0[key(b.a, b.b)] = r
             bonds.append(BondT(i: b.a, j: b.b, r0: r, k: 664.12 * ti.p.Z1 * tj.p.Z1 / (r * r * r)))
         }
@@ -134,7 +148,12 @@ final class UFFSystem {
                 for c in (a + 1)..<nb.count {
                     let i = nb[a], k = nb[c]
                     let rij = r0[key(i, j)]!, rjk = r0[key(j, k)]!
-                    let th0 = t.p.theta0 * .pi / 180
+                    var th0 = t.p.theta0 * .pi / 180
+                    let held = metal[i] || metal[j] || metal[k]
+                    if held {
+                        let now = VecMath.angle(m.atoms[i].position, m.atoms[j].position, m.atoms[k].position)
+                        if now > 25 { th0 = now * .pi / 180 }   // (closer together, the atoms are on top of each other)
+                    }
                     let cs = cos(th0)
                     let rik2 = rij * rij + rjk * rjk - 2 * rij * rjk * cs
                     let rik = rik2.squareRoot()
@@ -142,8 +161,8 @@ final class UFFSystem {
                     var K = 664.12 * ZZ / pow(rik, 5) * (3 * rij * rjk * (1 - cs * cs) - rik2 * cs)
                     if !(K.isFinite) || K < 0 { K = 50 }
                     var a = AngleT(i: i, j: j, k: k, form: 2, K: K, c0: 0, c1: 0, c2: 0)
-                    if t.p.theta0 > 179 { a.form = 0 }
-                    else if abs(t.p.theta0 - 120) < 0.5 { a.form = 1 }
+                    if th0 > 179 * .pi / 180 { a.form = 0 }
+                    else if !held, abs(t.p.theta0 - 120) < 0.5 { a.form = 1 }
                     else {
                         let s2 = sin(th0) * sin(th0)
                         let C2 = 1 / (4 * s2), C1 = -4 * C2 * cs, C0 = C2 * (2 * cs * cs + 1)
@@ -157,7 +176,8 @@ final class UFFSystem {
         for b in m.bonds where b.a < n && b.b < n && b.a != b.b {
             let j = b.a, k = b.b
             let tj = types[j], tk = types[k]
-            guard nbrs[j].count > 1, nbrs[k].count > 1, tj.hyb >= 2 || tj.hyb == 3, tj.hyb != 1, tk.hyb != 1, tj.hyb != 0, tk.hyb != 0 else { continue }
+            // (No preferred rotation about the bonds of an atom with more than 8 neighbours, and 121 terms for each bond of a metal.)
+            guard nbrs[j].count > 1, nbrs[k].count > 1, nbrs[j].count <= 8, nbrs[k].count <= 8, tj.hyb >= 2 || tj.hyb == 3, tj.hyb != 1, tk.hyb != 1, tj.hyb != 0, tk.hyb != 0 else { continue }
             var V = 0.0, nn = 3.0, cosn0 = -1.0
             if tj.hyb == 3 && tk.hyb == 3 {
                 let group6 = Set([8, 16])
@@ -173,10 +193,10 @@ final class UFFSystem {
             } else {
                 V = 1.0; nn = 6; cosn0 = 1
             }
-            guard V > 0 else { continue }
+            guard V > 0, !metal[j], !metal[k] else { continue }
             let cnt = Double((nbrs[j].count - 1) * (nbrs[k].count - 1))
             for i in nbrs[j] where i != k {
-                for l in nbrs[k] where l != j && l != i {
+                for l in nbrs[k] where l != j && l != i && !metal[i] && !metal[l] {
                     tors.append(TorsT(i: i, j: j, k: k, l: l, V: V / cnt, n: nn, cosn0: cosn0))
                 }
             }
@@ -194,13 +214,40 @@ final class UFFSystem {
         var excl = Set<Int>()
         for b in m.bonds where b.a < n && b.b < n { excl.insert(key(b.a, b.b)) }
         for j in 0..<n { let nb = nbrs[j]; for a in 0..<nb.count { for c in (a + 1)..<nb.count { excl.insert(key(nb[a], nb[c])) } } }
-        for i in 0..<n {
-            for j in (i + 1)..<max(n, i + 1) where !excl.contains(key(i, j)) {
-                let x = (types[i].p.x1 * types[j].p.x1).squareRoot()
-                let D = (types[i].p.D1 * types[j].p.D1).squareRoot()
-                pairs.append(PairT(i: i, j: j, x2: x * x, D: D))
-            }
+        excluded = excl
+        vdw = types.map { ($0.p.x1, $0.p.D1) }
+        self.frozen = frozen
+        if n <= Self.allPairsLimit {
+            for i in 0..<n { for j in (i + 1)..<max(n, i + 1) { addPair(i, j) } }
+        } else {
+            listNear(m.atoms.map(\.position))
         }
+    }
+
+    private func addPair(_ i: Int, _ j: Int) {
+        guard !excluded.contains(min(i, j) * n + max(i, j)) else { return }
+        let x = (vdw[i].x1 * vdw[j].x1).squareRoot()
+        pairs.append(PairT(i: i, j: j, x2: x * x, D: (vdw[i].D1 * vdw[j].D1).squareRoot()))
+    }
+
+    private func listNear(_ at: [Vec3]) {
+        pairs.removeAll(keepingCapacity: true)
+        let grid = NeighborGrid(positions: at, cellSize: Self.reach / 2)
+        for i in 0..<n {
+            let fixed = frozen.contains(i)   // (two frozen atoms never move)
+            for j in grid.neighbors(of: at[i], within: Self.reach) where j > i && !(fixed && frozen.contains(j)) { addPair(i, j) }
+        }
+        listedAt = at
+    }
+
+    /// Lists the near pairs again once an atom has come so far that one left out could be in contact now (5 Å). True when it did:
+    /// the energy is a slightly different one then.
+    func relistPairs(_ x: [Double]) -> Bool {
+        guard let from = listedAt else { return false }
+        let at = (0..<n).map { Vec3(x[3 * $0], x[3 * $0 + 1], x[3 * $0 + 2]) }, far = (Self.reach - 5) / 2
+        guard zip(from, at).contains(where: { simd_length_squared($0 - $1) > far * far }) else { return false }
+        listNear(at)
+        return true
     }
 
     // MARK: energy + gradient
@@ -310,13 +357,13 @@ public enum Cleanup {
         return sys.evaluate(x, &g)
     }
 
-    public static func minimize(_ m: Molecule, frozen: Set<Int> = [], maxSteps: Int = 500, gradientTolerance: Double = 1e-2,
+    public static func minimize(_ m: Molecule, frozen: Set<Int> = [], maxSteps: Int = 500, gradientTolerance: Double = 1e-2, keepMetals: Bool = false,
                                 progress: ((Int, Double) -> Void)? = nil) -> MinimizeResult {
         let n = m.atoms.count
         guard n > 1 else {
             return MinimizeResult(molecule: m, initialEnergy: 0, energy: 0, steps: 0, converged: true, rmsGradient: 0)
         }
-        let sys = UFFSystem(m)
+        let sys = UFFSystem(m, frozen: frozen, keepMetals: keepMetals)
         let dim = 3 * n
         var x = [Double](); x.reserveCapacity(dim)
         for a in m.atoms { x += [a.position.x, a.position.y, a.position.z] }
@@ -393,6 +440,7 @@ public enum Cleanup {
                 _ = eval(x, &g)
                 continue
             }
+            if sys.relistPairs(x) { e = eval(x, &g); sList = []; yList = [] }
             progress?(step, e)
             if rms(g) < gradientTolerance { converged = true }
         }

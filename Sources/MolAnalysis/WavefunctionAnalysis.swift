@@ -345,7 +345,7 @@ public struct WavefunctionAnalysis: Sendable {
 
     /// Core electrons per atom that the wavefunction leaves out: those of effective core potentials (`ecpCores`), or every
     /// core with a valence-only method (xtb), when the electron count says so.
-    static func missingCores(_ wf: Wavefunction, molecularCharge: Int?) -> [Int] {
+    public static func missingCores(_ wf: Wavefunction, molecularCharge: Int?) -> [Int] {
         let electrons = wf.alphaElectrons + wf.betaElectrons
         let ecp = ecpCores(wf.atomicNumbers, electrons: electrons, molecularCharge: molecularCharge)
         if ecp.contains(where: { $0 > 0 }) { return ecp }

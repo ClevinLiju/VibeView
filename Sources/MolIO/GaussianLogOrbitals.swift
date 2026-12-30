@@ -184,12 +184,12 @@ public struct GaussianLogOrbitals: Sendable {
             for (k, en) in energies.enumerated() where k < count { e[k] = en }
             for (mo, col) in b.columns { for mu in 0..<nbf { c[mo * nbf + mu] = col[mu] } }
             for (mo, en) in b.energies { e[mo] = en }
-            return MOCoefficients(energies: e, coefficients: c, basisCount: nbf, occupiedCount: occupied)
+            return MOCoefficients(energies: e, coefficients: c, basisCount: nbf, occupiedCount: max(0, min(occupied, count)))
         }
         let occA = nA ?? alpha.occupiedGuess, occB = nB ?? (beta?.occupiedGuess ?? occA)
         let wf = Wavefunction(basis: basis, alpha: set(alpha, occupied: occA, energies: eig.alpha),
                               beta: beta.map { set($0, occupied: occB, energies: eig.beta) },
-                              atomicNumbers: zs, nuclearPositions: pos, betaElectronCount: occB)
+                              atomicNumbers: zs, nuclearPositions: pos, betaElectronCount: max(0, min(occB, nbf)))
         return GaussianLogOrbitals(wavefunction: wf, printedAlpha: alpha.columns.keys.sorted(),
                                    printedBeta: beta?.columns.keys.sorted() ?? [], basisSource: source, basisName: basisName)
     }

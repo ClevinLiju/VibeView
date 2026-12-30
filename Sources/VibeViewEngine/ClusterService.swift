@@ -285,10 +285,10 @@ actor ClusterService {
         }
         let script = try ClusterScript.submit(c, folder: job.folder, files: files, outputs: Self.wanted(job).map(\.name), key: job.id)
         jobs.append(job)
-        try saveJobs()
+        do { try saveJobs() } catch { jobs.removeAll { $0.id == job.id }; throw error }   // not written down: not sent
         func drop(_ e: Error) throws -> Never {
             jobs.removeAll { $0.id == job.id }
-            try saveJobs()
+            do { try saveJobs() } catch { Log.error(RPCError.from(error).message) }   // `e` says what went wrong
             throw e
         }
         let reply: ClusterReplyReader.Reply

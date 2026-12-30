@@ -43,6 +43,16 @@ extension Checks {
                          OrbitalInfo(index: 3, energy: 0.05, occupied: false)]
             let t = OrbitalLevelDiagram(orbitals: infos)
             try expect(t.columns.first?.homo?.orbitalIndices == [1] && t.columns.first?.lumo?.orbitalIndices == [2])
+            // Only some orbitals printed (a table around the gap), and an index no table has.
+            let some = OrbitalLevelDiagram(orbitals: [OrbitalInfo(index: 40, energy: -0.3, occupied: true), OrbitalInfo(index: 41, energy: 0.02, occupied: false),
+                                                      OrbitalInfo(index: 900_000_000_000, energy: 0.5, occupied: false), OrbitalInfo(index: 0, energy: -9, occupied: true)])
+            try expect(some.columns.first?.levels.map(\.orbitalIndices) == [[39], [40], [899_999_999_999]], "\(some.columns.first?.levels.map(\.orbitalIndices) ?? [])")
+            // Unrestricted: the lowest empty β level may lie far below the highest occupied α one.
+            let open = OrbitalLevelDiagram(orbitals: [OrbitalInfo(index: 1, energy: -0.3, occupied: true, spin: .alpha), OrbitalInfo(index: 1, energy: -21, occupied: true, spin: .beta),
+                                                      OrbitalInfo(index: 2, energy: -20, occupied: false, spin: .beta)])
+            let span = open.energyRange(window: 5)
+            try expectClose(span.lowerBound, -20 * PhysConst.hartreeToEV - 5, tol: 1e-9)
+            try expectClose(span.upperBound, -0.3 * PhysConst.hartreeToEV + 5, tol: 1e-9)
         },
         Check("analysis.levels.dosOddInput") {
             // An unreadable orbital energy, a width of zero or beyond any scale, and an empty range used to trap in Int(…).
@@ -52,6 +62,9 @@ extension Checks {
             }
             let s = DensityOfStates.compute(energies: [.nan, -0.4], fwhmEV: 0.3, rangeEV: -20...5, pointCount: 500)
             try expect((s.points.map(\.y).max() ?? 0) > 1, "the readable level is still drawn")
+            // The same without a range given: it comes from the energies that could be read.
+            let free = DensityOfStates.compute(energies: [.nan, -0.4, .infinity], fwhmEV: 0.3, pointCount: 500)
+            try expect(free.points.count == 500 && free.points.allSatisfy { $0.x.isFinite } && (free.points.map(\.y).max() ?? 0) > 1, "automatic range")
         },
         Check("analysis.levels.dos") {
             let s = DensityOfStates.compute(energies: [-0.5, -0.3, 0.1].map { $0 / PhysConst.hartreeToEV * 10 }, fwhmEV: 0.4,

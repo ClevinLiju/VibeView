@@ -19,6 +19,12 @@ public enum QChemInput {
             }
             return s + "$end\n"
         }
+        func path() -> [(String, String)] {
+            var r = [("RPATH_MAX_CYCLES", String(spec.irc.maxPoints))]
+            if let s = spec.irc.stepSize { r.append(("RPATH_MAX_STEPSIZE", String(Int((s * 1000).rounded())))) }   // 0.001 a.u.
+            if let w = spec.irc.massWeighted { r.append(("RPATH_COORDS", w ? "0" : "1")) }
+            return r
+        }
         func rem(_ jobType: String, excited: Bool, optionsForOpt: Bool) -> String {
             var r: [(String, String)] = [("JOBTYPE", jobType), ("METHOD", spec.method.lowercased())]
             if !spec.basis.isEmpty { r.append(("BASIS", spec.basis)) }
@@ -42,30 +48,41 @@ public enum QChemInput {
             }
             if excited, let es = spec.excitedStates {
                 r.append(("CIS_N_ROOTS", String(es.roots)))
-                if es.triplets { r.append(("CIS_TRIPLETS", "true")) }
+                // Both spins are computed unless one is turned off (closed shell; ignored otherwise).
+                if es.rootTriplet { r.append(("CIS_SINGLETS", "false")) }
+                if !spec.isUnrestricted { r.append(("CIS_TRIPLETS", es.triplets || es.rootTriplet ? "true" : "false")) }
+                if spec.followedState != nil, let k = es.root { r.append(("CIS_STATE_DERIV", String(k))) }
                 if !es.tammDancoff { r.append(("RPA", "true")) }
             }
+            if jobType == "freq", spec.molecule.hasIsotopes { r.append(("ISOTOPES", "TRUE")) }
             var s = "$rem\n" + r.map { qcPad($0.0, 26) + " " + $0.1 }.joined(separator: "\n") + "\n"
+            if jobType == "rpath" { for (k, v) in path() { s += qcPad(k, 26) + " " + v + "\n" } }
             for k in spec.extraKeywords { s += k + "\n" }
             return s + "$end\n"
         }
         func solvent() -> String {
             guard let sv = spec.solvation else { return "" }
-            switch sv.model {
-            case .smd: return "\n$smx\nsolvent \(sv.solvent)\n$end\n"
-            case .cpcm: return "\n$pcm\ntheory cpcm\n$end\n\n$solvent\nSolventName \(sv.solvent)\n$end\n"
-            default: return "\n$pcm\ntheory iefpcm\n$end\n\n$solvent\nSolventName \(sv.solvent)\n$end\n"
-            }
+            if sv.model == .smd { return "\n$smx\nsolvent \(sv.solvent)\n$end\n" }
+            let what = sv.custom.map { String(format: "Dielectric %.6f\nOpticalDielectric %.6f", $0.epsilon ?? 0, $0.epsilonInfinity) } ?? "SolventName \(sv.solvent)"
+            return "\n$pcm\ntheory \(sv.model == .cpcm ? "cpcm" : "iefpcm")\n$end\n\n$solvent\n\(what)\n$end\n"
         }
         func optSection() -> String {
-            guard !spec.frozenAtoms.isEmpty else { return "" }
-            return "\n$opt\nFIXED\n" + spec.frozenAtoms.sorted().map { "  \($0 + 1) XYZ" }.joined(separator: "\n") + "\nENDFIXED\n$end\n"
+            guard spec.constrains else { return "" }
+            var s = "\n$opt\n"
+            if !spec.frozenCoordinates.isEmpty {
+                s += "CONSTRAINT\n" + spec.frozenCoordinates.map { c in
+                    "  \(["", "", "stre", "bend", "tors"][min(c.count, 4)]) \(c.map { String($0 + 1) }.joined(separator: " ")) \(String(format: "%.6f", CalcSpec.value(c, in: spec.molecule)))\n"
+                }.joined() + "ENDCONSTRAINT\n"
+            }
+            if !spec.frozenAtoms.isEmpty { s += "FIXED\n" + spec.frozenAtoms.sorted().map { "  \($0 + 1) XYZ\n" }.joined() + "ENDFIXED\n" }
+            return s + "$end\n"
         }
         func job(_ jobType: String, read: Bool, excited: Bool, opt: Bool, extra: String = "") -> String {
             var s = ""
             if !spec.title.isEmpty && jobs.isEmpty && !read { s += "$comment\n\(spec.title)\n$end\n\n" }
             s += molBlock(read: read) + "\n" + rem(jobType, excited: excited, optionsForOpt: opt) + solvent()
             if opt { s += optSection() }
+            if jobType == "freq", spec.molecule.hasIsotopes { s += IsotopeInput.qchemSection(spec.molecule) }
             s += extra
             let x = spec.extraInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if !x.isEmpty && !read { s += "\n" + x + "\n" }
@@ -79,9 +96,11 @@ public enum QChemInput {
         case .optimize: jobs.append(job("opt", read: false, excited: hasES, opt: true))
         case .optimizeAndFrequencies, .transitionState:
             let ts = spec.task == .transitionState
-            jobs.append(job(ts ? "ts" : "opt", read: false, excited: false, opt: true))
-            if !ts || spec.computeFrequenciesAfterTS { jobs.append(job("freq", read: true, excited: false, opt: false)) }
-            if hasES { jobs.append(job("sp", read: true, excited: true, opt: false)) }
+            // With a state to follow its own surface is optimised; without one the ground state, and the spectrum comes last.
+            let follows = spec.followedState != nil
+            jobs.append(job(ts ? "ts" : "opt", read: false, excited: follows, opt: true))
+            if !ts || spec.computeFrequenciesAfterTS { jobs.append(job("freq", read: true, excited: follows, opt: false)) }
+            if hasES, !follows { jobs.append(job("sp", read: true, excited: true, opt: false)) }
         case .scan:
             var extra = ""
             if let sc = spec.scan {
@@ -90,7 +109,10 @@ public enum QChemInput {
                 extra = "\n$scan\n\(tag) \(ids) " + String(format: "%.6g %.6g %.6g", sc.start, sc.end, sc.stepSize) + "\n$end\n"
             }
             jobs.append(job("pes_scan", read: false, excited: hasES, opt: true, extra: extra))
-        case .irc: jobs.append(job("rpath", read: false, excited: false, opt: false))
+        case .irc:   // the path starts from the Hessian of a frequency job (manual 9.7)
+            let follows = spec.followedState != nil
+            jobs.append(job("freq", read: false, excited: follows, opt: false))
+            jobs.append(job("rpath", read: true, excited: follows, opt: false))
         case .conformerSearch: jobs.append(job("opt", read: false, excited: false, opt: true))   // ORCA only (validationErrors)
         }
         return jobs.joined(separator: "\n@@@\n\n")
@@ -169,6 +191,12 @@ public struct QChemInputFile: Sendable {
             file.jobs.append(job)
         }
         guard !file.jobs.isEmpty else { throw fail(nil, "no jobs found") }
+        // Stated isotopes belong to the molecule, also when only the frequency job after an optimisation names them.
+        if let j = file.jobs.first(where: { $0.sections["isotopes"] != nil }), let m = j.molecule, let found = IsotopeInput.qchem(j.sections["isotopes"]!, m) {
+            for k in file.jobs.indices where file.jobs[k].molecule?.atoms.count == m.atoms.count {
+                for (i, a) in found { file.jobs[k].molecule!.atoms[i].isotope = a }
+            }
+        }
         return file
     }
 
@@ -177,7 +205,7 @@ public struct QChemInputFile: Sendable {
         guard let first = lines.first else { throw fail(nil, "empty $molecule section") }
         let ft = tokens(first.1)
         if ft.count == 1 && ft[0].lowercased() == "read" { readFlag = true; return previous }
-        guard ft.count == 2, let q = Int(ft[0]), let m = Int(ft[1]), m >= 1 else {
+        guard ft.count == 2, let q = statedCharge(ft[0]), let m = statedMultiplicity(ft[1]) else {
             throw fail(first.0, "$molecule must start with 'charge multiplicity' or 'read'")
         }
         var mol = Molecule(atoms: [], bonds: [], charge: q, multiplicity: m, title: "")

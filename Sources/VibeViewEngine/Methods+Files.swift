@@ -66,10 +66,10 @@ extension Engine {
         let path = try p.string("folder")
         guard !path.isEmpty, !path.contains("\0") else { throw RPCError.badRequest("folder must be a path") }
         let url = URL(fileURLWithPath: path, isDirectory: true)
-        var isDir: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+        let items = FolderListing.items(in: url)   // nil: not there, or no permission
+        let exists = items != nil || FolderListing.isFolder(url)
         // + MD trajectories (Methods+MD.swift, renderer md.js)
-        let entries = exists ? FolderListing.entries(in: url, extraExtensions: ["vibeview", "xtc", "trr", "dcd", "mdcrd"]) : []
+        let entries = FolderListing.entries(items ?? [], extraExtensions: ["vibeview", "xtc", "trr", "dcd", "mdcrd"])
         // Content sniffing reads ~4 KB per ambiguous file; a huge folder keeps to extensions.
         let sniff = entries.count <= 2000
         let list: [JSON] = entries.map { e in
@@ -82,7 +82,7 @@ extension Engine {
                         "formatName": fmt.map { JSON.string($0.displayName) } ?? JSON.null])
         }
         return obj(["folder": ProgramPaths.nativePath(url), "exists": exists,
-                    "readable": exists && FileManager.default.isReadableFile(atPath: url.path),
+                    "readable": items != nil,
                     "entries": JSON.array(list), "writable": Engine.writableFormatsJSON])
     }
 
@@ -103,14 +103,14 @@ extension Engine {
             guard !d.contains("\0") else { throw RPCError.badRequest("bad destination") }
             dest = URL(fileURLWithPath: d)
             guard let f = p.optString("format").flatMap(FileConversion.format(named:)) ?? FileConversion.format(named: dest!.pathExtension) else {
-                throw RPCError.badRequest("can't write “\(dest!.lastPathComponent)”: use xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp or qcin")
+                throw RPCError.badRequest("can't write “\(dest!.lastPathComponent)”: use xyz, pdb, mol, sdf, mol2, cml, cif, vasp, gjf, inp or qcin")
             }
             format = f
         } else {
             let name = try p.string("format")
             guard let f = MoleculeFileFormat(rawValue: name).flatMap({ MolecularFileLoader.writableFormats.contains($0) ? $0 : nil })
                     ?? FileConversion.format(named: name) else {
-                throw RPCError.badRequest("unknown target format '\(name)': use xyz, pdb, mol, sdf, cml, cif, vasp, gjf, inp or qcin")
+                throw RPCError.badRequest("unknown target format '\(name)': use xyz, pdb, mol, sdf, mol2, cml, cif, vasp, gjf, inp or qcin")
             }
             format = f
         }

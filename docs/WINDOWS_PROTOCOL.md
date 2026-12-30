@@ -32,6 +32,7 @@ stack (`MoleculeDocumentModel`), and, when loaded from a file, the `LoadedMolecu
 Molecule  = { "title": str, "charge": int, "multiplicity": int,
               "atoms": [ { "z": int, "symbol": str, "pos": [x,y,z], "charge": num, "label": str|null } ],
               "bonds": [ { "a": int, "b": int, "order": 1|1.5|2|3 } ] }        // 0-based atom indices
+              // atoms of a built peptide, DNA or solvent box: + "residue": [name, chain, number]
               // + "cell": { origin, a, b, c: [x,y,z], lengths, angles, volume, density } | null   (crystals)
 DocSummary = { "docId": str, "title": str, "path": str|null, "format": str|null, "program": str|null,
                "formula": str, "atomCount": int, "frameCount": int, "canUndo": bool, "canRedo": bool,
@@ -57,11 +58,14 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `doc.summary` | `{ docId }` | `DocSummary` |
 | `doc.undo` / `doc.redo` | `{ docId }` | `{ "summary": DocSummary, "molecule": Molecule }` |
 | `doc.result` | `{ docId }` | `{ "energies": [num], "normalTermination": bool, "dipole": [x,y,z]\|null, "routeSection": str, "info": { "levelOfTheory": str\|null, "rows": [ {label, value} ] }, "thermo": {...}\|null, "charges": { scheme: [num] } }` |
-| `doc.frames` | `{ docId }` | `{ "count": int, "energies": [num], "profile": { "coordinates": [num], "relativeKcal": [num] }\|null }` |
+| `doc.frames` | `{ docId }` | `{ "count": int, "energies": [num], "profile": { "coordinates": [num], "relativeKcal": [num], "xLabel": str }\|null, "frameEnergies": [num\|null] (one per frame), "populations": [num]\|null (Boltzmann, by those energies at 298.15 K; `kind` "conformers"), "steps": [ { "maxForce", "rmsForce", "maxStep", "rmsStep", "energyChange", "gradientNorm", "converged" }\|null ]\|null, "converged": bool\|null, "kind": "conformers" (GOAT's *.finalensemble.xyz)\|"models"\|"optimization"\|"steps"\|"trajectory", "home": int (the frame it opens on) }` |
+| `doc.frameCoordinates` | `{ docId }` | `{ "count": int, "atomCounts": [int], "positionsB64": base64 Float32 x,y,z of all frames back to back (Å), "sameTopology": [bool], "sameElements": [bool], "bondChanges": [int] }`: each compared with the frame before (false and 0 for the first). For smooth playback; at most 50 million atom positions |
 | `edit.apply` | `{ docId, "op": EditOp }` | `{ "summary": DocSummary, "molecule": Molecule }` (one undo step) |
 | `edit.copyFragment` | `{ docId, "atoms": [int], "frame"?: int }` | `{ "fragment": Fragment, "atoms": [int] (copied: selection + its terminal H), "text": molfile (cut bonds capped with H, SMILES in the comment line), "xyz", "smiles", "formula", "atomCount", "attachments": int }` (document unchanged). `Fragment` = `{ "format": "vibeview.fragment", "version": 1, "molecule": Molecule, "attachments": [ { "atom", "direction": [x,y,z] (towards the atom left behind), "element", "order" } ], "smiles", "formula" }` |
 | `edit.pasteFragment` | `{ docId, "fragment": Fragment | "text": str (Fragment JSON, SMILES, XYZ, MOL/SDF, PDB…), "replaceAtom"?: int, "attachHydrogen"?: int, "direction"?: [x,y,z], "relax"?: bool, "capHydrogens"?: bool=true }` | `{ "summary", "molecule", "newAtoms": [int], "message", "source" }` (one undo step). Without `replaceAtom`: added beside the structure along `direction`; with it: that terminal atom is replaced, the fragment attached along the old bond (rules: MolBuild/ClipboardFragment.swift). Non-terminal atom → `bad_request` |
 | `edit.parseFragment` | `{ "text" }` | `{ "fragment", "source", "formula", "smiles", "atomCount" }`. `text` may be fragment JSON, bare `symbol x y z` lines (no count line; Gaussian charge/multiplicity line, freeze codes and ORCA `* xyz` blocks allowed; `source` "coordinates"), a one-line SMILES, or the text of any readable file (outputs, CIF, POSCAR…; `source` = its format) (MolIO ClipboardStructure) |
+| `geometry.modifyPreview` | `{ docId, "atoms": [int] (2, 3 or 4), "moving"?: "smaller"\|"last"\|"first"\|"both" = "smaller", "value"?: num }` | `{ "kind", "value": num (as it is), "moving": [int], "target"?: num, "positions"?: [x0,y0,z0,…] }`: what `modifyGeometry` would do; `target` and `positions` (the whole structure) only with `value`. The document is not changed |
+| `geometry.chain` | `{ docId, "atoms": [int] }` | `{ "chain": [int]\|null }`: bonded atoms in the order of the chain they form |
 | `build.fragments` | – | `{ "fragments": [ { "id": str, "name": str, "category": str, "molecule": Molecule } ] }` |
 | `analysis.measure` | `{ docId, "atoms": [int] }` (2, 3 or 4 atoms) | `{ "kind": "distance"\|"angle"\|"dihedral", "value": num }` |
 | `analysis.symmetry` | `{ docId, "tolerance": num=0.1 }` | `{ "pointGroup": str, "elements": [str] }` |
@@ -79,6 +83,7 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `analysis.excitedStates` | `{ docId }` | `{ "hasWavefunction", "hasSpin", "homo", "states": [{index, energyEV, wavelengthNM, oscillatorStrength, multiplicity, amplitudes: [{from, to, coefficient, spin, label, share}], canDraw, reason}] }` |
 | `analysis.excitedDensity` | `{ docId, "state": int, "kind": str, "isovalue"?: num, "quality"?: str, "pair"?: int }` | `{ "surfaces": [{role, meshes}], "meshes", "ntoWeights", "pairWeight", "printedFraction", "holeElectronDistance", "info" }` (cancellable, progress) |
 | `analysis.nmr` | `{ docId, "referenceId"?: str, "reference"?: {"<Z>": num|null}, "equivalence": "none"|"methyl"|"topological" = "topological", "multiplets": bool=true, "protonMHz": num=400 }` | chemical shifts, signals and stick spectra per nucleus, see "NMR" in the change log |
+| `analysis.nmrCompare`, `analysis.dipole`, `analysis.espExtrema`, `analysis.dos`, `cube.save`, `cube.combine` | see "Dipole, ESP extrema, density of states, cube files, clipping" in the change log | |
 | `analysis.nmrReference` | `{ "path": str }` | `{ id, title, note, values: {"<Z>": σ}, levelOfTheory, count }` (mean σ per element of a reference calculation) |
 | `analysis.volumeSurface` | `{ docId, "name": str, "isovalue": num }` | `{ "meshes": [Mesh] }` (cube files) |
 | `analysis.modes` | `{ docId }` | `{ "modes": [ { "index": int, "frequency": num, "irIntensity": num, "ramanActivity": num\|null, "symmetry": str\|null, "label": str, "displacements": [[x,y,z]] } ] }` |
@@ -95,22 +100,24 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 | `doc.exportFormats` / `doc.exportAs` | see "Export" in the change log | |
 | `calc.programs` | – | same as `engine.info.programs` |
 | `calc.orcaVersion` | – | `{ "path": str|null, "version": "7.0.0"|null, "major": int|null }`: `orca --version`, else the folder name (`orca_6_1_0` → 6.1.0) |
-| `calc.setFolder` | `{ "path": str|null }` | `{ "path", "default" }`: the calculations folder (Settings ▸ Calculations; default `%USERPROFILE%calcsibeview`) |
+| `calc.setFolder` | `{ "path": str|null }` | `{ "path", "default" }`: the calculations folder (Settings ▸ Calculations; default `%USERPROFILE%\calcs\vibeview`) |
 | `autoopt.uff` | `{ docId, "steps"?: 8, "tolerance"?, "frozen"?: [int] }` | `{ "moved", "converged", "energy", "rmsGradient", "summary", "molecule"? }`: a UFF burst, merged into the "Auto-Optimise" undo step |
 | `autoopt.surff` | `{ docId, "optimizer"?: "L-Opt"|"Opt", "convergence"?: "loose"|"normal"|"tight", "maxIterations"?, "folder"?, "name"?, "deleteConverged"? }` | `{ "stopped": true }` when the document changed meanwhile, else `{ "positions", "energy", "seconds", "converged", "directory" }`. ORCA 7 only (`not_installed` otherwise). Not ordered with the edits. |
 | `autoopt.apply` | `{ docId, "positions": [[x,y,z]] }` | `{ "applied", "summary"?, "molecule"? }`: commits a SURFF result if the document is still what the run started from |
-| `command.agentRefusal` | `{ "line": str }` | `{ "refusal": str|null }`: why an AI agent in View & build mode may not run the line (MolCommand AgentPolicy) |
-| `calc.preview` | `{ docId, "spec": CalcSpecJSON }` | `{ "input": str, "errors": [str], "files": [str], "commandLine": str }` |
+| `command.agentRefusal` | `{ "line": str }` | `{ "refusal": str|null, "networkPath": str|null }`: why an AI agent in View & build mode may not run the line (MolCommand AgentPolicy), and the first path on another computer in it |
+| `calc.parseGeometry` | `{ "text": str or "path": str, "fileName"?: str, "open"?: bool, "title"?: str }` | reads a geometry or an input file for Calculation Setup: `{ "ok", "atomCount", "errors": [{line, message}], "warnings": [str], "text" (with "path"), "fileName" }` and, when `ok`, `{ "formula", "format", "formatLabel", "charge", "multiplicity", "chargeGiven", "nuclearCharge", "electrons", "consistent", "dummyCount", "program", "title", "method", "basis", "task", "route", "keywords", "setup", "maxZ", "elements": [int], "xyz", "preflight" }`; `setup.notCarried` lists the settings of the file that the dialog has no field for. `open` also opens the geometry (`docId`, `summary`). Text that can't be read is no error: `ok` is false |
+| `calc.preview` | `{ docId, "spec": CalcSpecJSON }`, or `"geometry": { "text", "fileName"? }` instead of `docId` (also `calc.run`) | `{ "input": str, "errors": [str], "notes": [str], "files": [str], "commandLine": str }`; `notes`: things to know about an input that can be written (a solvent the program doesn't list, frequencies with frozen atoms) |
+| `calc.solvents` | `{ "program", "model", "method"?, "solvent"? }` | `{ "solvents": [ { "name", "aliases": [str], "epsilon": num\|null } ], "match": str\|null }`: the solvents the program's manual lists for the model, and its name for `solvent` (given in any program's spelling) |
 | `calc.run` | `{ docId, "spec": CalcSpecJSON, "directory": str\|null, "inputText": str\|null }` | `{ "jobId": str, "directory": str }`. Streams `job.log` events. When it finishes, sends `job.finished`. |
 | `calc.cancel` | `{ jobId }` | `{}` |
 | `xtb.run` | `{ docId, "settings": XTBSettingsJSON }` | `{ "jobId": str, "directory": str }`. Same events. On success the document gets the optimized geometry (one undo step). |
-| `lookup.suggest` | `{ "query": str, "limit": int=8, "source": "auto"\|"pubchem"\|"pdb"\|"alphafold"\|"chembl"\|"drugbank"\|"cactus"\|"scifinder" = "auto" }` | `{ "candidates": [ LookupCandidate ], "source", "resolvedSource", "notice": str\|null, "error": str\|null, "errorCode": str\|null }` (see Lookup below) |
+| `lookup.suggest` | `{ "query": str, "limit": int=8, "source": "auto"\|"pubchem"\|"pdb"\|"alphafold"\|"cod"\|"chembl"\|"drugbank"\|"cactus"\|"scifinder" = "auto" }` | `{ "candidates": [ LookupCandidate ], "source", "resolvedSource", "notice": str\|null, "error": str\|null, "errorCode": str\|null }` (see Lookup below) |
 | `lookup.structure` | `{ "id": str }` (or the older `{ "cid": int }`) | `Molecule` |
-| `lookup.download` | `{ "id": "pdb:<ID>" or "alphafold:<accession>", "directory": str\|null }` | `{ "path", "fileName", "downloadedFormat": "pdb"\|"cif" }`; open it with `doc.open` |
+| `lookup.download` | `{ "id": "pdb:<ID>", "alphafold:<accession>" or "cod:<number>", "directory": str\|null }` | `{ "path", "fileName", "downloadedFormat": "pdb"\|"cif" }`; open it with `doc.open` |
 | `lookup.sources` | – | `[ { "id", "name", "available": bool, "hint" } ]` |
-| `command.execute` | `{ docId, "line": str }` | `{ "results": [ { "command": str, "success": bool, "messages": [ {level, text} ] } ], "molecule": Molecule\|null, "view": ViewChange\|null }` |
+| `command.execute` | `{ docId, "line": str, "agent"?: "safe"\|"full", "autoOptimise"?: bool, "autoOptimiseForceField"?: "surff"\|"uff" }` (the last two: how the window has auto-optimise set, for `autoopt`) | `{ "results": [ { "command": str, "success": bool, "messages": [ {level, text} ] } ], "molecule": Molecule\|null, "view": ViewChange\|null }` |
 | `command.complete` | `{ docId, "line": str, "cursor": int }` | `{ "completions": [str], "replaceFrom": int }` |
-| `files.list` | `{ "folder": str }` | `{ "folder", "exists", "readable", "entries": [ { "name", "path", "isFolder", "format": str|null (by content for .out/.log/.inp), "formatName" } ], "writable": [ { "format", "name", "ext" } ] }` (Files browser) |
+| `files.list` | `{ "folder": str }` | `{ "folder", "exists", "readable", "entries": [ { "name", "path", "isFolder", "format": str|null (by content for .out/.log/.inp), "formatName" } ], "writable": [ { "format", "name", "ext" } ] }` (Files browser; `readable` false: there, but without the permission to look inside. Links count as what they lead to, broken ones are left out) |
 | `files.convert` | `{ "path": str, "format": str (format id, extension or gaussian/orca/qchem) | "destination": str }` | `{ "path", "name", "format", "formatName", "frames", "atoms" }`: written next to the file (or to `destination`), never overwriting (`name_2.ext`). Ensembles keep every frame in XYZ/PDB/SDF; outputs give their final geometry with the job's charge and multiplicity. Outputs are no targets (`bad_request`); missing file → `not_found` |
 | `session.save` / `session.load` | `{ "path": str, "docs": [docId]... }` | session JSON (same schema as `.vibeview` on macOS). `session.load` fails with `needs_approval` (message: the paths) when the session leads to files on another computer; repeat it with `"network": "allow"` or `"skip"` |
 
@@ -119,14 +126,16 @@ Spectrum  = { "xLabel": str, "yLabel": str, "xAxisReversed": bool, "xB64": str, 
 `deleteBond {a, b}`, `setBondOrder {a, b, order}`, `placeFragment {fragmentId, at: atom|null, pos: [x,y,z]|null}`
 (the MolBuild placement rules: replace an H, replace a heavy atom in place, or put the fragment in empty space),
 `growAtom {from, z}`, `setDistance {atoms:[2], value}`, `setAngle {atoms:[3], value}`, `setDihedral {atoms:[4], value}`,
+`modifyGeometry {atoms:[2–4], value, moving?}` (see `geometry.modifyPreview`),
 `moveAtoms {atoms, delta:[x,y,z]}`, `rotateAtoms {atoms, axisPoint, axis, degrees}`, `addHydrogens {}`,
-`cleanUp {steps: int=200}` (UFF), `symmetrize {tolerance}`, `setCharge {charge, multiplicity}`, `replaceMolecule {molecule}`.
+`cleanUp {steps: int=200}` (UFF), `symmetrize {tolerance}`, `setIsotope {atoms: [int], isotope: int|null}`, `invertCenter {atom}`, `setCharge {charge, multiplicity}`, `replaceMolecule {molecule}`.
 
 `ViewChange` (sent back by console commands that change display state the engine can't apply itself):
-`{ "style": "ball"|"stick"|"spacefill"|"wire"|null, "labels": str|null, "fit": bool, "view": "x"|"y"|"z"|null, "orbital": {...}|null, "background": [r,g,b,a]|null }`.
+`{ "style": "ball"|"stick"|"spacefill"|"wire"|"cartoon"|null, "labels": str|null, "fit": bool, "view": "x"|"y"|"z"|null, "orbital": {...}|null, "background": [r,g,b,a]|null }`.
 
 `CalcSpecJSON` mirrors `MolIO.CalcSpec`:
-`{ program, task, method, basis, title, dispersion, solvation: {model, solvent}|null, unrestricted, excitedStates: {roots, triplets, tammDancoff}|null, scan, frozenAtoms, tightOptimization, nprocs, memoryMB, extraKeywords, extraInput }`.
+`{ program, task, method, basis, title, dispersion, solvation: {model, solvent, custom?: {epsilon, refractiveIndex, acidity, basicity, surfaceTension, aromaticity, halogenicity}}|null, unrestricted, excitedStates: {roots, triplets, tammDancoff, root?, rootTriplet?, followRoot?}|null, scan, frozenAtoms: [int], frozenCoordinates: [[int]] (2 atoms a bond, 3 an angle, 4 a dihedral, held at the present value), irc: {direction: "both"|"forward"|"reverse"|"downhill", maxPoints, stepSize (Bohr)|null, hessian: "calculate"|"numerical"|"every"|"read", hessianFile, massWeighted|null, algorithm|null}, tightOptimization, nprocs, memoryMB, extraKeywords, extraInput }`.
+`setup` of `calc.parseGeometry` uses the same names.
 `XTBSettingsJSON` is the Codable encoding of `MolCompute.XTBSettings` (enum raw values as strings).
 
 ## Events
@@ -154,15 +163,17 @@ is either a clarification of something the table leaves open, or an additive fie
   cancelled request then answers with error `cancelled`. A request that finishes after its cancel answers `cancelled` too, and
   documents it had just opened are closed again. The exception is work that already changed something: the ordered
   methods below, `layer.*`, `fragments.*`, `md.load`, `md.close`, `calc.run`, `xtb.run`, `session.save`,
-  `files.convert`, `collection.open`, `collection.close`, `drawing.export` and `command.writeExport` send their result,
-  so `cancelled` from them means nothing was changed.
+  `files.convert`, `collection.open`, `collection.close`, `drawing.export`, `command.writeExport` and
+  `cluster.submit`/`.cancel`/`.save`/`.delete` send their result, so `cancelled` from them means nothing was changed.
 - At end of stdin the engine waits for in-flight requests to answer, cancels running jobs (kills xtb/ORCA), then exits 0.
   While it waits longer than 5 s it writes an empty line now and then (readers skip empty lines); when stdout can't be
   written any more the front end is gone and the engine exits, which ends its jobs.
   `--wait-jobs` makes it wait for the jobs instead (useful when piping a script in). Other flags: `--version`, `--help`,
   `--selftest [--data <Sources/MolChecks/TestData>]` (prints `PASS`/`FAIL` lines and exits 0 or 1).
 - **Ordering.** Requests on one document that read or change its editable state (`doc.close`, `doc.save`, `doc.export`,
-  `doc.molecule`, `doc.summary`, `doc.undo`, `doc.redo`, `doc.setSelection`, `edit.apply`, `command.execute`) run one at a
+  `doc.exportAs`, `doc.molecule`, `doc.summary`, `doc.undo`, `doc.redo`, `doc.setSelection`, `edit.apply`, `edit.copyFragment`,
+  `edit.pasteFragment`, `command.execute`, `structure.fromSMILES`, `structure.fromSketch`, `structure.build`, `zmatrix.get`/`.edit`/`.apply`/`.addAtom`,
+  `xyztext.get`/`.apply`, `crystal.supercell`/`.wrap`, `protein.setAssembly`, `autoopt.uff`/`.apply`) run one at a
   time in the order they arrived, so the front end can send edits back to back without awaiting each one. Other methods
   (surfaces, spectra, lookup, …) and other documents are not held up by them.
 - `job.started`, `job.log` and `job.finished` for a job are never sent before the response that returned its `jobId`
@@ -207,7 +218,8 @@ is either a clarification of something the table leaves open, or an additive fie
   Saving a structure format makes it the document's path; saving from a calculation output keeps the output as the path.
 - The current molecule carries bond orders. Formats that state them (PDB, MOL/SDF, CML, Gaussian input) keep the
   file's orders. For the others (XYZ, calculation outputs, Molden, fchk, cube, …) orders are perceived on load, also when
-  the parser already supplied single-bond connectivity (up to 2000 atoms).
+  the parser already supplied single-bond connectivity (up to 2000 atoms). Atoms far closer together than in any real
+  structure (coordinates in nm or in fractions of a cell read as Å) get no bonds.
 - `doc.molecule {frame}`: frames are 0-based. A single-structure document accepts `frame: 0`. Frames come with bonds
   (perceived when the file has none) but without perceived bond orders. The current molecule is the one with orders.
 - `doc.result` extras: `dipoleMagnitude`, `spinDensities`, `program`, `programVersion`, `finalEnergy`, `homoLumoGapEV`,
@@ -364,6 +376,9 @@ is either a clarification of something the table leaves open, or an additive fie
   UniProt's reviewed entries; only proteins with a model are listed (UniProt REST API). `isMacromolecule` is true;
   `lookup.download` saves the database's public model file as `AF-<accession>.pdb`. `auto` sends accessions there (PubChem when there is no entry). For a name, `auto` lists PubChem's hits first when one is
   exact, with up to 3 PDB entries after them; otherwise the PDB entries come first. Requests carry `User-Agent: VibeView`.
+- `cod` searches the Crystallography Open Database (CC0): seven digits (an entry), a formula (sent in Hill order), a cell
+  (`a b c α β γ`, ±1 % and ±1°) or text; `auto` goes there only for `cod 1000041`. One request at a time, 2 s apart, one retry, at most
+  8 MB. `lookup.download` saves the entry as `COD-<number>.cif`. Search on demand, not while typing.
 - Sources. `pubchem`: as before. `pdb`: a PDB ID (`1CRN`, `pdb:1crn`, `pdb_00001crn`) or RCSB full-text search
   (search.rcsb.org v2); metadata from the RCSB GraphQL API; thumbnail cdn.rcsb.org `<id>_assembly-1.jpeg`.
   `lookup.download` saves files.rcsb.org `<ID>.pdb`, or `<ID>.cif` when the entry has no PDB-format file, to `directory`
@@ -591,6 +606,9 @@ document atom index shown in that row. Every edit is one undo step.
   3D coordinates, or from @/@@ of a `smiles`), E/Z double bonds keep their geometry, and `smiles` includes @/@@ and / .
   The SVG draws wedges (polygon) and hashes, CDXML uses `Display="WedgeBegin"|"WedgedHashBegin"`, the molfile stereo
   field 1/6.
+  A centre has four different substituents; two of them may differ in their own configuration only (xylitol). Atoms of a ring
+  that are cis or trans to each other count as well (1,4-dimethylcyclohexane, inositol, decalin). Other marks and wedges say
+  nothing and are left out of `smiles`.
   Free-text labels: an atom of a molecule may carry `pseudoLabel` ("R1", "Ar"; present only when set), drawn instead of
   its symbol. MOL/SDF files keep it as `R#` + `M  RGP` (R1…R999 on generic atoms) or as an atom alias (`A  n`);
   `subscriptDigits` draws R1 with a subscript 1.
@@ -748,6 +766,23 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
   `Unit cell: …`, Export ▸ Crystal CIF (P1) / VASP POSCAR. Viewport option `showUnitCell` (default true). Smoke test:
   `VIBEVIEW_SMOKE_CELL="supercell:2x2x2[;wrap][;hide]"`.
 
+**Disorder, ellipsoids, units** (0.9.5; MolCore `Disorder.swift`, `Displacement.swift`; MolIO `CrystalSites.swift`, `AltLocs.swift`,
+`LengthUnits.swift`; engine `Methods+Disorder.swift`; MolCommand `DisorderCommand.swift`; renderer `disorder.js`, `ellipsoid-layer.js`):
+- Atoms may carry `occupancy`, `alt: [assembly, component]`, `u` (Å², Cartesian: `[Uiso]` or `[U11, U22, U33, U12, U13, U23]`) and, with
+  six values, `axes` (nine numbers: three principal axes, each as long as the r.m.s. displacement along it; null: not positive
+  definite). `Molecule.disorder` is null or `{assemblies: [{name, sites, major, components: [{name, occupancy, shown}]}], hidden, text}`.
+- A molecule holds the atoms shown, at first the component with the highest occupancy of each assembly; the others are kept beside
+  it, so formula, exports and calculations follow what is shown. Alternatives are never bonded to each other. Sources: CIF
+  `_atom_site_disorder_assembly/_group` (a negative group: disorder about a symmetry element) and `_atom_site_occupancy`, PDB altLoc,
+  mmCIF `label_alt_id`. Displacements: CIF Uij, Bij or β, PDB ANISOU, mmCIF `atom_site_anisotrop`.
+- `crystal.setDisorder {docId, show: "major"|"all"|"component", component?, assembly?}` → `{summary, molecule, message}`, one undo step;
+  without `assembly` for all of them.
+- `doc.unitHint {docId}` → `{unit: "nm"|"bohr"|null, factor}`: only for XYZ files, which state no unit. `doc.convertUnits {docId, from}` →
+  `{summary, molecule}`, one undo step; the other frames of the file follow.
+- Console: `disorder [major|all|<component>] [in <assembly>]`, `ellipsoids [on|off] [<probability>%]` (view change
+  `ellipsoids: {on, probability?}`). Viewport option `ellipsoids` (probability in %, 0 = off). The ray tracer gets ellipsoids as
+  meshes, without the ellipse lines.
+
 ### Progress of long requests (0.6.3, RequestProgress.swift)
 - Event `request.progress {id, fraction}` for a running request, keyed by its request id. Methods that report it run their
   work inside `Engine.withProgress { p in … }`, which hands a `MolAnalysis.GridProgress` to the computation (orbital
@@ -850,8 +885,9 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
   trajectory (same name with .gro/.pdb/.cif/.mmcif/.ent, else the only structure in the folder with the same atom count).
 - `md.load {docId, path, budgetMB?=1024, every?}` → info. Above the budget every n-th frame is kept (`stride`); 0 = no
   limit. Cancellable (`requestWithProgress`). A single-frame GRO gives `{loaded: false}`; a wrong atom count is a
-  `bad_request`. info: `{loaded, path, fileName, format, frames, atoms, stride, hasTime, times|null, hasBox, fitAtoms,
-  fitKind: ca|heavy, droppedBonds: [[a, b]], addedBonds: [[a, b]], bytes}`; `droppedBonds` are bonds of the structure
+  `bad_request`. info: `{loaded, path, fileName, format, frames, atoms, stride, cut, hasTime, times|null, hasBox, fitAtoms,
+  fitKind: ca|heavy, droppedBonds: [[a, b]], addedBonds: [[a, b]], bytes}`; `cut`: the file stops in the middle of a frame
+  (a run that is still going, or was killed) and only its complete frames were read; `droppedBonds` are bonds of the structure
   that come apart in the run (ions, close waters), not drawn while frames play; `addedBonds` are bonds across the
   periodic box (molecules the file itself splits, rectangular or triclinic; `MDFrames.periodicBonds` on frame 1, macOS
   a2142de) that hold for the run: they keep molecules whole and are drawn while `whole` is on.
@@ -864,11 +900,11 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
 - Files: `files.list` lists .xtc/.trr/.dcd/.mdcrd (no content sniffing). Sessions keep `trajectoryFile` and `mdFrame`
   (0-based) in the document view and at the top level, as macOS does.
 - UI: opening a trajectory opens its structure then the frames; dropping one on a window with the same atoms plays it
-  there; File ▸ Load MD Trajectory…; Results ▸ MD (transport, loop, speed slider 1–60 frames/s, Smooth, Keep molecules whole,
+  there; File ▸ Load MD Trajectory…; Results ▸ MD (transport, loop, speed 1–240 frames/s, Max, V-Sync, Smooth, Keep molecules whole,
   Remove drift, RMSD / radius-of-gyration chart, Use This Frame, Close Trajectory). Defaults from Settings ▸ Results
   (`mdWhole`, `mdAlign`, `mdSpeed`, `mdBudgetMB`). The renderer fetches frames in batches of ≤ 1 M numbers and keeps up
-  to 256 MB of them. Console (front end): `traj [load <file> | <frame> | first | last | play | stop | speed <fps> |
-  whole on|off | align on|off | use | off]` (`traj speed` also sets the default, as on macOS). Smoke test: `VIBEVIEW_SMOKE_MD="play[:ms],rg,frame:N,whole:off,align:on"`.
+  to 256 MB of them. Console (front end): `traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max |
+  vsync on|off | whole on|off | align on|off | use | off]` (`traj speed` also sets the default, as on macOS). Smoke test: `VIBEVIEW_SMOKE_MD="play[:ms],rg,frame:N,whole:off,align:on"`.
 
 ### NMR (macOS 8e4b2b9; MolCore `NMRData.swift`, MolIO `NMROutputParsing.swift`, MolAnalysis `NMRShifts.swift`, engine `Methods+NMR.swift`, renderer `nmr.js`)
 - `CalculationResult.nmr` (optional, Codable): `shieldings: [{atomIndex (0-based), element, isotropic, anisotropy?}]`,
@@ -912,6 +948,7 @@ MolCommand `ChargesCommand.swift`, renderer `charges.js`):
   primitives (alpha < 0.9 casts no shadow), jittered antialiasing, on all cores. Reports `request.progress`, cancellable;
   bad_request for an empty scene. The front end builds the scene from the three.js view and draws labels and
   measurements over the result.
+- `clip? {normal: [x, y, z], constant}`: what has normal·p + constant < 0 is cut away (see "Dipole, ESP extrema, …").
 - Console `export image <file> … raytrace [samples N]` (MolCommand `ImageExportRequest`): the `exportImage` view change
   carries `raytrace: true, samples`; the command answers "ray tracing … in the background" and the front end writes the file
   through `command.writeExport` when the trace is done.
@@ -1011,6 +1048,44 @@ fragments are a front-end setting (`pinnedFragments`).
 - Front end: `sequence [show|hide|fasta [chain]|find <motif>]` and `ligand list | ligand diagram [name] | ligand close`
   (sequence-viewer.js, ligand-diagram.js). Smoke runs: `VIBEVIEW_SMOKE_SEQUENCE`, `VIBEVIEW_SMOKE_ASSEMBLY`, `VIBEVIEW_SMOKE_LIGAND`.
 
+### Building complexes, peptides, DNA and solvent boxes; Ramachandran plot; layers by sequence (engine `Methods+Build`, `+Ramachandran`, `+LayerProtein`; MolBuild `MetalComplex`, `PolymerBuilder`, `NucleicAcid`, `SolventBox`; MolCore `Ramachandran`, `ProteinSuperposition`, `ResidueTag`)
+- `structure.buildOptions {}` → `{geometries: [{id, name, sites}], ligands: [{id, name, charge, sites}], solvents: [{id, name, density}],
+  shapes: [{id, name, phi, psi}]}`.
+- `structure.build {kind, target: "none"|"replace"|"new" = "none", docId?, …}` → `{formula, atomCount, charge, message, target, molecule?
+  (when placed), summary?, isomers? (names)}`. `kind` "complex": `geometry, metal ("Co3+"), ligands: [id], isomer = 0`; "peptide":
+  `sequence, shape = "alpha", mirrored, start: charged|neutral|acetyl, end: charged|neutral|methylamide`; "dna": `sequence, single` (B-DNA);
+  "solvent" (needs `docId`): `solvent, padding | edge | count | shell, distance = 2, seed = 1`. Wrong input: `bad_request` with a sentence.
+  Replacing is one undo step. Console: `complex`, `build peptide|dna`, `solvate`.
+- Atoms may carry `residue`; the residues then reach `analysis.secondaryStructure`, `protein.sequence` and PDB files.
+- `protein.ramachandran {docId}` → `{residues: [{phi, psi, kind: general|glycine|proline|preProline, level, mirrored, chain, seq, iCode, name,
+  atoms: [C before, N, CA, C, N after]}], step: 5, regions: {kind: [72 strings of 72 digits]}}`. `level` and the digits: 2 no atoms closer than
+  the normal contact limits, 1 than the outer ones, 0 colliding; rows are ψ and columns φ from −180°. Console `ramachandran [list|close]` (ramachandran.js).
+- `layer.align`, `.load`, `.add`, `.addFrames` and `.rmsd` with `atoms: "protein", chain?, targetChain?` pair the residues by a BLOSUM62 alignment and fit
+  their Cα atoms, leaving out pairs beyond 2 Å. `fit`: `{atoms: "protein", rmsd, matched, method: "sequence", aligned, alignedRmsd, identity (%), chain,
+  targetChain, summary}`; the layer then has `chains` and `targetChains`. Console `layer align protein [chain] [chain of the structure]`.
+
+### Dipole, ESP extrema, density of states, cube files, clipping (engine `Methods+Dipole`, `+ESPExtrema`, `+DOS`, `+Cube`, `+NMR`)
+- `analysis.dipole {docId, frame?}` → `{available, reason?, vector: [x, y, z] (debye, in the coordinates shown), magnitude, centre (Å, centre of
+  nuclear charge), source: "file"|"wavefunction", charge, originNote?, text: [line]}`. The vector points from the negative to the positive
+  side. A file gives it in the orientation of its own final geometry (Gaussian: the standard orientation), which is laid over the structure
+  shown; `available: false` when an atom is then more than 0.05 Å away, for a periodic cell, and without data. `originNote`: charged
+  molecules only, with the origin used.
+- `analysis.espExtrema {docId, isovalue? (0.002 e/bohr³)}` → `{isovalue, points: [{kind: "max"|"min", position (Å), value (hartree/e), kcal, ring, atom
+  (nearest)}], text}`: extrema of the potential on the density surface, maxima first. `ring`: a circle around the axis of a linear molecule.
+- `analysis.dos {docId, fwhm? (eV, 0.3), shape? "gaussian"|"lorentzian", xMin?, xMax?, points? (1500), partial?: "element"|"atoms", atoms?}` → `{xMin,
+  xMax, pointCount, groups: [label], hasShares, channels: [{spin, states, homoEV, lumoEV, totalB64, occupiedB64, partial: [B64]}]}` (float32,
+  states/eV; a doubly occupied orbital is two states). `partial` uses the Mulliken shares, so its curves add up to the total.
+- `analysis.nmrCompare {docId, element, text, referenceId?, reference?, equivalence?, ensemble?}` → `{pairs: [{signal, atoms, measured, computed, scaled,
+  assigned}], raw: {mae, rmsd, max}, scaled, slope, intercept, r2}` (computed = slope · measured + intercept, three pairs or more). `text`: one signal
+  per line, "C1 128.4", "H4,H5 7.26" or shifts alone, which are paired in order of size (`assigned: false`) and must be as many as the signals left.
+- `cube.save {docId, path, what, quality? (normal)}` → `{path, info}`; `what`: `{orbital (0-based), spin?, localized?, method?}`, `{density:
+  "total"|"spin"|"esp"|"elf"}`, `{state, kind, pair?}` or `{volume: name}`. Atomic units; orbital files have the negative number of atoms and the
+  orbital's number. `cube.combine {docId, a, scaleA?, b?, scaleB?}` (`a`, `b`: `{volume}` or `{path}`) → `{name, info, summary}` adds scaleA·a + scaleB·b
+  to the document's volumes; `bad_request` when the grids differ.
+- `command.execute` takes `shownField` (a `what` of `cube.save`), for `cube save` without a second word. View changes: `dipole {show}`,
+  `espExtrema {show, isovalue}`, `clip {on, axis: "view"|"x"|"y"|"z", position (Å from the middle), flip}` (null: unchanged), `volume {show: name}`.
+  Console `dipole`, `esp extrema`, `cube`, `clip` (MolCommand `AnalysisCommands.swift`). `cube save` is refused to agents at View & build.
+
 ### Calculations on a cluster over SSH (engine `ClusterService`, `Methods+Clusters`; MolCompute `ClusterConfig`, `ClusterTemplate`, `ClusterScripts`, `ClusterQueue`, `SSHClient`)
 - `cluster.list` → `{clusters, jobs, sshInstalled, sshMissing, keyHint, placeholders: [{name, meaning}]}`. A cluster: `{id, name, host, user, port,
   scheduler: "slurm"|"pbspro"|"torque", folder, binPath, cores, memoryMB, wallTime, partition, account, modules: {program: str}, templates:
@@ -1041,3 +1116,16 @@ fragments are a front-end setting (`pinnedFragments`).
 - Development builds only: `VIBEVIEW_SSH` (another ssh program), `VIBEVIEW_SSH_CONFIG`, `VIBEVIEW_CLUSTERS_DIR`. The engine itself can play a cluster:
   `vibeview-engine --fake-cluster <folder> slurm|pbspro|torque <output file>`, then `VIBEVIEW_SSH=<engine>` and `VIBEVIEW_FAKE_SSH=<folder>`; its jobs
   move on each time they are asked about. Smoke hook: `VIBEVIEW_SMOKE_DIALOG=cluster:{"cluster": {…}, "folder"?: "~/project", "stop": "key"|"tested"|"offline"|"settings"|"browse"|"setup"|"queued"|"running"|"jobs"}`.
+
+### InChI, stereo labels, isotopes (engine `Methods+Identity.swift`, MolCore `InChI.swift`, `CIP.swift`, `Isotopes.swift`, MolBuild `InvertCenter.swift`)
+
+- `analysis.identity {docId | molecule | smiles, frame?}` → `{inchi, inchiKey, inchiNote?, inchiError?, hydrogensAdded, isotopicFormula?,
+  stereo: {centers: [{atom, label}], doubleBonds: [{a, b, label}]}}`. Works offline with the IUPAC InChI library (`Sources/CInChI`, v1.07.5,
+  at most 1023 atoms, 5 s). `label` is `R`, `S`, `r`, `s`, `E`, `Z`, `e`, `z`, or null where CIP rules 1 to 5 don't decide (a centre whose configuration
+  a SMILES doesn't state is left out). `smiles` may be an InChI, here and in `structure.fromSMILES`, `drawing.depict` and the console.
+- An atom with a stated isotope has `isotope` (mass number) and `mass` (u) in the molecule JSON; others have neither. Edits:
+  `setIsotope {atoms, isotope: int|null}`; `invertCenter {atom}`, refused when the atom is no stereocentre or its rings hold the substituents.
+- 2D drawing: `stereoLabels: true` writes the labels; the result has `atomIsotope` (0: none). Sketch atoms take `isotope`.
+- Console: `inchi`, `stereo [labels on|off | invert <atom>]` (view change `stereoLabels: bool`), `isotope <atoms> <mass|off>`. None writes a file or
+  goes online, so agents may use them at View & build.
+- SMILES: tetrahedral S, P, As and Se with `@`/`@@`; a lone pair counts as the implicit hydrogen does. N–H imines keep E/Z with a written `[H]`.

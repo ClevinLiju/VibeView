@@ -36,6 +36,7 @@ public actor StructureLookup {
     public let alphafold: AlphaFoldClient
     public let chembl: ChEMBLClient
     public let cactus: CactusClient
+    public let cod: CODClient
     private var byID: [String: LookupCandidate] = [:]
 
     public static let drugBankNote = "DrugBank has no free API: DrugBank IDs are resolved through PubChem's cross-references, and the structure comes from PubChem."
@@ -43,7 +44,8 @@ public actor StructureLookup {
     public static let cactusNote = "NCI CACTUS (Chemical Identifier Resolver) resolves names, CAS numbers and SMILES. It is slower than PubChem and sometimes down."
 
     public init(pubchem: NameLookup = NameLookup(), rcsb: RCSBClient = RCSBClient(), chembl: ChEMBLClient = ChEMBLClient(),
-                cactus: CactusClient = CactusClient(), alphafold: AlphaFoldClient = AlphaFoldClient()) {
+                cactus: CactusClient = CactusClient(), alphafold: AlphaFoldClient = AlphaFoldClient(), cod: CODClient = CODClient()) {
+        self.cod = cod
         self.pubchem = pubchem; self.rcsb = rcsb; self.alphafold = alphafold; self.chembl = chembl; self.cactus = cactus
     }
 
@@ -60,6 +62,7 @@ public actor StructureLookup {
             case .pubchem: r = await pubchemSearch(q, limit: limit)
             case .pdb: r = try await pdbSearch(q, limit: limit)
             case .alphafold: r = try await alphafoldSearch(q, limit: limit)
+            case .cod: r = try await codSearch(q, limit: limit)
             case .chembl: r = try await chemblSearch(q, limit: limit)
             case .drugbank: r = await drugbankSearch(q, limit: limit)
             case .cactus: r = try await cactusSearch(q)
@@ -85,6 +88,7 @@ public actor StructureLookup {
         case .alphafold:
             if let r = try? await alphafoldSearch(g.query, limit: limit), !r.candidates.isEmpty { return r }
             return await pubchemSearch(q, limit: limit)
+        case .cod: return try await codSearch(g.query, limit: limit)
         case .chembl: return try await chemblSearch(g.query, limit: limit)
         case .drugbank: return await drugbankSearch(g.query, limit: limit)
         default: break
@@ -157,6 +161,13 @@ public actor StructureLookup {
         }
         let es = try await alphafold.search(q, rows: limit)
         return StructureLookupResult(candidates: es.map { AlphaFoldClient.candidate($0, matched: q, kind: .ambiguous) }, source: .alphafold)
+    }
+
+    // MARK: Crystallography Open Database
+
+    private func codSearch(_ q: String, limit: Int) async throws -> StructureLookupResult {
+        let r = try await cod.search(q, rows: limit)
+        return StructureLookupResult(candidates: r.candidates, source: .cod, notice: r.total > r.candidates.count ? "the first \(r.candidates.count) of \(r.total)" : nil)
     }
 
     // MARK: ChEMBL
@@ -256,6 +267,9 @@ public actor StructureLookup {
             var m = try Self.loadPDB(f.text, fileName: f.fileName)
             m.title = c.title
             return m
+        case .cod:
+            let text = try await cod.cif(c.identifier)
+            do { return try CrystalCIFFormat.parse(text) } catch { throw ComputeError.parse("COD \(c.identifier): \(error)") }
         case .chembl:
             return try await chemblStructure(c)
         case .cactus:
@@ -278,6 +292,7 @@ public actor StructureLookup {
         let ident = src == .pdb || src == .chembl || src == .alphafold ? parts[1].uppercased() : parts[1]
         if src == .pubchem, Int(ident) == nil { return nil }
         if src == .alphafold, LookupSourceGuess.uniProtID(ident) != ident { return nil }
+        if src == .cod, CODQuery.identifier(ident) != ident { return nil }
         var c = LookupCandidate(cid: src == .pubchem ? Int(ident) ?? 0 : 0, title: ident,
                                 depictionURL: URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/\(LookupHTTP.pathSegment(ident))/PNG")
                                     ?? URL(string: "https://pubchem.ncbi.nlm.nih.gov")!,
@@ -331,6 +346,13 @@ public actor StructureLookup {
             let url = directory.appendingPathComponent(f.fileName)
             try Data(f.text.utf8).write(to: url, options: .atomic)
             return (url, url.pathExtension)
+        }
+        if let c = byID[id] ?? Self.bareCandidate(id), c.source == .cod, let number = CODQuery.identifier(c.identifier) {
+            let text = try await cod.cif(number)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent("COD-\(number).cif")
+            try Data(text.utf8).write(to: url, options: .atomic)
+            return (url, "cif")
         }
         let ident = (byID[id] ?? Self.bareCandidate(id))?.identifier ?? LookupSourceGuess.pdbID(id) ?? id
         guard let up = LookupSourceGuess.pdbID(ident) else { throw ComputeError.notFound(id) }

@@ -280,7 +280,7 @@ private func analyze(_ mol: Molecule, tol: Double) -> SymAnalysis {
     let cap = 20000
     func add(_ v: Vec3, minLen: Double = 1e-3) {
         let l = simd_length(v)
-        guard l > minLen, cands.count < cap else { return }
+        guard l > minLen, l.isFinite, cands.count < cap else { return }
         var u = v / l
         let ax = abs(u.x) >= abs(u.y) && abs(u.x) >= abs(u.z) ? u.x : (abs(u.y) >= abs(u.z) ? u.y : u.z)
         if ax < 0 { u = -u }

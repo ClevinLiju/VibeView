@@ -17,7 +17,7 @@ private func secs(_ t: Date) -> String { String(format: "%.2f s", Date().timeInt
 
 private func xtbChildCount() -> Int {
     #if os(Windows)
-    return CheckTool.processCount(matching: "molscope-xtb-")
+    return CheckTool.childCount(named: "xtb.exe")   // (its command line doesn't name the run folder)
     #else
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
@@ -35,10 +35,7 @@ extension Checks {
         Check("compute.orca.pathOrbitals") {
             // "Follow Orbitals Along the Path ▸ With ORCA": a CalcSetup single point (HF/def2-SVP here, for speed) at
             // four points of the HCN ⇌ HNC IRC, orca_2mkl, the loader's companion pick-up, IBOs, matching.
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let roots = (try? FileManager.default.contentsOfDirectory(at: home.appendingPathComponent("Library"), includingPropertiesForKeys: nil)) ?? []
-            guard let orca = roots.filter({ $0.lastPathComponent.hasPrefix("orca") }).map({ $0.appendingPathComponent("orca") })
-                .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else { print("    SKIP (ORCA not found)"); return }
+            guard let orca = checkLocateORCA() else { print("    SKIP (ORCA not installed)"); return }
             let f = try MolecularFileLoader.loadWithCompanions(url: testDataURL("io/orca/hcn_irc.out"))
             guard let steps = f.file.result?.extras?.profile?.points.compactMap(\.geometry), steps.count > 10 else { throw CheckFailure(description: "no IRC frames") }
             let pick = [0, steps.count / 3, 2 * steps.count / 3, steps.count - 1]
@@ -155,25 +152,21 @@ extension Checks {
             try expect(ce == .timeout || ce == .offline, "got \(String(describing: e2))")
             try expect(Date().timeIntervalSince(t) < 8, "too slow")
         },
-        Check("compute.pubchem.live2DFallback") {
+        Check("compute.pubchem.live2DFallback", whenAnswered {
             let cfg = URLSessionConfiguration.ephemeral
             cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
             cfg.urlCache = nil
             let client = PubChemClient(timeout: 15, session: URLSession(configuration: cfg))
-            do {
-                var t = Date()
-                let c = try runA { try await client.fetch(name: "caffeine") }
-                print("    caffeine fetched in \(secs(t))")
-                try expect(c.molecule.atoms.count == 24 && c.cid == 2519 && c.is3D, "atoms \(c.molecule.atoms.count) cid \(String(describing: c.cid)) 3d \(c.is3D)")
-                t = Date()
-                let s = try runA { try await client.fetch(name: "sodium acetate") }
-                print("    sodium acetate (no 3D record) fetched in \(secs(t)): \(s.molecule.atoms.count) atoms, cid \(String(describing: s.cid))")
-                try expect(!s.is3D, "expected 2D fallback")
-                let zs = Set(s.molecule.atoms.map { Int($0.position.z * 100) })
-                try expect(zs.count > 1, "embedded coordinates still planar")
-            } catch let e as ComputeError where e == .offline || e == .timeout {
-                print("    SKIP (offline)")
-            }
-        },
+            var t = Date()
+            let c = try runA { try await client.fetch(name: "caffeine") }
+            print("    caffeine fetched in \(secs(t))")
+            try expect(c.molecule.atoms.count == 24 && c.cid == 2519 && c.is3D, "atoms \(c.molecule.atoms.count) cid \(String(describing: c.cid)) 3d \(c.is3D)")
+            t = Date()
+            let s = try runA { try await client.fetch(name: "sodium acetate") }
+            print("    sodium acetate (no 3D record) fetched in \(secs(t)): \(s.molecule.atoms.count) atoms, cid \(String(describing: s.cid))")
+            try expect(!s.is3D, "expected 2D fallback")
+            let zs = Set(s.molecule.atoms.map { Int($0.position.z * 100) })
+            try expect(zs.count > 1, "embedded coordinates still planar")
+        }),
     ]
 }

@@ -5,7 +5,7 @@ import MolBuild
 import MolCompute
 
 /// ORCA for live checks: `VIBEVIEW_ORCA`, then the program search (PATH, C:\ORCA*, …).
-private func checkLocateORCA() -> URL? {
+func checkLocateORCA() -> URL? {
     if let e = ProgramLocator.environmentValue("VIBEVIEW_ORCA"), !e.isEmpty, ProgramLocator.isExecutable(atPath: e) {
         return URL(fileURLWithPath: e)
     }
@@ -234,13 +234,13 @@ extension Checks {
             let bat = "@echo off\r\necho begin\r\ncmd /d /c start \"\" /b %SystemRoot%\\System32\\ping.exe \(marker) 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 60 127.0.0.1 >nul\r\necho never\r\n"
             try bat.write(to: dir.appendingPathComponent("outer.bat"), atomically: true, encoding: .utf8)
             let cmd = URL(fileURLWithPath: (ProgramLocator.environmentValue("ComSpec") ?? "C:\\Windows\\System32\\cmd.exe"))
-            let t0 = Date()
             let task = Task.detached {
                 try await ProgramRunner.run(executable: cmd, arguments: ["/d", "/c", ProgramLocator.nativePath(dir.appendingPathComponent("outer.bat"))], workingDirectory: dir, throwOnFailure: false)
             }
             Thread.sleep(forTimeInterval: 2.0)
             let before = processCount(commandLineContaining: marker)
             try expect(before >= 1, "the orphaned ping did not start (\(before))")
+            let t0 = Date()   // (counting the processes above can take many seconds on a busy computer)
             task.cancel()
             let e = computeAsyncError(timeout: 20) { _ = try await task.value }
             let took = Date().timeIntervalSince(t0)
@@ -249,7 +249,7 @@ extension Checks {
             Thread.sleep(forTimeInterval: 0.5)
             let after = processCount(commandLineContaining: marker)
             try expect(after == 0, "\(after) process(es) with '\(marker)' still running after cancel")
-            print(String(format: "    orphan ping stopped; run ended %.1f s after start", took))
+            print(String(format: "    orphan ping stopped; run ended %.1f s after the cancel", took))
             #else
             print("    SKIP (Windows job objects)")
             #endif

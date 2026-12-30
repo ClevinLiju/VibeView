@@ -16,6 +16,8 @@ public struct MDTrajectory: Sendable, Equatable {
     /// Where the coordinates came from (trajectory file) and the topology they sit on.
     public var sourcePath: String?
     public var topologyPath: String?
+    /// The file stops in the middle of a frame (a run that is still going, or was killed); the frames before it are here.
+    public var cut = false
 
     public init(atomCount: Int, coordinates: [Float] = [], times: [Double] = [], boxes: [UnitCell?] = [], stride: Int = 1,
                 sourcePath: String? = nil, topologyPath: String? = nil) {

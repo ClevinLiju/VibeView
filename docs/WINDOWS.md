@@ -20,16 +20,15 @@ build it from source, how to run the checks, how packaging works, and what diffe
 ```
 
 - **Portable Swift core.** `MolSIMD`, `MolCore`, `MolIO`, `MolBuild`, `MolAnalysis`, `MolCompute` and
-  `MolCommand` build on macOS and Windows. `Package.swift` declares `MolRender` (SceneKit/Metal) and
-  `MolScopeApp` (SwiftUI/AppKit) only on macOS. On macOS, `swift build` therefore builds everything it
-  did before plus `MolSIMD` and `vibeview-engine`.
+  `MolCommand` build on macOS and Windows. The macOS app's own modules, `MolRender` (SceneKit/Metal) and
+  `MolScopeApp` (SwiftUI/AppKit), are on the `main` branch only: this branch has the Windows app.
 - **Engine.** `vibeview-engine.exe` links the core and serves the protocol in
   [WINDOWS_PROTOCOL.md](WINDOWS_PROTOCOL.md). Besides `--stdio` (the default) it accepts `--version`,
   `--help`, `--wait-jobs` and `--selftest [--data <TestData dir>]`.
 - **Front end.** `windows/` is an Electron + three.js app. electron-builder packages it, with the
   contents of `windows/engine/` copied to `resources\engine\` inside the installed app.
-- **Checks.** `molscope-check` runs the same suite on both platforms. On Windows, the render checks
-  (`RenderChecks*.swift`) compile to nothing, because they are wrapped in `#if canImport(MolRender)`.
+- **Checks.** `molscope-check` checks the core on both platforms; the macOS render checks stay on `main` with
+  `MolRender`. The engine has checks of its own (`vibeview-engine --selftest`).
 
 ## Prerequisites
 
@@ -110,6 +109,8 @@ scripts\windows\check.ps1 -Filter io.,core.    # only checks whose names contain
 swift run molscope-check compute. --jobs 4     # the same by hand; the last line is "<passed>/<ran> checks passed"
 ```
 
+`npm test` and `npm run lint` in `windows/` check the Electron side (see `windows\README.md`).
+
 `check.ps1` keeps one warm build in `.build-fast`: optimised, but compiled file by file (debug layout with `-O`), which uses all
 processors and recompiles only what an edit touches. Release builds compile each module as one piece and are several times slower. Any number of terminals can ask at the same time: one build runs, and
 the requests that were waiting for it share it. The programs run from a copy in `.build-fast\run\`, so they never block the
@@ -148,7 +149,7 @@ so the check binary runs itself as those tools (`molscope-check.exe --tool echo 
    It falls back to System32 if that folder is missing. With `-NoMsvcRuntime` they are not bundled,
    and users then need the "Visual C++ 2015-2022 Redistributable (x64)". The UCRT
    (`ucrtbase.dll`, `api-ms-win-crt-*`) is part of Windows 10 and 11 and is never bundled.
-5. Unless `-SkipVerify` is given, runs `--version` and `--selftest` from the staged folder with PATH reduced to
+5. Unless `-SkipVerify` is given, runs `--version` and `--selftest` (with the checks' test files) from the staged folder, with PATH reduced to
    `C:\Windows\System32` and related directories, so a missing DLL fails the script (exit
    `-1073741515` = `0xC0000135`) instead of failing on a user's machine.
 
@@ -166,15 +167,35 @@ engine's self-test has to run. GitHub builds both (`windows-11-arm`). xtb has no
 
 Neither is code-signed yet, so SmartScreen warns on the first run.
 
+### Signing the releases
+
+Nobody has a certificate yet, and nothing in the build signs. The ways to get one (conditions as read on 2026-12-30; check them again):
+
+- **[SignPath Foundation](https://signpath.org/terms.html)**, free for open source. The licence of every component must be OSI-approved, the project
+  released and maintained, and built verifiably from its source. The home page needs a "Code signing policy" (with the team's roles and a privacy
+  statement), every member needs two-factor sign-in, and a person approves each release. The publisher shown is "SignPath Foundation".
+- **[Certum Open Source Code Signing](https://shop.certum.eu/open-source-code-signing-on-simplysign.html)**, a yearly fee (the shop has the price). Only for a natural person, who proves
+  their identity and names the project's page. The key is in Certum's cloud (SimplySign). The publisher shown is "Open Source Developer" and that person's name.
+- **[Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)**, a monthly fee. Organisations in the EU, the United Kingdom, the USA, Canada and some other countries; individuals only
+  in the USA and Canada.
+
+With a certificate, two places need a signature step:
+
+1. `.github/workflows/windows.yml`: sign VibeView.exe, the engine, the Explorer DLL and the installer before the `release` job computes the checksums and the
+   attestation (electron-builder can sign while it packs). Keys go into GitHub's secrets, never into the repository.
+2. `windows/main/update-install.js`: after the checksum, also require a valid signature by that publisher. Only from the first release after a signed one:
+   an older VibeView must still be able to update. Then change the texts that say "not signed" (`update-check.js`, `settings-dialog.js`, this page).
+
 ### CI
 
-`.github/workflows/windows.yml` runs on every push to `windows-port`. Two jobs run side by side on `windows-latest`, because the
+`.github/workflows/windows.yml` runs on every push to `windows-port`. `lint` runs ESLint. Two jobs run side by side on `windows-latest`, because the
 checks and the shipped engine are different compiles (see `VIBEVIEW_SHIP` in `Package.swift`): `checks` runs
-`molscope-check --jobs 4`; `build` runs `stage-engine.ps1` with its self-test, `build.ps1 -SkipEngine` and the agent bridge test,
+`molscope-check --jobs 4`; `build` runs `stage-engine.ps1` with its self-test, `build.ps1 -SkipEngine`, the updater's test, `npm test` (the interface tests;
+reported only, until they have proved themselves on GitHub's computers) and the agent bridge test,
 and uploads the installer and the zip as `VibeView-windows-x64` and `-arm64` (the ARM64 half is allowed to fail). Every action is pinned by commit SHA, and the Swift
 version comes from `SWIFT_VERSION` (the same as local builds). Pushes reuse a cached build; tags compile from the sources alone.
 
-On a `windows-v*` tag, once the checks and the x64 build have passed, a third job makes a draft release (not marked Latest) with the installer, the
+On a `windows-v*` tag, once lint, the checks and the x64 build have passed, another job makes a draft release (not marked Latest) with the installer, the
 zip, their checksums and a provenance attestation.
 
 ## Swift-on-Windows pitfalls (read before writing async or recursive code)

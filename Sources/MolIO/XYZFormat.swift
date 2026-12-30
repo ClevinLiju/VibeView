@@ -38,7 +38,7 @@ public enum XYZFormat {
                     throw fail(ln + 1, "unknown element '\(t[0])'")
                 }
                 guard let x = parseFortranDouble(t[1]), let y = parseFortranDouble(t[2]), let zc = parseFortranDouble(t[3]),
-                      x.isFinite, y.isFinite, zc.isFinite else {
+                      abs(x) <= Molecule.coordinateLimit, abs(y) <= Molecule.coordinateLimit, abs(zc) <= Molecule.coordinateLimit else {
                     throw fail(ln + 1, "bad coordinate")
                 }
                 var a = Atom(id: k, atomicNumber: z, position: Vec3(x, y, zc))

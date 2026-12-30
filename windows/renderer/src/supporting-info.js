@@ -33,7 +33,7 @@ export function openSupportingInfo(app) {
   const state = h('span.grow.hint');
   const saveText = h('button.btn.primary', { onclick: () => save('txt') }, 'Save Text…');
   const saveCSV = h('button.btn', { onclick: () => save('csv') }, 'Save CSV…');
-  const copy = h('button.btn', { onclick: () => copyText(preview.value).then(() => app.status('Supporting information copied'), (e) => app.error('Copy failed', e)) }, 'Copy Text');
+  const copy = h('button.btn', { onclick: () => copyText(preview.value).then((ok) => app.status(ok ? 'Supporting information copied' : 'Could not copy the supporting information')) }, 'Copy Text');
 
   const number = (key, title, step, lo, hi) => {
     const i = h('input', { type: 'number', value: st[key], step, min: lo, max: hi, title, style: { width: '76px' }, onchange: () => {

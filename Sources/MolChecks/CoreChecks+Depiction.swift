@@ -127,6 +127,13 @@ extension Checks {
             let lines = mol.split(separator: "\n", omittingEmptySubsequences: false)
             try expect(lines[3].hasPrefix("  5  4"), "counts line: \(lines[3])")
             try expect(mol.contains("M  CHG  2") && mol.hasSuffix("M  END\n"))
+            // A title of two lines would push the counts line out of place.
+            var titled = d
+            titled.molecule.title = "glycine\r\nzwitterion"
+            try expect(titled.molfile2D().split(separator: "\n", omittingEmptySubsequences: false)[3].hasPrefix("  5  4"), "title on one line")
+            // Charged silicon has three bonds, like carbon.
+            try expect(Depiction.implicitHydrogens(z: 14, bondSum: 0, charge: 1) == 3 && Depiction.implicitHydrogens(z: 14, bondSum: 0, charge: -1) == 3
+                       && Depiction.implicitHydrogens(z: 14, bondSum: 0, charge: 0) == 4, "SiH3+, SiH3-, SiH4")
         },
     ]
 }

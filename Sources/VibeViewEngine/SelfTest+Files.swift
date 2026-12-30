@@ -17,6 +17,13 @@ extension SelfTest {
         let missing = await call("files.list", ["folder": .string(root.appendingPathComponent("nope").path)])
         check("files.list missing folder", missing["result"]?["exists"]?.boolValue == false
               && missing["result"]?["entries"]?.arrayValue?.isEmpty == true, err(missing))
+        #if os(Windows)
+        // The root of a drive has folders that nobody may open (System Volume Information): they used to empty the whole list.
+        let drive = await call("files.list", ["folder": .string((ProcessInfo.processInfo.environment["SystemDrive"] ?? "C:") + "\\")])
+        let top = Set(drive["result"]?["entries"]?.arrayValue?.compactMap { $0["name"]?.stringValue?.lowercased() } ?? [])
+        check("files.list the root of a drive", top.isSuperset(of: ["windows", "users"]) && drive["result"]?["readable"]?.boolValue == true,
+              "\(top.count) entries \(err(drive))")
+        #endif
         let bad = await call("files.list", [:])
         check("files.list needs a folder", bad["error"]?["code"]?.stringValue == "bad_request", err(bad))
         if let dir = dataDirectory {

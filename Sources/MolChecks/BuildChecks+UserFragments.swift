@@ -37,6 +37,12 @@ extension Checks {
             let d = simd_distance(f.molecule.atoms[f.leaving].position, f.molecule.atoms[f.anchor].position)
             try expect(d > 0.9 && d < 1.2, "C–H length \(d)")
         },
+        Check("build.userfrag.ringWithoutItsHydrogens") {
+            // Toluene's ring carbons picked alone: attached where the methyl was, not at the first C–H.
+            let m = try SMILES3D.build("c1ccccc1C")
+            let f = try UserFragments.make(id: "u8", name: "Phenyl", from: m, selection: Set(0..<6))
+            try expect(m.bond(between: 5, and: 6) != nil && f.anchor == 5 && f.molecule.atoms.count == 12, "anchor \(f.anchor), \(f.molecule.atoms.count) atoms")
+        },
         Check("build.userfrag.guessWhenNothingSelected") {
             let f = try UserFragments.make(id: "u3", name: "Ethanol", from: ufEthanol(), selection: [])
             try expect(f.molecule.atoms.count == 9 && f.molecule.atoms[f.anchor].atomicNumber == 6, "first carbon with an H")

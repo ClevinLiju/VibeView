@@ -22,6 +22,7 @@ extension SelfTest {
     doc.save|{"docId":"$W","path":"","format":"xyz"}|
     doc.export|{"docId":"$W","format":"pdb"}|
     doc.exportAs|{"docId":"$F","format":"xyz","atoms":[0],"frames":"all","volume":0,"energies":true}|
+    doc.exportAs|{"docId":"$F","format":"pdb","frames":[0,1]}|
     doc.exportAs|{"docId":"$W","format":"gaussianInput"}|
     doc.exportFormats|{"docId":"$W"}|
     doc.molecule|{"docId":"$F","frame":1}|
@@ -114,6 +115,14 @@ extension SelfTest {
     analysis.wavefunction|{"docId":"$O","numerical":true,"addCharges":false}|
     analysis.nmr|{"docId":"$W","protonMHz":400,"reference":31.0,"equivalence":true,"multiplets":true}|referenceId element
     analysis.nmrReference|{"path":"Z:/none/x.log"}|
+    analysis.nmrCompare|{"docId":"$W","element":1,"text":"H2 1.2","reference":{"1":31.0},"equivalence":"topological"}|referenceId ensemble
+    analysis.dipole|{"docId":"$O","frame":0}|
+    analysis.espExtrema|{"docId":"$O","isovalue":0.002}|
+    analysis.dos|{"docId":"$O","fwhm":0.3,"shape":"gaussian","xMin":-30,"xMax":10,"points":500,"partial":"atoms","atoms":[0]}|
+    cube.save|{"docId":"$O","path":"","what":{"orbital":99,"spin":"beta"},"quality":"draft"}|
+    cube.save|{"docId":"$O","path":"","what":{"state":0,"kind":"difference","pair":0}}|
+    cube.combine|{"docId":"$O","a":{"volume":"x"},"scaleA":1,"b":{"path":"Z:/none/x.cube"},"scaleB":-1}|
+    render.rayTrace|{"spheresB64":"AAAAAAAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAgD8=","camera":{"origin":[0,0,5],"forward":[0,0,-1],"up":[0,1,0],"fovY":35},"width":24,"height":16,"samples":1,"aoRays":1,"clip":{"normal":[1,0,0],"constant":0}}|
     analysis.volumeSurface|{"docId":"$W","name":"x","isovalue":0.02,"signed":true}|
     analysis.modes|{"docId":"$V"}|
     analysis.spectrum|{"docId":"$V","kind":"ir","fwhm":20,"scale":0.97,"xMin":400,"xMax":4000,"points":500,"shape":"voigt","gaussianFWHM":12,"lorentzianFWHM":9,"eta":0.4,"transmittance":true,"minimumPercent":15}|axis excitationNM
@@ -151,6 +160,12 @@ extension SelfTest {
     drawing.export|{"smiles":"CCO","format":"svg","bondLength":20,"atomNumbers":true}|
     drawing.export|{"smiles":"CCO","format":"pdf","bondLength":20}|
     structure.fromSMILES|{"smiles":"CO","target":"none","name":"n"}|
+    structure.build|{"kind":"complex","geometry":"octahedral","metal":"Co3+","ligands":["Cl","Cl","en","en"],"isomer":1,"target":"none"}|
+    structure.build|{"kind":"peptide","sequence":"AG","shape":"beta","mirrored":true,"start":"acetyl","end":"methylamide"}|
+    structure.build|{"kind":"dna","sequence":"AC","single":true}|
+    structure.build|{"kind":"solvent","docId":"$W","solvent":"water","padding":4,"distance":2,"seed":1}|edge count shell
+    structure.buildOptions|{}|x
+    protein.ramachandran|{"docId":"$F"}|
     structure.fromSketch|{"atoms":[{"x":0,"y":0,"z":6,"charge":0},{"x":1,"y":0,"z":8,"charge":0}],"bonds":[{"a":0,"b":1,"order":1}],"layout":true,"build":true,"target":"none"}|name
     collection.open|{"path":"Z:/none/x.sdf"}|
     collection.rows|{"collectionId":"$C","indices":[0,1]}|
@@ -199,7 +214,8 @@ extension SelfTest {
                                "shift 1e300 0 0", "shift nan 0 0", "shift rotate 1e300 0 0", "orbital 99999999999", "orbital -5", "vibration -3", "vibration 1e30",
                                "layer opacity all nan", "layer show 99999999", "traj 9999999999", "traj speed 1e300", "density total nan", "density total 1e300",
                                "surface ses probe=nan", "surface ses probe=1e300", "surface ses probe=-1", "excited 99999999 nto nan", "label 1e9",
-                               "export image x.png width 99999999999", "color 1 #zzzzzz", "nmr H 1e300", "traj -1"]
+                               "export image x.png width 99999999999", "color 1 #zzzzzz", "nmr H 1e300", "traj -1",
+                               "clip 1e300", "clip x nan", "esp extrema 1e300", "esp extrema -1", "cube scale x 1e999", "cube subtract x y 0 0", "dipole 5"]
 
     /// Every variant of `base` with one value (at any depth) replaced by `raw`, plus `extra` top-level names.
     static func fuzzVariants(_ base: JSON, extra: [String]) -> [(String, JSON)] {

@@ -64,9 +64,10 @@ public enum Builder {
     /// If the joined structure has atoms closer than 0.9 Å, relax only the new atoms (indices ≥ `newFrom`).
     static func relaxClashes(_ m: Molecule, newFrom: Int) -> Molecule {
         let n = m.atoms.count
-        var clash = false
-        outer: for i in 0..<n { for j in (i + 1)..<max(n, i + 1) where simd_distance(m.atoms[i].position, m.atoms[j].position) < 0.9 { clash = true; break outer } }
-        guard clash, newFrom >= 0, newFrom < n else { return m }
+        guard newFrom >= 0, newFrom < n else { return m }
+        // Only pairs with a new atom: two old ones that close were there before, and would stay where they are.
+        let clash = (newFrom..<n).contains { i in (0..<i).contains { simd_distance(m.atoms[i].position, m.atoms[$0].position) < 0.9 } }
+        guard clash else { return m }
         let frozen = Set(0..<newFrom)
         return Cleanup.minimize(m, frozen: frozen, maxSteps: 300).molecule
     }

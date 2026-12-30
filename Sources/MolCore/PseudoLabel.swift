@@ -34,17 +34,22 @@ public enum PseudoLabel {
 
     /// V2000 property lines for the labels of `m`: aliases, then M  RGP (eight atoms a line).
     public static func mdlPropertyLines(_ m: Molecule) -> String {
-        func pad(_ v: Int) -> String { let s = String(v); return String(repeating: " ", count: max(0, 3 - s.count)) + s }
         var out = "", groups: [(Int, Int)] = []
         for (i, a) in m.atoms.enumerated() {
             guard let l = a.pseudoLabel else { continue }
             if a.atomicNumber == 0, let n = rGroup(l) { groups.append((i + 1, n)) } else { out += "A  " + pad(i + 1) + "\n" + l + "\n" }
         }
-        for k in stride(from: 0, to: groups.count, by: 8) {
-            let part = groups[k..<min(k + 8, groups.count)]
-            out += "M  RGP" + pad(part.count) + part.map { " " + pad($0.0) + " " + pad($0.1) }.joined() + "\n"
-        }
-        return out
+        return out + mdlLines("M  RGP", groups) + mdlLines("M  ISO", m.atoms.enumerated().compactMap { i, a in a.isotope.map { (i + 1, $0) } })
+    }
+
+    private static func pad(_ v: Int) -> String { let s = String(v); return String(repeating: " ", count: max(0, 3 - s.count)) + s }
+
+    /// Property lines of (atom, value) pairs, eight to a line.
+    private static func mdlLines(_ head: String, _ pairs: [(Int, Int)]) -> String {
+        stride(from: 0, to: pairs.count, by: 8).map { k in
+            let part = pairs[k..<min(k + 8, pairs.count)]
+            return head + pad(part.count) + part.map { " " + pad($0.0) + " " + pad($0.1) }.joined() + "\n"
+        }.joined()
     }
 }
 

@@ -94,16 +94,13 @@ struct CheckTool: Sendable {
         }
     }
 
-    /// Number of running processes whose command line mentions `pattern` (the `pgrep -f` equivalent).
-    static func processCount(matching pattern: String) -> Int {
+    /// Number of running processes that this one started from the program file `name`.
+    static func childCount(named name: String) -> Int {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows")
                               + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
-        // Split the pattern so this PowerShell process does not match itself.
-        let half = pattern.count / 2
-        let a = String(pattern.prefix(half)), b = String(pattern.dropFirst(half))
         p.arguments = ["-NoProfile", "-NonInteractive", "-Command",
-                       "@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + '\(a)' + '\(b)' + '*') -and $_.ProcessId -ne $PID }).Count"]
+                       "@(Get-CimInstance Win32_Process -Filter 'ParentProcessId = \(ProcessInfo.processInfo.processIdentifier)' | Where-Object { $_.Name -eq '\(name)' }).Count"]
         let pipe = Pipe(); p.standardOutput = pipe
         do { try p.run() } catch { return 0 }
         let d = pipe.fileHandleForReading.readDataToEndOfFile()

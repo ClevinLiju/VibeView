@@ -25,6 +25,8 @@ public struct StructureDrawing: Sendable, Equatable {
         public var hydrogens: Int
         public var hydrogensOnLeft: Bool
         public var charge: Int
+        /// Mass number written before the symbol, at the top left (deuterium and tritium have symbols of their own).
+        public var isotope: Int? = nil
         /// Free-text label (`Atom.pseudoLabel`): `symbol` starts (or ends) on the atom and runs away from the bonds.
         public var pseudo = false
         /// Horizontal extent of a free-text label from the atom, in em.
@@ -63,8 +65,10 @@ public struct StructureDrawing: Sendable, Equatable {
         public var fontScale = 0.62
         /// Draw the trailing digits of free-text labels as subscripts (R1 → R₁).
         public var subscriptDigits = false
-        public init(atomNumbers: Bool = false, labelMethyls: Bool = false, subscriptDigits: Bool = false) {
-            self.atomNumbers = atomNumbers; self.labelMethyls = labelMethyls; self.subscriptDigits = subscriptDigits
+        /// R/S and E/Z to write at the centres and double bonds (atoms of the source molecule).
+        public var stereo: CIP.Labels? = nil
+        public init(atomNumbers: Bool = false, labelMethyls: Bool = false, subscriptDigits: Bool = false, stereo: CIP.Labels? = nil) {
+            self.atomNumbers = atomNumbers; self.labelMethyls = labelMethyls; self.subscriptDigits = subscriptDigits; self.stereo = stereo
         }
     }
 
@@ -93,7 +97,7 @@ public struct StructureDrawing: Sendable, Equatable {
             let z = m.atoms[i].atomicNumber
             let deg = adj[i].count
             let pseudo = m.atoms[i].pseudoLabel
-            let show = pseudo != nil || z != 6 || deg == 0 || d.formalCharge[i] != 0 || (options.labelMethyls && deg == 1)
+            let show = pseudo != nil || z != 6 || m.atoms[i].isotope != nil || deg == 0 || d.formalCharge[i] != 0 || (options.labelMethyls && deg == 1)
             guard show else { continue }
             labeled[i] = true
             if let text = pseudo {
@@ -108,8 +112,9 @@ public struct StructureDrawing: Sendable, Equatable {
             for j in adj[i] { mean += p[j] - p[i] }
             // Hydrogens go left when the bonds come from the right (HO–, H2N–), right otherwise.
             let left = deg > 0 && mean.x > 0.25 * Double(deg)
-            labels.append(Label(atom: i, at: p[i], symbol: z == 0 ? "X" : Elements.element(z).symbol, atomicNumber: z,
-                                hydrogens: d.hydrogenCount[i], hydrogensOnLeft: left, charge: d.formalCharge[i]))
+            let isotope = m.atoms[i].isotope, ownSymbol = z == 1 && (isotope == 2 || isotope == 3)
+            labels.append(Label(atom: i, at: p[i], symbol: z == 0 ? "X" : ownSymbol ? m.atoms[i].isotopeSymbol : Elements.element(z).symbol, atomicNumber: z,
+                                hydrogens: d.hydrogenCount[i], hydrogensOnLeft: left, charge: d.formalCharge[i], isotope: ownSymbol ? nil : isotope))
         }
 
         // Bonds.
@@ -186,11 +191,24 @@ public struct StructureDrawing: Sendable, Equatable {
             }
         }
 
-        if options.atomNumbers {
+        let centers = Dictionary((options.stereo?.centers ?? []).map { ($0.atom, $0.label?.rawValue) }) { a, _ in a }
+        if options.atomNumbers || !centers.isEmpty {
             for i in 0..<n {
+                let label = centers[d.sourceIndex[i]] ?? nil
+                let words = [options.atomNumbers ? "\(d.sourceIndex[i] + 1)" : nil, label.map { "(\($0))" }].compactMap { $0 }
+                if words.isEmpty { continue }
                 let dirs = Depiction.freeDirections(at: p[i], neighbours: adj[i].map { p[$0] }, count: 1)
-                notes.append(Note(at: p[i] + (dirs.first ?? Vec2(0.3, 0.3)) * (labeled[i] ? 0.55 : 0.32), text: "\(d.sourceIndex[i] + 1)"))
+                notes.append(Note(at: p[i] + (dirs.first ?? Vec2(0.3, 0.3)) * (labeled[i] ? 0.55 : 0.32), text: words.joined(separator: " ")))
             }
+        }
+        for db in options.stereo?.doubleBonds ?? [] {
+            guard let label = db.label, let i = d.sourceIndex.firstIndex(of: db.a), let j = d.sourceIndex.firstIndex(of: db.b) else { continue }
+            let mid = (p[i] + p[j]) / 2, axis = p[j] - p[i], l = simd_length(axis)
+            guard l > 1e-6 else { continue }
+            // On the side of the bond with more room.
+            let sides = [Vec2(-axis.y, axis.x) / l * 0.38, Vec2(axis.y, -axis.x) / l * 0.38].map { mid + $0 }
+            func room(_ q: Vec2) -> Double { p.indices.filter { $0 != i && $0 != j }.map { simd_length(p[$0] - q) }.min() ?? 1 }
+            notes.append(Note(at: room(sides[0]) >= room(sides[1]) ? sides[0] : sides[1], text: "(\(label.rawValue))"))
         }
 
         // Bounds: atoms plus a margin for labels.
@@ -206,7 +224,7 @@ public struct StructureDrawing: Sendable, Equatable {
                     continue
                 }
                 let w = 0.35 * f * Double(l.symbol.count)
-                lo = simd_min(lo, l.at - Vec2(w + (l.hydrogensOnLeft ? extra : 0), 0.45 * f))
+                lo = simd_min(lo, l.at - Vec2(w + 0.4 * f * Double(l.isotope.map { String($0).count } ?? 0) + (l.hydrogensOnLeft ? extra : 0), 0.45 * f))
                 hi = simd_max(hi, l.at + Vec2(w + (l.hydrogensOnLeft ? 0 : extra), 0.55 * f))
             }
             for t in notes { lo = simd_min(lo, t.at - Vec2(0.2, 0.2)); hi = simd_max(hi, t.at + Vec2(0.2, 0.2)) }
@@ -315,13 +333,17 @@ public struct StructureDrawing: Sendable, Equatable {
             }
             let half = fs * 0.34 * Double(max(1, l.symbol.count))
             out += "<text x=\"\(f(x))\" y=\"\(f(y))\" text-anchor=\"middle\" fill=\"\(color)\">\(l.symbol)</text>\n"
+            let mass = l.isotope.map(String.init) ?? "", massWidth = Double(mass.count) * fs * 0.4
+            if !mass.isEmpty {
+                out += "<text x=\"\(f(x - half))\" y=\"\(f(y - fs * 0.4))\" text-anchor=\"end\" font-size=\"\(f(fs * 0.7))\" fill=\"\(color)\">\(mass)</text>\n"
+            }
             var tail = ""
             if l.hydrogens > 0 {
                 tail += "H" + (l.hydrogens > 1 ? "<tspan dy=\"\(f(fs * 0.3))\" font-size=\"\(f(fs * 0.7))\">\(l.hydrogens)</tspan><tspan dy=\"\(f(-fs * 0.3))\"></tspan>" : "")
             }
             if !tail.isEmpty {
                 if l.hydrogensOnLeft {
-                    out += "<text x=\"\(f(x - half))\" y=\"\(f(y))\" text-anchor=\"end\" fill=\"\(color)\">\(tail)</text>\n"
+                    out += "<text x=\"\(f(x - half - massWidth))\" y=\"\(f(y))\" text-anchor=\"end\" fill=\"\(color)\">\(tail)</text>\n"
                 } else {
                     out += "<text x=\"\(f(x + half))\" y=\"\(f(y))\" text-anchor=\"start\" fill=\"\(color)\">\(tail)</text>\n"
                 }

@@ -268,18 +268,39 @@ extension Engine {
         if let sol = s.optObject("solvation") {
             let mn = try sol.string("model")
             guard let model = SolvationModel(rawValue: mn) else { throw RPCError.badRequest("unknown solvation model '\(mn)'") }
-            spec.solvation = SpecSolvation(model: model, solvent: sol.optString("solvent") ?? "water")
+            spec.solvation = SpecSolvation(model: model, solvent: sol.optString("solvent") ?? "water",
+                                            custom: sol.optObject("custom").map {
+                CustomSolvent(epsilon: $0.optDouble("epsilon"), refractiveIndex: $0.optDouble("refractiveIndex"), acidity: $0.optDouble("acidity"),
+                              basicity: $0.optDouble("basicity"), surfaceTension: $0.optDouble("surfaceTension"),
+                              aromaticity: $0.optDouble("aromaticity"), halogenicity: $0.optDouble("halogenicity"))
+            })
         }
         spec.unrestricted = s.optBool("unrestricted")
         if let es = s.optObject("excitedStates") {
             spec.excitedStates = ExcitedStatesSpec(roots: es.optInt("roots") ?? 10, triplets: es.bool("triplets", default: false),
-                                                   tammDancoff: es.bool("tammDancoff", default: false))
+                                                   tammDancoff: es.bool("tammDancoff", default: false), root: es.optInt("root"),
+                                                   rootTriplet: es.bool("rootTriplet", default: false), followRoot: es.bool("followRoot", default: false))
         }
         if let sc = s.optObject("scan") {
             let atoms = try sc.ints("atoms")
             spec.scan = SpecScan(atoms: atoms, start: try sc.double("start"), end: try sc.double("end"), steps: try sc.int("steps"))
         }
         spec.frozenAtoms = try s.optInts("frozenAtoms") ?? []
+        spec.frozenCoordinates = try (s["frozenCoordinates"]?.arrayValue ?? []).map { try $0.decode([Int].self) }
+        if let o = s.optObject("irc") {
+            func word<T: RawRepresentable>(_ key: String, _ standard: T) throws -> T where T.RawValue == String {
+                guard let w = o.optString(key) else { return standard }
+                guard let v = T(rawValue: w) else { throw RPCError.badRequest("unknown IRC \(key) '\(w)'") }
+                return v
+            }
+            spec.irc.direction = try word("direction", .both)
+            spec.irc.hessian = try word("hessian", .calculate)
+            spec.irc.maxPoints = o.optInt("maxPoints") ?? 20
+            spec.irc.stepSize = o.optDouble("stepSize")
+            spec.irc.hessianFile = o.optString("hessianFile") ?? ""
+            spec.irc.massWeighted = o.optBool("massWeighted")
+            spec.irc.algorithm = o.optString("algorithm").flatMap { $0.isEmpty ? nil : $0 }
+        }
         spec.tightOptimization = s.bool("tightOptimization", default: false)
         spec.computeFrequenciesAfterTS = s.bool("computeFrequenciesAfterTS", default: true)
         // Left out = not set: the input gets no %pal / %nprocshared / %maxcore / %mem / MEM_TOTAL (the program's defaults).
@@ -333,6 +354,7 @@ extension Engine {
         let exe = programs.locate(spec.program)
         let issues = spec.program == .gaussian ? GaussianInputCheck.check(plan.inputText, profile: profile) : []
         warnings += issues.map(\.message)
+        let notes = spec.notes()
         // xtb reads its options from the command line: the editable preview is that command line (as a comment) followed
         // by the XYZ file, and calc.run reads both back (XTBInputPreview).
         let input = spec.program == .xtb
@@ -343,8 +365,19 @@ extension Engine {
             "fileContents": JSON.array(plan.files.map { obj(["name": $0.name, "contents": $0.contents]) }),
             "commandLine": Engine.commandLine(plan, executable: exe.map(ProgramPaths.nativePath)), "outputFile": plan.outputFileName,
             "executable": exe.map(ProgramPaths.nativePath),
-            "warnings": warnings, "check": Engine.issuesJSON(issues), "gaussian": Engine.profileJSON(profile),
+            "warnings": warnings, "notes": notes, "check": Engine.issuesJSON(issues), "gaussian": Engine.profileJSON(profile),
         ])
+    }
+
+    /// `calc.solvents {program, model, method?, solvent?}`: the solvents the program knows by name for the model, as its manual
+    /// spells them, and `match`: its name for `solvent` (given in any program's spelling), or null.
+    static func calcSolvents(_ p: Params) throws -> JSON {
+        guard let program = QCProgram(rawValue: try p.string("program")) else { throw RPCError.badRequest("unknown program") }
+        guard let model = SolvationModel(rawValue: try p.string("model")) else { throw RPCError.badRequest("unknown solvation model") }
+        let method = p.optString("method") ?? ""
+        let list = CalcSolvents.names(program, model, method: method).sorted { $0.name.lowercased() < $1.name.lowercased() }
+        return obj(["solvents": JSON.array(list.map { obj(["name": $0.name, "aliases": $0.aliases, "epsilon": $0.epsilon]) }),
+                    "match": p.optString("solvent").flatMap { CalcSolvents.match($0, program, model, method: method)?.name }])
     }
 
     /// `calc.checkInput {program, text}`: structural check of an (edited) input file against the installed program.
@@ -366,7 +399,6 @@ extension Engine {
         let r = issues.contains(where: \.fixable) ? GaussianInputCheck.repair(text, profile: profile) : nil
         return obj(["issues": Engine.issuesJSON(issues), "repaired": r?.text, "fixes": r?.fixes ?? [], "gaussian": Engine.profileJSON(profile)])
     }
-
 
     /// A one-line reason from a failed program's stderr: a crash signal ("crashed: Segmentation fault - invalid memory
     /// reference"), an error line, or nil when stderr says nothing useful (backtrace addresses, blank lines).
@@ -618,7 +650,7 @@ extension Engine {
             // Gaussian's own reason ("End of file in ZSymb", "stopped right after Link 1", …) instead of "no atoms".
             if !ok, !cancelled, spec.program == .gaussian,
                let out = CalcJobResults.resolvedOutputFileName(plan, directory: dir),
-               let text = try? String(contentsOf: dir.appendingPathComponent(out), encoding: .utf8),
+               let text = try? readText(dir.appendingPathComponent(out)),
                let reason = GaussianInputCheck.failureReason(output: text) {
                 // "could not read results: … no atoms" only repeats that Gaussian stopped early.
                 let keep = errorText.flatMap { $0.hasPrefix("could not read results") ? nil : $0 }
@@ -818,6 +850,9 @@ struct CalcGeometryText {
         let t0 = tokens(lines[firstIndex])
         if t0.count == 2, let c = Int(t0[0]), let s = Int(t0[1]) {
             guard s >= 1 else { throw Issue(line: firstIndex + 1, message: "multiplicity must be 1 or more (\"\(first)\" is read as charge and multiplicity)") }
+            guard statedCharge(t0[0]) != nil, statedMultiplicity(t0[1]) != nil else {
+                throw Issue(line: firstIndex + 1, message: "charge \(c) or multiplicity \(s) is out of range")
+            }
             charge = c; mult = s; body += 1
         }
         func isNum(_ s: String) -> Bool { parseFortranDouble(s).map(\.isFinite) ?? false }
@@ -830,6 +865,10 @@ struct CalcGeometryText {
             return !s.isEmpty && !s.hasPrefix("!") && !s.hasPrefix("//")
         }
         guard !rows.isEmpty else { throw Issue(line: body + 1, message: "no atoms after the charge and multiplicity line") }
+        // Z-matrix labels may go on with letters, so any word that begins like an element would be an atom ("garbage": Ga).
+        if rows.count == 1, let word = tokens(lines[rows[0]]).first, Int(word) == nil, IOElements.atomicNumber(exact: String(word.prefix { $0.isLetter })) == nil {
+            throw Issue(line: rows[0] + 1, message: "unknown element '\(word)'")
+        }
         let cart = rows.filter { cartesian(tokens(lines[$0])) }.count
         // A Z-matrix starts with a lone element and has variable lines; mostly-Cartesian text is read as Cartesian so
         // that each bad line is named.
@@ -846,6 +885,7 @@ struct CalcGeometryText {
             if z == 0 { dummies += 1; continue }
             m.atoms.append(Atom(id: m.atoms.count, atomicNumber: z,
                                 position: Vec3(parseFortranDouble(c[0])!, parseFortranDouble(c[1])!, parseFortranDouble(c[2])!)))
+            m.atoms[m.atoms.count - 1].isotope = IsotopeInput.massNumber(label: t[0], z: z)
         }
         guard !m.atoms.isEmpty else { throw Issue(line: rows[0] + 1, message: "only dummy atoms") }
         if let c = charge { m.charge = c }
@@ -970,7 +1010,7 @@ struct CalcGeometryText {
                 r.method = rem("METHOD") ?? rem("EXCHANGE")
                 r.basis = rem("BASIS")
                 let types = q.jobs.map(\.jobType)
-                switch (types.first ?? "sp", types.contains("freq")) {
+                switch (types.contains("rpath") ? "rpath" : types.first ?? "sp", types.contains("freq")) {   // (a frequency job comes first)
                 case ("opt", true): r.task = "optimizeAndFrequencies"
                 case ("opt", false): r.task = "optimize"
                 case ("ts", _): r.task = "transitionState"
@@ -985,6 +1025,7 @@ struct CalcGeometryText {
         default:
             if fmt.isCalculationOutput { r.warnings.append("\(fmt.displayName): the last geometry is used") }
         }
+        if dummies > 0 { r.setup?.dropAtomNumbers() }
         return r
     }
 
@@ -999,8 +1040,8 @@ struct CalcGeometryText {
             "charge": m.charge, "multiplicity": m.multiplicity, "chargeGiven": chargeGiven, "nuclearCharge": nuclear,
             "electrons": e, "consistent": consistent, "dummyCount": dummyCount, "warnings": warnings,
             "errors": JSON.array([]), "program": program?.rawValue, "title": title, "method": method, "basis": basis,
-            "task": task, "route": route, "keywords": keywords, "setup": setup?.json, "maxZ": m.atoms.map(\.atomicNumber).max() ?? 0,
-            "xyz": XYZFormat.write(m), "preflight": preflight, "text": text,
+            "task": task, "route": route, "keywords": keywords, "setup": setup?.json, "maxZ": m.atoms.map(\.atomicNumber).max() ?? 0, "elements": JSON.array(m.atoms.map { JSON.number(Double($0.atomicNumber)) }),
+            "xyz": m.hasIsotopes ? IsotopeInput.labelledXYZ(m) : XYZFormat.write(m), "preflight": preflight, "text": text,
         ])
     }
 }

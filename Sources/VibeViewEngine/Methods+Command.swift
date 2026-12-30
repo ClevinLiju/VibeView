@@ -36,11 +36,20 @@ final class EngineCommandContext: CommandContext {
     var selectionChanged = false
     var symmetry: JSON?   // `symmetry show|hide` (Methods+Symmetry.swift)
     var chargeDisplay: JSON?   // `charges <scheme>|off` (Methods+Charges.swift)
+    var stereoLabelsShown: Bool?   // `stereo labels on|off` (Methods+Identity.swift)
     var unitCellVisible: Bool?   // `cell show|hide` (Methods+Crystal.swift)
+    var ellipsoidDisplay: JSON?   // `ellipsoids …` (Methods+Disorder.swift)
     var densityDisplay: JSON?   // `density …` / `excited …` (Methods+Density.swift)
     var surfaceDisplay: JSON?   // `surface …|off` (Methods+Surface.swift)
     var nmrDisplay: JSON?   // `nmr [element] [labels|off]` (Methods+NMR.swift)
     var wfnDisplay: JSON?   // `wfn [charges <scheme>]` (Methods+WfnAnalysis.swift)
+    // `dipole`, `esp extrema`, `cube`, `clip` (Methods+Cube.swift)
+    var dipoleDisplay: JSON?
+    var espExtremaDisplay: JSON?
+    var clipDisplay: JSON?
+    var volumeDisplay: JSON?
+    var volumesAdded: [(name: String, grid: VolumeGrid)] = []
+    var shownField: JSON?   // the orbital, density or volume the front end shows (command.execute shownField)
     var assemblyShown: JSON?   // `assembly asu|<id>` (Methods+ProteinAssembly.swift)
     var identifyRequest = false   // `name` (Methods+WfnAnalysis.swift)
     // `autoopt` (Methods+AutoOptimize.swift): the front end's state comes in, the change goes back.
@@ -109,7 +118,7 @@ final class EngineCommandContext: CommandContext {
     func cleanGeometry() throws {
         let m = model.molecule
         guard m.atoms.count > 1 else { throw CommandError("nothing to clean") }
-        let r = Cleanup.minimize(m, frozen: [], maxSteps: 500).molecule
+        let r = Cleanup.minimize(m, frozen: [], maxSteps: 500, keepMetals: true).molecule
         model.perform("Clean Up") { $0 = r }
     }
 
@@ -152,11 +161,17 @@ final class EngineCommandContext: CommandContext {
         if selectionChanged { o["selection"] = model.selection.sorted.json }
         if let sym = symmetry { o["symmetry"] = sym }
         if let c = chargeDisplay { o["charges"] = c }
+        if let s = stereoLabelsShown { o["stereoLabels"] = .bool(s) }
         if let u = unitCellVisible { o["unitCell"] = .bool(u) }
+        if let x = ellipsoidDisplay { o["ellipsoids"] = x }
         if let dd = densityDisplay { o["density"] = dd }
         if let s = surfaceDisplay { o["surface"] = s }
         if let n = nmrDisplay { o["nmr"] = n }
         if let w = wfnDisplay { o["wfn"] = w }
+        if let x = dipoleDisplay { o["dipole"] = x }
+        if let x = espExtremaDisplay { o["espExtrema"] = x }
+        if let x = clipDisplay { o["clip"] = x }
+        if let x = volumeDisplay { o["volume"] = x }
         if let a = assemblyShown { o["assembly"] = a }
         if identifyRequest { o["identify"] = .bool(true) }
         if let a = autoOptimizeChange { o["autoOptimise"] = a }
@@ -169,8 +184,9 @@ final class EngineCommandContext: CommandContext {
         style != nil || labels != nil || fit || viewAxis != nil || !orbital.isNull || !orbitalActions.isEmpty || vibration != nil || hydrogens != nil
             || !hidden.isEmpty || !colors.isEmpty || !measurements.isEmpty || !rotations.isEmpty || !exportRequest.isNull
             || closeRequested || selectionChanged || symmetry != nil || drawing != nil || !layersAdded.isEmpty || chargeDisplay != nil
-            || unitCellVisible != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
-            || autoOptimizeChange != nil || assemblyShown != nil
+            || unitCellVisible != nil || ellipsoidDisplay != nil || surfaceDisplay != nil || densityDisplay != nil || nmrDisplay != nil || wfnDisplay != nil || identifyRequest
+            || autoOptimizeChange != nil || assemblyShown != nil || stereoLabelsShown != nil
+            || dipoleDisplay != nil || espExtremaDisplay != nil || clipDisplay != nil || volumeDisplay != nil
     }
 }
 
@@ -185,13 +201,17 @@ extension Engine {
             if o == "sp" || o == "singlepoint" { s.task = .singlePoint; continue }
             if o == "hess" || o == "hessian" { s.task = .hessian; continue }
             guard parts.count == 2 else { throw CommandError("unknown xtb option '\(o)'") }
+            func number() throws -> Int {
+                guard let v = boundedInt(parts[1], limit: 1_000_000) else { throw CommandError("xtb option '\(o)': '\(parts[1])' is not a whole number in range") }
+                return v
+            }
             switch parts[0] {
             case "alpb": s.solvationModel = .alpb; s.solvent = parts[1]
             case "gbsa": s.solvationModel = .gbsa; s.solvent = parts[1]
-            case "chrg", "charge": s.charge = Int(parts[1])
-            case "uhf": s.uhf = Int(parts[1])
-            case "cycles": s.maxCycles = Int(parts[1])
-            case "threads": s.threads = Int(parts[1]) ?? s.threads
+            case "chrg", "charge": s.charge = try number()
+            case "uhf": s.uhf = try number()
+            case "cycles": s.maxCycles = try number()
+            case "threads": s.threads = try number()
             default: throw CommandError("unknown xtb option '\(o)'")
             }
         }
@@ -211,6 +231,7 @@ extension Engine {
         ctx.fromAgent = agent != nil
         ctx.activeChargeSchemeName = p.optString("chargeScheme")
         ctx.shownOrbital = EngineCommandContext.ShownOrbital(p["shownOrbital"])
+        ctx.shownField = p["shownField"]
         ctx.pathOrbitalsReady = p.bool("pathOrbitals", default: false)
         let installed = programs
         ctx.programAvailable = { installed.locate($0) != nil }
@@ -226,10 +247,11 @@ extension Engine {
         let changed = ctx.model.changeCount != snap.model.changeCount
         let moleculeChanged = ctx.model.molecule != snap.molecule
         let cwd = ctx.currentDirectory
-        let newModel = ctx.model
+        let newModel = ctx.model, newVolumes = AsyncCapture(ctx.volumesAdded)
         let d = try await store.mutate(id) { doc -> EngineDocument in
             if changed { doc.model = newModel }
             doc.cwd = cwd
+            doc.volumes += newVolumes.value
             return doc
         }
         var extra: [JSON] = []
@@ -287,12 +309,7 @@ extension Engine {
         let prefix = String(decoding: utf16.prefix(cursorU16), as: UTF16.self)
         let cursorChars = prefix.count
         let completions = CommandCompleter.candidates(for: line, cursor: cursorChars, cwd: d.cwd, molecule: d.molecule)
-        // The word being completed starts after the last separator before the cursor.
-        var from = prefix.utf16.count
-        for (k, u) in prefix.utf16.enumerated().reversed() {
-            if u == 0x20 || u == 0x09 || u == 0x3B || u == 0x0A { from = k + 1; break }
-            if k == 0 { from = 0 }
-        }
+        let from = prefix.prefix(CommandCompleter.wordStart(in: prefix)).utf16.count
         return obj(["completions": completions, "replaceFrom": from, "cwd": d.cwd.path])
     }
 }

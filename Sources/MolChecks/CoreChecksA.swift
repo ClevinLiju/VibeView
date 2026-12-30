@@ -260,6 +260,35 @@ extension Checks {
             try expect(mol([6, 6], [.zero, Vec3(0.3, 0, 0)]).perceivedBonds().isEmpty)
             try expect(mol([6, 6], [.zero, Vec3(0.4, 0, 0)]).perceivedBonds().isEmpty)
         },
+        Check("core.bonds.atoms_too_close_together") {
+            // Coordinates in nm, or in fractions of a cell, read as Å: no bonds instead of thousands.
+            var r = LCG(s: 5)
+            for (n, box) in [(200, 2.0), (400, 4.0), (30_000, 10.0)] {
+                let m = mol((0..<n).map { [6, 1, 7, 8][$0 % 4] }, (0..<n).map { _ in Vec3(r.next(), r.next(), r.next()) * box })
+                let t0 = Date()
+                try expect(m.perceivedBonds().isEmpty, "\(n) atoms in \(box) Å: \(m.perceivedBonds().count)")
+                try expect(Date().timeIntervalSince(t0) < 5)
+            }
+            // The most crowded real structures keep theirs: iron (8 + 6 neighbours), LaB6 (24 B and 6 La around each La).
+            func crystal(_ a: Double, _ cell: [(Int, Vec3)]) -> Molecule {
+                var zs: [Int] = [], ps: [Vec3] = []
+                for i in -2...2 { for j in -2...2 { for k in -2...2 { for (z, p) in cell { zs.append(z); ps.append((p + Vec3(Double(i), Double(j), Double(k))) * a) } } } }
+                return mol(zs, ps)
+            }
+            func around(_ m: Molecule) -> Int {
+                let c = m.atoms.firstIndex { simd_length($0.position) < 1e-9 }!
+                return m.perceivedBonds().filter { $0.a == c || $0.b == c }.count
+            }
+            try expect(around(crystal(2.866, [(26, .zero), (26, Vec3(0.5, 0.5, 0.5))])) == 14)
+            let x = 0.1993
+            let boron = [Vec3(0.5, 0.5, x), Vec3(0.5, 0.5, 1 - x), Vec3(0.5, x, 0.5), Vec3(0.5, 1 - x, 0.5), Vec3(x, 0.5, 0.5), Vec3(1 - x, 0.5, 0.5)]
+            try expect(around(crystal(4.157, [(57, .zero)] + boron.map { (5, $0) })) == 30)
+            // More bonds than carbon can have: no orders are looked for.
+            var c = mol(Array(repeating: 6, count: 30), (0..<30).map { _ in Vec3(r.next(), r.next(), r.next()) })
+            c.bonds = (0..<30).flatMap { i in ((i + 1)..<30).map { Bond(i, $0) } }
+            c.perceiveBondOrders()
+            try expect(c.bonds.count == 435 && c.bonds.allSatisfy { $0.order == .single })
+        },
         Check("core.bonds.hydrogen_keeps_shortest") {
             let m = mol([6, 1, 6], [Vec3(0, 0, 0), Vec3(1.2, 0, 0), Vec3(2.0, 0, 0)])
             let b = m.perceivedBonds()
@@ -379,6 +408,36 @@ extension Checks {
             let bb = graph(6, [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (2, 3)])
             try expect(bb.smallestSetOfSmallestRings().count == 2)
             try expect(!bb.isRingBond(2, 3) && bb.isRingBond(0, 1) && bb.isRingBond(2, 1))
+        },
+        Check("core.rings.metal_particle_and_mixed_sizes") {
+            // Gold (face-centred cubic, 8 Å around an atom): triangles make up every ring.
+            var ps: [Vec3] = []
+            for i in -8...8 { for j in -8...8 { for k in -8...8 where (i + j + k) % 2 == 0 {
+                let p = Vec3(Double(i), Double(j), Double(k)) * 2.04
+                if simd_length(p) < 8 { ps.append(p) }
+            } } }
+            var gold = mol(Array(repeating: 79, count: ps.count), ps)
+            gold.perceiveBonds()
+            let r = gold.smallestSetOfSmallestRings()
+            try expect(r.count == gold.bonds.count - ps.count + 1 && r.allSatisfy { $0.count == 3 }, "\(r.count) rings, \(gold.bonds.count) bonds, \(ps.count) atoms")
+            try expect(ringsAreValid(gold, r))
+            // Rings of 3, 6, 9 and 14 atoms in one chain: each needs a longer search than the one before.
+            var edges: [(Int, Int)] = [], first = 0
+            for n in [14, 3, 9, 6] {
+                for i in 0..<n { edges.append((first + i, first + (i + 1) % n)) }
+                if first > 0 { edges.append((first - 1, first)) }
+                first += n
+            }
+            let chain = graph(first, edges)
+            try expect(chain.smallestSetOfSmallestRings().map(\.count) == [3, 6, 9, 14])
+            // A ladder of 600 atoms (above 400 the search is limited).
+            var rungs: [(Int, Int)] = []
+            for i in 0..<300 {
+                rungs.append((2 * i, 2 * i + 1))
+                if i > 0 { rungs.append((2 * i - 2, 2 * i)); rungs.append((2 * i - 1, 2 * i + 1)) }
+            }
+            let squares = graph(600, rungs).smallestSetOfSmallestRings()
+            try expect(squares.count == 299 && squares.allSatisfy { $0.count == 4 })
         },
         Check("core.rings.ordering_and_disconnected") {
             // 6-ring (atoms 0-5) + 3-ring (6-8) + isolated atom

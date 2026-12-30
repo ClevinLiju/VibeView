@@ -124,7 +124,7 @@ public enum Geometry {
 }
 
 extension Molecule {
-    var masses: [Double] { atoms.map { $0.atomicNumber == 0 ? 0 : Elements.element($0.atomicNumber).mass } }
+    var masses: [Double] { atoms.map { $0.atomicNumber == 0 ? 0 : $0.mass } }
 
     public var centroid: Vec3 { Geometry.centroid(positions) }
     public var centerOfMass: Vec3 { Geometry.centerOfMass(positions, masses: masses) }
@@ -139,13 +139,16 @@ extension Molecule {
     public func translated(by v: Vec3) -> Molecule { var m = self; m.translate(by: v); return m }
     public mutating func translate(by v: Vec3) {
         for i in atoms.indices { atoms[i].position += v }
+        moveHiddenAtoms { $0.position += v }
     }
 
     public func transformed(rotation: simd_double3x3, translation: Vec3) -> Molecule {
         var m = self; m.transform(rotation: rotation, translation: translation); return m
     }
     public mutating func transform(rotation: simd_double3x3, translation: Vec3) {
-        for i in atoms.indices { atoms[i].position = rotation * atoms[i].position + translation }
+        func move(_ a: inout Atom) { a.position = rotation * a.position + translation; a.turnDisplacement(rotation) }
+        for i in atoms.indices { move(&atoms[i]) }
+        moveHiddenAtoms(move)
     }
 
     public func rmsd(to other: Molecule) -> Double { Geometry.rmsd(positions, other.positions) }

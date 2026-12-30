@@ -90,6 +90,9 @@ extension Checks {
             try expect(fe.charge == 2 && fe.atoms.first?.atomicNumber == 26)
             let ch2 = try SMILES.parse("[CH2-2]")
             try expect(ch2.formalCharges[0] == -2 && ch2.molecule.atoms.count == 3)
+            for (s, atoms) in [("[13C@@H](F)(Cl)Br", 5), ("[CH3:1]C", 8), ("[Co@OH5](F)(F)(F)(F)(F)F", 7), ("[1*]C", 5), ("[HH]", 2), ("N[C@TH2H](C)C(=O)O", 13)] {
+                try expect(try SMILES.parse(s).molecule.atoms.count == atoms, "\(s): \(try SMILES.parse(s).molecule.atoms.count) atoms")
+            }
         },
         Check("core.smiles.parse.halogens.branches") {
             let m = try Molecule(smiles: "ClC(Br)(F)I")
@@ -108,6 +111,14 @@ extension Checks {
             try expect(counts(pyrrole) == [6: 4, 7: 1, 1: 5])
             let ringDouble = try Molecule(smiles: "C=1CCCCC=1")
             try expect(orderCounts(ringDouble)[.double] == 1, "\(orderCounts(ringDouble))")
+            // More than 99 rings open at once are numbered %(100) and up.
+            try expect(counts(try Molecule(smiles: "C%(100)CC%(100)")) == [6: 3, 1: 6], "%(100)")
+            var ladder = Molecule(atoms: (0..<240).map { Atom(id: $0, atomicNumber: 6, position: Vec3(Double($0), 0, 0)) })
+            for i in 0..<239 { ladder.addBond(i, i + 1, order: .single) }
+            for i in 0..<119 { ladder.addBond(i, 239 - i, order: .single) }
+            let written = SMILES.write(ladder)
+            let back = try SMILES.parse(written, addHydrogens: false).molecule
+            try expect(written.contains("%(100)") && back.atoms.count == 240 && back.bonds.count == ladder.bonds.count, "\(back.atoms.count) atoms, \(back.bonds.count) bonds")
         },
         Check("core.smiles.parse.noHydrogens") {
             let m = try Molecule(smiles: "CCO", addHydrogens: false)
@@ -131,6 +142,8 @@ extension Checks {
             try expect(fails("[CH4"), "unclosed bracket")
             try expect(fails("Q"), "bad organic atom")
             try expect(fails("1CC"), "ring digit before atom")
+            // What is left over in a bracket is not skipped: these would become P, O, N, C and Fe.
+            for s in ["[Ph]", "[OMe]", "[NO2]", "[C,N]", "[Fe2+]"] { try expect(fails(s), "\(s) is not SMILES") }
         },
         Check("core.smiles.parse.layoutNoOverlap") {
             let m = try Molecule(smiles: "CC(C)(C)CCO")

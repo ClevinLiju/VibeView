@@ -140,7 +140,7 @@ extension Checks {
             sc.scan = SpecScan(atoms: [0, 1], start: 0.9, end: 1.3, steps: 5)
             sc.frozenAtoms = [2]
             let t2 = try CalcInputWriter.write(sc)
-            try expect(t2.contains("B 1 2 S 4 0.1000") && t2.contains("X 3 F") && t2.lowercased().contains("modredundant"), t2)
+            try expect(t2.contains("B 1 2 0.9000 S 4 0.1000") && t2.contains("X 3 F") && t2.lowercased().contains("modredundant"), t2)
             try expect(try GaussianInputReader.parse(t2)[0].modRedundant.count == 2)
         },
     ]

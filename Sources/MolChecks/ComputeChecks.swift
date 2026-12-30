@@ -96,9 +96,15 @@ $$$$
 
 """
 
-private func isOfflineish(_ e: Error?) -> Bool {
-    if let c = e as? ComputeError { return c == .offline || c == .timeout }
-    return false
+/// No network, or a server that is overloaded or limits requests: that says nothing about our code.
+func computeNoAnswer(_ e: Error?) -> Bool {
+    guard let c = e as? ComputeError else { return false }
+    return [.offline, .timeout, .httpStatus(429), .httpStatus(503)].contains(c)
+}
+
+/// The body of a live check, skipped when the server doesn't answer.
+func whenAnswered(_ body: @escaping @Sendable () throws -> Void) -> @Sendable () throws -> Void {
+    { do { try body() } catch let e where computeNoAnswer(e) { print("    SKIP (\(e))") } }
 }
 
 private func formula(_ m: Molecule) -> [Int: Int] {
@@ -106,7 +112,7 @@ private func formula(_ m: Molecule) -> [Int: Int] {
 }
 
 extension Checks {
-    static let compute: [Check] = computeCore + computeLive + computeXTBSettings + computeLookup + computeSources + computeOrcaMolden + computeProcessTree + computeIdentify + computeCrash + computeUpdate + computeAudit
+    static let compute: [Check] = computeCore + computeLive + computeXTBSettings + computeLookup + computeSources + computeCOD + computeOrcaMolden + computeProcessTree + computeIdentify + computeCrash + computeUpdate + computeAudit
 
     static let computeCore: [Check] = [
         Check("compute.locator") {
@@ -207,26 +213,22 @@ extension Checks {
             try expect(ch > 0.95 && ch < 1.2, "C-H \(ch)")
             try expect(Set(a.map { Int($0.position.z * 100) }).count > 1, "still planar")
         },
-        Check("compute.pubchem.caffeine") {
+        Check("compute.pubchem.caffeine", whenAnswered {
             let client = PubChemClient()
             let t0 = Date()
-            do {
-                let c = try runAsync { try await client.fetch(name: "caffeine") }
-                try expect(c.molecule.atoms.count == 24, "atoms \(c.molecule.atoms.count)")
-                try expect(c.cid == 2519 && c.is3D, "cid \(String(describing: c.cid)) 3d \(c.is3D)")
-                let f = formula(c.molecule)
-                try expect(f[6] == 8 && f[1] == 10 && f[7] == 4 && f[8] == 2, "formula \(f)")
-                print("    caffeine fetched in \(String(format: "%.2f", Date().timeIntervalSince(t0))) s")
-                let c2 = try runAsync { try await client.fetch(cid: 2519) }
-                try expect(c2.molecule.atoms.count == 24 && c2.cid == 2519)
-                let c3 = try runAsync { try await client.fetch(smiles: "CN1C=NC2=C1C(=O)N(C(=O)N2C)C") }
-                try expect(c3.cid == 2519 && c3.molecule.atoms.count == 24, "smiles cid \(String(describing: c3.cid))")
-                let e = asyncError { _ = try await client.fetch(name: "notarealmoleculexyz123") }
-                try expect((e as? ComputeError) == .notFound("notarealmoleculexyz123"), "got \(String(describing: e))")
-            } catch {
-                if isOfflineish(error) { print("    SKIP (offline)"); return }
-                throw error
-            }
-        },
+            let c = try runAsync { try await client.fetch(name: "caffeine") }
+            try expect(c.molecule.atoms.count == 24, "atoms \(c.molecule.atoms.count)")
+            try expect(c.cid == 2519 && c.is3D, "cid \(String(describing: c.cid)) 3d \(c.is3D)")
+            let f = formula(c.molecule)
+            try expect(f[6] == 8 && f[1] == 10 && f[7] == 4 && f[8] == 2, "formula \(f)")
+            print("    caffeine fetched in \(String(format: "%.2f", Date().timeIntervalSince(t0))) s")
+            let c2 = try runAsync { try await client.fetch(cid: 2519) }
+            try expect(c2.molecule.atoms.count == 24 && c2.cid == 2519)
+            let c3 = try runAsync { try await client.fetch(smiles: "CN1C=NC2=C1C(=O)N(C(=O)N2C)C") }
+            try expect(c3.cid == 2519 && c3.molecule.atoms.count == 24, "smiles cid \(String(describing: c3.cid))")
+            let e = asyncError { _ = try await client.fetch(name: "notarealmoleculexyz123") }
+            if computeNoAnswer(e), let e { throw e }
+            try expect((e as? ComputeError) == .notFound("notarealmoleculexyz123"), "got \(String(describing: e))")
+        }),
     ]
 }

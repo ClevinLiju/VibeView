@@ -115,6 +115,9 @@ extension Checks {
             for r in [0.3, 1.0, 2.5, 7.0] {
                 try expectClose(esp.evaluate(atBohr: [Vec3(r, 0, 0)])[0], -erf((2 * a).squareRoot() * r) / r, tol: 1e-9)
             }
+            // No answer is right for a damaged exponent, but there is one.
+            _ = ElectrostaticPotential(basis: AnalysisBasis(shells: [AnalysisShell(center: .zero, atomIndex: 0, l: 1, pure: false, exponents: [-2.5e7, a], coefficients: [1, 1])]),
+                                       densityMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], nuclearCharges: [], nuclearPositions: []).evaluate(atBohr: [Vec3(1, 0, 0), Vec3(9, 2, 1)])
             // Two-center overlap density: χ_Aχ_B = N_aN_b e^{−μ|AB|²} e^{−p|r−P|²}.
             let A = Vec3(0, 0, -0.7), B = Vec3(0, 0, 0.7), ea = 1.1, eb = 0.6
             let basis = AnalysisBasis(shells: [AnalysisShell(center: A, atomIndex: 0, l: 0, pure: false, exponents: [ea], coefficients: [1]),

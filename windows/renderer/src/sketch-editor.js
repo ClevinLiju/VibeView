@@ -6,9 +6,10 @@
 // Engine: structure.fromSketch (live SMILES with @/@@ from the wedges and / \ from the drawn double bonds; build;
 // layout clean-up), drawing.depict (load the 3D structure's drawing). Opened from Build ▸ 2D Sketch Editor… (Ctrl+Alt+K),
 // the 2D Structure section's Edit button, `draw edit` / `draw 'SMILES'` in the console.
-import { h, clear, modal, toast } from './dom.js';
+import { h, modal, toast } from './dom.js';
 import { request, copyText } from './api.js';
 import { adoptBuilt, stereoText } from './smiles-build.js';
+import { element as elementData } from './elements.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ACCENT = '#3B82F6';
@@ -101,13 +102,13 @@ export class SketchModel {
   clear() { if (this.isEmpty) return; this.snapshot(); this.atoms = []; this.bonds = []; }
 
   addAtom(z, p) { this.atoms.push({ z, p: [p[0], p[1]], q: 0 }); return this.atoms.length - 1; }
-  setElement(i, z) { const a = this.atoms[i]; a.z = z; delete a.label; delete a.was; }
+  setElement(i, z) { const a = this.atoms[i]; a.z = z; delete a.label; delete a.was; delete a.isotope; }
   /** Free text on atom i makes it a generic atom (z 0); empty text gives the element back (X when there was none). */
   setLabel(i, text) {
     const a = this.atoms[i];
     if (!text) return this.setElement(i, a.was ?? a.z);
     if (a.z) a.was = a.z;
-    a.z = 0; a.label = text;
+    a.z = 0; a.label = text; delete a.isotope;
   }
   bondIndex(a, b) { return this.bonds.findIndex((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)); }
   neighbours(i) { const out = []; for (const b of this.bonds) { if (b.a === i) out.push(b.b); else if (b.b === i) out.push(b.a); } return out; }
@@ -124,7 +125,7 @@ export class SketchModel {
     const a = this.atoms[i];
     const vs = VALENCES[a.z]; if (!vs) return 0;
     let sum = 0; for (const b of this.bonds) if (b.a === i || b.b === i) sum += b.order;
-    const shift = a.z === 6 ? -Math.abs(a.q) : a.z === 5 ? -a.q : a.q;
+    const shift = a.z === 6 || a.z === 14 ? -Math.abs(a.q) : a.z === 5 ? -a.q : a.q;
     for (const v of vs) { const eff = v + shift; if (eff >= sum) return Math.max(0, eff - sum); }
     return 0;
   }
@@ -242,7 +243,7 @@ export class SketchModel {
   /** Engine payload. */
   payload() {
     return {
-      atoms: this.atoms.map((a) => ({ z: a.z, x: a.p[0], y: a.p[1], charge: a.q, label: a.label })),
+      atoms: this.atoms.map((a) => ({ z: a.z, x: a.p[0], y: a.p[1], charge: a.q, label: a.label, isotope: a.isotope })),
       bonds: this.bonds.map((b) => ({ a: b.a, b: b.b, order: b.order, stereo: b.stereo || undefined })),
     };
   }
@@ -255,7 +256,7 @@ export class SketchModel {
     let cx = 0, cy = 0; for (let i = 0; i < n; i++) { cx += r.atomX[i]; cy += r.atomY[i]; }
     cx /= n || 1; cy /= n || 1;
     this.snapshot();
-    this.atoms = r.atomZ.map((z, i) => ({ z, p: [(r.atomX[i] - cx) / s, -(r.atomY[i] - cy) / s], q: r.atomCharge?.[i] || 0, ...(r.atomLabel?.[i] ? { label: r.atomLabel[i] } : {}) }));
+    this.atoms = r.atomZ.map((z, i) => ({ z, p: [(r.atomX[i] - cx) / s, -(r.atomY[i] - cy) / s], q: r.atomCharge?.[i] || 0, ...(r.atomLabel?.[i] ? { label: r.atomLabel[i] } : {}), ...(r.atomIsotope?.[i] ? { isotope: r.atomIsotope[i] } : {}) }));
     this.bonds = [];
     const wedges = new Map((r.wedges || []).map(([k, from, kind]) => [k, { from, kind }]));
     for (let k = 0; k + 1 < r.bondAtoms.length; k += 2) {
@@ -379,7 +380,7 @@ export function openSketchEditor(app, opts = {}) {
   }
   function labelText(i) {
     const a = model.atoms[i], hcount = a.z === 1 || a.label ? 0 : model.hydrogens(i);
-    const sym = SYMBOLS[a.z] || '?';
+    const sym = SYMBOLS[a.z] || elementData(a.z).symbol;   // (loaded structures hold any element)
     const nb = model.neighbours(i);
     // H on the left when the bonds point right (HO–, H2N–)
     let left = false;
@@ -557,7 +558,9 @@ export function openSketchEditor(app, opts = {}) {
       const sel = [...(d.selection || [])].sort((a, b) => a - b);
       const r = await request('drawing.depict', { docId: d.docId, selection: sel });
       if (r.status !== 'ok') { toast(r.message || 'Nothing to draw', { kind: 'warn' }); return; }
-      if (model.loadDepiction(r)) changed({ refit: true });
+      if (!model.loadDepiction(r)) return;
+      changed({ refit: true });
+      if (r.subset && r.subset !== 'all') toast(`${r.message || 'Only a part of the structure was loaded.'} Render 3D ▸ Replace would put this part in place of the whole structure; use a new document or a layer to keep it.`, { kind: 'warn', timeout: 10000 });
     } catch (e) { toast(`Could not load the structure: ${e.message}`, { kind: 'warn' }); }
   }
 

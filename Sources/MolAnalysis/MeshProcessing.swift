@@ -25,9 +25,10 @@ public enum MeshProcessing {
         var size = 16
         while size < 2 * n { size *= 2 }
         var slots = [Int32](repeating: -1, count: size)
+        func cell(_ x: Float) -> Int64 { Int64(max(-9e18, min(9e18, (Double(x) * inv).rounded()))) }   // (never beyond an Int64)
         for i in 0..<n {
             let v = mesh.vertices[i]
-            let key = SIMD3<Int64>(Int64((Double(v.x) * inv).rounded()), Int64((Double(v.y) * inv).rounded()), Int64((Double(v.z) * inv).rounded()))
+            let key = SIMD3<Int64>(cell(v.x), cell(v.y), cell(v.z))
             var h = UInt64(bitPattern: key.x) &* 0x9E37_79B9_7F4A_7C15
             h = (h ^ (h >> 32) ^ UInt64(bitPattern: key.y)) &* 0xC2B2_AE3D_27D4_EB4F
             h = (h ^ (h >> 32) ^ UInt64(bitPattern: key.z)) &* 0x1656_67B1_9E37_79F9
@@ -196,7 +197,8 @@ public enum MeshProcessing {
     /// triangles are dropped; surviving triangles keep their winding. Returns the mesh unchanged if already small enough.
     public static func decimate(_ mesh: IsoSurfaceMesh, targetTriangles: Int) -> IsoSurfaceMesh {
         let target = max(targetTriangles, 4)
-        guard mesh.triangleCount > target, !mesh.vertices.isEmpty else { return mesh }
+        guard mesh.triangleCount > target, !mesh.vertices.isEmpty,
+              mesh.vertices.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { return mesh }
         var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
         for v in mesh.vertices { lo = simd_min(lo, v); hi = simd_max(hi, v) }
         let area = MarchingCubes.surfaceArea(mesh)
@@ -230,7 +232,7 @@ public enum MeshProcessing {
         for i in 0..<n {
             let v = mesh.vertices[i]
             let c = SIMD3<Int>(Int((v.x - lo.x) / h), Int((v.y - lo.y) / h), Int((v.z - lo.z) / h))
-            let key = (c.x * dims.y + c.y) * dims.z + c.z
+            let key = (c.x &* dims.y &+ c.y) &* dims.z &+ c.z
             var id: UInt32
             if let e = cellIndex[key] { id = e } else {
                 id = UInt32(sumP.count); cellIndex[key] = id

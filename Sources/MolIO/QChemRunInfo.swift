@@ -40,7 +40,7 @@ extension QChemOutput {
                 case "molecule":
                     if charge == nil, let f = body.first(where: { !$0.isEmpty }) {
                         let p = f.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" })
-                        if p.count >= 2, let c = Int(p[0]), let m = Int(p[1]) { charge = c; mult = m }
+                        if p.count >= 2, let c = statedCharge(p[0]), let m = statedMultiplicity(p[1]) { charge = c; mult = m }
                     }
                 case "solvent":
                     for b in body {
@@ -99,7 +99,6 @@ extension QChemOutput {
                 info.solvent = f["solvent_name"] ?? smxSolvent ?? solvent
                 info.dielectric = f["solvent_dielectric"].flatMap { Double($0) } ?? dielectric
             }
-            if let mem = f["mem_total"].flatMap({ Int($0) }) { _ = mem }  // total job memory: per-core split unknown
         }
 
         // Job types across all jobs, in order.
@@ -125,7 +124,7 @@ extension QChemOutput {
         var wall = 0.0, haveWall = false
         for l in lines {
             if info.electrons == nil, l.fastContains("alpha and"), l.fastContains("beta electrons") {
-                let nums = l.split(separator: " ").compactMap { Int($0) }
+                let nums = l.split(separator: " ").compactMap { boundedInt($0) }
                 if nums.count >= 2 { info.electrons = nums[0] + nums[1] }
             }
             if info.basisFunctions == nil, l.fastContains("basis functions") {

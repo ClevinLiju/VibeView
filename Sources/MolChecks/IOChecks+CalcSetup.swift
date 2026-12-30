@@ -24,7 +24,7 @@ extension Checks {
             for p in local { try expect(ReferencedPath.networkHost(p) == nil, "\(p) is local") }
             let far = ["\\\\h\\s\\x", "//h/s/x", "/\\h/s", "\\\\?\\UNC\\h\\s", "//?/unc/h/s", "\\??\\UNC\\h\\s", " \\\\H\\s"]
             for p in far { try expect(ReferencedPath.networkHost(p) == "h", "\(p) leads to h") }
-            for p in ["\\\\wsl.localhost.evil.org\\s", "\\\\wsl.localhost@80\\s", "\\\\.\\pipe\\x", "\\\\?\\GLOBALROOT\\x"] {
+            for p in ["\\\\wsl.localhost.evil.org\\s", "\\\\wsl.localhost@80\\s", "\\\\.\\pipe\\x", "\\\\?\\GLOBALROOT\\x", "//wsl$/u/../../h/s/x"] {
                 try expect(!ReferencedPath.isTrusted(p, namedBy: "C:\\a"), "\(p) must be asked about")
             }
             try expect(ReferencedPath.isTrusted("//h/s/x", namedBy: "\\\\H\\t\\y"), "same server")

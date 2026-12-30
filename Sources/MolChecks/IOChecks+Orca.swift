@@ -73,7 +73,7 @@ extension Checks {
             try expect(o.optimizationConverged == true, "converged")
             try expect(o.optimizationCycles.count == 4, "cycles \(o.optimizationCycles.count)")
             let first = o.optimizationCycles[0], last = o.optimizationCycles[3]
-            try expect(first.items.count == 4 && !first.items.contains { $0.name == "Energy change" && $0.converged } || first.items.count >= 4, "first items")
+            try expect(first.items.count == 4 && !first.items.contains { $0.name == "Energy change" }, "first items \(first.items)")
             try expect(first.items.contains { !$0.converged }, "first cycle unconverged")
             try expect(last.items.count == 5 && last.items.allSatisfy { $0.converged }, "last cycle converged \(last.items)")
             try expectClose(last.items.first { $0.name == "RMS gradient" }?.value ?? 0, 0.0000217470, tol: 1e-12)

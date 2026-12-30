@@ -97,6 +97,10 @@ extension Checks {
             try expect(a.count == 1 && a[0].chains == ["AA", "BB"] && a[0].parts[0].operators.count == 2, "\(a)")
             try expectClose(a[0].parts[0].operators[1][3], 10)   // (2) after (3): x + 10
             try expectClose(a[0].parts[0].operators[1][7], 5)    // y + 5
+            // With a rotation the order shows: (2), a quarter turn and x + 10, after (3), y + 5, gives (5 − y, x).
+            let turned = try MMCIFFormat.parse(cif.replacingOccurrences(of: "2 1 0 0 10 0 1 0 0 0 0 1 0", with: "2 0 -1 0 10 1 0 0 0 0 0 1 0"))
+            let op = turned.pdb.assemblies.first?.parts.first?.operators.last ?? []
+            try expect(op.count == 12 && zip(op, [0, -1, 0, 5, 1, 0, 0, 0, 0, 0, 1, 0]).allSatisfy { abs($0 - $1) < 1e-9 }, "\(op)")
             try expect(MMCIFFormat.operatorFactors("1,2,5") == [["1", "2", "5"]] && MMCIFFormat.operatorFactors("(X0)(1-3)") == [["X0"], ["1", "2", "3"]])
             // Small-molecule CIF (fractional coordinates) is refused with a clear message.
             let small = "data_x\n_cell.length_a 5\nloop_\n_atom_site_label\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nC1 0.1 0.2 0.3\n"

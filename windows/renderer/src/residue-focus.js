@@ -314,7 +314,8 @@ export class ResidueFocus {
 
 /**
  * Atom for a `focus` argument list: "12" or "C12" (atom, as on macOS), "#12"/"atom 12", or a residue:
- * "LYS 48 A", "LYS48", "A:48", "48:A", "HOH 301", "residue 48", "48 A". Returns an atom index or an error string.
+ * "LYS 48 A", "LYS48", "A:48", "48:A", "HOH 301", "residue 48", "48 A", and for RNA "G 5 A", "G5". Returns an atom index
+ * or an error string.
  */
 export function resolveFocusSpec(args, mol, groups) {
   const n = mol.atoms.length;
@@ -327,29 +328,36 @@ export function resolveFocusSpec(args, mol, groups) {
     if (m && mol.atoms[Number(m[2]) - 1]?.symbol?.toLowerCase() === m[1].toLowerCase()) return Number(m[2]) - 1;
   }
   if (!groups) return 'no residues in this structure (give an atom number)';
-  let name = null, seq = null, chain = null;
-  const toks = args.filter((w) => !/^res(idue)?$/i.test(w)).flatMap((w) => w.split(':').filter(Boolean).map((x, k, all) => ({ x, colon: all.length > 1 })));
-  for (const [k, { x }] of toks.entries()) {
-    let m;
-    if (/^-?\d+[A-Za-z]?$/.test(x) && seq == null) seq = x;
-    else if ((/^[A-Za-z0-9]$/.test(x) || (groups.chain.includes(x) && (x.includes('-') || k > 0))) && chain == null) chain = x;   // also "A-2" (a copy in an assembly)
-    // A residue name: letters (LYS, HOH), or three characters starting with a letter (JZ4, HEM).
-    else if ((/^[A-Za-z]{2,4}$/.test(x) || /^[A-Za-z][A-Za-z0-9]{2}$/.test(x)) && name == null) name = x;
-    // Name and number in one word ("LYS48", "JZ4167"): three-character names first (the PDB convention).
-    else if (seq == null && name == null && (m = [3, 2, 4].map((L) => [x.slice(0, L), x.slice(L)]).find(([a, b]) => /^[A-Za-z][A-Za-z0-9]*$/.test(a) && (a.length >= 3 || /^[A-Za-z]+$/.test(a)) && /^-?\d+[A-Za-z]?$/.test(b)))) { name = m[0]; seq = m[1]; }
-    else return `cannot read "${x}"`;
+  const isNumber = (x) => /^-?\d+[A-Za-z]?$/.test(x);
+  const words = [];   // name and chain, in the order given
+  let seq = null;
+  for (const w of args.filter((x) => !/^res(idue)?$/i.test(x))) {
+    const parts = w.split(':').filter(Boolean), colon = parts.length > 1;
+    parts.forEach((x, k) => {
+      const chainNumber = colon && k === 0 && parts.every(isNumber) && groups.chain.includes(x);   // "1:48" in a file with a chain 1
+      if (seq == null && isNumber(x) && !chainNumber) seq = x; else words.push({ x, chainFirst: colon || seq != null });
+    });
   }
+  // Name and number in one word ("LYS48", "JZ4167", "G5"): three-character names first (the PDB convention).
+  const cut = (w) => [3, 2, 4, 1].map((L) => [w.slice(0, L), w.slice(L)]).find(([a, b]) => /^[A-Za-z][A-Za-z0-9]*$/.test(a) && (a.length >= 3 || /^[A-Za-z]+$/.test(a)) && isNumber(b));
+  const joined = seq != null && words.length === 1 ? cut(words[0].x) : null;   // "LYS48 1": 1 can be a chain as well
+  if (seq == null) for (const w of words) { const c = cut(w.x); if (c) { [w.x, seq] = c; break; } }
   if (seq == null) return 'give a residue number (e.g. focus LYS 48 A, focus HOH 301, focus A:48)';
-  const num = parseInt(seq, 10), ic = /[A-Za-z]$/.test(seq) ? seq.slice(-1).toUpperCase() : '';
-  const R = groups.name.length;
+  if (words.length > 2) return `cannot read "${words[2].x}"`;
+  // One letter can be a name (RNA's A, C, G and U) or a chain: both readings are tried, the likelier one first.
+  const [p, q] = words;
+  const readings = !p ? [{}] : q ? [{ name: p.x, chain: q.x }, { name: q.x, chain: p.x }]
+    : p.chainFirst ? [{ chain: p.x }, { name: p.x }] : [{ name: p.x }, { chain: p.x }];
+  if (joined) readings.push({ name: joined[0], chain: seq, number: joined[1] });
+  const same = (a, b) => (a || '').toUpperCase() === b.toUpperCase();
+  const find = ({ name, chain, number = seq }, exact) => {
+    const num = parseInt(number, 10), ic = /[A-Za-z]$/.test(number) ? number.slice(-1) : '';
+    return groups.name.findIndex((nm, k) => groups.seq[k] === num && (!ic || same(groups.iCode?.[k], ic))
+      && (!name || same(nm, name)) && (!chain || (exact ? groups.chain[k] === chain : same(groups.chain[k], chain))));
+  };
   let hit = -1;
-  for (let k = 0; k < R; k++) {
-    if (groups.seq[k] !== num || (ic && (groups.iCode?.[k] || '').toUpperCase() !== ic)) continue;
-    if (name && groups.name[k].toUpperCase() !== name.toUpperCase()) continue;
-    if (chain && (groups.chain[k] || '').toUpperCase() !== chain.toUpperCase()) continue;
-    hit = k; break;
-  }
-  if (hit < 0) return `no residue ${[name, seq, chain].filter(Boolean).join(' ')}`;
+  for (const r of readings) for (const exact of [true, false]) if (hit < 0) hit = find(r, exact);   // (chains a and A are two)
+  if (hit < 0) return `no residue ${args.join(' ')}`;
   let first = -1;
   for (let i = 0; i < n; i++) if (groups.atomGroup[i] === hit) { if (first < 0) first = i; if (mol.atoms[i].z !== 1) return i; }
   return first >= 0 ? first : `residue ${seq} has no atoms`;
@@ -440,7 +448,7 @@ export function installResidueFocus(app) {
     if (!args.length) { print('usage: focus <atom> | focus <residue, e.g. LYS 48 A, HOH 301, A:48> | focus off', 'error'); return true; }
     if (args[0].toLowerCase() === 'off') { rf.clear(); print('focus cleared', 'success'); return true; }
     // Residue data arrives shortly after a protein is opened.
-    for (let k = 0; k < 40 && !rf.groups() && vp.molecule.atoms.length >= 20 && vp.molecule.atoms.some((a) => a.z === 7); k++) await new Promise((r) => setTimeout(r, 100));
+    for (let k = 0; k < 40 && !rf.groups() && vp.molecule.atoms.length >= 7 && vp.molecule.atoms.some((a) => a.z === 7); k++) await new Promise((r) => setTimeout(r, 100));
     const i = resolveFocusSpec(args, vp.molecule, rf.groups());
     if (typeof i === 'string') { print(i, 'error'); return true; }
     const s = focus(i);

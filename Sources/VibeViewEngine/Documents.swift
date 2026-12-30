@@ -8,7 +8,21 @@ struct EngineDocument {
     let id: String
     var model: MoleculeDocumentModel
     /// Geometry frames from the file (opt/scan/IRC steps, trajectory frames). Prepared lazily by `frame(_:)`.
-    var frames: [Molecule]
+    var frames: [Molecule] {
+        get {
+            // The file was in other units and the structure has been converted (doc.convertUnits); undo takes both back.
+            guard let f = molecule.lengthScale else { return fileFrames }
+            return fileFrames.map { m in
+                var m = m
+                for i in m.atoms.indices { m.atoms[i].position *= f }
+                if let c = m.cell { m.cell = UnitCell(origin: c.origin * f, a: c.a * f, b: c.b * f, c: c.c * f) }
+                m.bonds = []
+                return m
+            }
+        }
+        set { fileFrames = newValue }
+    }
+    private(set) var fileFrames: [Molecule] = []
     var result: CalculationResult?
     var wavefunction: Wavefunction?
     /// Named volume grids (cube files and companion cubes).
@@ -39,7 +53,6 @@ struct EngineDocument {
     init(id: String, molecule: Molecule, title: String) {
         self.id = id
         model = MoleculeDocumentModel(molecule: molecule)
-        frames = []
         volumes = []
         companions = []
         cwd = UserFolders.home
@@ -157,7 +170,6 @@ enum Preparation {
         return m.atoms.indices.contains { !bonded[$0] && m.atoms[$0].atomicNumber > 1 }
     }
 
-    /// Builds a document from a loaded file (no store access; pure).
     /// Formats whose bonds come with orders written in the file (CONECT multiplicity, MDL/CML bond types, Gaussian
     /// connectivity). Their bonds are kept as written.
     static let formatsWithBondOrders: Set<MoleculeFileFormat> = [.pdb, .mol, .sdf, .mol2, .cml, .gaussianInput]
@@ -165,9 +177,18 @@ enum Preparation {
     /// The others stay available as frames.
     static let opensOnFirst: Set<MoleculeFileFormat> = [.pdb, .pdbqt, .mol2]
 
+    /// Builds a document from a loaded file (no store access; pure).
     /// `text`: the file's text, needed only for Gaussian inputs (`EngineDocument.gaussianJobs`).
+    /// The ensemble of ORCA's conformer search (GOAT's <base>.finalensemble.xyz): every frame with its energy, the lowest
+    /// first. The name decides, since an optimisation or a scan has the same layout.
+    static func isEnsemble(_ frames: [Molecule], format: MoleculeFileFormat?, fileName: String?) -> Bool {
+        guard format == .xyz, fileName?.lowercased().contains("finalensemble") == true,
+              let e = XYZFormat.frameEnergies(frames) else { return false }
+        return e[0] == e.min()
+    }
+
     static func document(id: String, file: LoadedMolecularFile, path: String?, fileName: String?, text: String? = nil) -> EngineDocument {
-        var shown = prepared(opensOnFirst.contains(file.format) ? (file.molecules.first ?? file.molecule) : file.molecule)
+        var shown = prepared(opensOnFirst.contains(file.format) || isEnsemble(file.molecules, format: file.format, fileName: fileName) ? (file.molecules.first ?? file.molecule) : file.molecule)
         // Calculation outputs (ORCA, Q-Chem, …) arrive with connectivity perceived by the parser but every bond
         // single, so `prepared` would skip order perception. Perceive orders for formats that never state them.
         if !formatsWithBondOrders.contains(file.format), shown.cell == nil, shown.atoms.count > 1, shown.atoms.count < 2000,
@@ -247,17 +268,13 @@ actor DocumentStore {
 
     func summary(_ id: String) throws -> JSON { try get(id).summary() }
 
-    /// Å. Grid keys, 2D drawings and file columns all work far beyond any real structure, but not at 1e300.
-    static let coordinateLimit = 1e6
-
     /// Commits a molecule computed outside the actor as one undo step. An edit that throws atoms out to absurd (or
     /// undefined) positions is refused.
     func commit(_ id: String, name: String, molecule m: Molecule) throws -> EngineDocument {
-        func wild(_ m: Molecule) -> Bool {
-            m.atoms.contains { !(abs($0.position.x) <= Self.coordinateLimit && abs($0.position.y) <= Self.coordinateLimit && abs($0.position.z) <= Self.coordinateLimit) }
-        }
         return try mutate(id) { d in
-            if wild(m), !wild(d.molecule) { throw RPCError.badRequest("the edit puts atoms out of range (coordinates up to ±\(Int(Self.coordinateLimit)) Å)") }
+            if m.firstMisplacedAtom != nil, d.molecule.firstMisplacedAtom == nil {
+                throw RPCError.badRequest("the edit puts atoms out of range (coordinates up to ±\(Int(Molecule.coordinateLimit)) Å)")
+            }
             d.model.perform(name) { $0 = m }
             return d
         }
@@ -279,11 +296,13 @@ final class DocumentQueue: @unchecked Sendable {
         "doc.close", "doc.save", "doc.export", "doc.molecule", "doc.summary", "doc.undo", "doc.redo",
         "doc.setSelection", "edit.apply", "command.execute",
         "structure.fromSMILES", "structure.fromSketch",   // Methods+SMILES.swift
+        "structure.build",   // Methods+Build.swift
         "edit.copyFragment", "edit.pasteFragment",   // Methods+Clipboard.swift
         "doc.exportAs",
         "zmatrix.get", "zmatrix.edit", "zmatrix.apply", "zmatrix.addAtom",
         "xyztext.get", "xyztext.apply",   // Methods+XYZText.swift
         "crystal.supercell", "crystal.wrap",   // Methods+Crystal.swift
+        "crystal.setDisorder", "doc.unitHint", "doc.convertUnits",   // Methods+Disorder.swift
         "protein.setAssembly",   // Methods+ProteinAssembly.swift
         "autoopt.uff", "autoopt.apply",   // Methods+AutoOptimize.swift (autoopt.surff is not ordered: edits go on while ORCA runs)
     ]

@@ -26,12 +26,12 @@ extension EngineCommandContext {
     }
 
     /// Finds the orbital a selector names: alpha (or restricted) set, 1-based numbers.
-    private func resolveOrbital(_ which: OrbitalSelector) throws -> ShownOrbital {
+    func resolveOrbital(_ which: OrbitalSelector) throws -> ShownOrbital {
         var occupied: [Int] = []
         var all: [Int] = []
         if let wf = doc.wavefunction, wf.alpha.orbitalCount > 0 {
             all = Array(1...wf.alpha.orbitalCount)
-            occupied = wf.alpha.occupiedCount > 0 ? Array(1...wf.alpha.occupiedCount) : []
+            occupied = all.filter { $0 <= wf.alpha.occupiedCount }
         } else if let orbs = doc.result?.orbitals.filter({ $0.spin != .beta }), !orbs.isEmpty {
             all = orbs.map(\.index)
             occupied = orbs.filter(\.occupied).map(\.index)

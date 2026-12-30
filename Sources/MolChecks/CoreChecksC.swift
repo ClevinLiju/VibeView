@@ -195,12 +195,12 @@ extension Checks {
             let s = Symmetry.apply(.improperRotation(axis: Vec3(0, 0, 1), order: 4), to: Vec3(1, 0, 5))
             try expectClose(s.x, 0); try expectClose(s.y, 1); try expectClose(s.z, -5)
             try expect(Symmetry.apply(.rotation(axis: Vec3(0, 0, 1), order: 0), to: p) == p)
-            // elements of water map the molecule onto itself
-            let r2 = Symmetry.detect(water)
+            // elements of water map the molecule onto itself (they pass through its centre of mass)
+            let r2 = Symmetry.detect(water), centre = water.centerOfMass
             for e in r2.elements {
                 for a in water.atoms {
-                    let q = Symmetry.apply(e, to: a.position - Vec3(0, 0, 0.0))
-                    _ = q
+                    let q = Symmetry.apply(e, to: a.position - centre)
+                    try expect(water.atoms.contains { $0.atomicNumber == a.atomicNumber && simd_distance($0.position - centre, q) < 1e-3 }, "\(e) moves atom \(a.id) to \(q)")
                 }
             }
             try expect(r2.elements.contains(.identity))

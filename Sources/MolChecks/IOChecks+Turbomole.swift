@@ -56,7 +56,7 @@ extension Checks {
                 try expectClose(r.energies.first ?? 0, -76.2219355233, tol: 1e-10)
                 try expectClose(r.energies.last ?? 0, -76.2279772374, tol: 1e-10)
                 try expect(r.energies.count >= 6 && r.energies.count == r.steps.count, "\(n): \(r.energies.count) cycles")
-                try expectClose(r.extras?.stepInfo?[0].gradientNorm ?? 0, 0.094, tol: 1e-9)
+                try expectClose(r.extras?.stepInfo?.first?.gradientNorm ?? 0, 0.094, tol: 1e-9)
             }
             // GAMESS inputs begin with a "$" group as well.
             try expect(!TurbomoleData.looksLike(" $CONTRL SCFTYP=RHF $END\n $DATA\nwater\nC1\n $END\n"), "GAMESS input")

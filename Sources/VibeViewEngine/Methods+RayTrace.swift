@@ -12,6 +12,7 @@ import MolSIMD
 //     specular? (0.35), shininess? (48), flat? (false),
 //     camera: {origin: [x,y,z], forward: [x,y,z], up: [x,y,z], fovY? (degrees, 35) | tanHalfFovY?,
 //              orthographic? (false), orthoHalfHeight? (Å)},
+//     clip?: {normal: [x,y,z], constant} (what has normal·p + constant < 0 is cut away),
 //     spheresB64?   float32 × 8 per sphere:   cx, cy, cz, radius, r, g, b, alpha
 //     cylindersB64? float32 × 11 per cylinder: ax, ay, az, bx, by, bz, radius, r, g, b, alpha
 //     meshes?: [{positionsB64 (float32 xyz), normalsB64? (float32 xyz), colorsB64? (float32 rgb per vertex),
@@ -144,6 +145,12 @@ extension Engine {
         st.specular = Float(max(0, p.optDouble("specular") ?? 0.35))
         st.shininess = Float(max(1, p.optDouble("shininess") ?? 48))
         st.flat = p.bool("flat", default: false)
+        if let c = p.optObject("clip") {
+            guard let k = c.optDouble("constant"), k.isFinite else { throw RPCError.badRequest("clip: {normal, constant}") }
+            let n = try f3(c["normal"], "clip.normal")
+            guard n != .zero else { throw RPCError.badRequest("clip.normal must not be zero") }
+            st.clip = (n, Float(k))
+        }
         return (scene, camera, st)
     }
 

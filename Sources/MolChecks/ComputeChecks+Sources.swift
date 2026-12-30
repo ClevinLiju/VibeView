@@ -183,7 +183,7 @@ extension Checks {
             try expect(d.sourceNote?.contains("through PubChem") == true && d.webURL?.absoluteString == "https://go.drugbank.com/drugs/DB00945")
             try expect(StructureLookup.sciFinderNote.contains("CAS subscription") || StructureLookup.sciFinderNote.contains("institutional"))
         },
-        Check("compute.sources.live") {
+        Check("compute.sources.live", whenAnswered {
             let probe: Bool = try computeRunAsync(timeout: 30) {
                 do { _ = try await LookupHTTP(timeout: 10).get(URL(string: "https://search.rcsb.org/")!); return true }
                 catch let e as ComputeError where e == .offline || e == .timeout { return false }
@@ -196,6 +196,7 @@ extension Checks {
                 let r = try computeRunAsync(timeout: 90) { await s.suggest(q, source: src, limit: 6) }
                 print("    \(q) [\(src.rawValue)]: \(String(format: "%.2f", Date().timeIntervalSince(t0))) s -> " +
                       r.candidates.prefix(4).map { "\($0.id) \($0.title.prefix(40))" }.joined(separator: "; ") + (r.error.map { " error \($0)" } ?? ""))
+                if r.candidates.isEmpty, let e = r.error, e == .httpStatus(429) { throw e }   // (other errors: see ChEMBL below)
                 return r
             }
             let crn = try timed("1CRN", .auto)
@@ -244,6 +245,6 @@ extension Checks {
             // CACTUS is optional (often slow or down): report, don't fail.
             let ca = try computeRunAsync(timeout: 90) { await s.suggest("aspirin", source: .cactus) }
             print("    cactus aspirin: \(ca.candidates.first?.canonicalSMILES ?? "unavailable: \(String(describing: ca.error))")")
-        },
+        }),
     ]
 }

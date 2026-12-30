@@ -81,7 +81,7 @@ public struct CubeFile: Sendable, Codable, Equatable {
         for k in 0..<3 {
             guard let l = cur.nextLine() else { throw fail(4 + k, "missing grid axis line") }
             let t = tokens(l)
-            guard t.count >= 4, let n = Int(t[0]), n != 0,
+            guard t.count >= 4, let n = boundedInt(t[0]), n != 0,
                   let vx = parseFortranDouble(t[1]), let vy = parseFortranDouble(t[2]), let vz = parseFortranDouble(t[3]) else {
                 throw fail(4 + k, "bad grid axis line")
             }
@@ -229,26 +229,49 @@ public struct CubeFile: Sendable, Codable, Equatable {
             for v in orbitalIndices { out += String(format: "%5d", v) }
             out += "\n"
         }
-        guard let g = g0, counts.count == 3 else { return out }
+        guard g0 != nil, counts.count == 3 else { return out }
         let nx = counts[0], ny = counts[1], nz = counts[2]
-        out.reserveCapacity(out.utf8.count + nx * ny * nz * nd * 14)
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(nx * ny * nz * nd * 14)
         var col = 0
         for ix in 0..<nx {
             for iy in 0..<ny {
                 for iz in 0..<nz {
                     let p = (ix * ny + iy) * nz + iz
                     for d in 0..<nd {
-                        let vals = grids[d].values
-                        let v: Float = p < vals.count ? vals[p] : 0
-                        out += String(format: "%13.5E", Double(v))
+                        Self.append(p < grids[d].values.count ? grids[d].values[p] : 0, to: &bytes)
                         col += 1
-                        if col == 6 { out += "\n"; col = 0 }
+                        if col == 6 { bytes.append(10); col = 0 }
                     }
                 }
-                if col != 0 { out += "\n"; col = 0 }
+                if col != 0 { bytes.append(10); col = 0 }
             }
         }
-        _ = g
-        return out
+        return out + String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static let powers = (0...60).map { pow(10, Double($0)) }
+
+    /// A value as "%13.5E" writes it: a grid has millions of them, and String(format:) would take most of a minute.
+    private static func append(_ value: Float, to out: inout [UInt8]) {
+        let v = abs(Double(value))
+        var digits = 0, exponent = 0
+        if v > 0, v.isFinite {
+            exponent = Int(log10(v).rounded(.down))
+            func scaled() -> Int {
+                let k = 5 - exponent
+                return Int((k >= 0 ? v * powers[k] : v / powers[-k]).rounded(.toNearestOrEven))
+            }
+            digits = scaled()
+            if digits < 100_000 { exponent -= 1; digits = scaled() }
+            if digits >= 1_000_000 { exponent += 1; digits = scaled() }
+        }
+        out.append(32)
+        out.append(value < 0 && digits > 0 ? 45 : 32)
+        out.append(48 + UInt8(digits / 100_000)); out.append(46)
+        var place = 10_000
+        while place > 0 { out.append(48 + UInt8(digits / place % 10)); place /= 10 }
+        out.append(69); out.append(exponent < 0 ? 45 : 43)
+        out.append(48 + UInt8(abs(exponent) / 10)); out.append(48 + UInt8(abs(exponent) % 10))
     }
 }

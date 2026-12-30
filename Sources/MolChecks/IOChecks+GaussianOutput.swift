@@ -69,7 +69,7 @@ extension Checks {
     static let ioGaussianOutput: [Check] = [
         Check("io.glog.optFreqFixture") {
             let log = try GaussianLog.parse(try glFixture("water_optfreq_td.log"))
-            try expect(log.jobCount == 2 && log.normalTerminationCount >= 0, "jobs \(log.jobCount)")
+            try expect(log.jobCount == 2 && log.normalTerminationCount == 2, "jobs \(log.jobCount), ended \(log.normalTerminationCount)")
             try expect(log.programVersion?.hasPrefix("Gaussian 16") == true, "version \(String(describing: log.programVersion))")
             try expect(log.charge == 0 && log.multiplicity == 1)
             try expect(log.optimizationCompleted && log.stationaryPointFound)
@@ -151,7 +151,8 @@ extension Checks {
             try expect(r.result.orbitals.filter { $0.spin == .beta }.count == 6)
             try expect(r.result.orbitals.filter { $0.spin == .alpha && $0.occupied }.count == 5)
             // SOMO-based gap: lowest of the two LUMOs minus highest HOMO
-            try expect(r.orbitals.lumo != nil && r.orbitals.homo != nil)
+            try expectClose(r.orbitals.homo ?? 9, -0.45055, tol: 1e-9)
+            try expectClose(r.orbitals.lumo ?? 9, 0.10055, tol: 1e-9)
         },
         Check("io.glog.scanAndIRC") {
             let g1 = glOrient([(8, 0, 0, 0), (1, 0, 0, 0.9)]), g2 = glOrient([(8, 0, 0, 0), (1, 0, 0, 1.0)])
@@ -228,7 +229,8 @@ extension Checks {
                 do {
                     let r = try GaussianLog.parse(t)
                     parsed += 1
-                    if k < lines.count - 2 { try expect(!r.normalTermination || r.jobCount < 2 || r.normalTerminationCount >= 1) }
+                    let ended = lines.prefix(k).filter { $0.hasPrefix(" Normal termination") }.count
+                    try expect(r.normalTerminationCount == ended && (ended > 0 || !r.normalTermination), "line \(k): \(r.normalTerminationCount) of \(ended)")
                 } catch is MolIOError {}
             }
             try expect(parsed > lines.count / 2, "too many prefixes rejected: \(parsed)/\(lines.count)")

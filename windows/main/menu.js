@@ -100,6 +100,8 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
           c('Supercell 2×2×&1', 'cell.supercell.2x2x1'),
           { type: 'separator' },
           c('&Wrap Atoms into Cell', 'cell.wrap'),
+          { type: 'separator' },
+          c('Thermal &Ellipsoids (on or off)', 'cell.ellipsoids'),
         ] },
         // Molecular surfaces (renderer surfaces.js); colour and look are in Inspector ▸ Surface.
         { label: 'Molecular Sur&face', submenu: [
@@ -117,6 +119,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('&2D Structure', 'view.drawing2d', 'Ctrl+Alt+D'),
         c('Se&quence', 'view.sequence', 'Ctrl+Alt+S'),   // renderer sequence-viewer.js
         c('Li&gand Diagram…', 'view.ligandDiagram'),   // renderer ligand-diagram.js
+        c('&Ramachandran Plot…', 'view.ramachandran'),   // renderer ramachandran.js
         c('Show Coor&dinates', 'view.coordinates'),   // Coordinates tab on XYZ (renderer zmatrix.js)
         c('La&yers', 'panel.layers'),
         c('Command &Palette…', 'panel.palette', 'Ctrl+K'),
@@ -143,7 +146,11 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('From SM&ILES…', 'build.fromSMILES', 'Ctrl+Alt+M'),
         c('&2D Editor…', 'build.sketch', 'Ctrl+Alt+K'),
         c('From &Z-Matrix…', 'build.zmatrix'),
+        c('Metal C&omplex…', 'build.complex'),   // renderer structure-builders.js
+        c('Peptide or D&NA…', 'build.polymer'),
+        c('Add Sol&vent…', 'build.solvent'),
         c('Z-Matrix &Editor', 'results.zmatrix'),
+        c('In&vert Stereocentre', 'build.invertCenter'),   // renderer identity.js
         { type: 'separator' },
         c('Auto-&Optimise While Editing', 'build.autoOptimise'),
       ],

@@ -1,0 +1,5 @@
+IUPAC InChI library 1.07.5 (released 2026-02-17)
+https://github.com/IUPAC-InChI/InChI, tag v1.07.5, commit 11a87982bb518f57ac013f0b258c283655e1ea1d
+Licence: MIT (LICENSE)
+
+Taken unmodified from INCHI-1-SRC: INCHI_BASE/src and INCHI_API/libinchi/src without its ixa folder.

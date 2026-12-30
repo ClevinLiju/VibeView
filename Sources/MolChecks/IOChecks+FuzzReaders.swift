@@ -122,12 +122,22 @@ private enum DamageFuzz {
                 problems.append("\(what): bond outside the \(n) atoms")
             }
         }
+        /// What the app does with every structure it opens: the arithmetic on its charge and multiplicity must not overflow.
+        func use(_ m: Molecule) {
+            _ = m.formula(withCharge: true)
+            for p in [QCProgram.gaussian, .orca, .xtb] {
+                let setup = CalcSetup.forFile(molecule: m, program: p)
+                _ = setup.validate(molecule: m)
+            }
+        }
         func check(_ f: LoadedMolecularFile, _ what: String) {
             f.molecules.forEach { check($0, what) }
+            use(f.molecule)
             if let r = f.result {
                 r.steps.forEach { check($0, what + " step") }
-                let n = (r.steps.last ?? f.molecule).atoms.count
-                if r.normalModes.contains(where: { $0.displacements.count != n }) { problems.append("\(what): mode size differs from the atom count") }
+                if let last = r.steps.last { use(last) }
+                let sizes = Set([0, f.molecule.atoms.count] + r.steps.map(\.atoms.count))
+                if r.normalModes.contains(where: { !sizes.contains($0.displacements.count) }) { problems.append("\(what): mode size differs from the atom count") }
             }
             if let w = f.wavefunction {
                 for s in [w.alpha, w.beta].compactMap({ $0 }) where s.occupiedCount < 0 || s.occupiedCount > s.orbitalCount {
@@ -140,9 +150,13 @@ private enum DamageFuzz {
         _ = ClipboardStructure.classify(text)
         _ = NMROutputParser.gaussian(text)
         _ = NMROutputParser.orca(text)
+        if text.utf8.count < 20_000 || format == .gaussianInput {
+            _ = GaussianInputCheck.check(text)
+            _ = GaussianInputCheck.repair(text)
+        }
         if text.utf8.count < 100_000 {
-            if let z = try? ZMatrixText.parse(text) { check(z.molecule, "z-matrix") }
-            if let m = try? XYZText.parse(text) { check(m, "xyz text") }
+            if let z = try? ZMatrixText.parse(text) { check(z.molecule, "z-matrix"); use(z.molecule) }
+            if let m = try? XYZText.parse(text) { check(m, "xyz text"); use(m) }
             for kind in [MoleculeCollection.Kind.sdf, .smiles, .csv] {
                 (try? MoleculeCollection.parse(text, kind: kind))?.entries.forEach { if let m = $0.molecule { check(m, "collection") } }
             }
@@ -166,7 +180,9 @@ extension Checks {
             var samples: [(name: String, text: String, format: MoleculeFileFormat?)] = DamageFuzz.generated()
             samples += DamageFuzz.texts().map { ($0.name, $0.text, nil) }
             // Without VIBEVIEW_FUZZ only the test files of a moderate size, so the suite stays quick.
-            samples += InputFuzz.corpus().filter { deep != nil || $0.text.utf8.count < 15_000 }.map { ($0.name, $0.text, $0.format) }
+            let corpus = InputFuzz.corpus()
+            try expect(corpus.count > 100, "only \(corpus.count) test files found")
+            samples += corpus.filter { deep != nil || $0.text.utf8.count < 15_000 }.map { ($0.name, $0.text, $0.format) }
             var n = 0, problems: [String] = []
             for (index, s) in samples.enumerated() {
                 guard part.count != 2 || index % part[1] == part[0] else { continue }
@@ -222,6 +238,30 @@ extension Checks {
     ]
 
     static let ioReaderLimits: [Check] = [
+        Check("io.limits.negativeExponent") {
+            // A basis function that grows with the distance: the electrostatic potential read outside its table and ended the process.
+            let text = try readText(testDataURL("io/wfn/w2.fchk"))
+            for (t, damaged) in [(text, false), (text.replacingOccurrences(of: "  1.55396162E+01", with: "           -2.5e7"), true)] {
+                let w = try MolecularFileLoader.load(text: t, format: .formattedCheckpoint).wavefunction
+                try expect((w == nil) == damaged, "damaged \(damaged): orbitals \(w != nil)")
+            }
+        },
+        Check("io.limits.shortVibrationTable") {
+            // A damaged row ends the table of the first three vibrations after three of the atoms.
+            let text = try readText(testDataURL("io/gaussian/synthetic_vcd_ecd_nmr_3.log"))
+            let row = "     4   6     0.00  -0.05   0.03     0.02   0.04   0.06     0.03  -0.08  -0.07"
+            try expect(text.contains(row), "the row is there")
+            for (t, damaged) in [(text, false), (text.replacingOccurrences(of: row, with: " 4 6 0.00 -0.05 0.03 0.04 0.06 0.03 -0.08 -0.07"), true)] {
+                let f = try MolecularFileLoader.load(text: t, format: .gaussianOutput)
+                let modes = f.result?.normalModes ?? [], atoms = f.result?.steps.last?.atoms.count ?? 0
+                try expect(atoms > 4 && !modes.isEmpty && modes.allSatisfy { $0.displacements.count == atoms }, "damaged \(damaged): \(modes.map(\.displacements.count)) for \(atoms) atoms")
+            }
+            // A last job about another molecule (--Link1--) takes nothing from the vibrations before it.
+            let water = try readText(testDataURL("io/gaussian/water_optfreq_td.log")).components(separatedBy: " Normal termination")[0]
+            let two = try MolecularFileLoader.load(text: text + "\n Normal termination of Gaussian 16\n" + water, format: .gaussianOutput)
+            let counts = two.result?.normalModes.map(\.displacements.count) ?? []
+            try expect(two.result?.steps.last?.atoms.count == 3 && counts == [Int](repeating: 11, count: 27), "two jobs: \(counts)")
+        },
         Check("io.limits.diracDegeneracy") {
             // A damaged degeneracy used to size a loop (memory filled until the process died).
             let text = try readText(testDataURL("io/dirac/hbr_dc_scf.out"))
@@ -276,10 +316,136 @@ extension Checks {
             _ = NMROutputParser.gaussian(head + " -9223372036854775808  O    Isotropic =   320.1   Anisotropy =    40.2\n")
             _ = NMROutputParser.gaussian(" Total nuclear spin-spin coupling J (Hz):\n -9223372036854775808 1\n 2 1.0 2.0\n")
         },
+        Check("io.limits.mmcifNumbers") {
+            // Charges were added up, and residue numbers are compared by their difference later.
+            let cif = """
+            data_X
+            loop_
+            _atom_site.group_PDB
+            _atom_site.id
+            _atom_site.type_symbol
+            _atom_site.label_atom_id
+            _atom_site.label_comp_id
+            _atom_site.label_asym_id
+            _atom_site.label_seq_id
+            _atom_site.Cartn_x
+            _atom_site.Cartn_y
+            _atom_site.Cartn_z
+            _atom_site.pdbx_formal_charge
+            _atom_site.auth_seq_id
+            ATOM 1 N N ALA A 1 0 0 0 9223372036854775807 9223372036854775807
+            ATOM 2 N N ALA A 9223372036854775807 9 0 0 9223372036854775807 -9223372036854775808
+            ATOM 3 N N ALA A 3 18 0 0 1 3
+            loop_
+            _pdbx_poly_seq_scheme.asym_id
+            _pdbx_poly_seq_scheme.seq_id
+            _pdbx_poly_seq_scheme.mon_id
+            _pdbx_poly_seq_scheme.pdb_seq_num
+            A 1 ALA -9223372036854775808
+            A 2 ALA 2
+            """
+            let f = try MMCIFFormat.parse(cif)
+            try expect(f.pdb.models.first?.charge == 1 && f.pdb.atomRecords[0].map(\.resSeq) == [0, 0, 3], "\(f.pdb.atomRecords[0].map(\.resSeq))")
+            try expect(f.pdb.atomRecords[0].map(\.labelSeq) == [1, nil, 3] && f.polymers.sequences["A"]?.map(\.seq) == [nil, 2], "sequence numbers")
+        },
+        Check("io.limits.orcaModeNumber") {
+            // A mode number below 0 in the IR table indexed outside the modes.
+            let text = try readText(testDataURL("io/orca/water_optfreq.out"))
+            var lines = text.components(separatedBy: "\n")
+            guard let h = lines.firstIndex(where: { $0.hasPrefix("IR SPECTRUM") }),
+                  let row = lines[h...].firstIndex(where: { $0.split(separator: " ").first == "6:" }) else { throw CheckFailure(description: "no IR table") }
+            lines[row] = lines[row].replacingOccurrences(of: "6:", with: "-1:")
+            _ = try OrcaOutput.parse(lines.joined(separator: "\n"))
+            try expectThrows("huge atom count in an engrad file") {
+                _ = try OrcaEngrad.parse("# atoms\n9223372036854775807\n# energy\n-1.0\n# gradient\n0.0\n0.0\n0.0\n# geometry\n1 0 0 0\n")
+            }
+        },
+        Check("io.limits.moldenOccupations") {
+            // Fractional occupations are added up to the electron count.
+            let text = try readText(testDataURL("io/orca/water_optfreq.molden.input"))
+            var lines = text.components(separatedBy: "\n")
+            let rows = lines.indices.filter { lines[$0].contains("Occup=") }
+            try expect(rows.count > 2, "fixture has occupations")
+            lines[rows[0]] = " Occup= 1.0E+300"; lines[rows[1]] = " Occup= 1.5"
+            _ = try? MoldenFile.parse(lines.joined(separator: "\n"))
+        },
         Check("io.limits.cubeCount") {
             try expectThrows("huge negative atom count") {
                 _ = try CubeFile.parse("a\nb\n-9223372036854775808 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n")
             }
+        },
+        Check("io.limits.qchemEndsAtCharges") {
+            // An output that stops at the heading of the Mulliken charges was read again and again from there.
+            let lines = splitLines(try readText(testDataURL("io/qchem/water_optfreq.out"))).map(String.init)
+            guard let h = lines.firstIndex(where: { $0.contains("Ground-State Mulliken Net Atomic Charges") }) else { throw CheckFailure(description: "no charges") }
+            for extra in 0...3 { _ = try? QChemOutput.parse(lines[...(h + extra)].joined(separator: "\n")) }
+        },
+        Check("io.limits.positions") {
+            // Atoms 1e12 Å away used to open, and then ended the engine in the 2D drawing, a surface or a grid.
+            func xyz(_ z: String) -> String { "2\nfar\nH 0 0 0\nH 0 0 \(z)\n" }
+            func cml(_ x: String) -> String {
+                "<molecule id=\"m\"><atomArray><atom id=\"a1\" elementType=\"H\" x3=\"0\" y3=\"0\" z3=\"0\"/>"
+                    + "<atom id=\"a2\" elementType=\"H\" x3=\"\(x)\" y3=\"0\" z3=\"0\"/></atomArray></molecule>"
+            }
+            let near = [try MolecularFileLoader.load(text: xyz("999999"), format: .xyz), try MolecularFileLoader.load(text: cml("1.5"), format: .cml)]
+            try expect(near.allSatisfy { $0.molecules.first?.atoms.count == 2 }, "ordinary positions")
+            for far in ["1.0e12", "-1.0e300"] {
+                try expectThrows("xyz \(far)") { _ = try MolecularFileLoader.load(text: xyz(far), format: .xyz) }
+                try expectThrows("cml \(far)") { _ = try MolecularFileLoader.load(text: cml(far), format: .cml) }
+            }
+        },
+        Check("io.limits.chargeAndMultiplicity") {
+            // A damaged charge or multiplicity overflowed in the electron count.
+            for v in ["9223372036854775807", "-9223372036854775808", "10000"] {
+                for (file, old, new) in [
+                    ("io/orca/water_optfreq.out", " Total Charge           Charge          ....    0", " Total Charge           Charge          ....    \(v)"),
+                    ("io/orca/water_optfreq.out", " Multiplicity           Mult            ....    1", " Multiplicity           Mult            ....    \(v)"),
+                    ("io/gaussian/water_optfreq_td.log", " Charge =  0 Multiplicity = 1", " Charge =  \(v) Multiplicity = \(v)"),
+                    ("io/wfn/w1.fchk", "Charge                                     I                0", "Charge                                     I  \(v)"),
+                    ("io/wfn/w1.fchk", "Multiplicity                               I                1", "Multiplicity                               I  \(v)"),
+                    ("io/wfn/w1.wfx", "<Net Charge>\n 0", "<Net Charge>\n \(v)"),
+                    ("io/nwchem/oh_uhf.out", "alpha electrons =     5", "alpha electrons = \(v)"),
+                    ("io/mol_ethanol.mol", "M  END", "M  CHG  1   1 \(v)\nM  END"),
+                ] {
+                    let text = try readText(testDataURL(file))
+                    try expect(text.contains(old), "\(file) has '\(old)'")
+                    guard let f = try? MolecularFileLoader.load(text: text.replacingOccurrences(of: old, with: new), fileName: (file as NSString).lastPathComponent) else { continue }
+                    let info = f.result?.extras?.info
+                    for m in f.molecules + (f.result?.steps ?? []) {
+                        try expect(abs(m.charge) <= 9_999 && (1...9_999).contains(m.multiplicity), "\(file): charge \(m.charge), multiplicity \(m.multiplicity)")
+                        _ = CalcSetup(molecule: m).validate(molecule: m)
+                    }
+                    try expect(abs(info?.charge ?? 0) <= 9_999 && (1...9_999).contains(info?.multiplicity ?? 1), "\(file): run information")
+                }
+                for input in ["# hf/sto-3g\n\nt\n\n\(v) 1\nH 0 0 0\n\n", "* xyz 0 \(v)\nH 0 0 0\n*\n", "$molecule\n\(v) 2\nH 0 0 0\n$end\n\n$rem\nMETHOD hf\n$end\n"] {
+                    try expectThrows(input) { _ = try MolecularFileLoader.load(text: input) }
+                }
+            }
+        },
+        Check("io.collections.excelDialects") {
+            // Excel writes a byte-order mark; a double prime is no quote; a quoted cell can hold several lines.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vv-csv-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let table = "name;smiles;note\r\n4,4',4\"-trimethylterpyridine;CCO;one\r\n\"a \"\"b\"\"\";CCN;\"two\r\nlines; here\"\r\nlast;C;\"open\r\n"
+            var utf16 = Data([0xFF, 0xFE])
+            for u in table.utf16 { utf16.append(UInt8(u & 0xFF)); utf16.append(UInt8(u >> 8)) }
+            for (name, data) in [("utf8.csv", Data([0xEF, 0xBB, 0xBF] + Array(table.utf8))), ("utf16.csv", utf16)] {
+                try data.write(to: dir.appendingPathComponent(name))
+                let c = try MoleculeCollection.read(url: dir.appendingPathComponent(name))
+                try expect(c.columns == ["note"] && c.entries.map(\.name) == ["4,4',4\"-trimethylterpyridine", "a \"b\"", "last"],
+                           "\(name): \(c.columns), \(c.entries.map(\.name))")
+                try expect(c.entries.map { $0.properties.first?.value ?? "-" } == ["one", "two\nlines; here", "open"], "\(name): \(c.entries.map { $0.properties.first?.value ?? "-" })")
+                try expect(c.entries.map(\.formula) == ["C2H6O", "C2H7N", "CH4"], "\(name): \(c.entries.map(\.formula))")
+            }
+            // A stray quote joins no lines, even when another one follows further down.
+            for text in ["name,smiles\n\"abc,CCO\nb,CCN\n\"q\" x,C\nd,CC\n", "name\tsmiles\n\"5 inch\tCCO\nb\tCCN\n3\" pipe\tC\nd\tCC\n"] {
+                let c = try MoleculeCollection.parse(text, kind: .csv)
+                try expect(c.entries.map(\.formula) == ["C2H6O", "C2H7N", "CH4", "C2H6"], "\(c.entries.map { ($0.name, $0.formula) })")
+            }
+            try Data([0xEF, 0xBB, 0xBF] + Array("CCO ethanol\nCCN ethylamine\n".utf8)).write(to: dir.appendingPathComponent("list.smi"))
+            let s = try MoleculeCollection.read(url: dir.appendingPathComponent("list.smi"))
+            try expect(s.entries.map(\.formula) == ["C2H6O", "C2H7N"], "\(s.entries.map(\.formula))")
         },
         Check("io.collections.shortCSVHeader") {
             // The SMILES column found in the data may lie beyond the header: it has no name then.
@@ -349,6 +515,46 @@ extension Checks {
             let r = PDBAtomRecord(serial: 100007, name: "CA", resName: "ALA", chainID: "A", resSeq: -12, element: "C", isHetero: false)
             let back = try PDBFormat.parse(PDBFormat.write(m, records: [r]))
             try expect(back.atomRecords[0][0].resSeq == -12 && back.models[0].atoms.count == 1, "resSeq \(back.atomRecords[0][0].resSeq)")
+        },
+        Check("io.roundtrip.pdbHybrid36") {
+            // Numbers too large for their columns, as Phenix and CCP4 write them.
+            for (s, w, v) in [("99999", 5, 99_999), ("A0000", 5, 100_000), ("ZZZZZ", 5, 43_770_015), ("a0000", 5, 43_770_016),
+                              ("A000", 4, 10_000), ("a000", 4, 1_223_056), (" -12", 4, -12)] {
+                try expect(PDBFormat.number(s, width: w) == v, "\(s): \(String(describing: PDBFormat.number(s, width: w)))")
+            }
+            for bad in ["", "abcd", "Ab000", "A00", "1A000", "A00000", "A-000", "É000"] { try expect(PDBFormat.number(bad, width: 5) == nil, bad) }
+            let f = try PDBFormat.parse("""
+            HETATMA0000  C1  LIG AA000       0.000   0.000   0.000  1.00  0.00           C
+            HETATMA0001  O1  LIG AA000       1.200   0.000   0.000  1.00  0.00           O
+            CONECTA0000A0001A0001
+            END
+            """)
+            try expect(f.atomRecords[0].map(\.serial) == [100_000, 100_001] && f.atomRecords[0].map(\.resSeq) == [10_000, 10_000], "\(f.atomRecords[0])")
+            try expect(f.models[0].bonds.map(\.order) == [.double], "\(f.models[0].bonds)")
+        },
+        Check("io.roundtrip.pdbWideFactors") {
+            // Occupancies and B-factors wider than 6 columns shifted the element and the charge.
+            var m = Molecule()
+            _ = m.addAtom(atomicNumber: 30, position: Vec3(1, 2, 3))
+            for (occ, b) in [(1.0, 1234.56), (1, -123.45), (1000, 99999.9), (1, 1e12), (1, -1e9), (-1e300, 1e300)] {
+                let r = PDBAtomRecord(serial: 1, name: "ZN", resName: "ZN", occupancy: occ, tempFactor: b, element: "ZN", formalCharge: 2, isHetero: true)
+                let back = try PDBFormat.parse(PDBFormat.write(m, records: [r]))
+                let q = back.atomRecords[0][0]
+                try expect(back.models[0].atoms[0].atomicNumber == 30 && q.formalCharge == 2, "\(occ), \(b): element \(q.element), charge \(q.formalCharge)")
+                if abs(b) < 1e5 { try expect(abs(q.tempFactor - b) <= 0.5, "B-factor \(b) read as \(q.tempFactor)") }
+            }
+        },
+        Check("io.roundtrip.pdbLeftNames") {
+            // Without an element column, names written from column 13 were taken for metals (CA calcium, SG seaborgium, NE neon).
+            func z(_ name: String, _ res: String, _ rec: String = "ATOM  ") throws -> Int {
+                try PDBFormat.parse(rec + "    1 " + name.padding(toLength: 4, withPad: " ", startingAt: 0) + " " + res + " A   1       1.000   2.000   3.000\n").models[0].atoms[0].atomicNumber
+            }
+            for (name, res, want) in [("CA", "ALA", 6), ("CD", "LYS", 6), ("CE", "LYS", 6), ("NE", "ARG", 7), ("SG", "CYS", 16), ("OG", "SER", 8),
+                                      ("ND1", "HIS", 7), ("HG", "SER", 1), ("CE", "MSE", 6), ("SE", "MSE", 34)] {
+                try expect(try z(name, res) == want, "\(name) of \(res): \(try z(name, res))")
+            }
+            try expect(try z("CE", "MSE", "HETATM") == 6 && z("SE", "MSE", "HETATM") == 34, "selenomethionine is a HETATM")
+            try expect(try z("CA", " CA", "HETATM") == 20 && z("CD", " CD", "HETATM") == 48 && z("NE", " NE", "HETATM") == 10, "ions and atoms of their own")
         },
         Check("io.roundtrip.largeMol") {
             // More than 999 atoms does not fit V2000's 3-column counts: written as V3000 and read back whole.

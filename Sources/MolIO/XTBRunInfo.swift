@@ -70,8 +70,8 @@ extension XTBOutput {
                 for t in l.split(whereSeparator: { " :|=*".contains($0) }) { if let v = Int(t) { info.cores = v; break } }
             }
         }
-        if info.charge == nil, let c = arg(after: "--chrg").flatMap({ Int($0) }) { info.charge = c }
-        if info.multiplicity == nil, let u = arg(after: "--uhf").flatMap({ Int($0) }) { info.multiplicity = u + 1 }
+        if info.charge == nil, let c = arg(after: "--chrg").flatMap({ boundedInt($0) }) { info.charge = c }
+        if info.multiplicity == nil, let u = arg(after: "--uhf").flatMap({ boundedInt($0) }) { info.multiplicity = u + 1 }
 
         // Job types.
         let lowText = text.lowercased()

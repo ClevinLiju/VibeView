@@ -19,6 +19,7 @@ public struct SDFRecord: Sendable, Codable, Equatable {
 
 /// MDL CTfile MOL / SDF reader (V2000 and V3000) and V2000 writer. Query and pseudo atoms (R, A, Q, *, R#…)
 /// become dummy atoms (atomic number 0); query bond types 5–8 are read as single or aromatic bonds.
+/// Isotopes are `M  ISO` lines, D and T, or the mass differences of old files.
 /// `M  RGP` numbers and atom aliases (`A  n` + text line) are read into and written from `Atom.pseudoLabel`.
 ///
 /// Charges: atom-block charge codes and `M  CHG` are summed into `Molecule.charge` (`M  CHG`
@@ -90,6 +91,7 @@ public enum MDLMolFormat {
         var chargeSum = 0
         var radicals = 0
         var atomCharges = [Int](repeating: 0, count: na)
+        var massDifferences: [Int: Int] = [:]
         for k in 0..<na {
             let l = lines[p + k]
             var x: Double?, y: Double?, z: Double?, sym = "", code = 0
@@ -124,6 +126,9 @@ public enum MDLMolFormat {
             if code == 4 { radicals += 1 }
             atomCharges[k] = ch
             atoms.append(Atom(id: k, atomicNumber: zn, position: Vec3(xx, yy, zz)))
+            atoms[k].isotope = statedIsotope(sym)
+            // The old way of `M  ISO`: the difference from the atomic weight.
+            if u >= 36, let dd = Int(slice(l, 34, 36)), dd != 0, abs(dd) <= 4 { massDifferences[k] = Int(atoms[k].element.mass.rounded()) + dd }
         }
         p += na
         var bonds: [Bond] = []
@@ -155,6 +160,7 @@ public enum MDLMolFormat {
         var sawEnd = false
         var chg: [Int: Int]? = nil
         var rad: [Int: Int] = [:]
+        var isotopes: [Int: Int]? = nil
         var groups: [Int: Int] = [:], aliases: [Int: String] = [:]
         while p < lines.count {
             let l = lines[p]
@@ -175,18 +181,19 @@ public enum MDLMolFormat {
                 guard t.count >= 3, let n = Int(t[2]), n >= 0, t.count >= 3 + 2 * n else {
                     throw fail(p, "bad \(l.prefix(6)) line")
                 }
-                if l.hasPrefix("M  ISO") { continue }
                 for q in 0..<n {
-                    guard let ai = Int(t[3 + 2 * q]), let v = Int(t[4 + 2 * q]), ai >= 1, ai <= na else {
+                    guard let ai = Int(t[3 + 2 * q]), let v = boundedInt(t[4 + 2 * q], limit: 9_999), ai >= 1, ai <= na else {
                         throw fail(p, "bad atom entry in \(l.prefix(6))")
                     }
-                    if l.hasPrefix("M  CHG") { chg = chg ?? [:]; chg![ai - 1] = v } else { rad[ai - 1] = v }
+                    if l.hasPrefix("M  CHG") { chg = chg ?? [:]; chg![ai - 1] = v }
+                    else if l.hasPrefix("M  ISO") { isotopes = isotopes ?? [:]; isotopes![ai - 1] = v } else { rad[ai - 1] = v }
                 }
             }
         }
         guard sawEnd else { throw fail(lines.count, "missing 'M  END' (truncated record?)") }
         for (k, n) in groups where k < na && atoms[k].atomicNumber == 0 { atoms[k].pseudoLabel = "R\(n)" }
         for (k, t) in aliases where k < na { if let l = PseudoLabel.clean(t) { atoms[k].pseudoLabel = l } }
+        for (k, a) in isotopes ?? massDifferences where Isotopes.isPossible(a, z: atoms[k].atomicNumber) { atoms[k].isotope = a }
         if let c = chg { chargeSum = c.values.reduce(0, +) } else { chargeSum = atomCharges.reduce(0, +) }
         var unpaired = 0
         if !rad.isEmpty {
@@ -195,6 +202,7 @@ public enum MDLMolFormat {
         let props = dataItems(lines, &p)
         var mol = Molecule(atoms: atoms, bonds: bonds, charge: chargeSum, multiplicity: 1 + unpaired, title: title)
         mol.title = title
+        mol.normalizeBonds()   // (a bond listed twice counts once)
         return (SDFRecord(molecule: mol, properties: props), p)
     }
 
@@ -231,6 +239,8 @@ public enum MDLMolFormat {
         if sym == "D" || sym == "T" { return 1 }   // deuterium, tritium
         return 0
     }
+
+    static func statedIsotope(_ sym: String) -> Int? { sym == "D" ? 2 : sym == "T" ? 3 : nil }
 
     /// Query bond types: 5 single or double, 6 single or aromatic, 7 double or aromatic, 8 any.
     static func queryBondOrder(_ t: Int) -> BondOrder {
@@ -278,6 +288,7 @@ public enum MDLMolFormat {
                 if sym.hasPrefix("[") || sym.hasPrefix("NOT[") { sym = "*" }   // atom lists are queries
                 idIndex[id] = atoms.count
                 atoms.append(Atom(id: atoms.count, atomicNumber: atomicNumber(sym), position: Vec3(x, y, z)))
+                atoms[atoms.count - 1].isotope = statedIsotope(sym)
                 for kv in f.dropFirst(6) {
                     let parts = kv.split(separator: "=", maxSplits: 1)
                     if parts.count == 2, parts[0].uppercased() == "RGROUPS" {   // RGROUPS=(1 n)
@@ -285,9 +296,10 @@ public enum MDLMolFormat {
                         if v.count == 2, v[1] > 0, atoms[atoms.count - 1].atomicNumber == 0 { atoms[atoms.count - 1].pseudoLabel = "R\(v[1])" }
                         continue
                     }
-                    guard parts.count == 2, let v = Int(parts[1]) else { continue }
+                    guard parts.count == 2, let v = boundedInt(parts[1], limit: 9_999) else { continue }
                     switch parts[0].uppercased() {
                     case "CHG": charge += v
+                    case "MASS": if Isotopes.isPossible(v, z: atoms[atoms.count - 1].atomicNumber) { atoms[atoms.count - 1].isotope = v }
                     case "RAD": unpaired += v == 2 ? 1 : v == 3 ? 2 : 0
                     default: break
                     }
@@ -304,7 +316,9 @@ public enum MDLMolFormat {
             }
         }
         guard !atoms.isEmpty else { throw fail(start, "V3000 record without atoms") }
-        return (Molecule(atoms: atoms, bonds: bonds, charge: charge, multiplicity: 1 + unpaired), p)
+        var mol = Molecule(atoms: atoms, bonds: bonds, charge: charge, multiplicity: 1 + unpaired)
+        mol.normalizeBonds()
+        return (mol, p)
     }
 
     /// Whitespace-separated V3000 fields; quoted strings and parenthesised lists stay one field.
@@ -382,6 +396,7 @@ public enum MDLMolFormat {
             out += "M  V30 \(i + 1) \(group != nil ? "R#" : IOElements.symbol(a.atomicNumber)) "
             out += String(format: "%.4f %.4f %.4f", a.position.x, a.position.y, a.position.z) + " 0"
             if let g = group { out += " RGROUPS=(1 \(g))" }
+            if let mass = a.isotope { out += " MASS=\(mass)" }
             if i == charged { out += " CHG=\(m.charge)" }
             if i < m.multiplicity - 1 { out += " RAD=2" }
             out += "\n"

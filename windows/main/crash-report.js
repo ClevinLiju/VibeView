@@ -26,7 +26,7 @@ const { atomicWrite } = require('./atomic-write');
 const REPOSITORY = 'ClevinLiju/VibeView';
 const MAX_URL = 7500;   // browsers and GitHub reject very long links (same limit as macOS)
 
-// ---------- pure helpers (also used by dev/crash-test.js) ----------
+// ---------- pure helpers ----------
 
 /** Exit code; Windows NTSTATUS crash codes also in hex ("3221225477 = 0xC0000005", access violation). */
 function fmtCode(c) {

@@ -57,8 +57,9 @@ extension Checks {
             try expectParallel(r, "orca")
             try expectClose(r.energies[3], -74.965901192191, tol: 1e-10)   // the final evaluation survives
             let si = r.extras?.stepInfo ?? []
+            try expect(si.count == 4, "\(si.count) step infos")
             try expectClose(si[0].maxForce ?? 0, 0.0374982982, tol: 1e-12)
-            try expect(si[0].energyChange == nil || si[0].energyChange != 0, "energy change")
+            try expect(si[0].energyChange == nil && (si[1].energyChange ?? 0) < 0, "no energy change in the first cycle")
             try expect(si.last?.converged == true && si.dropLast().allSatisfy { $0.converged == false }, "converged only at the end")
             try expectClose(si.last?.rmsForce ?? 0, 0.0000075998, tol: 1e-14)
         },
@@ -95,6 +96,7 @@ extension Checks {
             try expect(r.steps.count == 3, "steps \(r.steps.count)")
             try expectParallel(r, "qchem")
             let si = r.extras?.stepInfo ?? []
+            try expect(si.count == 3, "\(si.count) step infos")
             try expectClose(si[0].maxForce ?? 0, 0.012345, tol: 1e-12)
             try expectClose(si[0].maxStep ?? 0, 0.054321, tol: 1e-12)
             try expect(si[0].energyChange == nil && si[0].converged == false, "overflowed energy change")

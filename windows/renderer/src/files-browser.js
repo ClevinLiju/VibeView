@@ -148,7 +148,7 @@ export function buildFilesBrowser(app) {
     try {
       const r = await request('files.list', { folder });
       if (listSeq.get(k) !== my) return;
-      listings.set(key(folder), { exists: r.exists, entries: r.entries || [] });
+      listings.set(key(folder), { exists: r.exists, locked: r.exists && r.readable === false, entries: r.entries || [] });
       keepListing(folder, listings.get(key(folder)));
       if (Array.isArray(r.writable) && r.writable.length) writable = r.writable;
     } catch (e) {
@@ -156,7 +156,7 @@ export function buildFilesBrowser(app) {
       listings.set(key(folder), { exists: false, entries: [], error: e.message });
     }
   }
-  /** Lists `folder` and every open folder below it again, then redraws. */
+  /** Lists `folder` and every open folder below it again, and draws what has changed. */
   async function reload(folder = null) {
     const roots = folder ? st.folders.filter((f) => under(folder, f) || under(f, folder)) : st.folders;
     const todo = [];
@@ -167,8 +167,12 @@ export function buildFilesBrowser(app) {
       if (l && l !== 'loading') for (const e of l.entries) if (e.isFolder) walk(e.path, false);
     };
     for (const r of roots) walk(r, true);
+    // Something changes on a whole drive, or where a job writes, all the time: the same list is not drawn again (a click that falls
+    // into the redraw would be lost, and so would the keyboard focus).
+    const shown = () => JSON.stringify(todo.map((p) => listings.get(key(p))));
+    const before = shown();
     await Promise.all(todo.map(list));
-    render();
+    if (shown() !== before) render();
   }
   function watch() { api.watchFolders?.(st.folders).catch(() => {}); }
   function save() { st.collapsed = [...collapsedRoots]; app.saveSettingsSoon(); }
@@ -181,7 +185,7 @@ export function buildFilesBrowser(app) {
     }
     if (!added) return;
     save(); watch();
-    if (st.tab !== 'files') setTab('files');
+    if (st.tab !== 'files') setTab('files'); else render();   // (reload draws only what changed in the folders themselves)
     await reload();
   }
   async function chooseFolders() {
@@ -191,7 +195,7 @@ export function buildFilesBrowser(app) {
   function removeFolder(p) {
     st.folders = st.folders.filter((f) => !samePath(f, p));
     collapsedRoots.delete(key(p));
-    for (const k of [...listings.keys()]) if (under(k, p)) listings.delete(k);
+    for (const k of [...listings.keys()]) if (under(k, p) && !st.folders.some((f) => under(k, f))) listings.delete(k);   // (another folder may still show it)
     save(); watch(); render();
   }
   async function toggle(p, isRoot) {
@@ -313,7 +317,7 @@ export function buildFilesBrowser(app) {
     if (!isOpen(p, isRoot)) return;
     const l = listings.get(key(p));
     if (!l || l === 'loading') { tree.append(note('Loading…', depth + 1)); return; }
-    if (!l.entries.length) { tree.append(note(l.exists ? 'No structure files' : 'Folder not found', depth + 1)); return; }
+    if (!l.entries.length) { tree.append(note(l.locked ? 'You don’t have permission to open this folder' : l.exists ? 'No structure files' : 'Folder not found', depth + 1)); return; }
     for (const e of l.entries) {
       if (e.isFolder) renderFolder(e.path, e.name, depth + 1, false);
       else tree.append(fileRow(e, depth + 1));
@@ -341,7 +345,8 @@ export function buildFilesBrowser(app) {
     const paths = [...(ev.dataTransfer.files || [])].map((f) => api.pathForFile(f)).filter(Boolean);
     let kinds = [];
     try { kinds = await api.pathKinds(paths); } catch { kinds = []; }
-    const folders = paths.map((pp, i) => (kinds[i] === 'folder' ? pp : pp.replace(/[\\/][^\\/]*$/, ''))).filter(Boolean);
+    const folders = paths.map((pp, i) => (kinds[i] === 'folder' ? pp : pp.replace(/[\\/][^\\/]*$/, '').replace(/^[A-Za-z]:$/, '$&\\')))   // ("E:" alone is the current folder of that drive)
+      .filter(Boolean);
     if (folders.length) await addFolders([...new Set(folders)]);
   });
 

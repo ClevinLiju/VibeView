@@ -297,9 +297,11 @@ public enum Editing {
     public static func mirror(_ m: inout Molecule, planeNormal: Vec3, through: Vec3? = nil) {
         let n = bUnit(planeNormal)
         let c = through ?? centroid(m)
+        let turn = simd_double3x3(columns: (Vec3(1, 0, 0) - 2 * n.x * n, Vec3(0, 1, 0) - 2 * n.y * n, Vec3(0, 0, 1) - 2 * n.z * n))
         for i in m.atoms.indices {
             let p = m.atoms[i].position
             m.atoms[i].position = p - 2 * simd_dot(p - c, n) * n
+            m.atoms[i].turnDisplacement(turn)
         }
     }
 

@@ -22,6 +22,8 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
 | `npm run dev` | Build, then start the app with the menu's reload/DevTools items. |
 | `npm run dev:mock` | Same, but always with the mock engine. |
 | `npm run smoke` | Headless check: opens `water_optfreq.out`, renders, writes `dist/smoke.png` and `dist/smoke-viewport.png`, exits. |
+| `npm run lint` | ESLint over all scripts, for real mistakes only (`eslint.config.mjs`). |
+| `npm test` | Builds, then runs the tests in `dev/`, two at a time: the interface tests, the updater, the agent bridge and the small ones. `node dev/test.js ui-edit` runs one. Needs the staged engine or `VIBEVIEW_ENGINE`. |
 | `npm run icon` | Rebuilds the app icon (`build/icon.ico`, `build/icon.png`) by scaling `build/icon-master.png`, the macOS icon. |
 | `npm run dist` | Builds the NSIS installer and the portable zip in `dist/`. Run `scripts/windows/stage-engine.ps1` first so `windows/engine/` holds the engine and its Swift runtime DLLs. |
 
@@ -37,7 +39,7 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
    (the swift-build layout of SwiftPM 6.x)
 5. in development only: `dev/mock-engine.js` (the status bar then shows "Mock engine")
 
-`--mock-engine` or `VIBEVIEW_MOCK_ENGINE=1` forces the mock. Engine stderr goes to
+`--mock-engine` or `VIBEVIEW_MOCK_ENGINE=1` forces the mock (not in the installed app). Engine stderr goes to
 `%APPDATA%\VibeView\logs\engine-*.log` (Help > Open Logs Folder). If the engine crashes it is restarted
 (up to 5 times) and open documents are restored from disk or from the last molecule the front end holds.
 
@@ -55,16 +57,28 @@ stdio; the contract is [`docs/WINDOWS_PROTOCOL.md`](../docs/WINDOWS_PROTOCOL.md)
 - `--dev`: adds Reload/DevTools to the View menu.
 - `VIBEVIEW_CRASH_AUTO=print`: instead of asking to report the last run's crash, prints the headline and the GitHub
   issue link to stdout (also in smoke mode). `VIBEVIEW_CRASH_DIR=dir` keeps the crash state files
-  (`crash-events.jsonl`, `crash-last.json`) in `dir` instead of `%APPDATA%VibeView`; with
-  `VIBEVIEW_CRASH_UNEXPECTED=1` (print mode only) the last run counts as an unexpected quit.
+  (`crash-events.jsonl`, `crash-last.json`) in `dir` instead of `%APPDATA%\VibeView`; with
+  `VIBEVIEW_CRASH_UNEXPECTED=1` (print mode only) the last run counts as an unexpected quit. The installed app ignores these two.
 - `VIBEVIEW_UPDATE_AUTO=print`: checks GitHub for the newest `windows-v*` release at launch (main/update-check.js) and
   prints `update-check: current …, latest …, newer …` and the release page to stdout instead of asking (also in smoke
   mode); `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version. Otherwise the check runs once a day at launch in
   the installed app (Settings ▸ General ▸ Updates) and from Help ▸ Check for Updates…; a newer release is offered
-  with View Release (the release page in the browser), Later or Skip This Version. Nothing is installed automatically.
+  with Download and Install (main/update-install.js; not in the portable copy), View Release (the release page in the
+  browser), Later or Skip This Version. Nothing is installed without being asked for twice.
+  `VIBEVIEW_UPDATE_SERVER=http://127.0.0.1:<port>` stands in for GitHub in a development build (dev/update-test.js).
+
+## Interface tests
+
+`dev/ui-test.js edit|views|update` starts the real app off the screen in a throwaway profile and uses it with keys, clicks and
+menu items. Message boxes and Windows' file dialogs are answered by the test. Any error or warning in the page's console fails
+the step it happens in. Every menu item that ends with "…" is found and tried by itself: it must open something, name all its
+buttons and fields, and close with Escape. `VV_UI_KEEP=<folder>` keeps a picture after each step.
+
+## More test switches
+
 - `VIBEVIEW_SMOKE_ZMATRIX` also takes the Coordinates tab's XYZ steps: `coords[:xyz|zmatrix|table]`,
   `xyztype:<line>:<new text>` (edits one line of the XYZ text, logs the "Line N: …" problem if any) and `xyzapply`.
-- `VIBEVIEW_FRAGMENTS_DIR=dir`: the engine keeps My Fragments (one JSON per fragment, the macOS format) in `dir`
+- `VIBEVIEW_FRAGMENTS_DIR=dir` (not in the installed app): the engine keeps My Fragments (one JSON per fragment, the macOS format) in `dir`
   instead of `%APPDATA%\VibeView\Fragments`. Smoke runs: `VIBEVIEW_SMOKE_BUILD` steps `myfrag:save=<name>[@atoms]`,
   `myfrag:smiles=<SMILES>|<name>`, `myfrag:pin=<id>`, `myfrag:anchor=<name>:<atom>`, `myfrag:dialog=anchor:<name>`,
   `myfrag:menu=<name>` (my-fragments.js).
@@ -107,6 +121,15 @@ renderer/
   src/look-settings.js  tunable look: defaults, ranges, fog range, blur and AO mappings (dev/look-settings-test.mjs)
   src/look-effects.js  depth cueing, key-light shadows, depth blur and outline passes for the viewport
   src/symmetry-layer.js  symmetry elements: inspector checklist + axes/planes/inversion centre in 3D
+  src/dipole-layer.js  dipole arrow, its Summary row, console `dipole`
+  src/esp-extrema.js  minima and maxima of the potential: markers, list, console `esp extrema`
+  src/ellipsoid-layer.js  thermal ellipsoids: scale, axes, ellipse lines (dev/ellipsoid-test.mjs)
+  src/disorder.js  Inspector ▸ Crystal Sites (alternative positions, ellipsoids), notice for XYZ files in nm or bohr
+  src/clip-plane.js  clipping plane, caps of cut atoms and bonds, picking, console `clip` (dev/clip-peaks-test.mjs)
+  src/dos.js         Orbitals ▸ DOS: density of states and its parts by element or selected atoms
+  src/peak-labels.js  peak labels of the spectra (dev/clip-peaks-test.mjs)
+  src/nmr-compare.js  NMR ▸ Compare…: measured against computed shifts
+  src/cubes.js       volumes of the Orbitals tab: Save Cube…, Combine Volumes…, console `cube`
   src/layers.js      Layers panel: overlay structures, Align (heavy/all atoms), RMSD, console layer/rmsd
   src/layer-overlay.js  three.js drawing of the layers (opacity, tint, visibility)
   src/clipboard.js   Cut/Copy/Paste of atom fragments (molfile + SMILES text, fragment JSON in an HTML flavour),
@@ -160,7 +183,7 @@ scripts/build.js     esbuild bundling
 
 `package.json` holds the electron-builder config: `appId` `io.github.vibeview.windows`, per-user NSIS
 installer with desktop and Start-menu shortcuts, a portable zip, file associations for
-`.xyz .pdb .mol .sdf .cml .gjf .log .out .fchk .cube .molden .vibeview`, and `engine/**` copied to
+`.xyz .pdb .mol .sdf .cml .gjf .log .out .fchk .cube .molden .wfn .wfx .vibeview`, and `engine/**` copied to
 `resources/engine/`.
 
 The `electronFuses` in it turn off `NODE_OPTIONS` and `--inspect` in `VibeView.exe` and make it refuse an altered `app.asar`.

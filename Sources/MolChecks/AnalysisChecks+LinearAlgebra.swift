@@ -317,7 +317,8 @@ extension Checks {
                 let alone = MolecularQuadrature(nuclei: [nuc[a]], atomicNumbers: [z[a]], radialPoints: 12, thetaPoints: 6)
                 var at = 0
                 for k in q.points.indices where q.owner[k] == a {
-                    while simd_length(alone.points[at] - q.points[k]) > 1e-9 { at += 1 }   // points with no share are left out
+                    while at < alone.points.count, simd_length(alone.points[at] - q.points[k]) > 1e-9 { at += 1 }   // points with no share are left out
+                    try expect(at < alone.points.count, "point \(k) isn't one of atom \(a)'s shell")
                     let want = alone.weights[at] * share(q.points[k], a)
                     try expect(abs(q.weights[k] - want) <= 1e-12 * alone.weights[at], "weight at \(k)")
                     checked += 1

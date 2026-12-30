@@ -40,10 +40,10 @@ public enum ClipboardStructure {
             guard atoms.isEmpty, k < 3 else { return nil }
             if line.hasPrefix("*") {   // ORCA "* xyz 0 1"
                 let w = tk.dropFirst(line.hasPrefix("* ") ? 2 : 1)
-                if w.count >= 2, let c = Int(w[w.startIndex]), let m = Int(w[w.startIndex + 1]) { charge = c; mult = m }
+                if w.count >= 2, let c = statedCharge(w[w.startIndex]), let m = statedMultiplicity(w[w.startIndex + 1]) { charge = c; mult = m }
                 continue
             }
-            if tk.count == 2, let c = Int(tk[0]), let m = Int(tk[1]), m >= 1 { charge = c; mult = m; continue }
+            if tk.count == 2, let c = statedCharge(tk[0]), let m = statedMultiplicity(tk[1]) { charge = c; mult = m; continue }
             if k == 0, tk.count == 1, Int(tk[0]) != nil { continue }          // XYZ atom count
             if k == 1, lines.count > 2, let n = Int(tokens(Substring(lines[0])).first ?? ""), n == lines.count - 2 { continue }  // XYZ comment
             return nil

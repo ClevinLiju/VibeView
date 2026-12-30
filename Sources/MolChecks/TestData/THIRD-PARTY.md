@@ -10,6 +10,8 @@ computers and folders were removed.
 | the other files in `io/psi4`, and all files in `io/mopac` and `io/turbomole` | cclib | BSD-3-Clause |
 | `io/pdb/*_site.pdb` | cut from PDB entries 3HTB and 4HHB (wwPDB) | CC0 1.0 |
 
+`analysis/cf3cl_xtb.molden` (chlorotrifluoromethane, GFN2-xTB geometry and orbitals) was calculated for the checks with xtb 6.8.0.
+
 `io/vasp/co_vibrations.outcar`, `io/espresso/si_vcrelax.pwo` and `io/cp2k/water_freq.out` were written for the checks.
 
 ## pymatgen

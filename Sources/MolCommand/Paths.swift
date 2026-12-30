@@ -188,7 +188,20 @@ public enum CommandPaths {
             let rel = p.replacingOccurrences(of: "\\", with: "/")
             url = URL(fileURLWithPath: cwd.path, isDirectory: true).appendingPathComponent(rel)
         }
-        return url.standardizedFileURL
+        return collapsed(url)
+    }
+
+    /// `url` without "." and ".."; ".." stops at the drive or at the share. (Foundation's standardizedFileURL drops one slash of
+    /// "\\server\share\x", which made a local path of every network path, and takes "C:\" for a name in the working directory.)
+    static func collapsed(_ url: URL) -> URL {
+        var path = url.path
+        if path.hasPrefix("/"), hasDriveLetter(String(path.dropFirst())) { path.removeFirst() }
+        let (start, fixed) = path.hasPrefix("//") ? ("//", 2) : hasDriveLetter(path) ? ("", 1) : ("/", 0)
+        var parts: [Substring] = []
+        for p in path.split(separator: "/") where p != "." || parts.count < fixed {   // "\\.\…" is no "\\…"
+            if p != ".." { parts.append(p) } else if parts.count > fixed { parts.removeLast() }
+        }
+        return URL(fileURLWithPath: start + parts.joined(separator: "/") + (parts.count == fixed && fixed > 0 ? "/" : ""))
     }
     #endif
 }

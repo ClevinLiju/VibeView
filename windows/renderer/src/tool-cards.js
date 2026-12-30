@@ -60,7 +60,6 @@ export function buildToolCards(app) {
 
   const doc = () => app.active;
   const mol = () => app.active?.molecule;
-  const hasAtoms = () => !!mol()?.atoms.length;
   const btn = (label, title, onclick, cls = '') => h('button.btn.small' + cls, { type: 'button', title, onclick }, label);
   const sub = (title, key, content) => {   // foldable subsection, folded until opened (state remembered)
     const caret = h('span.tc-caret');

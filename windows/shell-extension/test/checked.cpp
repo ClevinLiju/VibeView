@@ -112,6 +112,8 @@ static void knownValues(const fs::path& io) {
           "C6H5NO2", 14, 4);          // N+ and O-, as the app draws it
     known("dimethylacetylene.xyz", "4\nC2H2\nC 0 0 0.60\nC 0 0 -0.60\nH 0 0 1.66\nH 0 0 -1.66\n", "C2H2", 3, 0, 1);
     known("extended.xyz", "2\nLattice=\"4.2 0 0 0 4.2 0 0 0 4.2\" Properties=species:S:1:pos:R:3\nCs 0 0 0\nCl 2.1 2.1 2.1\n", "ClCs");
+    const std::string gro = "2 chains in water t= 0.0\n    3\n    1SOL     OW    1   0.100   0.100   0.100\n    1SOL    HW1    2   0.196   0.100   0.100\n    1SOL    HW2    3   0.076   0.193   0.100\n   1.00000   1.00000   1.00000\n";
+    known("a GRO title that begins with a number", gro, "H2O", 2);
     // Unicode text from Notepad, old line ends, Fortran exponents.
     std::string wide = "\xFF\xFE";
     for (char c : std::string("2\r\nhydrogen\r\nH 0 0 0\r\nH 0 0 0.74\r\n")) { wide += c; wide += '\0'; }
@@ -135,6 +137,7 @@ static void knownValues(const fs::path& io) {
     // Beginning of a longer file: ask for more rather than fail or guess.
     const std::string xyz = "3\nwater\nO 0 0 0\nH 0 0.76 0.59\nH 0 -0.76 0.59\n";
     for (size_t n = 0; n + 1 < xyz.size(); n++) check(read(m, xyz.substr(0, n), false) != ParseResult::ok, "part of an XYZ file is not the file");
+    for (size_t n = gro.size() - 30; n < gro.size(); n++) check(read(m, gro.substr(0, n), false) == ParseResult::needMore, "part of the box of a GRO file");
 }
 
 int main(int argc, char** argv) {

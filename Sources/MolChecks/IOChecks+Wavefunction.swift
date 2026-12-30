@@ -74,7 +74,12 @@ fileprivate func wfnCompareCoefficients(_ log: Wavefunction, _ fchk: Wavefunctio
     for (a, b) in zip(log.basis.shells, fchk.basis.shells) {
         try expect(a.angularMomentum == b.angularMomentum && a.isPure == b.isPure && a.isSP == b.isSP && a.atomIndex == b.atomIndex,
                    "shell type l=\(a.angularMomentum)/\(b.angularMomentum) pure=\(a.isPure)/\(b.isPure)")
+        try expect(a.exponents.count == b.exponents.count && a.coefficients.count == b.coefficients.count
+                   && a.spCoefficients?.count == b.spCoefficients?.count, "\(a.exponents.count) primitives vs \(b.exponents.count)")
         for (e1, e2) in zip(a.exponents, b.exponents) { try expect(abs(e1 - e2) <= 1e-7 * e2, "exponent \(e1) vs \(e2)") }
+        for (c1, c2) in zip(a.coefficients + (a.spCoefficients ?? []), b.coefficients + (b.spCoefficients ?? [])) {
+            try expect(abs(c1 - c2) <= 1e-6 * max(0.01, abs(c2)), "contraction coefficient \(c1) vs \(c2)")
+        }
         try expect(simd_length(a.center - b.center) < 1e-4, "centre \(a.center) vs \(b.center)")
     }
     func cmp(_ x: MOCoefficients, _ y: MOCoefficients) throws {

@@ -25,6 +25,12 @@ enum CrystalJSON {
 
     /// Export dialog note for the periodic formats (null for the others).
     static func exportNote(_ f: MoleculeFileFormat, _ m: Molecule) -> JSON {
+        let own = formatNote(f, m)
+        guard let d = DisorderJSON.exportNote(m) else { return own }
+        return .string(own.stringValue.map { "\($0); \(d)" } ?? d)
+    }
+
+    private static func formatNote(_ f: MoleculeFileFormat, _ m: Molecule) -> JSON {
         switch f {
         case .crystalCIF:
             return .string(m.cell == nil ? "no cell: the molecule is written in a box 10 Å larger than it" : "space group P1: every atom is its own site")

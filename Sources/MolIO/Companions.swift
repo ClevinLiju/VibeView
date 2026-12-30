@@ -1,5 +1,6 @@
 import Foundation
 import MolCore
+import MolSIMD
 
 // Companion-file autoload (Lead A, round 3). When a file is opened, sibling files in the same directory
 // that belong to the same calculation (same base name) are read and merged into the loaded result.
@@ -308,7 +309,14 @@ public enum CompanionFiles {
                     if r.excitedStates.isEmpty && !orr.excitedStates.isEmpty { r.excitedStates = orr.excitedStates; took.append("excited states") }
                     if r.energies.isEmpty && !orr.energies.isEmpty { r.energies = orr.energies; took.append("energies") }
                     if r.mullikenCharges.isEmpty && !orr.mullikenCharges.isEmpty { r.mullikenCharges = orr.mullikenCharges }
-                    if r.dipole == nil { r.dipole = orr.dipole }
+                    // A vector, in the axes of the log: turned onto the structure shown, and left out when that is another geometry.
+                    if r.dipole == nil, let mu = orr.dipole {
+                        let own = (orr.steps.last ?? other.molecule).positions, shown = (r.steps.last ?? loaded.molecule).positions
+                        if own.count == shown.count {
+                            let k = Geometry.kabsch(moving: own, target: shown)
+                            if k.rmsd < 0.02 { r.dipole = k.rotation * mu }
+                        }
+                    }
                     if r.routeSection.isEmpty { r.routeSection = orr.routeSection }
                     if !r.normalTermination { r.normalTermination = orr.normalTermination }
                     if let ox = orr.extras {

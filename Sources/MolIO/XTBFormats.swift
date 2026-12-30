@@ -53,14 +53,17 @@ public enum XTBInput {
     /// `$fix` / `$constrain` / `$scan` control text, or nil when nothing is needed.
     public static func xcontrol(for spec: CalcSpec) -> String? {
         var lines: [String] = []
-        if !spec.frozenAtoms.isEmpty {
+        if spec.constrains, !spec.frozenAtoms.isEmpty {
             lines += ["$fix", "  atoms: \(atomList(spec.frozenAtoms))"]
         }
+        func line(_ atoms: [Int]) -> String {
+            "  \(["", "", "distance", "angle", "dihedral"][min(max(atoms.count, 0), 4)]): \(atoms.map { String($0 + 1) }.joined(separator: ",")),auto"
+        }
+        // $scan counts the constraints: the scanned one comes first.
+        let held = (spec.task == .scan ? spec.scan.map { [$0.atoms] } ?? [] : []) + (spec.constrains ? spec.frozenCoordinates : [])
+        if !held.isEmpty { lines += ["$constrain", "  force constant=0.5"] + held.map(line) }
         if spec.task == .scan, let s = spec.scan {
-            let ids = s.atoms.map { String($0 + 1) }.joined(separator: ",")
-            let kind = ["", "", "distance", "angle", "dihedral"][min(max(s.atoms.count, 0), 4)]
-            lines += ["$constrain", "  force constant=0.5", "  \(kind): \(ids),auto",
-                      "$scan", "  1: \(String(format: "%g", s.start)), \(String(format: "%g", s.end)), \(s.steps)"]
+            lines += ["$scan", "  1: \(String(format: "%g", s.start)), \(String(format: "%g", s.end)), \(s.steps)"]
         }
         if lines.isEmpty { return nil }
         return (lines + ["$end"]).joined(separator: "\n") + "\n"

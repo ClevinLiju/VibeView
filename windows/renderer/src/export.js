@@ -51,7 +51,7 @@ function buildStructurePane(app, d, ctx) {
   const energies = h('input', { type: 'checkbox', checked: st.energies !== false, onchange: () => { st.energies = energies.checked; refresh(); } });
   const volSel = h('select');
   const note = h('div.hint', { style: { fontSize: '12px', color: 'var(--text-2)', minHeight: '16px' } });
-  const preview = h('textarea', { readOnly: true, spellcheck: false, style: { width: '100%', height: '210px', fontFamily: 'Consolas, "Cascadia Mono", monospace', fontSize: '11.5px', whiteSpace: 'pre', resize: 'vertical' } });
+  const preview = h('textarea', { readOnly: true, 'aria-label': 'Preview', spellcheck: false, style: { width: '100%', height: '210px', fontFamily: 'Consolas, "Cascadia Mono", monospace', fontSize: '11.5px', whiteSpace: 'pre', resize: 'vertical' } });
   const rowFrames = h('div.row', {}, h('label', { style: { width: '90px' } }, 'Frames'), framesSeg);
   const rowEnergies = h('label.check', {}, energies, 'Write frame energies (title line / SD data)');
   const rowSel = h('label.check', {}, selOnly, `Selected atoms only (${sel.length})`);
@@ -266,7 +266,8 @@ async function buildFrames(app, d, opts, onProgress) {
   if (opts.source === 'trajectory') {
     const n = d.summary.frameCount;
     const f = await request('doc.frames', { docId: d.docId }).catch(() => ({ energies: [] }));
-    let e = f.energies || [];
+    // One energy per frame where the engine knows them (also those in the comment lines of an XYZ file), null for the others.
+    let e = f.frameEnergies?.some((x) => x != null) ? f.frameEnergies : f.energies || [];
     if (e.length > n) e = e.slice(e.length - n);
     const off = n - e.length; // energies cover the last frames
     const step = Math.max(1, opts.step | 0);
@@ -520,7 +521,7 @@ function buildAnimationPane(app, d, ctx, initial = {}) {
   const modeSel = h('select', { style: { minWidth: '240px' } });
   const num = (key, attrs) => h('input', { type: 'number', value: st[key], style: { width: '70px' }, ...attrs, onchange: (e) => { st[key] = Number(e.target.value); } });
   const chk = (key, label, title) => { const c = h('input', { type: 'checkbox', checked: !!st[key], onchange: () => { st[key] = c.checked; } }); return h('label.check', { title }, c, label); };
-  const wIn = num('width', { min: 64, max: 2048 }), hIn = num('height', { min: 64, max: 2048 });
+  const wIn = num('width', { 'aria-label': 'Width', min: 64, max: 2048 }), hIn = num('height', { 'aria-label': 'Height', min: 64, max: 2048 });
   const sizePresets = h('span.btn-row', { style: { display: 'inline-flex', gap: '4px' } },
     [[480, 360], [640, 480], [800, 600], [1280, 720]].map(([a, b]) => h('button.btn.small', { onclick: () => { wIn.value = st.width = a; hIn.value = st.height = b; } }, `${a}×${b}`)),
     h('button.btn.small', { title: 'Same aspect ratio as the viewport', onclick: () => { st.height = Math.round(st.width * vp.height / vp.width); hIn.value = st.height; } }, 'Viewport aspect'));
@@ -627,8 +628,9 @@ export function dataTables(app, d) {
   if ((s.frameCount || 1) > 1 || s.hasResult) {
     out.push({ id: 'energies', label: 'Energies per frame / step', make: async () => {
       const f = await request('doc.frames', { docId: d.docId });
-      const e = f.energies || []; if (!e.length) throw new Error('No energies in this document');
-      return csvRows([['step', 'energy (Eh)', 'relative (kcal/mol)'], ...e.map((x, i) => [i + 1, x.toFixed(10), ((x - e[0]) * KCAL).toFixed(4)])]);
+      const e = f.energies?.length ? f.energies : f.frameEnergies || [], e0 = e.find((x) => x != null);
+      if (e0 == null) throw new Error('No energies in this document');
+      return csvRows([['step', 'energy (Eh)', 'relative (kcal/mol)'], ...e.map((x, i) => (x == null ? [i + 1, null, null] : [i + 1, x.toFixed(10), ((x - e0) * KCAL).toFixed(4)]))]);
     } });
   }
   if (s.modeCount > 0) {
@@ -684,7 +686,7 @@ export function dataTables(app, d) {
 function buildDataPane(app, d, ctx) {
   const tables = dataTables(app, d);
   let chosen = tables[0]?.id;
-  const preview = h('textarea', { readOnly: true, spellcheck: false, style: { width: '100%', height: '210px', fontFamily: 'Consolas, monospace', fontSize: '11.5px', whiteSpace: 'pre' } });
+  const preview = h('textarea', { readOnly: true, 'aria-label': 'Preview', spellcheck: false, style: { width: '100%', height: '210px', fontFamily: 'Consolas, monospace', fontSize: '11.5px', whiteSpace: 'pre' } });
   const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, tables.map((t) => {
     const r = h('input', { type: 'radio', name: 'export-data', checked: t.id === chosen, onchange: () => { chosen = t.id; show(); } });
     return h('label.check', {}, r, t.label);

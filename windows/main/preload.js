@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('vibeview', {
   cancelXtbInstall: () => ipcRenderer.invoke('xtb:cancel'),   // installXtb() then resolves with {ok: false, cancelled: true}
   uninstallXtb: () => ipcRenderer.invoke('xtb:uninstall'),
   onXtbInstallProgress: (fn) => on('xtb-install-progress', fn),
+  onUpdateProgress: (fn) => on('update-progress', fn),   // download of an update: {version, received, total}, null at its end
+  cancelUpdate: () => ipcRenderer.invoke('update:cancel'),
   /** Pictures in File Explorer: on/off, null when they are not installed. With a boolean: switches them. */
   explorerPictures: (on) => ipcRenderer.invoke('explorer:pictures', on),
   loadSettings: () => ipcRenderer.invoke('settings:load'),

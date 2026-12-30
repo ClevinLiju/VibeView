@@ -3,7 +3,7 @@
 // No network: the engine lifts the 2D depiction into 3D and relaxes it with UFF, keeping @/@@ and / \.
 // Engine: structure.fromSMILES (Methods+SMILES.swift). Also handles the console's `smiles X new|layer` and `draw`
 // view changes (app.applyViewChange → 'smiles-view').
-import { h, clear, modal, toast } from './dom.js';
+import { h, clear, modal } from './dom.js';
 import { request } from './api.js';
 
 export const SMILES_TARGETS = {

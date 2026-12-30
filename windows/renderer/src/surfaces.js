@@ -111,6 +111,7 @@ export class SurfaceLayer {
     const vp = this.vp;
     const params = { docId: d.docId, kind: s.kind, probe: s.probe, colouring: s.colouring, hydrogens: vp.options.showHydrogens !== false };
     if (s.atoms) params.atoms = s.atoms;
+    d.molSurfaceH = params.hydrogens;
     if (s.colouring === 'charge') {
       await loadResult(d);
       if (gen !== d.molSurfaceGen || !d.molSurface) return;   // changed or hidden meanwhile
@@ -321,7 +322,8 @@ export function installSurfaces(app) {
     if (!d?.molSurface) { layer.clear(); return; }
     // The last surface stays on screen until a rebuilt one (after an edit) replaces it.
     if (d.molSurfaceData) layer.draw(); else layer.clear();
-    if (d.molSurfaceFor !== d.molecule) layer.compute(d);
+    // Made for another structure, or while hydrogens were shown and now they aren't (or the other way round).
+    if (d.molSurfaceFor !== d.molecule || (!d.molSurface.atoms && d.molSurfaceH !== (vp.options.showHydrogens !== false))) layer.compute(d);
   });
   // The structure changed (edit, undo, new frame read from the engine): rebuild, debounced.
   let timer = null;

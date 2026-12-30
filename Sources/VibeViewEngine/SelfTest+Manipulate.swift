@@ -1,4 +1,5 @@
 import Foundation
+import MolCore
 
 // `--selftest` checks for the tool cards (Methods+Manipulate.swift): Shift's edit.apply manipulate (one undo step,
 // empty selection = everything, a missing centre atom falls back), alignPrincipalAxes, Pick's selection.grow /
@@ -28,14 +29,22 @@ extension SelfTest {
         check("manipulate with no atoms moves everything", p2.count == 9 && zip(p2, p0).allSatisfy { abs($0[2] - $1[2] - 1) < 1e-9 }, "")
         _ = await call("doc.undo", ["docId": doc])
         let rot = await call("edit.apply", ["docId": doc, "op": ["type": "manipulate", "rotate": [0, 0, 90], "centre": "atom", "atom": 99]])
-        check("manipulate about a missing atom falls back to the centroid", rot["error"] == nil, err(rot))
+        let pr = await positions()
+        func centroid(_ p: [[Double]]) -> [Double] { (0..<3).map { k in p.map { $0[k] }.reduce(0, +) / Double(max(1, p.count)) } }
+        check("manipulate about a missing atom falls back to the centroid", rot["error"] == nil && pr.count == 9 && pr != p0
+              && zip(centroid(pr), centroid(p0)).allSatisfy { abs($0 - $1) < 1e-9 }, err(rot))
         _ = await call("doc.undo", ["docId": doc])
         let bad = await call("edit.apply", ["docId": doc, "op": ["type": "manipulate", "centre": "moon"]])
         check("manipulate rejects an unknown centre", bad["error"] != nil, "")
         let al = await call("edit.apply", ["docId": doc, "op": ["type": "alignPrincipalAxes"]])
         let pa = await positions()
-        let com = pa.isEmpty ? [9.0] : (0..<3).map { k in pa.map { $0[k] }.reduce(0, +) / Double(pa.count) }
-        check("edit.apply alignPrincipalAxes", al["error"] == nil && pa.allSatisfy { $0.allSatisfy(\.isFinite) } && com.allSatisfy { abs($0) < 0.5 }, err(al))
+        // On the principal axes of inertia: the centre of mass at the origin and no products of inertia; the shape is kept.
+        let mass = [6, 6, 8, 1, 1, 1, 1, 1, 1].map { Elements.element($0).mass }
+        func sum(_ f: ([Double]) -> Double) -> Double { zip(mass, pa).reduce(0) { $0 + $1.0 * f($1.1) } }
+        let com = (0..<3).map { k in sum { $0[k] } }, products = [sum { $0[0] * $0[1] }, sum { $0[0] * $0[2] }, sum { $0[1] * $0[2] }]
+        func gap(_ p: [[Double]], _ a: Int, _ b: Int) -> Double { zip(p[a], p[b]).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }.squareRoot() }
+        check("edit.apply alignPrincipalAxes", al["error"] == nil && pa.count == 9 && (com + products).allSatisfy { abs($0) < 1e-6 }
+              && abs(gap(pa, 3, 5) - gap(p0, 3, 5)) < 1e-9, "\(com) \(products) " + err(al))
         _ = await call("doc.undo", ["docId": doc])
         _ = await call("edit.apply", ["docId": doc, "op": ["type": "centerAtOrigin"]])
         let pc = await positions()

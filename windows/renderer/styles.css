@@ -531,12 +531,22 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border-strong); border-bot
 .zm-hint.err { color: var(--err); }
 .calc-setup .grid3 .row input[type=number] { min-width: 0; flex: 1; }
 .calc-setup .grid3 .row select { min-width: 0; flex: 1; }
+.calc-setup .grid3 .row input[list] { min-width: 0; flex: 1.4; }
+.calc-options { flex-wrap: wrap; }
+.calc-options .row { flex-wrap: wrap; }
+.calc-options .calc-smd { margin: 0; }
+.calc-back { position: fixed; bottom: 60px; }
+.calc-options select { width: auto; }
+.calc-options .calc-note { margin: 0; }
+.calc-held { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.calc-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 12px; }
+.calc-chip .icon-btn { width: 18px; height: 18px; font-size: 10px; }
 
 
 /* ===== round9:orbitals (styles owned by the orbitals agent; keep edits inside this section) ===== */
 .tab-body.orb-tab > .pane { padding: 6px 8px; }
 .orb-diagram { width: 270px; display: flex; flex-direction: column; overflow: hidden; }
-.orb-tools { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; flex: none; }
+.orb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 4px; flex: none; }
 .orb-tools .grow { flex: 1; }
 .orb-tools .icon-btn { width: 24px; height: 24px; font-size: 15px; font-weight: 600; }
 .orb-wide-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -659,6 +669,7 @@ body.orb-wide:has(#results:not([hidden])) #main > .splitter.v { display: none !i
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .calc-geo-source[hidden] { display: none; }
 .calc-geo-source > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.calc-geo-source .warn { color: var(--warn); }
 /* end round9:calcsetup */
 /* results agent */
 .tab-body > .pane-split { flex: none; width: 7px; margin: 0 -3px; position: relative; z-index: 3; cursor: col-resize; touch-action: none; }
@@ -889,7 +900,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .fb-ico { width: 16px; flex: none; display: inline-flex; color: var(--text-2); }
 .fb-ico svg { display: block; }
 .fb-ico-folder { color: var(--accent); }
-.fb-note { font-size: 11.5px; color: var(--text-3); height: 20px; line-height: 20px; }
+.fb-note { font-size: 11.5px; color: var(--text-3); line-height: 15px; padding: 2px 6px 3px 0; }
 .fb-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 22px; text-align: center; color: var(--text-2); font-size: 12.5px; }
 .fb-empty-icon { color: var(--text-3); display: inline-flex; }
 .ctxmenu button:disabled { opacity: 0.45; }
@@ -1435,3 +1446,30 @@ input.sv-field[type="text"] { flex: none; width: 46px; height: 22px; padding: 1p
 .cluster-job-text { min-width: 0; flex: 1 1 320px; overflow-wrap: anywhere; user-select: text; }
 .cluster-job-text .warn, .settings-caption.warn { color: var(--warn); }
 .jobview .cluster-log { flex: none; max-height: 90px; padding: 4px 0 0; font-size: 11px; white-space: pre-wrap; }
+
+/* Dipole arrow, ESP extrema, density of states, peak labels, NMR comparison, volumes */
+.dipole-row { display: flex; align-items: baseline; gap: 10px; margin: 6px 0; font-size: 12px; }
+.dipole-note { color: var(--text-2); }
+.esp-extrema { margin: 4px 0; font-size: 12px; }
+.esp-list { margin: 4px 0; }
+.esp-list tr[title] { cursor: pointer; }
+.orb-diagram.has-dos { overflow: auto; }
+.orb-canvas-wrap[hidden] { display: none; }
+.dos { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dos .chart-tools { gap: 6px; margin-bottom: 4px; }
+.dos .chart-tools input[type="range"] { width: 70px; }
+.dos .chart-canvas { flex: 1; min-height: 120px; }
+.dos .dens-info { flex: none; }
+.peak-tools { display: inline-flex; align-items: center; gap: 6px; }
+.peak-tools [hidden] { display: none; }
+.nmr-compare { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1fr); gap: 14px; font-size: 12px; }
+.nmr-compare > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.nmr-compare .chart-canvas { height: 330px; flex: none; }
+.nmr-measured { width: 100%; box-sizing: border-box; resize: vertical; font-family: Consolas, monospace; }
+.nmr-cmp-out { max-height: 46vh; overflow: auto; }
+.cube-row { margin-top: 8px; }
+.cube-combine { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cube-side { display: inline-flex; align-items: center; gap: 6px; }
+.cube-side[hidden] { display: none; }
+.cube-side select { max-width: 190px; }
+.cube-combine .nmr-warn, .cube-combine p { flex-basis: 100%; }

@@ -22,7 +22,7 @@ function graphKey(d) {
   const m = d?.molecule;
   if (!m) return '';
   let s = `${d.docId}|${m.charge}|${m.atoms.length}|`;
-  for (const a of m.atoms) s += a.z + (a.pseudoLabel ? `'${a.pseudoLabel}'` : '') + ',';
+  for (const a of m.atoms) s += a.z + (a.pseudoLabel ? `'${a.pseudoLabel}'` : '') + (a.isotope ? `i${a.isotope}` : '') + ',';
   for (const b of m.bonds) s += `${b.a}-${b.b}-${b.order};`;
   return s;
 }
@@ -65,14 +65,14 @@ function svgElement(r, w, hgt, selected) {
 }
 
 /** Requests sent with the active document (selection drawn when the structure is too large to draw whole). */
-function depictParams(d, extra = {}) {
+function depictParams(app, d, extra = {}) {
   const sel = [...(d.selection || [])].filter((i) => i < d.molecule.atoms.length).sort((a, b) => a - b);
-  return { docId: d.docId, selection: sel, ...extra };
+  return { docId: d.docId, selection: sel, stereoLabels: !!app.stereoLabels, ...extra };
 }
 
 async function exportAs(app, d, format, opts = {}) {
   try {
-    const r = await request('drawing.export', depictParams(d, { format, ...opts }));
+    const r = await request('drawing.export', depictParams(app, d, { format, ...opts }));
     if (r.status !== 'ok' || !r.text) { toast(r.message || 'Nothing to export.', { kind: 'warn' }); return; }
     const f = FORMATS[format];
     const p = await saveFileDialog({ title: `Save 2D structure as ${f.name}`, defaultPath: `${baseName(d)}-2d.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }, { name: 'All files', extensions: ['*'] }] });
@@ -177,7 +177,7 @@ export function buildDrawingSection(app) {
     if (key === lastKey && last) { draw(); return; }
     const my = ++seq;
     try {
-      const r = await request('drawing.depict', depictParams(d));
+      const r = await request('drawing.depict', depictParams(app, d));
       if (my !== seq || d !== app.active) return;
       last = r; lastKey = graphKey(d) + (r.subset !== 'all' ? '|' + [...d.selection].sort((a, b) => a - b).join(',') : '');
     } catch (e) {
@@ -194,6 +194,8 @@ export function buildDrawingSection(app) {
     if (last && last.subset !== 'all' && last.subset !== 'smiles') schedule(250); else draw();
   });
   app.on('panels', () => schedule(0));
+  app.on('stereo-labels', () => { lastKey = ''; schedule(0); });   // identity.js
+  app.on('local-identity', () => schedule());   // an inverted centre: the same atoms and bonds, other wedges
   let lastW = 0;
   new ResizeObserver(() => { const w = card.clientWidth; if (w && w !== lastW) { lastW = w; if (last && !foldedNow) draw(); } }).observe(card);
 
@@ -234,7 +236,7 @@ export function openEnlarged(app) {
   const load = async () => {
     clear(stage).append(h('span.spinner'));
     try {
-      const r = await request('drawing.depict', depictParams(d, { ...opts, bondLength: 30 }));
+      const r = await request('drawing.depict', depictParams(app, d, { ...opts, bondLength: 30 }));
       current = r;
       clear(stage);
       smiles.textContent = r.smiles || '';

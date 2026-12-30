@@ -944,6 +944,7 @@ ParseResult gro(const Reader& r) {
         residues.place(residue, "", number, ' ', atom);
     }
     if (lines.next(line)) {
+        if (!r.complete && lines.rest.empty()) return ParseResult::needMore;        // perhaps half a line
         View b[9];
         const int c = split(line, b, 9);
         double v[9] = {};
@@ -1513,15 +1514,18 @@ ParseResult dispatch(const Reader& r) {
         }
         if (records > 2) return pdb(r, docking);       // the atoms come after 64 KB of remarks
     }
+    // The title of a GRO file may begin with a number too ("2 chains in water"); its atoms begin with a residue ("1SOL").
+    const bool gromacs = n > 2 && isInteger(trim(l[1])) && l[2].size() >= 44 && l[2].find('.', 20) != View::npos;
+    const bool residueFirst = gromacs && split(l[2], f, 1) == 1 && elementOfLabel(f[0]) < 0;
     View one[1];
-    if (split(first.substr(0, 200), one, 1) == 1 && isInteger(one[0]) && !(n > 5 && split(l[2], f, 5) == 4 && isInteger(f[0]) && !isInteger(f[1]) && isNumber(f[1]))) return xyz(r);
+    if (!residueFirst && split(first.substr(0, 200), one, 1) == 1 && isInteger(one[0]) && !(n > 5 && split(l[2], f, 5) == 4 && isInteger(f[0]) && !isInteger(f[1]) && isNumber(f[1]))) return xyz(r);
     // Cube: atoms and origin, then three lines of points and a vector.
     if (n > 5) {
         bool grid = true;
         for (int k = 2; k < 6; k++) grid = grid && split(l[k], f, 5) >= 4 && isInteger(f[0]) && isNumber(f[1]) && isNumber(f[2]) && isNumber(f[3]);
         if (grid) return cube(r);
     }
-    if (n > 2 && isInteger(trim(l[1])) && l[2].size() >= 44 && l[2].find('.', 20) != View::npos) return gro(r);
+    if (gromacs) return gro(r);
     if (n > 6) {
         bool lattice = split(l[1], f, 3) >= 1 && isNumber(f[0]);
         for (int k = 2; k < 5; k++) lattice = lattice && split(l[k], f, 3) == 3 && isNumber(f[0]) && isNumber(f[1]) && isNumber(f[2]);

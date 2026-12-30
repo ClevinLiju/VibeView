@@ -133,7 +133,7 @@ function generalPage(app) {
     // macOS 45c7706 (Settings ▸ General ▸ Updates); main/update-check.js reads settings.json `checkForUpdates`.
     group('Updates',
       check('Check for updates automatically', app.settings.checkForUpdates !== false, (v) => { app.settings.checkForUpdates = v; app.saveSettingsSoon?.(); }),
-      caption('Once a day at launch VibeView asks GitHub whether a newer Windows release is out and offers to open its release page (nothing about you or your PC is sent, nothing is installed by itself). Help ▸ Check for Updates… checks now.')),
+      caption('Once a day at launch VibeView asks GitHub whether a newer Windows release is out (nothing about you or your PC is sent). It can then download the installer, compare it with the checksum of the release and start it; you are asked before each step, and nothing is installed by itself. The installer is not signed with a certificate. The portable version only opens the release page. Help ▸ Check for Updates… checks now.')),
     group('Confidential',
       check('Never go online', app.settings.neverOnline === true, (v) => { app.settings.neverOnline = v; api.saveSettings(app.settings); }),
       caption('For unpublished structures: VibeView then refuses name lookups, Identify, the update check, the xtb download and every connection to a cluster, whoever asks. Links you click still open in your browser.')),

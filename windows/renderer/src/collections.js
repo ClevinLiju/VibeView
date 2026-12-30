@@ -6,7 +6,7 @@
 // The engine keeps the collection (Methods+Collections.swift). This window only holds the filtered index list and
 // pages rows / drawings in for what is on screen (virtual scrolling), so 10 000-entry files stay responsive.
 // When an entry opens, the window steps aside: a pill in the corner brings it back with its filters and scroll.
-import { h, clear, toast, modal, segmented } from './dom.js';
+import { h, clear, modal, segmented } from './dom.js';
 import { api, request, engine, copyText } from './api.js';
 
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
@@ -289,7 +289,8 @@ function buildWindow(app, path, info, opts) {
           h('div.mono', { title: row?.smiles || '' }, row?.smiles ?? ''),
           ...extraCols.map((cn) => { const v = row?.properties.find((p) => p[0] === cn)?.[1] ?? ''; return h('div', { title: v }, v); }));
       }
-      el.addEventListener('mousedown', () => { select(k); });
+      // Selecting makes the cards anew; the second click of a double click must find the card it began on.
+      el.addEventListener('mousedown', () => { if (k !== selected) select(k); });
       el.addEventListener('dblclick', () => open3D(k));
       layer.append(el);
     });

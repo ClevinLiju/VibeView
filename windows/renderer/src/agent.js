@@ -16,9 +16,10 @@ const SAFE_TEXT = 'Agents can open files, build structures (SMILES, layers, 2D),
 const FULL_TEXT = 'Agents can do everything the command line can, including saving and exporting files (not programs or scripts, nor into the Startup or VibeView folders), starting calculations, looking structures up on PubChem and closing documents.';
 const ASK_TEXT = 'Like View & build, but instead of refusing a command, VibeView shows it to you and runs it only if you allow it, each time.';
 const FRONTEND_COMMANDS = [
-  ['layer list | add <files> | snapshot | frames | align [heavy|all] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
-  ['rmsd [heavy|all] [file]', 'RMSD of every layer, or of one file, against the structure'],
+  ['layer list | add <files> | snapshot | frames | align [heavy|all|protein [chain] [chain of the structure]] | opacity <n|all> <0-1> | show <n> | hide <n> | tint <n> <colour|element> | remove <n|all>', 'Overlay structures as layers, superpose them and show RMSDs'],
+  ['rmsd [heavy|all|protein] [file]', 'RMSD of every layer, or of one file, against the structure'],
   ['sequence [show|hide|fasta [chain]|find <motif>]', 'Sequences of the chains: show them, print FASTA, or find and select a motif (X: any residue)'],
+  ['ramachandran [list | close]', 'Ramachandran plot of a protein; list prints φ, ψ and the region of every residue'],
   ['ligand list | ligand diagram [name] | ligand close', 'Ligands of a protein; the 2D diagram and list of the residues one touches (e.g. ligand diagram HEM 142 A)'],
   ['coords [xyz|zmatrix|table]', 'Show the Coordinates tab (XYZ text by default; zmatrix.js)'],
   ['traj [load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off]', 'MD trajectories (XTC, TRR, DCD, AMBER mdcrd, multi-frame GRO) on the structure (md.js)'],
@@ -182,7 +183,8 @@ export function installAgent(app) {
         const d = await docFor(p, { activate: true });
         echo(`layer add ${p.path}`);
         if (!app.layers) throw agentError('unavailable', 'layers are not available');
-        const n = await app.layers.addFiles([p.path], d);
+        const problems = [], n = await app.layers.addFiles([p.path], d, problems);
+        if (problems.length) throw agentError('read_failed', `could not add ${problems[0]}`);
         return { added: n, layers: (app.active.layers || []).length };
       }
       echo(`open ${p.path}`);
@@ -304,12 +306,14 @@ export function installAgent(app) {
       if (!app.layers) throw agentError('unavailable', 'layers are not available');
       const mode = p.align_on === 'all' ? 'all' : 'heavy';
       echo(`layer add ${p.paths.map((x) => x.split(/[\\/]/).pop()).join(' ')}; layer align ${mode}`);
-      const n = await app.layers.addFiles(p.paths, d);
+      const problems = [], n = await app.layers.addFiles(p.paths, d, problems);
+      if (!n && problems.length) throw agentError('read_failed', `could not add ${problems.join('; ')}`);
       const cur = app.active;
       cur.layerAtoms = mode;
       if ((cur.layers || []).length) await app.layers.align(null, cur);
       const lines = [`0  structure (${cur.name}) reference`];
       (cur.layers || []).forEach((l, k) => lines.push(`${k + 1}  ${l.name}  ${l.fit ? `RMSD ${l.fit.summary || l.fit.rmsd.toFixed(3) + ' Å'}` : l.problem ? `(${l.problem})` : 'not aligned'}`));
+      lines.push(...problems.map((s) => `not added: ${s}`));
       for (const s of lines) app.consolePrint?.(s);
       return { added: n, output: lines.join('\n'), layers: (await summary(cur, app.docs.indexOf(cur))).layers };
     },

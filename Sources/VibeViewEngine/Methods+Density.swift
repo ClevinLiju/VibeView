@@ -116,6 +116,20 @@ enum ExcitedPictures {
         }
     }
     static func isOrbital(_ kind: String) -> Bool { kind == "holeNTO" || kind == "electronNTO" }
+
+    /// The grid of one picture (every kind but holeElectron), kept in the cache. nil when cancelled.
+    static func grid(_ kind: String, _ a: ExcitationAnalysis, _ wf: Wavefunction, pair: Int, on spec: GridSpec, prefix: String,
+                     stop: @escaping @Sendable () -> Bool, progress: GridProgress?) -> VolumeGrid? {
+        let cache = DensityGridCache.shared
+        if isOrbital(kind) {
+            let electron = kind == "electronNTO"
+            return cache.grid(prefix + "nto\(pair)\(electron)") { ExcitedStateDensities.ntoGrid(a, wf, pair: pair, electron: electron, grid: spec, progress: progress) }
+        }
+        let part: ExcitedStateDensities.Kind = kind == "hole" ? .hole : kind == "electron" ? .electron : .difference
+        return cache.grid(prefix + (part == .difference ? "diff" : kind)) {
+            ExcitedStateDensities.densityGrid(a, wf, kind: part, grid: spec, isCancelled: stop, progress: progress)
+        }
+    }
     /// Factory isovalues (macOS ResultDefaults): excited densities 0.002, NTOs 0.04.
     static func defaultIsovalue(_ kind: String) -> Double { isOrbital(kind) ? 0.04 : 0.002 }
 
@@ -196,29 +210,17 @@ extension Engine {
                 let (wf, a, kind, iso, quality, pair, prefix, prog) = input.value
                 let stop: @Sendable () -> Bool = { cancelled() || prog.isCancelled }
                 let spec = GridSpec.adaptive(wf, quality: quality)
-                let cache = DensityGridCache.shared
                 switch kind {
-                case "holeNTO", "electronNTO":
-                    let el = kind == "electronNTO"
-                    guard let g = cache.grid(prefix + "nto\(pair)\(el)", {
-                        ExcitedStateDensities.ntoGrid(a, wf, pair: pair, electron: el, grid: spec, progress: prog)
-                    }), !stop() else { return nil }
-                    return ([(kind, MarchingCubes.orbitalLobes(grid: g, isovalue: iso))], nil)
-                case "difference":
-                    guard let g = cache.grid(prefix + "diff", {
-                        ExcitedStateDensities.densityGrid(a, wf, kind: .difference, grid: spec, isCancelled: stop, progress: prog)
-                    }), !stop() else { return nil }
+                case "holeNTO", "electronNTO", "difference":
+                    guard let g = ExcitedPictures.grid(kind, a, wf, pair: pair, on: spec, prefix: prefix, stop: stop, progress: prog), !stop() else { return nil }
                     return ([(kind, MarchingCubes.orbitalLobes(grid: g, isovalue: iso))], nil)
                 default:   // hole, electron, holeElectron
                     var out: [(String, [IsoSurfaceMesh])] = []
                     var grids: [String: VolumeGrid] = [:]
-                    let parts: [(String, ExcitedStateDensities.Kind)] = kind == "holeElectron" ? [("hole", .hole), ("electron", .electron)]
-                        : kind == "hole" ? [("hole", .hole)] : [("electron", .electron)]
-                    for (n, (role, dk)) in parts.enumerated() {
+                    let parts = kind == "holeElectron" ? ["hole", "electron"] : [kind]
+                    for (n, role) in parts.enumerated() {
                         prog.stage(from: Double(n) / Double(parts.count), to: Double(n + 1) / Double(parts.count), units: 1)
-                        guard let g = cache.grid(prefix + role, {
-                            ExcitedStateDensities.densityGrid(a, wf, kind: dk, grid: spec, isCancelled: stop, progress: prog)
-                        }), !stop() else { return nil }
+                        guard let g = ExcitedPictures.grid(role, a, wf, pair: pair, on: spec, prefix: prefix, stop: stop, progress: prog), !stop() else { return nil }
                         var m = MarchingCubes.extract(grid: g, isovalue: iso); m.sign = .positive
                         out.append((role, [m]))
                         grids[role] = g

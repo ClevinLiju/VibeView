@@ -96,7 +96,8 @@ extension Checks {
             try expect(!(f.result?.orbitals.isEmpty ?? true), "orbital energies")
             try expect(f.result?.extras?.info != nil, "setup info from the log")
             try expect(!(f.result?.normalModes.isEmpty ?? true), "modes from primary .hess")
-            if let e = f.result?.energies, e.count == f.molecules.count { try expect(e.allSatisfy { $0 < -70 }, "trj energies") }
+            let e = f.result?.energies ?? []
+            try expect(e.count == f.molecules.count && e.allSatisfy { $0 < -70 }, "\(f.molecules.count) frames, energies \(e)")
         },
         Check("io.companions.binaryAndCube") {
             let d = try tempDir("bin"); defer { try? FileManager.default.removeItem(at: d) }
@@ -112,8 +113,7 @@ extension Checks {
             try expect(!comps.contains { $0.fileName == "jobless.cube" }, "different stem ignored")
             if let cube = comps.first(where: { $0.fileName == "job_homo.cube" }) {
                 // water cube vs water log: atom counts agree, so it is merged
-                try expect(cube.used == (cube.note.contains("grid")), cube.note)
-                if cube.used { try expect(!f.volumes.isEmpty) }
+                try expect(cube.used && cube.note.contains("grid") && !f.volumes.isEmpty, cube.note)
             } else { try expect(false, "cube considered") }
         },
         Check("io.companions.collectUsesMerge") {

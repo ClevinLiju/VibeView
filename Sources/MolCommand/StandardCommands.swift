@@ -185,7 +185,7 @@ extension CommandRegistry {
             }
             inv.context.fitView(); return CommandOutput("view fitted")
         }
-        add("bond", [], "bond i j [single|double|triple|aromatic|1|2|3|1.5]", "Create a bond or change its order (1-based atoms).") { inv in
+        add("bond", ["b"], "bond i j [single|double|triple|aromatic|1|2|3|1.5]", "Create a bond or change its order (1-based atoms).") { inv in
             try need(inv, 2, "bond i j [order]")
             let i = try inv.atomIndex(inv.arguments[0]), j = try inv.atomIndex(inv.arguments[1])
             guard i != j else { throw CommandError("cannot bond an atom to itself") }
@@ -333,6 +333,8 @@ extension CommandRegistry {
         r.register(chargesCommand)    // ChargesCommand.swift
         r.register(cellCommand)       // CrystalCommand.swift
         r.register(supercellCommand)
+        r.register(disorderCommand)   // DisorderCommand.swift
+        r.register(ellipsoidsCommand)
         r.register(assemblyCommand)   // AssemblyCommand.swift
         r.register(densityCommand)    // DensityCommand.swift
         r.register(excitedCommand)
@@ -340,7 +342,15 @@ extension CommandRegistry {
         r.register(surfaceCommand)    // SurfaceCommand.swift
         r.register(wavefunctionCommand)   // WavefunctionCommand.swift
         r.register(nameCommand)
+        r.register(inchiCommand)      // IdentityCommands.swift
+        r.register(stereoCommand)
+        r.register(isotopeCommand)
         r.register(autooptCommand)    // AutoOptCommand.swift
+        r.register(dipoleCommand)     // AnalysisCommands.swift
+        r.register(espCommand)
+        r.register(cubeCommand)
+        r.register(clipCommand)
+        buildCommands.forEach { r.register($0) }   // BuildCommands.swift
         return r
     }()
 }

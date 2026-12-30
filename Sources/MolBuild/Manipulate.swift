@@ -14,7 +14,10 @@ public enum Manipulate {
         let r = simd_quatd(angle: rotateDegrees.z * .pi / 180, axis: Vec3(0, 0, 1))
             * simd_quatd(angle: rotateDegrees.y * .pi / 180, axis: Vec3(0, 1, 0))
             * simd_quatd(angle: rotateDegrees.x * .pi / 180, axis: Vec3(1, 0, 0))
-        for i in set { m.atoms[i].position = r.act(m.atoms[i].position - centre) + centre + translate }
+        let turn = simd_double3x3(r)
+        func move(_ a: inout Atom) { a.position = r.act(a.position - centre) + centre + translate; a.turnDisplacement(turn) }
+        for i in set { move(&m.atoms[i]) }
+        if set.count == m.atoms.count { m.moveHiddenAtoms(move) }
         // Moving the whole structure carries a periodic cell with it (fractional coordinates unchanged).
         if set.count == m.atoms.count, var c = m.cell {
             c.origin = r.act(c.origin - centre) + centre + translate
@@ -30,6 +33,7 @@ public enum Manipulate {
         if masses.reduce(0, +) <= 0 { masses = Array(repeating: 1, count: m.atoms.count) }
         let c = Geometry.centerOfMass(m.positions, masses: masses)
         for i in m.atoms.indices { m.atoms[i].position -= c }
+        m.moveHiddenAtoms { $0.position -= c }
         m.cell?.origin -= c
         guard m.atoms.count > 1 else { return }
         let e = VecMath.symmetricEigen(Geometry.inertiaTensor(m.positions, masses: masses, about: .zero))
@@ -40,7 +44,10 @@ public enum Manipulate {
         guard a.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { return }
         if simd_dot(simd_cross(a[0], a[1]), a[2]) < 0 { a[2] = -a[2] }
         func turn(_ p: Vec3) -> Vec3 { Vec3(simd_dot(a[0], p), simd_dot(a[1], p), simd_dot(a[2], p)) }
-        for i in m.atoms.indices { m.atoms[i].position = turn(m.atoms[i].position) }
+        let axes = simd_double3x3(rows: a)
+        func move(_ x: inout Atom) { x.position = turn(x.position); x.turnDisplacement(axes) }
+        for i in m.atoms.indices { move(&m.atoms[i]) }
+        m.moveHiddenAtoms(move)
         if var cell = m.cell {
             cell.origin = turn(cell.origin); cell.a = turn(cell.a); cell.b = turn(cell.b); cell.c = turn(cell.c)
             m.cell = cell

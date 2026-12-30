@@ -14,6 +14,12 @@ import { buildChargesSummary } from './charges.js';
 import { buildWavefunctionPane } from './wavefunction.js';
 import { buildMDTab } from './md.js';
 import { buildNMRTab, installNMRCommands } from './nmr.js';
+import { buildDipoleRow, installDipole } from './dipole-layer.js';
+import { installESPExtrema } from './esp-extrema.js';
+import { buildDOS } from './dos.js';
+import { buildVolumeRow, installCubes } from './cubes.js';
+import { findPeaks, peakControls, peakSettings } from './peak-labels.js';
+import { installClipPlane } from './clip-plane.js';
 import { ensembleControls, requestAveraged, thermoSettings, thermoParams } from './spectra-ensemble.js';
 import { chartExportButton } from './chart-export.js';
 import { buildDensityRow, buildExcitedPanel, cancelDensity, hideDensity, installDensityCommands } from './densities.js';
@@ -35,6 +41,10 @@ export function buildResults(app) {
   installPathOrbitals(app); // orbitals along an IRC or scan (orbital-path.js)
   installDensityCommands(app); // console `density` / `excited` (densities.js)
   installNMRCommands(app); // console `nmr`, δ labels per document (nmr.js)
+  installDipole(app); // console `dipole` (dipole-layer.js)
+  installESPExtrema(app); // console `esp extrema` (esp-extrema.js)
+  installCubes(app); // console `cube` (cubes.js)
+  installClipPlane(app); // console `clip` (clip-plane.js)
   const tabs = [
     { id: 'md', label: 'MD', show: (d) => !!d.md, build: buildMDTab }, // MD trajectory on the structure (md.js)
     { id: 'summary', label: 'Summary', show: (d) => hasResultData(d), build: buildSummary },
@@ -249,6 +259,7 @@ function buildSummary(app, d, body) {
     for (const row of r.info?.rows || []) rows.push([row.label, row.value]);
     for (const [k, v] of rows) kv.append(h('span.k', {}, k), h('span.v', { title: String(v) }, String(v)));
     left.append(h('h3', { class: 'sub' }, ''), kv);
+    if (r.dipole || s.hasWavefunction) left.append(buildDipoleRow(app, d));
     if (r.routeSection) left.append(h('pre.preview', {}, r.routeSection));
     const comp = s.companions || [];
     if (comp.length) {
@@ -283,6 +294,7 @@ function buildSummary(app, d, body) {
           for (const row of t.rows || []) tbl.append(h('tr', {}, h('td', {}, row.label), h('td.num', {}, row.hartree != null ? row.hartree.toFixed(6) : '–'), h('td.num', {}, row.kcal != null ? row.kcal.toFixed(2) : '–')));
           clear(out).append(tbl);
           if (t.frequenciesUsed < s.modeCount) out.append(h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '4px' } }, `${s.modeCount - t.frequenciesUsed} imaginary mode(s) left out.`));
+          if (d.molecule.atoms.some((a) => a.isotope)) out.append(h('div', { style: { fontSize: '12px', color: 'var(--text-2)', marginTop: '4px' } }, 'The stated isotopes are not applied: the frequencies are the file’s, and the masses here are those of the natural elements.'));
           if (peers) out.append(peers);
         } catch (e) { if (my === seq) clear(out).append(h('div.errors', {}, e.message)); }
       };
@@ -351,7 +363,20 @@ function buildOrbitals(app, d, body) {
     h('button.icon-btn', { title: 'Zoom out (Ctrl+wheel, −)', innerHTML: '&minus;', onclick: () => diagram.zoom(1 / 0.7) }),
     h('button.btn.small', { title: 'Centre the view on the HOMO–LUMO gap (0, or double-click the diagram)', onclick: () => diagram.resetView() }, 'Gap'),
     h('span.grow'), wideBtn);
+  // Levels | DOS (dos.js)
+  let dos = null;
+  const levelTools = [...dtools.children].filter((c) => c !== wideBtn && !c.classList.contains('grow'));
+  const showDOS = (on) => {
+    look.dos = on;
+    for (const c of levelTools) c.hidden = on;
+    canvas.parentElement.hidden = on;
+    if (on && !dos) diagPane.append((dos = buildDOS(app, d)).el);
+    else if (!on && dos) { dos.dispose(); dos.el.remove(); dos = null; }
+    diagPane.classList.toggle('has-dos', on);
+  };
+  dtools.prepend(segmented([{ value: 'levels', label: 'Levels', title: 'Orbital energy levels' }, { value: 'dos', label: 'DOS', title: 'Density of states from the orbital energies' }], look.dos ? 'dos' : 'levels', (v) => { showDOS(v === 'dos'); app.saveSettingsSoon(); }));
   const diagPane = h('div.pane.fixed.orb-diagram', {}, dtools, h('div.orb-canvas-wrap', {}, canvas));
+  if (look.dos) showDOS(true);
   // --- list pane ---
   const spinSeg = h('div.orb-spin');
   // Canonical | IBO | Pipek–Mezey (macOS OrbitalsView): the occupied orbitals rotated into bonds, lone pairs and cores
@@ -433,7 +458,7 @@ function buildOrbitals(app, d, body) {
   }
   renderKept();
   const vols = d.summary.volumeNames || [];
-  const volSel = vols.length ? select(vols, vols[0], () => {}) : null;
+  const volumeRow = buildVolumeRow(app, d, (name) => volume(name)); // volumes, Save Cube…, Combine… (cubes.js)
   const densityRow = buildDensityRow(app, d);
   right.append(...[
     info,
@@ -442,7 +467,7 @@ function buildOrbitals(app, d, body) {
     keptBox,
     lookBox,
     densityRow, // electron / ESP-mapped / spin density with its isovalue (densities.js)
-    volSel ? h('div.row', { style: { marginTop: '8px' } }, h('label', {}, 'Volume'), volSel, h('button.btn.small', { onclick: () => volume(volSel.value) }, 'Show')) : null,
+    volumeRow,
   ].filter(Boolean)); // Element.append would print a literal "null"
 
   // --- wide layout ---
@@ -729,7 +754,7 @@ function buildOrbitals(app, d, body) {
       if (!orbital) setShown(app, d, null);   // a volume takes the orbital's place
       const lk = surfaceLook(app, { occupied });
       app.viewport.clearSurfaces();
-      d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied, orbital }];
+      d.surfaces = [{ meshes: res.meshes, look: lk, tag: label, occupied, orbital, ...(orbital ? {} : { volume: params.name }) }];
       app.viewport.addSurfaces(res.meshes, lk, label);
       if (app.smokeNextTab) {
         const t = app.smokeNextTab; app.smokeNextTab = null;
@@ -795,7 +820,7 @@ function buildOrbitals(app, d, body) {
   async function volume(name) {
     try {
       const r = await runSurface('analysis.volumeSurface', { name, isovalue: look.isovalue }, name, true);
-      if (r) info.textContent = `Volume ${name} at ±${look.isovalue}`;
+      if (r) { info.textContent = `Volume ${name} at ±${look.isovalue}`; app.emit('volume-shown', d); }
     } catch (e) { app.error(`Volume ${name} failed`, e); }
   }
   function showIndex(o) {
@@ -859,10 +884,17 @@ function buildOrbitals(app, d, body) {
     if (drawnLook !== lookSig()) { drawnLook = lookSig(); if (d.shownOrbital) show(); }
   });
   return {
+    /** An edit starts a new cache (app.js applyMolecule): the orbitals, which come from the file, go into it. */
+    onMolecule() {
+      const cache = d.cache;
+      if (app.active !== d || cache.orbitals) return;
+      cache.orbitalSel = selected;
+      request('analysis.orbitals', { docId: d.docId }).then((r) => { cache.orbitals = r; }, () => { /* shown when the tab is opened again */ });
+    },
     dispose() {
       if (running) { if (d.shownOrbital) d.cache.drawOnReturn = true; cancelPending(); } else clearTimeout(showTimer);
       disposed = true;
-      diagram.dispose(); off(); offLoc(); offLook(); offHide(); for (const f of offKept) f(); offDensity(); densityRow.dispose?.(); listResize.disconnect(); cancelAnimationFrame(vFrame);
+      diagram.dispose(); off(); offLoc(); offLook(); offHide(); for (const f of offKept) f(); offDensity(); densityRow.dispose?.(); volumeRow.dispose(); dos?.dispose(); listResize.disconnect(); cancelAnimationFrame(vFrame);
       // Leaving the Orbitals tab (another tab, another document, panel emptied): the orbital / density surfaces
       // leave the 3D view and are kept on the document until the tab is shown again.
       if (d.surfaces.length) {
@@ -1062,6 +1094,13 @@ function mirrorBox(st, onChange) {
 }
 /** The single conformers' curves of an averaged spectrum. */
 const behindCurves = (s) => s.conformers?.map((c) => decodeF32(c.yB64));
+/** x range and tallest band of a computed spectrum, to fit a measured one to: "Sticks only" has no curve, so the sticks and
+ *  the measured spectrum itself give them (then the chart has to be told: `xRange`). */
+function plottedExtent(s, x, y, measured) {
+  if (x.length) return { range: [Math.min(x[0], x[x.length - 1]), Math.max(x[0], x[x.length - 1])], y };
+  const xs = [...s.sticks.map((k) => k.x), ...(measured || [])];
+  return { range: [Math.min(...xs), Math.max(...xs)], y: s.sticks.map((k) => k.height), fixed: !!measured };
+}
 const labelledSticks = (s, ensemble) => (s.conformers ? s.sticks.map((k) => ({ ...k, label: `${ensemble.nameOf(s.conformers[k.conformer].docId)}, ${k.label || ''}` })) : s.sticks);
 
 /** A spectrum as CSV: curve (with the single conformers), sticks, populations and the measured spectrum. */
@@ -1116,7 +1155,7 @@ function buildVibrations(app, d, body) {
     h('div.chart-tools', {}, kind, units, mirror, h('label', {}, 'Scale'), scale, h('span', { style: { flex: 1 } }), ensemble.button,
       exportSlot,
       h('button.btn.small', { title: 'Export this mode as an animated GIF or video', onclick: () => app.command('file.exportAnimation', { source: 'vibration', mode: st.mode }) }, 'GIF…')),
-    h('div.chart-tools', {}, shapeTools, measured.el), ensemble.el, missing, canvas);
+    h('div.chart-tools', {}, shapeTools, peakControls(() => plot()), measured.el), ensemble.el, missing, canvas);
   canvas.title = ZOOM_HINT;
   const chart = new XYChart(canvas, { zoom: true, onPick: (s) => { if (s.conformer == null || spectrum.conformers[s.conformer].docId === d.docId) selectMode(s.sourceIndex); } });
   exportSlot.append(chartExportButton(chart, { name: () => `${d.name.replace(/\.[^.]+$/, '')}-${st.kind}`, csv: () => spectrumTable(spectrum, overlay, 'cm-1', ensemble) }));
@@ -1167,9 +1206,12 @@ function buildVibrations(app, d, body) {
     // An engine without %T support answers with intensities (no `transmittance` flag): plot those as they are.
     const isT = spectrum.transmittance === true;
     const x = decodeF32(spectrum.xB64), y = decodeF32(spectrum.yB64);
-    const peak = isT ? -Math.log10(Math.max(1e-4, y.reduce((a, v) => Math.min(a, v), 100) / 100)) : y.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
-    overlay = measured.overlay({ xUnit: 'cm-1', range: [x[0], x[x.length - 1]], percentT: isT, epsilon: false, deltaEpsilon: spectrum.kind === 'vcd' ? 1000 : 0, top: peak });
+    const on = plottedExtent(spectrum, x, y, measured.range('cm-1'));
+    const peak = isT ? -Math.log10(Math.max(1e-4, on.y.reduce((a, v) => Math.min(a, v), 100) / 100)) : on.y.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    overlay = measured.overlay({ xUnit: 'cm-1', range: on.range, percentT: isT, epsilon: false, deltaEpsilon: spectrum.kind === 'vcd' ? 1000 : 0, top: peak });
     chart.set({ x, y, sticks: labelledSticks(spectrum, ensemble), xLabel: spectrum.xLabel, yLabel: spectrum.yLabel, reversed: spectrum.xAxisReversed, overlay, behind: behindCurves(spectrum), sticksAbsolute: !!spectrum.conformers, legend: spectrum.conformers && ensemble.legend(),
+      ...(on.fixed ? { xRange: on.range } : {}),
+      ...(peakSettings.on ? { peaks: findPeaks({ x, y, sticks: spectrum.sticks, baseline: isT ? 100 : 0 }, peakSettings.percent, (v) => v.toFixed(0)) } : {}),
       ...(isT ? { yRange: [0, 105], baseline: 100, sticksAbsolute: true } : {}) });
   }
   (async () => {
@@ -1236,15 +1278,16 @@ function buildUVVis(app, d, body) {
   right.append(h('div.chart-tools', {}, kind, axis, gauge, mirror,
     h('label', { title: 'Added to every excitation energy (eV) to correct a systematic error of the method; negative moves the bands to the red' }, 'Shift'), shift, h('span', {}, 'eV'),
     h('span', { style: { flex: 1 } }), ensemble.button, chartExportButton(chart, { name: () => `${d.name.replace(/\.[^.]+$/, '')}-${isECD() ? 'ecd' : 'uvvis'}`, csv: () => spectrumTable(computed, overlay, X_NAMES[st.axis || 'wavelengthNM'], ensemble) })),
-  h('div.chart-tools', {}, shapeTools, measured.el), ensemble.el, canvas);
+  h('div.chart-tools', {}, shapeTools, peakControls(() => computed && plot(st.axis || 'wavelengthNM')), measured.el), ensemble.el, canvas);
   const X_UNIT = { wavelengthNM: 'nm', energyEV: 'eV', wavenumber: 'cm-1' };
   function plot(ax) {
     const x = decodeF32(computed.xB64), y = decodeF32(computed.yB64);
-    const lo = Math.min(x[0], x[x.length - 1]), hi = Math.max(x[0], x[x.length - 1]);
+    const on = plottedExtent(computed, x, y, measured.range(X_UNIT[ax]));
     const cd = computed.kind === 'ecd';
-    overlay = measured.overlay({ xUnit: X_UNIT[ax], range: [lo, hi], percentT: false, epsilon: !cd, deltaEpsilon: cd ? 1 : 0, top: y.reduce((a, v) => Math.max(a, Math.abs(v)), 0) });
+    overlay = measured.overlay({ xUnit: X_UNIT[ax], range: on.range, percentT: false, epsilon: !cd, deltaEpsilon: cd ? 1 : 0, top: on.y.reduce((a, v) => Math.max(a, Math.abs(v)), 0) });
     chart.set({ x, y, sticks: labelledSticks(computed, ensemble), xLabel: computed.xLabel, yLabel: computed.yLabel, reversed: computed.xAxisReversed, stickColor: 'rgba(140,90,200,0.9)',
-      behind: behindCurves(computed), sticksAbsolute: !!computed.conformers, legend: computed.conformers && ensemble.legend(), overlay });
+      behind: behindCurves(computed), sticksAbsolute: !!computed.conformers, legend: computed.conformers && ensemble.legend(), overlay, ...(on.fixed ? { xRange: on.range } : {}),
+      ...(peakSettings.on ? { peaks: findPeaks({ x, y, sticks: computed.sticks }, peakSettings.percent, (v) => v.toFixed(ax === 'energyEV' ? 2 : 0)) } : {}) });
   }
   const table = h('table.list'); left.append(table);
   // The selected state's orbital pairs and pictures (difference density, hole/electron, NTOs; densities.js).
@@ -1464,7 +1507,7 @@ function buildPlayer(app, d, body, prof, header) {
   const vp = app.viewport;
 
   // ----- controls -----
-  const slider = h('input', { type: 'range', min: 0, max: Math.max(1, n - 1), step: 'any', value: st.frame, style: { flex: '1' },
+  const slider = h('input', { type: 'range', 'aria-label': 'Frame', min: 0, max: Math.max(1, n - 1), step: 'any', value: st.frame, style: { flex: '1' },
     oninput: () => { pause(); seek(Number(slider.value)); }, onchange: () => go(Math.round(Number(slider.value))) });
   const label = h('span', { style: { fontVariantNumeric: 'tabular-nums', minWidth: '78px', textAlign: 'right', fontSize: '12px' } });
   const fps = h('input', { type: 'number', min: 0.25, max: 60, step: 0.25, value: st.fps, style: { width: '58px' },
@@ -1627,7 +1670,8 @@ function buildPlayer(app, d, body, prof, header) {
     if (e != null) {
       let s = `E = ${e.toFixed(8)} Eh · ΔE = ${((e - eMin) * KCAL).toFixed(2)} kcal/mol`;
       const prev = k > 0 ? energies[k - 1] : null;
-      if (prev != null) s += ` · step ΔE = ${((e - prev) * KCAL).toFixed(3)} kcal/mol`;
+      if (info?.populations?.[k] != null) s += ` · population ${(100 * info.populations[k]).toFixed(1)} % (by E at 298 K)`;
+      else if (prev != null) s += ` · step ΔE = ${((e - prev) * KCAL).toFixed(3)} kcal/mol`;
       lines.push(s);
     }
     const si = info?.steps?.[k];
@@ -1759,7 +1803,7 @@ function buildPlayer(app, d, body, prof, header) {
         chart.finalMark = info.kind === 'optimization' && dataIndexOf[n - 1] != null
           ? { dataIndex: dataIndexOf[n - 1], converged: info.converged, label: info.converged === true ? 'converged' : info.converged === false ? 'not converged' : '' }
           : null;
-        chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.kind === 'optimization' ? 'Optimisation step' : info.kind === 'models' ? 'Model' : 'Frame',
+        chart.set({ x: Float32Array.from(xs), y: Float32Array.from(ys), sticks: [], xLabel: info.kind === 'optimization' ? 'Optimisation step' : info.kind === 'models' ? 'Model' : info.kind === 'conformers' ? 'Conformer' : 'Frame',
           yLabel: 'ΔE (kcal/mol)', line: true, markers: true, xRange: [1, Math.max(2, n)] });
       } else chart.set(null);
     } catch { chart.set(null); }

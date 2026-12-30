@@ -35,7 +35,7 @@ public struct AlignmentResult: Sendable, Equatable {
     /// The moving molecule superposed on the reference.
     public func transformed(_ m: Molecule) -> Molecule {
         var out = m
-        for i in out.atoms.indices { out.atoms[i].position = apply(out.atoms[i].position) }
+        for i in out.atoms.indices { out.atoms[i].position = apply(out.atoms[i].position); out.atoms[i].turnDisplacement(rotation) }
         return out
     }
 }

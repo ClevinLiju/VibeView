@@ -5,6 +5,7 @@ import { h, clear, modal } from './dom.js';
 import { request } from './api.js';
 import { toggleSequence } from './sequence-viewer.js';
 import { openLigandDiagram } from './ligand-diagram.js';
+import { openRamachandran } from './ramachandran.js';
 
 const atomsText = (n) => `${n.toLocaleString('en-US')} atom${n === 1 ? '' : 's'}`;
 const chainsText = (n) => `${n.toLocaleString('en-US')} chain${n === 1 ? '' : 's'}`;
@@ -46,8 +47,9 @@ export function buildAssemblySection(app) {
   const select = h('select.grow', { 'aria-label': 'Biological assembly', title: 'Biological assemblies the file describes. Choosing one builds its atoms (one undo step), ready to measure, select and save.' });
   const row = h('div.row', {}, h('label', { style: { width: '74px' } }, 'Assembly'), select);
   const note = h('div.hint.assembly-note', { style: { fontSize: '11px', color: 'var(--text-3)', margin: '2px 0 6px' } });
-  const buttons = h('div.row', {}, h('span.grow'),
+  const buttons = h('div.row', { style: { flexWrap: 'wrap', justifyContent: 'flex-end' } },
     h('button.btn.small', { title: 'The chains as sequences, above the 3D view (Ctrl+Alt+S)', onclick: () => toggleSequence(app) }, 'Sequence'),
+    h('button.btn.small', { title: 'φ and ψ of every residue', onclick: () => openRamachandran(app) }, 'Ramachandran…'),
     h('button.btn.small', { title: 'A ligand in 2D with the residues it touches: hydrogen bonds, salt bridges, stacking, metals, hydrophobic contacts', onclick: () => openLigandDiagram(app) }, 'Ligand Diagram…'));
   const section = h('div.section.assembly-section', { hidden: true }, h('h3', {}, 'Biomolecule'), row, note, buttons);
   let info = null, ticket = 0;

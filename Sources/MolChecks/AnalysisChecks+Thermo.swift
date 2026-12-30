@@ -99,6 +99,10 @@ extension Checks {
             let h = Thermochemistry.compute(ThermoInput(molecule: hcl, frequencies: [2991], electronicEnergy: 0, multiplicity: 1))
             try expect(h.isLinear && h.symmetryNumber == 1)
             try expectClose(h.rotationalConstantsGHz[0], 317.5, tol: 1)
+            // A long chain is thin for its length, but not linear: it turns about its axis too.
+            let chain = Molecule(atoms: (0..<60).map { Atom(id: $0, atomicNumber: 6, position: Vec3(Double($0) * 1.27, $0 % 2 == 0 ? 0.43 : -0.43, 0)) })
+            let c = Thermochemistry.compute(ThermoInput(molecule: chain, frequencies: [], electronicEnergy: 0, multiplicity: 1))
+            try expect(!c.isLinear && c.rotationalConstantsGHz.count == 3, "a zigzag of 60 carbons")
         },
         Check("analysis.thermo.vibrationsAndQRRHO") {
             let ar = Molecule(atoms: [Atom(id: 0, atomicNumber: 18, position: .zero), Atom(id: 1, atomicNumber: 18, position: Vec3(0, 0, 3.8))])
@@ -158,7 +162,8 @@ extension Checks {
             try expect(hot.sumH > r.sumH && hot.entropy > r.entropy && hot.sumG < r.sumG && hot.cvTotal > r.cvTotal)
             try expectClose(hot.zeroPointEnergy, r.zeroPointEnergy, tol: 1e-15)
             // classical limit check: Cv(trans+rot) = 3R at any T, vib small at 400 K
-            try expect(hot.cvTrans + hot.cvRot > 0 && hot.cvVib < 0.1)
+            try expectClose((hot.cvTrans + hot.cvRot) * 4.184, 3 * 8.314462618, tol: 1e-9)
+            try expect(hot.cvVib > 0 && hot.cvVib < 0.1, "\(hot.cvVib)")
         },
     ]
 }

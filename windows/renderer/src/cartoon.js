@@ -775,7 +775,7 @@ const TT = new Float64Array(3), TN = new Float64Array(3), TC = new Float64Array(
 /** Fetches secondary structure for the active document and switches newly opened proteins and nucleic acids to cartoon. */
 export function installCartoon(app) {
   let seq = 0;
-  const looksProtein = (m) => m && m.atoms.length >= 20 && m.atoms.some((a) => a.z === 7);
+  const looksProtein = (m) => m && m.atoms.length >= 7 && m.atoms.some((a) => a.z === 7);
   const refresh = async () => {
     const d = app.active;
     const vp = app.viewport;

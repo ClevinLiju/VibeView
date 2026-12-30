@@ -363,7 +363,7 @@ public enum GaussianInputCheck {
         }
         let molSec = secs[2]
         let cmFields = fields(cmLine)
-        let cms = cmFields.compactMap { Int($0) }
+        let cms = cmFields.compactMap { boundedInt($0, limit: 9_999) }
         if cms.count != cmFields.count || cms.count < 2 || cms.count % 2 != 0 {
             report(.error, molSec.start, "expected 'charge multiplicity' (e.g. '0 1') but found '\(cmLine.trimmingCharacters(in: .whitespaces))'", nil)
             return

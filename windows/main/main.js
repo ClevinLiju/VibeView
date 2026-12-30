@@ -289,7 +289,7 @@ function main() {
     return r.response;
   });
   ipcMain.handle('recent:list', () => readRecent());
-  ipcMain.handle('recent:add', (_e, p) => { if (isAbsPath(p)) addRecent(p); });
+  ipcMain.handle('recent:add', (_e, p) => { if (isAbsPath(p)) addRecent(path.normalize(p)); });
   // Writes go only to paths the user picked in a Save dialog (console exports go through the engine: command.writeExport).
   ipcMain.handle('file:writeBase64', async (_e, p, b64) => {
     if (!isAbsPath(p) || typeof b64 !== 'string' || !userChosen.has(norm(p))) throw new Error('write refused: path was not chosen in a Save dialog');
@@ -324,13 +324,13 @@ function main() {
     return { text: await get('text/plain'), html: await get('text/html') };
   });
   ipcMain.handle('edit:role', (e, role) => { if (['copy', 'cut', 'paste'].includes(role)) e.sender[role](); });
-  ipcMain.handle('shell:reveal', (_e, p) => { if (isAbsPath(p)) shell.showItemInFolder(p); });
+  ipcMain.handle('shell:reveal', (_e, p) => { if (isAbsPath(p)) shell.showItemInFolder(path.normalize(p)); });   // Explorer takes no "/"
   // Files browser (renderer files-browser.js): watch the added folders; the renderer lists them again on a change.
   const folderWatcher = new FolderWatcher((folder) => { if (win) win.webContents.send('folders-changed', folder); });
   ipcMain.handle('folders:watch', (_e, list) => folderWatcher.set(list));
   // Only folders (job directories): shell.openPath on a file would run it with its default handler.
   ipcMain.handle('shell:openPath', (_e, p) => {
-    try { if (isAbsPath(p) && fs.statSync(p).isDirectory()) return shell.openPath(p); } catch { /* missing */ }
+    try { if (isAbsPath(p) && fs.statSync(p).isDirectory()) return shell.openPath(path.normalize(p)); } catch { /* missing */ }
     return 'not a folder';
   });
   // Taskbar progress (null: none, -1: working, 0…1) and the notification of a finished job while VibeView is in the background.
@@ -427,7 +427,10 @@ function main() {
   crash = new CrashReporting({ userDir, logDir, settingsPath, crashedLastRun: unexpectedQuit, smoke: !!cli.smoke, version: app.getVersion(), currentLog: () => engine.logPath });
   crash.watch({ app, engine });
   // Update check (update-check.js, macOS 45c7706): daily at launch, Help ▸ Check for Updates…
-  updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged, neverOnline });
+  // Its download and installer (update-install.js) are started from its own message boxes only; the page can just cancel.
+  updates = new UpdateChecker({ userDir, settingsPath, version: app.getVersion(), smoke: !!cli.smoke, isPackaged: app.isPackaged, neverOnline,
+    quitThen: (run) => requestQuit(run), onProgress: (p) => { if (win) win.webContents.send('update-progress', p); } });
+  ipcMain.handle('update:cancel', () => updates.cancelDownload());
   ipcMain.handle('crash:check', () => crash.checkAtLaunch(win));
   ipcMain.handle('crash:reportProblem', () => crash.reportProblem(win));
   ipcMain.handle('restore:info', () => {
@@ -458,9 +461,9 @@ function main() {
   // AI agents (MCP): named-pipe bridge to renderer/src/agent.js, Edit > AI Agents… (agent-server.js).
   const agents = new AgentBridge({ userDir, logPath: cli.smoke ? null : path.join(logDir, 'agents.log'), approve: askAgent, getWindow: () => win,
     stopCommands: () => { for (const id of agentCommands) engine.cancel(id); },
-    // MolCommand AgentPolicy over the engine's command registry (aliases and prefixes); null when allowed.
-    engineRefusal: async (line) => {
-      try { return (await engine.request('command.agentRefusal', { line }))?.refusal || null; } catch (e) {
+    // MolCommand AgentPolicy over the engine's parser and command registry (aliases and prefixes): {refusal, networkPath}.
+    engineCheck: async (line) => {
+      try { return await engine.request('command.agentRefusal', { line }); } catch (e) {
         if (engine.target?.mock && e.code === 'bad_request') return null;   // the mock engine has no such method
         throw e;
       }
@@ -541,6 +544,7 @@ function main() {
   let background = false;
   let quitAnswer = null;   // {action: 'stop' | 'keep', jobs: ids it was given for}
   let asking = false;
+  let afterQuit = null;   // started when everything has ended (the installer of an update)
 
   /** Jobs that quitting would affect: [{id, queued}]. */
   async function activeJobs() {
@@ -570,9 +574,10 @@ function main() {
   }
 
   /** The close button, Alt+F4 and File ▸ Exit: running jobs first, then the renderer's save prompts (window:close). */
-  async function requestQuit() {
+  async function requestQuit(then = null) {
     if (!win || asking) return;
     asking = true;
+    afterQuit = then;   // a quit the user called off takes its installer with it: the next one starts without
     try {
       quitAnswer = null;
       const action = await confirmQuit();
@@ -607,7 +612,7 @@ function main() {
   setInterval(quitWhenJobsEnd, 30_000);   // in case a job ends without an event
 
   function createWindow() {
-    background = false; quitAnswer = null; rendererReady = false;
+    background = false; quitAnswer = null; afterQuit = null; rendererReady = false;
     const dark = windowTheme.dark ?? nativeTheme.shouldUseDarkColors;
     win = new BrowserWindow({
       width: cli.width, height: cli.height, minWidth: 900, minHeight: 600,
@@ -645,7 +650,7 @@ function main() {
       requestQuit();
     });
     // Windows is shutting down or the user signs out: no crash to report, but the documents can be restored.
-    win.on('session-end', () => { setMarker('session-end'); marked = false; });
+    win.on('session-end', () => { setMarker('session-end'); marked = false; afterQuit = null; });
     const w = win;
     const tellFilled = (filled) => { if (!w.isDestroyed()) w.webContents.send('window-filled', filled); };
     for (const e of ['maximize', 'enter-full-screen']) win.on(e, () => tellFilled(true));
@@ -719,8 +724,10 @@ function main() {
   app.on('will-quit', (e) => {
     if (stopped) return;
     e.preventDefault();   // until the engine and the programs it runs are gone
-    agents.stop(); folderWatcher.stop(); xtbAbort?.abort(); markCleanExit();
+    agents.stop(); folderWatcher.stop(); xtbAbort?.abort(); updates?.cancelDownload(); markCleanExit();
     app.releaseSingleInstanceLock();   // VibeView started again right now opens normally
-    engine.stop().finally(() => { stopped = true; app.quit(); });
+    engine.stop().catch(() => {}).then(() => afterQuit?.())
+      .catch((err) => dialog.showErrorBox('The update was not started', `${err.message}\n\nVibeView was not changed.`))
+      .finally(() => { stopped = true; app.quit(); });
   });
 }

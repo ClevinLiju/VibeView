@@ -128,7 +128,21 @@ public enum PDBFormat {
     }
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces) }
 
-    private static func inferElement(name4: String, hetero: Bool) -> Int? {
+    /// A serial (5 columns) or residue number (4): decimal, or hybrid-36, in which Phenix and CCP4 write numbers too large
+    /// for the field: "A0000" is atom 100000, "A000" residue 10000 (lower case follows upper case).
+    public static func number(_ field: String, width: Int) -> Int? {
+        let s = trim(field)
+        if let v = Int(s) { return v }
+        guard s.utf8.count == width, let first = s.utf8.first else { return nil }
+        func isDigit(_ c: UInt8) -> Bool { (48...57).contains(c) }
+        let letters: ClosedRange<UInt8> = (97...122).contains(first) ? 97...122 : 65...90
+        guard letters.contains(first), s.utf8.allSatisfy({ isDigit($0) || letters.contains($0) }), let v = Int(s, radix: 36) else { return nil }
+        var tens = 1, block = 1   // 10^width, 36^(width - 1)
+        for k in 0..<width { tens *= 10; if k > 0 { block *= 36 } }
+        return v - 10 * block + tens + (letters.lowerBound == 97 ? 26 * block : 0)
+    }
+
+    private static func inferElement(name4: String, hetero: Bool, residue: String) -> Int? {
         let chars = Array(name4)
         guard !chars.isEmpty else { return nil }
         var idx = 0
@@ -138,6 +152,9 @@ public enum PDBFormat {
         let rest = String(chars[idx...]).trimmingCharacters(in: .whitespaces)
         let first = String(chars[idx])
         if !startsAtCol13 { return IOElements.atomicNumber(exact: first) }
+        // Names written from column 13 in a standard residue: "CA" is the alpha carbon there, not calcium ("SG" is sulfur, "NE" nitrogen).
+        if !hetero || residue == "MSE", PDBResidueBondOrders.standardResidues.contains(residue), !rest.uppercased().hasPrefix("SE"),
+           let z = IOElements.atomicNumber(exact: first), z > 0 { return z }
         if first == "H" || first == "h" {
             let r = Array(rest)
             if r.count <= 1 || !hetero || (r.count > 2 && r[2].isNumber) || (r.count > 1 && r[1].isNumber) {
@@ -250,11 +267,13 @@ public enum PDBFormat {
         var conect: [(Int, [Int], Int)] = []   // (line, serials, ...) first = center
 
         func finish() {
+            var disorder: Disorder?
+            AltLocs.addIsotropic(&curAtoms, curRecs)
             if !keepAltLocs && !curAtoms.isEmpty {
                 let keep = preferredAltLocs(curRecs)
                 if keep.count < curAtoms.count {
                     dropped += curAtoms.count - keep.count
-                    curAtoms = keep.enumerated().map { (k, i) in var a = curAtoms[i]; a.id = k; return a }
+                    (curAtoms, disorder) = AltLocs.split(curAtoms, curRecs, keep: keep)
                     curRecs = keep.map { curRecs[$0] }
                     curCharge = curRecs.reduce(0) { $0 + $1.formalCharge }
                 }
@@ -262,6 +281,7 @@ public enum PDBFormat {
             if !curAtoms.isEmpty {
                 var m = Molecule(atoms: curAtoms, charge: curCharge)
                 m.title = titleParts.joined(separator: " ")
+                m.disorder = disorder
                 if let s = stated { m.charge = s.charge; m.multiplicity = s.multiplicity }
                 models.append(m); records.append(curRecs)
             }
@@ -285,7 +305,7 @@ public enum PDBFormat {
                 var zNum: Int? = nil
                 let elemCol = trim(field(b, 77, 78))
                 if !elemCol.isEmpty { zNum = IOElements.atomicNumber(exact: elemCol) }
-                if zNum == nil { zNum = inferElement(name4: nameRaw, hetero: hetero) }
+                if zNum == nil { zNum = inferElement(name4: nameRaw, hetero: hetero, residue: trim(field(b, 18, 20)).uppercased()) }
                 guard let zz = zNum else { throw fail(ln + 1, "cannot determine element of atom '\(name)'") }
                 let idx = curAtoms.count
                 var a = Atom(id: idx, atomicNumber: zz, position: Vec3(x, y, z))
@@ -294,12 +314,17 @@ public enum PDBFormat {
                 curCharge += fc
                 curAtoms.append(a)
                 curRecs.append(PDBAtomRecord(
-                    serial: Int(trim(field(b, 7, 11))) ?? (idx + 1), name: name,
+                    serial: number(field(b, 7, 11), width: 5) ?? (idx + 1), name: name,
                     altLoc: trim(field(b, 17, 17)), resName: trim(field(b, 18, 20)),
-                    chainID: trim(field(b, 22, 22)), resSeq: Int(trim(field(b, 23, 26))) ?? 0,
+                    chainID: trim(field(b, 22, 22)), resSeq: number(field(b, 23, 26), width: 4) ?? 0,
                     iCode: trim(field(b, 27, 27)),
                     occupancy: Double(trim(field(b, 55, 60))) ?? 1.0, tempFactor: Double(trim(field(b, 61, 66))) ?? 0.0,
                     element: IOElements.symbol(zz), formalCharge: fc, isHetero: hetero))
+            case "ANISOU":
+                // Of the atom just read, in 10⁻⁴ Å² and the axes of the coordinates.
+                guard let last = curRecs.last, number(field(b, 7, 11), width: 5) == last.serial else { break }
+                let u = (0..<6).compactMap { Double(trim(field(b, 29 + 7 * $0, 35 + 7 * $0))) }.map { $0 * 1e-4 }
+                if u.count == 6, u.allSatisfy({ abs($0) < 1e4 }), u.contains(where: { $0 != 0 }) { curAtoms[curAtoms.count - 1].displacement = u }
             case "MODEL":
                 if inModel { throw fail(ln + 1, "MODEL inside an unterminated MODEL") }
                 finish()
@@ -313,7 +338,7 @@ public enum PDBFormat {
                 while c <= b.count {
                     let f = trim(field(b, c, c + 4))
                     if !f.isEmpty {
-                        guard let v = Int(f) else { throw fail(ln + 1, "bad CONECT serial '\(f)'") }
+                        guard let v = number(f, width: 5) else { throw fail(ln + 1, "bad CONECT serial '\(f)'") }
                         serials.append(v)
                     }
                     c += 5
@@ -403,25 +428,37 @@ public enum PDBFormat {
     }
 
     private static func defaultRecords(_ m: Molecule) -> [PDBAtomRecord] {
-        m.atoms.enumerated().map { (i, a) in
-            PDBAtomRecord(serial: i + 1, name: a.label ?? IOElements.symbol(a.atomicNumber), resName: "UNL",
-                          chainID: "A", resSeq: 1, element: IOElements.symbol(a.atomicNumber), isHetero: true)
+        let tags = m.residueTags()
+        return m.atoms.enumerated().map { (i, a) in
+            let tag = tags?[i]
+            // Beside built residues, anything else gets a chain without a name (chain A is theirs).
+            return PDBAtomRecord(serial: i + 1, name: a.label ?? IOElements.symbol(a.atomicNumber), resName: tag?.name ?? "UNL",
+                                 chainID: tag?.chain ?? (tags == nil ? "A" : " "), resSeq: tag?.seq ?? 1, element: IOElements.symbol(a.atomicNumber),
+                                 isHetero: tag.map { !isPolymerResidue($0.name) } ?? true)
         }
     }
 
-    /// An 8-column coordinate: 3 decimals, fewer when the number needs the room (below -999.999 or above 9999.999),
-    /// since a wider field would shift every following column.
-    private static func coordinate(_ v: Double) -> String {
-        for decimals in [3, 2, 1, 0] {
-            let s = String(format: "%8.*f", Int32(decimals), v)
-            if s.utf8.count <= 8 { return s }
-        }
-        return String(format: "%8.1e", v)
+    /// Written as ATOM: the standard amino acids and nucleotides. Everything else is a HETATM.
+    private static func isPolymerResidue(_ name: String) -> Bool {
+        PDBResidueBondOrders.standardResidues.contains(name) || PolymerSequence.nucleotides.contains(name)
     }
+
+    /// A number in `width` columns: fewer decimals when it needs the room (a coordinate below -999.999 or above 9999.999, a
+    /// B-factor from 1000), since a wider field would shift every following column.
+    private static func fixed(_ v: Double, width: Int, decimals: Int) -> String {
+        for d in stride(from: decimals, through: 0, by: -1) {
+            let s = String(format: "%\(width).\(d)f", v)
+            if s.utf8.count <= width { return s }
+        }
+        let s = String(format: "%\(width).\(max(0, width - 7))e", v)
+        return s.utf8.count <= width ? s : padL("0", width)
+    }
+    private static func coordinate(_ v: Double) -> String { fixed(v, width: 8, decimals: 3) }
 
     private static func atomLines(_ m: Molecule, _ recs: [PDBAtomRecord], into out: inout String) {
         for (i, a) in m.atoms.enumerated() {
             let r = recs[i]
+            if i > 0, !recs[i - 1].isHetero, r.chainID != recs[i - 1].chainID { out += "TER\n" }   // a chain ends here
             let sym = r.element.isEmpty ? IOElements.symbol(a.atomicNumber) : r.element
             let name: String
             if r.name.count >= 4 { name = String(r.name.prefix(4)) }
@@ -433,7 +470,7 @@ public enum PDBFormat {
             line += padR(String(r.chainID.prefix(1)), 1) + padL(String(r.resSeq % 10000), 4)
             line += padR(String(r.iCode.prefix(1)), 1) + "   "
             line += coordinate(a.position.x) + coordinate(a.position.y) + coordinate(a.position.z)
-            line += String(format: "%6.2f%6.2f", r.occupancy, r.tempFactor)
+            line += fixed(r.occupancy, width: 6, decimals: 2) + fixed(r.tempFactor, width: 6, decimals: 2)
             line += String(repeating: " ", count: 10) + padL(sym.uppercased(), 2)
             if r.formalCharge != 0 { line += "\(min(abs(r.formalCharge), 9))" + (r.formalCharge > 0 ? "+" : "-") }
             out += line + "\n"

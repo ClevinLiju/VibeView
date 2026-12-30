@@ -7,6 +7,12 @@ export const ELEMENTS = ELEMENT_ROWS.map(([z, symbol, name, mass, covalent, vdw,
 const BY_SYMBOL = new Map(ELEMENTS.map((e) => [e.symbol.toLowerCase(), e]));
 
 export function element(z) { return ELEMENTS[z] || ELEMENTS[0]; }
+/** "D", "T", "¹³C": the symbol of an atom with a stated isotope as people write it. */
+export function isotopeSymbol(a) {
+  if (!a.isotope) return a.symbol;
+  if (a.z === 1 && a.isotope <= 3 && a.isotope > 1) return a.isotope === 2 ? 'D' : 'T';
+  return String(a.isotope).replace(/\d/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]) + a.symbol;
+}
 export function elementBySymbol(s) { return BY_SYMBOL.get(String(s).toLowerCase()) || null; }
 export function colorHex(z) { return element(z).color; }
 export function cssColor(z) { return '#' + element(z).color.toString(16).padStart(6, '0'); }

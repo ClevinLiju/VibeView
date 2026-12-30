@@ -18,7 +18,9 @@ public enum ReferencedPath {
         }
         guard p.hasPrefix("\\\\") else { return nil }
         let host = p.drop { $0 == "\\" }.prefix { $0 != "\\" }.lowercased()
-        if host == "wsl.localhost" || host == "wsl$" { return nil }   // Linux files on this computer
+        if host == "wsl.localhost" || host == "wsl$" {   // Linux files on this computer, unless ".." leads out of them
+            return p.split(separator: "\\").contains("..") ? "a device" : nil
+        }
         return host.isEmpty ? "a device" : host
     }
 

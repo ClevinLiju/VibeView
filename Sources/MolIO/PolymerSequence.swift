@@ -105,7 +105,8 @@ public enum PolymerSequence {
         "MSE": "MET", "FME": "MET", "SEP": "SER", "TPO": "THR", "PTR": "TYR", "TYS": "TYR", "HYP": "PRO", "MLY": "LYS", "M3L": "LYS",
         "MLZ": "LYS", "ALY": "LYS", "KCX": "LYS", "LLP": "LYS", "CSO": "CYS", "CSD": "CYS", "CME": "CYS", "OCS": "CYS", "CSX": "CYS",
         "CAS": "CYS", "PCA": "GLN", "CGU": "GLU", "AIB": "ALA", "NLE": "LEU", "DAL": "ALA", "DAR": "ARG", "DLE": "LEU", "DVA": "VAL",
-        "DTR": "TRP", "DPN": "PHE", "DPR": "PRO", "DSN": "SER", "DLY": "LYS", "DTY": "TYR", "HIC": "HIS", "AGM": "ARG",
+        "DTR": "TRP", "DPN": "PHE", "DPR": "PRO", "DSN": "SER", "DLY": "LYS", "DTY": "TYR",
+        "DSG": "ASN", "DAS": "ASP", "DCY": "CYS", "DGN": "GLN", "DGL": "GLU", "DHI": "HIS", "DIL": "ILE", "MED": "MET", "DTH": "THR", "HIC": "HIS", "AGM": "ARG",
         "PSU": "U", "H2U": "U", "5MU": "U", "4SU": "U", "OMU": "U", "5MC": "C", "OMC": "C", "2MG": "G", "M2G": "G", "7MG": "G",
         "OMG": "G", "YG": "G", "YYG": "G", "1MA": "A", "6MA": "A", "MA6": "A", "A2M": "A", "5CM": "DC", "5BU": "U", "BRU": "DU", "8OG": "DG",
     ]

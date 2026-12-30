@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
 import MolIO
+import MolAnalysis
 import MolBuild
 import MolSIMD
 
@@ -258,9 +259,12 @@ extension Engine {
         }
         let converged = d.result?.extras?.optimizationConverged
         let optimization = converged != nil || steps != .null
-        let first = d.format.map(Preparation.opensOnFirst.contains) ?? false
-        let kind = first ? "models" : optimization ? "optimization" : d.result != nil ? "steps" : "trajectory"
-        return obj(["count": count, "energies": energies, "profile": profile, "frameEnergies": fe, "steps": steps,
+        let ensemble = Preparation.isEnsemble(d.frames, format: d.format, fileName: d.path.map { ($0 as NSString).lastPathComponent })
+        let first = ensemble || (d.format.map(Preparation.opensOnFirst.contains) ?? false)
+        let kind = ensemble ? "conformers" : first ? "models" : optimization ? "optimization" : d.result != nil ? "steps" : "trajectory"
+        // By the energies of the file (no thermal corrections, each conformer counted once) at 298.15 K.
+        let populations = ensemble ? XYZFormat.frameEnergies(d.frames).map { ConformerEnsemble.populations(energies: $0, temperature: 298.15) } : nil
+        return obj(["count": count, "energies": energies, "profile": profile, "frameEnergies": fe, "populations": populations, "steps": steps,
                     "converged": converged, "kind": kind, "home": first ? 0 : count - 1])
     }
 
@@ -461,7 +465,7 @@ enum EditOps {
             let frozen = Set(try op.optInts("frozen") ?? [])
             try checkAtoms(Array(frozen), in: m, name: "frozen")
             guard m.atoms.count > 1 else { return ("Clean Up", m) }
-            return ("Clean Up", Cleanup.minimize(m, frozen: frozen, maxSteps: steps).molecule)
+            return ("Clean Up", Cleanup.minimize(m, frozen: frozen, maxSteps: steps, keepMetals: true).molecule)
         case "symmetrize":
             return ("Symmetrize", Symmetry.symmetrize(m, tolerance: op.optDouble("tolerance") ?? 0.1))
         case "setCharge":
@@ -482,6 +486,7 @@ enum EditOps {
         default:
             if let r = try applyGroupOp(type, op, to: m) { return r }   // Methods+Groups.swift
             if let r = try applyColorOp(type, op, to: m) { return r }   // Methods+AtomColors.swift
+            if let r = try applyIdentityOp(type, op, to: m) { return r }   // Methods+Identity.swift
             throw RPCError.badRequest("unknown edit op '\(type)'")
         }
     }

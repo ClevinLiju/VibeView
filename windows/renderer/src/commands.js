@@ -5,6 +5,7 @@ import { api, request } from './api.js';
 import { openPalette } from './palette.js';
 import { openPeriodicTable } from './sidebar.js';
 import { detectSymmetry } from './inspector.js';
+import { invertSelected, showStereoLabels } from './identity.js';
 import { openLookup, openCalcSetup, openXTBSettings, runXTB, defaultXTBSettings, openExportImage, openJobLog, openChargeDialog, openAbout, openShortcuts, openProgramPaths, openInstallXtb } from './dialogs.js';
 import { toast } from './dom.js';
 import { openZMatrixDialog, showZMatrixTab, showCoordinates } from './zmatrix.js';
@@ -22,8 +23,11 @@ import { runChargeCommand } from './charges.js';
 import { analyseWavefunction } from './wavefunction.js';
 import { showDensity } from './densities.js';
 import { runCellCommand } from './unit-cell.js';
+import { toggleEllipsoids } from './disorder.js';
 import { toggleSequence } from './sequence-viewer.js';
 import { openLigandDiagram } from './ligand-diagram.js';
+import { openRamachandran } from './ramachandran.js';
+import { openComplexBuilder, openPolymerBuilder, openSolventBuilder } from './structure-builders.js';
 import { openSupportingInfo } from './supporting-info.js';
 
 export const CATALOG = [
@@ -59,6 +63,7 @@ export const CATALOG = [
   { id: 'build.addHydrogens', title: 'Add hydrogens', category: 'Build', key: 'Ctrl+Shift+H' },
   { id: 'build.cleanUp', title: 'Clean up geometry (force field)', category: 'Build', key: 'Ctrl+Shift+K', keywords: 'uff relax' },
   { id: 'build.symmetrize', title: 'Symmetrize', category: 'Build' },
+  { id: 'build.invertCenter', title: 'Invert the selected stereocentre', category: 'Build', keywords: 'chiral enantiomer epimer mirror r s cip stereo' },
   { id: 'build.charge', title: 'Set charge and multiplicity…', category: 'Build' },
   { id: 'build.periodic', title: 'Periodic table…', category: 'Build', key: 'Ctrl+T' },
   { id: 'build.saveFragment', title: 'Save selection or structure as fragment…', category: 'Build', keywords: 'my fragments library save group substituent' },
@@ -92,6 +97,7 @@ export const CATALOG = [
   { id: 'view.labels.element', title: 'Labels: element', category: 'View' },
   { id: 'view.labels.elementIndex', title: 'Labels: element + index', category: 'View' },
   { id: 'view.labels.charge', title: 'Labels: partial charge', category: 'View' },
+  { id: 'view.labels.stereo', title: 'Stereo labels: R/S and E/Z (on or off)', category: 'View', keywords: 'cip chiral configuration stereocentre label' },
   { id: 'charges.colour', title: 'Charges: colour atoms by charge (on or off)', category: 'View', keywords: 'partial atomic population mulliken lowdin hirshfeld cm5 nbo apt chelpg esp mk xtb color' },
   { id: 'charges.labels', title: 'Charges: show charges as labels (on or off)', category: 'View', keywords: 'partial atomic population label' },
   { id: 'charges.next', title: 'Charges: next scheme', category: 'View', keywords: 'partial atomic population mulliken lowdin hirshfeld cm5 nbo apt chelpg esp mk xtb' },
@@ -100,6 +106,7 @@ export const CATALOG = [
   { id: 'cell.supercell.2x2x2', title: 'Unit cell: supercell 2×2×2', category: 'View', keywords: 'crystal periodic lattice repeat' },
   { id: 'cell.supercell.3x3x3', title: 'Unit cell: supercell 3×3×3', category: 'View', keywords: 'crystal periodic lattice repeat' },
   { id: 'cell.wrap', title: 'Unit cell: wrap atoms into the cell', category: 'View', keywords: 'crystal periodic lattice fold' },
+  { id: 'cell.ellipsoids', title: 'Thermal ellipsoids (on or off)', category: 'View', keywords: 'crystal ortep adp displacement anisotropic uij probability' },
   { id: 'surface.ses', title: 'Surface: Solvent excluded', category: 'View', keywords: 'molecular surface connolly ses accessible excluded' },
   { id: 'surface.sas', title: 'Surface: Solvent accessible', category: 'View', keywords: 'molecular surface sas accessible probe' },
   { id: 'surface.vdw', title: 'Surface: Van der Waals', category: 'View', keywords: 'molecular surface vdw' },
@@ -117,6 +124,10 @@ export const CATALOG = [
   { id: 'panel.console', title: 'Show or hide the console', category: 'Window', key: 'Ctrl+Shift+C' },
   { id: 'view.drawing2d', title: 'Show or hide the 2D structure', category: 'View', key: 'Ctrl+Alt+D', keywords: 'skeletal drawing chemdraw smiles svg cdxml molfile 2d' },
   { id: 'view.sequence', title: 'Show or hide the sequence', category: 'View', key: 'Ctrl+Alt+S', keywords: 'protein dna rna chain residue amino acid fasta motif seqres' },
+  { id: 'view.ramachandran', title: 'Ramachandran plot… (φ and ψ of a protein)', category: 'View', keywords: 'protein backbone torsion phi psi angle outlier dihedral' },
+  { id: 'build.complex', title: 'Metal complex… (geometry, metal, ligands, isomers)', category: 'Build', keywords: 'coordination octahedral square planar tetrahedral ligand cis trans fac mer delta lambda' },
+  { id: 'build.polymer', title: 'Peptide or DNA… (from a sequence)', category: 'Build', keywords: 'protein helix strand amino acid residue nucleic b-dna double strand fasta' },
+  { id: 'build.solvent', title: 'Add solvent… (box or shell)', category: 'Build', keywords: 'solvate water box periodic explicit packing methanol dmso' },
   { id: 'view.ligandDiagram', title: 'Ligand diagram… (contacts of a ligand with its residues, in 2D)', category: 'View', keywords: 'protein binding site interaction hydrogen bond salt bridge stacking ligplot pose 2d residue' },
   { id: 'panel.layers', title: 'Show or hide the layers panel', category: 'Window', keywords: 'overlay conformer rmsd align' },
   { id: 'layers.alignAll', title: 'Align all layers on the structure (RMSD)', category: 'Analysis', keywords: 'layers superpose kabsch rmsd overlay' },
@@ -152,6 +163,11 @@ function isEditable(el) {
   return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 }
 
+/** A dialog is open and the focus is on none of its text fields: the menu's keys must not edit the structure behind it. */
+const behindDialog = () => !isEditable(document.activeElement) && dialogOpen();
+/** A dialog is open, whatever has the focus (the palette and the dialogs close before they run a command). */
+const dialogOpen = () => !!document.querySelector('.modal-backdrop');
+
 export function installCommands(app) {
   const vp = () => app.viewport;
   const togglePanel = (k) => { app.settings.panels[k] = !app.settings.panels[k]; app.saveSettingsSoon(); app.emit('panels'); if (k === 'console' && app.settings.panels.console) app.consoleFocus?.(); };
@@ -167,25 +183,27 @@ export function installCommands(app) {
     'file.supportingInfo': () => openSupportingInfo(app),   // supporting-info.js
     'file.exportConsoleHelp': () => { if (!app.settings.panels.console) togglePanel('console'); app.consoleRun?.('help export'); },
     'file.convertCom': () => openComConvert(app),   // com-convert.js
-    'file.close': () => app.closeDoc(),
+    'file.close': () => (dialogOpen() ? undefined : app.closeDoc()),
     'app.quit-request': () => app.quitRequest(),
     // The 2D editor (sketch-editor.js) takes undo/redo while it is open.
-    'edit.undo': () => (app.sketchEditor ? app.sketchEditor.menuUndo(false) : isEditable(document.activeElement) ? document.execCommand('undo') : app.undo()),
-    'edit.redo': () => (app.sketchEditor ? app.sketchEditor.menuUndo(true) : isEditable(document.activeElement) ? document.execCommand('redo') : app.redo()),
-    'edit.cut': () => app.clipboard?.copy({ cut: true }),   // clipboard.js
-    'edit.copy': () => app.clipboard?.copy(),
-    'edit.paste': () => app.clipboard?.paste(),
-    'edit.pasteReplace': () => app.clipboard?.paste({ replace: true }),
+    'edit.undo': () => (app.sketchEditor ? app.sketchEditor.menuUndo(false) : isEditable(document.activeElement) ? document.execCommand('undo') : behindDialog() ? undefined : app.undo()),
+    'edit.redo': () => (app.sketchEditor ? app.sketchEditor.menuUndo(true) : isEditable(document.activeElement) ? document.execCommand('redo') : behindDialog() ? undefined : app.redo()),
+    'edit.cut': () => (behindDialog() ? undefined : app.clipboard?.copy({ cut: true })),   // clipboard.js
+    'edit.copy': () => (behindDialog() ? api.editRole('copy') : app.clipboard?.copy()),
+    'edit.paste': () => (behindDialog() ? undefined : app.clipboard?.paste()),
+    'edit.pasteReplace': () => (dialogOpen() ? undefined : app.clipboard?.paste({ replace: true })),
     'edit.copyAs.xyz': () => app.clipboard?.copyAs('xyz'),   // clipboard.js
     'edit.copyAs.mol': () => app.clipboard?.copyAs('mol'),
     'edit.copyAs.smiles': () => app.clipboard?.copyAs('smiles'),
-    'edit.delete': () => (isEditable(document.activeElement) ? document.execCommand('delete') : app.deleteSelection()),
-    'edit.selectAll': () => (isEditable(document.activeElement) ? document.activeElement.select?.() : app.selectAll()),
-    'edit.selectNone': () => app.selectNone(),
-    'edit.selectInvert': () => app.selectInvert(),
-    'build.addHydrogens': () => app.edit({ type: 'addHydrogens' }, { message: 'Hydrogens added' }),
-    'build.cleanUp': async () => { app.setBusy('Cleaning up the geometry…'); try { await app.edit({ type: 'cleanUp', steps: 200 }, { keepSelection: true, message: 'Geometry cleaned up' }); } finally { app.setBusy(null); } },
-    'build.symmetrize': () => app.edit({ type: 'symmetrize', tolerance: app.symmetryTolerance ?? 0.1 }, { keepSelection: true, message: 'Symmetrized' }).then(() => detectSymmetry(app)),
+    'edit.delete': () => (isEditable(document.activeElement) ? document.execCommand('delete') : behindDialog() ? undefined : app.deleteSelection()),
+    'edit.selectAll': () => (isEditable(document.activeElement) ? document.activeElement.select?.() : behindDialog() ? undefined : app.selectAll()),
+    'edit.selectNone': () => (behindDialog() ? undefined : app.selectNone()),
+    'edit.selectInvert': () => (behindDialog() ? undefined : app.selectInvert()),
+    'build.addHydrogens': () => (dialogOpen() ? undefined : app.edit({ type: 'addHydrogens' }, { message: 'Hydrogens added' })),
+    'build.cleanUp': async () => { if (dialogOpen()) return; app.setBusy('Cleaning up the geometry…'); try { await app.edit({ type: 'cleanUp', steps: 200 }, { keepSelection: true, message: 'Geometry cleaned up' }); } finally { app.setBusy(null); } },
+    'build.symmetrize': () => (dialogOpen() ? undefined : app.edit({ type: 'symmetrize', tolerance: app.symmetryTolerance ?? 0.1 }, { keepSelection: true, message: 'Symmetrized' }).then(() => detectSymmetry(app))),
+    'build.invertCenter': () => (dialogOpen() ? undefined : invertSelected(app)),   // identity.js
+    'view.labels.stereo': () => showStereoLabels(app, !app.stereoLabels),
     'build.charge': () => openChargeDialog(app),
     'build.periodic': () => openPeriodicTable(app),
     'build.saveFragment': () => myFragments(app).saveAsFragment(),   // My Fragments (my-fragments.js)
@@ -219,6 +237,10 @@ export function installCommands(app) {
     'panel.console': () => togglePanel('console'),
     'view.sequence': () => toggleSequence(app),   // sequence-viewer.js
     'view.ligandDiagram': () => openLigandDiagram(app),   // ligand-diagram.js
+    'view.ramachandran': () => openRamachandran(app),
+    'build.complex': () => (dialogOpen() ? undefined : openComplexBuilder(app)),   // structure-builders.js
+    'build.polymer': () => (dialogOpen() ? undefined : openPolymerBuilder(app)),
+    'build.solvent': () => (dialogOpen() ? undefined : openSolventBuilder(app)),
     'view.drawing2d': (o) => toggleDrawingSection(app, o && typeof o === 'object' ? o : {}),
     'file.addLayer': () => app.layers?.chooseFiles(),   // layers.js
     'file.loadTrajectory': () => app.md?.choose(),   // md.js
@@ -229,7 +251,7 @@ export function installCommands(app) {
     'layers.snapshot': () => app.layers?.addSnapshot(),
     'layers.frames': () => app.layers?.addFrames('firstLast'),
     'panel.palette': () => openPalette(app, CATALOG),
-    'calc.xtbQuick': () => runXTB(app, defaultXTBSettings(app)),
+    'calc.xtbQuick': () => (dialogOpen() ? undefined : runXTB(app, defaultXTBSettings(app))),
     'calc.xtb': () => openXTBSettings(app),
     'calc.setup': () => openCalcSetup(app),
     'results.checkpoint': () => (app.active?.summary.format === 'gaussianOutput' ? attachCheckpoint(app, app.active) : app.status('Open the Gaussian output first (.log or .out)')),
@@ -251,6 +273,7 @@ export function installCommands(app) {
     let m;
     if ((m = id.match(/^tool\.(\w+)$/))) return app.setTool(m[1]);
     if ((m = id.match(/^charges\.(.+)$/))) return runChargeCommand(app, m[1]);   // charges.js (View ▸ Charges)
+    if (id === 'cell.ellipsoids') return toggleEllipsoids(app);
     if ((m = id.match(/^cell\.(.+)$/))) return runCellCommand(app, m[1]);   // unit-cell.js (View ▸ Periodic Cell)
     if ((m = id.match(/^surface\.(ses|sas|vdw|off)$/))) return m[1] === 'off' ? app.surfaceLayer?.hide() : app.surfaceLayer?.show({ kind: m[1] });   // surfaces.js
     if ((m = id.match(/^view\.style\.(\w+)$/))) return vp().setOptions({ style: m[1] });

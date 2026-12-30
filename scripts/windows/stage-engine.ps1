@@ -12,8 +12,8 @@
        swiftDispatch, dispatch, BlocksRuntime, swift_Concurrency, swiftCRT, swiftWinSDK, ...).
     4. Copies the MSVC C++ runtime DLLs the closure imports (vcruntime140*.dll, msvcp140*.dll) from the
        Visual Studio redist folder (app-local deployment), unless -NoMsvcRuntime is given.
-    5. Runs `vibeview-engine.exe --version` and `--selftest` from the staged folder with PATH reduced to
-       the Windows system directories, so a missing DLL shows up here and not on a user's machine.
+    5. Runs `vibeview-engine.exe --version` and `--selftest` (with the checks' test files) from the staged folder, with
+       PATH reduced to the Windows system directories, so a missing DLL shows up here and not on a user's machine.
 
     Builds for the processor it runs on: x64, or ARM64 on an ARM64 computer (Swift has no ARM64 runtime DLLs in its x64
     installer, and only there the self-test can run). Every staged file is checked to be for that processor.
@@ -309,7 +309,11 @@ if (-not $SkipVerify) {
         $ver = & $staged_exe --version
         if ($LASTEXITCODE -ne 0) { Stop-WithError "vibeview-engine.exe --version failed (exit $LASTEXITCODE; 0xC0000135 = -1073741515 means a DLL is missing)" }
         Write-Host "    --version: $ver"
-        & $staged_exe --selftest
+        # Without the test files, many of its tests are left out.
+        $testData = Join-Path $RepoRoot 'Sources\MolChecks\TestData'
+        $selfTest = @('--selftest')
+        if (Test-Path $testData) { $selfTest += @('--data', $testData) }
+        & $staged_exe @selfTest
         if ($LASTEXITCODE -ne 0) { Stop-WithError "vibeview-engine.exe --selftest failed (exit $LASTEXITCODE)" }
         Write-Host "    --selftest: ok"
     } finally { $env:Path = $savedPath }

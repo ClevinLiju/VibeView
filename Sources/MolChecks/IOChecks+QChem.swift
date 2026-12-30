@@ -71,6 +71,7 @@ extension Checks {
                                              (.transitionState, "ts"), (.irc, "rpath")]
             for (t, jt) in map {
                 let f = try QChemInputFile.parse(QChemInput.write(qcSpec(t)))
+                if t == .irc { try expect(f.jobs.count == 2 && f.jobs[0].jobType == "freq" && f.jobs[1].jobType == jt, "the path needs a frequency job first"); continue }
                 try expect(f.jobs[0].jobType == jt, "\(t) -> \(f.jobs[0].jobType)")
             }
             let ts = try QChemInputFile.parse(QChemInput.write(qcSpec(.transitionState)))
@@ -97,7 +98,7 @@ extension Checks {
             try expect(rem["CIS_N_ROOTS"] == "6" && rem["CIS_TRIPLETS"] == "true" && rem["RPA"] == "true", "TDDFT rem \(rem)")
             s.excitedStates = ExcitedStatesSpec(roots: 3, tammDancoff: true)
             let tda = try QChemInputFile.parse(QChemInput.write(s)).jobs[0].rem
-            try expect(tda["RPA"] == nil && tda["CIS_TRIPLETS"] == nil && tda["CIS_N_ROOTS"] == "3", "TDA rem")
+            try expect(tda["RPA"] == nil && tda["CIS_TRIPLETS"] == "false" && tda["CIS_N_ROOTS"] == "3", "TDA rem")
         },
         Check("io.qchem.input.solvation") {
             var s = qcSpec(.energy)

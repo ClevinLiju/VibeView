@@ -223,17 +223,17 @@ public struct MoldenFile: Sendable {
                 return m
             }
             var alpha = build(aMOs)
+            func electrons(_ mos: [RawMO]) -> Int {
+                let s = mos.reduce(0) { $0 + $1.occ }
+                return s.isFinite && s >= 0 && s < 1e7 ? Int(s.rounded()) : 0
+            }
             let nA: Int, nB: Int
             if hasBeta {
-                func electrons(_ mos: [RawMO]) -> Int {
-                    let s = mos.reduce(0) { $0 + $1.occ }
-                    return s.isFinite && s >= 0 && s < 1e7 ? Int(s.rounded()) : 0
-                }
                 nA = electrons(aMOs)
                 nB = electrons(bMOs)
             } else if aMOs.contains(where: { abs($0.occ - $0.occ.rounded()) > 0.02 }) {
                 // Natural orbitals (fractional occupations): electrons from the occupation sum.
-                let total = Int(aMOs.reduce(0) { $0 + $1.occ }.rounded())
+                let total = electrons(aMOs)
                 nA = (total + 1) / 2; nB = total / 2
             } else {
                 nA = aMOs.filter { $0.occ > 0.5 }.count

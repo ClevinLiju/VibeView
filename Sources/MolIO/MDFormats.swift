@@ -26,11 +26,13 @@ public enum MDTrajectoryFormat: String, CaseIterable, Sendable {
 
 public enum MDFormatError: Error, LocalizedError, Equatable {
     case bad(String)
+    case endOfFile
     case atomCount(file: Int, topology: Int)
     case noTopology(String)
     public var errorDescription: String? {
         switch self {
         case .bad(let s): s
+        case .endOfFile: "unexpected end of file"
         case .atomCount(let f, let t): "The trajectory has \(f) atoms but the structure has \(t)."
         case .noTopology(let s): s
         }
@@ -49,7 +51,7 @@ struct ByteReader {
     var atEnd: Bool { pos >= data.count }
 
     mutating func u32() throws -> UInt32 {
-        guard remaining >= 4 else { throw MDFormatError.bad("unexpected end of file") }
+        guard remaining >= 4 else { throw MDFormatError.endOfFile }
         let v = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: pos, as: UInt32.self) }
         pos += 4
         return bigEndian ? UInt32(bigEndian: v) : UInt32(littleEndian: v)
@@ -57,18 +59,20 @@ struct ByteReader {
     mutating func i32() throws -> Int { Int(Int32(bitPattern: try u32())) }
     mutating func f32() throws -> Float { Float(bitPattern: try u32()) }
     mutating func f64() throws -> Double {
-        guard remaining >= 8 else { throw MDFormatError.bad("unexpected end of file") }
+        guard remaining >= 8 else { throw MDFormatError.endOfFile }
         let v = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: pos, as: UInt64.self) }
         pos += 8
         return Double(bitPattern: bigEndian ? UInt64(bigEndian: v) : UInt64(littleEndian: v))
     }
     mutating func bytes(_ n: Int) throws -> Data {
-        guard n >= 0, remaining >= n else { throw MDFormatError.bad("unexpected end of file") }
+        guard n >= 0 else { throw MDFormatError.bad("damaged file: a block of \(n) bytes") }
+        guard remaining >= n else { throw MDFormatError.endOfFile }
         defer { pos += n }
         return data.subdata(in: (data.startIndex + pos)..<(data.startIndex + pos + n))
     }
     mutating func skip(_ n: Int) throws {
-        guard n >= 0, remaining >= n else { throw MDFormatError.bad("unexpected end of file") }
+        guard n >= 0 else { throw MDFormatError.bad("damaged file: a block of \(n) bytes") }
+        guard remaining >= n else { throw MDFormatError.endOfFile }
         pos += n
     }
 }
@@ -110,25 +114,31 @@ public enum XTCFormat {
         8388607, 10568983, 13316085, 16777216,
     ]
 
-    /// Reads every `every`-th frame (up to `maxFrames`). Coordinates in Å, times in ps.
+    /// Reads every `every`-th frame (up to `maxFrames`). Coordinates in Å, times in ps. A file that stops in the middle
+    /// of a frame gives the frames before it.
     public static func read(_ data: Data, every: Int = 1, maxFrames: Int = .max) throws -> MDTrajectory {
         var r = ByteReader(data)
         var traj: MDTrajectory?
         var k = 0
         while r.remaining >= 4 && (traj?.frameCount ?? 0) < maxFrames {
-            guard try r.i32() == magic else { throw MDFormatError.bad("not an XTC file (bad magic number in frame \(k + 1))") }
-            let natoms = try r.i32()
-            _ = try r.i32()                                  // step
-            let time = try r.f32()
-            var box: [Float] = []
-            for _ in 0..<9 { box.append(try r.f32()) }
-            guard natoms > 0 else { throw MDFormatError.bad("XTC frame with no atoms") }
-            if traj == nil { traj = MDTrajectory(atomCount: natoms, stride: every) }
-            guard natoms == traj!.atomCount else { throw MDFormatError.bad("atom count changes in frame \(k + 1)") }
-            let keep = k % max(1, every) == 0
-            let xyz = try coordinates(&r, natoms: natoms, decode: keep)
-            if keep, let xyz { traj!.append(xyz.map { $0 * 10 }, time: Double(time), box: gmxBox(box)) }
-            k += 1
+            do {
+                guard try r.i32() == magic else { throw MDFormatError.bad("not an XTC file (bad magic number in frame \(k + 1))") }
+                let natoms = try r.i32()
+                _ = try r.i32()                                  // step
+                let time = try r.f32()
+                var box: [Float] = []
+                for _ in 0..<9 { box.append(try r.f32()) }
+                guard natoms > 0 else { throw MDFormatError.bad("XTC frame with no atoms") }
+                if traj == nil { traj = MDTrajectory(atomCount: natoms, stride: every) }
+                guard natoms == traj!.atomCount else { throw MDFormatError.bad("atom count changes in frame \(k + 1)") }
+                let keep = k % max(1, every) == 0
+                let xyz = try coordinates(&r, natoms: natoms, decode: keep)
+                if keep, let xyz { traj!.append(xyz.map { $0 * 10 }, time: Double(time), box: gmxBox(box)) }
+                k += 1
+            } catch MDFormatError.endOfFile where (traj?.frameCount ?? 0) > 0 {
+                traj!.cut = true
+                break
+            }
         }
         guard let t = traj else { throw MDFormatError.bad("empty XTC file") }
         return t
@@ -418,30 +428,36 @@ public enum TRRFormat {
         var traj: MDTrajectory?
         var k = 0
         while r.remaining >= 4 && (traj?.frameCount ?? 0) < maxFrames {
-            guard try r.i32() == 1993 else { throw MDFormatError.bad("not a TRR file (bad magic number in frame \(k + 1))") }
-            _ = try r.i32()                                  // version string length incl. terminator
-            let slen = try r.i32()
-            try r.skip((slen + 3) / 4 * 4)
-            var sz: [Int] = []
-            for _ in 0..<13 { sz.append(try r.i32()) }      // ir e box vir pres top sym x v f natoms step nre
-            let (boxSize, virSize, presSize, xSize, vSize, fSize, natoms) = (sz[2], sz[3], sz[4], sz[7], sz[8], sz[9], sz[10])
-            try r.skip(sz[0] + sz[1] + sz[5] + sz[6])
-            guard natoms > 0, natoms < 500_000_000 else { throw MDFormatError.bad("TRR frame with no atoms") }
-            let dbl = boxSize == 72 || (xSize > 0 && xSize == natoms * 24) || (vSize > 0 && vSize == natoms * 24)
-            let time = dbl ? try r.f64() : Double(try r.f32())
-            _ = dbl ? try r.f64() : Double(try r.f32())     // lambda
-            func vec(_ n: Int) throws -> [Float] { try (0..<n).map { _ in dbl ? Float(try r.f64()) : try r.f32() } }
-            let box = boxSize > 0 ? try vec(9) : []
-            try r.skip(virSize + presSize)
-            if traj == nil { traj = MDTrajectory(atomCount: natoms, stride: every) }
-            guard natoms == traj!.atomCount else { throw MDFormatError.bad("atom count changes in frame \(k + 1)") }
-            if xSize > 0 {
-                guard xSize == natoms * (dbl ? 24 : 12), xSize <= r.remaining else { throw MDFormatError.bad("TRR coordinate block doesn't match \(natoms) atoms in frame \(k + 1)") }
-                let keep = k % max(1, every) == 0
-                if keep { traj!.append(try vec(3 * natoms).map { $0 * 10 }, time: time, box: gmxBox(box)) } else { try r.skip(xSize) }
-                k += 1
+            do {
+                guard try r.i32() == 1993 else { throw MDFormatError.bad("not a TRR file (bad magic number in frame \(k + 1))") }
+                _ = try r.i32()                                  // version string length incl. terminator
+                let slen = try r.i32()
+                try r.skip((slen + 3) / 4 * 4)
+                var sz: [Int] = []
+                for _ in 0..<13 { sz.append(try r.i32()) }      // ir e box vir pres top sym x v f natoms step nre
+                let (boxSize, virSize, presSize, xSize, vSize, fSize, natoms) = (sz[2], sz[3], sz[4], sz[7], sz[8], sz[9], sz[10])
+                try r.skip(sz[0] + sz[1] + sz[5] + sz[6])
+                guard natoms > 0, natoms < 500_000_000 else { throw MDFormatError.bad("TRR frame with no atoms") }
+                let dbl = boxSize == 72 || (xSize > 0 && xSize == natoms * 24) || (vSize > 0 && vSize == natoms * 24)
+                let time = dbl ? try r.f64() : Double(try r.f32())
+                _ = dbl ? try r.f64() : Double(try r.f32())     // lambda
+                func vec(_ n: Int) throws -> [Float] { try (0..<n).map { _ in dbl ? Float(try r.f64()) : try r.f32() } }
+                let box = boxSize > 0 ? try vec(9) : []
+                try r.skip(virSize + presSize)
+                if traj == nil { traj = MDTrajectory(atomCount: natoms, stride: every) }
+                guard natoms == traj!.atomCount else { throw MDFormatError.bad("atom count changes in frame \(k + 1)") }
+                if xSize > 0 {
+                    guard xSize == natoms * (dbl ? 24 : 12) else { throw MDFormatError.bad("TRR coordinate block doesn't match \(natoms) atoms in frame \(k + 1)") }
+                    guard xSize <= r.remaining else { throw MDFormatError.endOfFile }
+                    let keep = k % max(1, every) == 0
+                    if keep { traj!.append(try vec(3 * natoms).map { $0 * 10 }, time: time, box: gmxBox(box)) } else { try r.skip(xSize) }
+                    k += 1
+                }
+                try r.skip(vSize + fSize)
+            } catch MDFormatError.endOfFile where (traj?.frameCount ?? 0) > 0 {
+                traj!.cut = true
+                break
             }
-            try r.skip(vSize + fSize)
         }
         guard let t = traj, t.frameCount > 0 else { throw MDFormatError.bad("the TRR file has no coordinates") }
         return t
@@ -476,7 +492,8 @@ public enum TRRFormat {
 public enum DCDFormat {
     struct Header { var natoms: Int; var frames: Int; var hasCell: Bool; var has4D: Bool; var charmm: Bool; var start: Int; var interval: Int; var delta: Double; var bigEndian: Bool; var dataStart: Int; var fixed: Int }
 
-    static func header(_ data: Data) throws -> Header {
+    /// `fileSize`: of the whole file, when `data` is only its beginning.
+    static func header(_ data: Data, fileSize: Int? = nil) throws -> Header {
         var r = ByteReader(data, bigEndian: false)
         var first = try r.i32()
         if first != 84 { r = ByteReader(data, bigEndian: true); first = try r.i32() }
@@ -498,7 +515,7 @@ public enum DCDFormat {
         let natoms = try r.i32()
         _ = try r.i32()
         // A frame holds 12 bytes per atom: an atom count that can't fit is a damaged header.
-        guard natoms > 0, natoms <= data.count / 12 else { throw MDFormatError.bad("bad DCD atom count \(natoms)") }
+        guard natoms > 0, natoms <= (fileSize ?? data.count) / 12 else { throw MDFormatError.bad("bad DCD atom count \(natoms)") }
         let fixed = ic[8]
         if fixed > 0 {
             let len = try r.i32(); try r.skip(len); _ = try r.i32()
@@ -507,7 +524,7 @@ public enum DCDFormat {
                       start: ic[1], interval: max(1, ic[2]), delta: delta, bigEndian: r.bigEndian, dataStart: r.pos, fixed: fixed)
     }
 
-    public static func atomCount(_ data: Data) -> Int? { (try? header(data))?.natoms }
+    public static func atomCount(_ data: Data, fileSize: Int? = nil) -> Int? { (try? header(data, fileSize: fileSize))?.natoms }
 
     public static func read(_ data: Data, every: Int = 1, maxFrames: Int = .max) throws -> MDTrajectory {
         let h = try header(data)
@@ -519,45 +536,50 @@ public enum DCDFormat {
         var k = 0
         func record(_ expect: Int) throws { guard try r.i32() == expect else { throw MDFormatError.bad("bad DCD frame record in frame \(k + 1)") } }
         while r.remaining >= 4 && t.frameCount < maxFrames {
-            var cell: UnitCell?
-            var centreCell = false
-            if h.hasCell {
-                try record(48)
-                let v = try (0..<6).map { _ in try r.f64() }    // A, γ, B, β, α, C
-                try record(48)
-                var (ga, be, al) = (v[1], v[3], v[4])
-                if [ga, be, al].allSatisfy({ abs($0) <= 1 }) { ga = acos(ga) * 180 / .pi; be = acos(be) * 180 / .pi; al = acos(al) * 180 / .pi }
-                if v[0] > 0 && v[2] > 0 && v[5] > 0 {
-                    let c = UnitCell(a: v[0], b: v[2], c: v[5], alpha: al, beta: be, gamma: ga)
-                    cell = c.volume > 1e-6 ? c : nil
+            do {
+                var cell: UnitCell?
+                var centreCell = false
+                if h.hasCell {
+                    try record(48)
+                    let v = try (0..<6).map { _ in try r.f64() }    // A, γ, B, β, α, C
+                    try record(48)
+                    var (ga, be, al) = (v[1], v[3], v[4])
+                    if [ga, be, al].allSatisfy({ abs($0) <= 1 }) { ga = acos(ga) * 180 / .pi; be = acos(be) * 180 / .pi; al = acos(al) * 180 / .pi }
+                    if v[0] > 0 && v[2] > 0 && v[5] > 0 {
+                        let c = UnitCell(a: v[0], b: v[2], c: v[5], alpha: al, beta: be, gamma: ga)
+                        cell = c.volume > 1e-6 ? c : nil
+                    }
+                    centreCell = true
                 }
-                centreCell = true
+                let keep = k % max(1, every) == 0
+                if keep {
+                    var xyz = [Float](repeating: 0, count: 3 * n)
+                    for d in 0..<3 {
+                        try record(4 * n)
+                        for i in 0..<n { xyz[3 * i + d] = try r.f32() }
+                        try record(4 * n)
+                    }
+                    let time = h.delta * Double(h.start + k * h.interval) * 0.0488882129   // AKMA time units → ps
+                    // CHARMM and NAMD centre the cell on the origin, OpenMM and others start it there: put the box
+                    // where the atoms are (whichever of the two the coordinates' centre is closer to).
+                    if centreCell, var c = cell {
+                        var mid = Vec3.zero
+                        for i in 0..<n { mid += Vec3(Double(xyz[3 * i]), Double(xyz[3 * i + 1]), Double(xyz[3 * i + 2])) }
+                        mid /= Double(max(1, n))
+                        let half = (c.a + c.b + c.c) / 2
+                        if simd_length(mid) < simd_length(mid - half) { c.origin = -half }
+                        cell = c
+                    }
+                    t.append(xyz, time: time, box: cell)
+                } else {
+                    try r.skip(3 * (4 * n + 8))
+                }
+                if h.has4D { let len = try r.i32(); try r.skip(len + 4) }
+                k += 1
+            } catch MDFormatError.endOfFile where t.frameCount > 0 {
+                t.cut = true
+                break
             }
-            let keep = k % max(1, every) == 0
-            if keep {
-                var xyz = [Float](repeating: 0, count: 3 * n)
-                for d in 0..<3 {
-                    try record(4 * n)
-                    for i in 0..<n { xyz[3 * i + d] = try r.f32() }
-                    try record(4 * n)
-                }
-                let time = h.delta * Double(h.start + k * h.interval) * 0.0488882129   // AKMA time units → ps
-                // CHARMM and NAMD centre the cell on the origin, OpenMM and others start it there: put the box
-                // where the atoms are (whichever of the two the coordinates' centre is closer to).
-                if centreCell, var c = cell {
-                    var mid = Vec3.zero
-                    for i in 0..<n { mid += Vec3(Double(xyz[3 * i]), Double(xyz[3 * i + 1]), Double(xyz[3 * i + 2])) }
-                    mid /= Double(max(1, n))
-                    let half = (c.a + c.b + c.c) / 2
-                    if simd_length(mid) < simd_length(mid - half) { c.origin = -half }
-                    cell = c
-                }
-                t.append(xyz, time: time, box: cell)
-            } else {
-                try r.skip(3 * (4 * n + 8))
-            }
-            if h.has4D { let len = try r.i32(); try r.skip(len + 4) }
-            k += 1
         }
         guard t.frameCount > 0 else { throw MDFormatError.bad("the DCD file has no frames") }
         // Many writers leave DELTA unset or in other units: times closer than 1 fs apart are not real times.
@@ -608,7 +630,8 @@ public enum AmberMdcrdFormat {
             while i < b.count {
                 let end = min(b.count, i + 8)
                 let field = String(decoding: b[i..<end], as: UTF8.self).trimmingCharacters(in: .whitespaces)
-                if !field.isEmpty { guard let v = Float(field) else { return [] }; out.append(v) }
+                // A number narrower than its 8 columns was cut with the file.
+                if !field.isEmpty { guard end - i == 8, let v = Float(field) else { return [] }; out.append(v) }
                 i = end
             }
             return out
@@ -621,6 +644,7 @@ public enum AmberMdcrdFormat {
             for j in 0..<perFrame { xyz += nums(lines[li + j]) }
             if xyz.count < 3 * n {
                 if xyz.isEmpty && lines[li...].allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { break }
+                if t.frameCount > 0, li + perFrame == lines.count { break }   // the file stops in this frame's last line
                 throw MDFormatError.bad("AMBER trajectory frame \(k + 1) is short: \(xyz.count / 3) of \(n) atoms (wrong topology?)")
             }
             li += perFrame
@@ -634,6 +658,7 @@ public enum AmberMdcrdFormat {
             k += 1
         }
         guard t.frameCount > 0 else { throw MDFormatError.bad("no frames in the AMBER trajectory") }
+        t.cut = t.frameCount < maxFrames && lines[li...].contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return t
     }
 }
@@ -688,7 +713,11 @@ public enum GROFormat {
             if title.isEmpty && lines[li...].allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { break }
             guard let n = Int(lines[li + 1].trimmingCharacters(in: .whitespaces)), n > 0 else { throw MDFormatError.bad("GRO line \(li + 2): expected the atom count") }
             // (n < lines.count first: a huge count would overflow the sum)
-            guard n < lines.count, li + 2 + n < lines.count else { throw MDFormatError.bad("GRO file is truncated") }
+            guard n < lines.count, li + 2 + n < lines.count else {
+                guard traj != nil else { throw MDFormatError.bad("GRO file is truncated") }
+                traj!.cut = true
+                break
+            }
             // Field width from the distance between the decimal points of x and y (variable precision files).
             let firstLine = Array(lines[li + 2].utf8)
             var width = 8
@@ -770,7 +799,7 @@ public enum MDTrajectoryLoader {
         switch f {
         case .xtc: return XTCFormat.atomCount(head)
         case .trr: return TRRFormat.atomCount(head)
-        case .dcd: return DCDFormat.atomCount(head)
+        case .dcd: return DCDFormat.atomCount(head, fileSize: (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize)
         case .mdcrd: return nil
         }
     }
@@ -814,16 +843,15 @@ public enum MDTrajectoryLoader {
             if fm.fileExists(atPath: u.path) { return u }
         }
         let want = atomCount(url: trajectory)
-        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return nil }
-        let candidates = items.filter { exts.contains($0.pathExtension.lowercased()) }
+        let candidates = (FolderListing.items(in: dir) ?? []).filter { !$0.isFolder }.map(\.url).filter { exts.contains($0.pathExtension.lowercased()) }
             .sorted { (exts.firstIndex(of: $0.pathExtension.lowercased()) ?? 9, $0.lastPathComponent) < (exts.firstIndex(of: $1.pathExtension.lowercased()) ?? 9, $1.lastPathComponent) }
         guard let want else { return candidates.count == 1 ? candidates[0] : nil }
         for u in candidates where structureAtomCount(u) == want { return u }
         return nil
     }
 
-    /// Atom count of a structure file without building the molecule (GRO header, or ATOM/HETATM records of the
-    /// first PDB model); nil for other formats.
+    /// Atom count of a structure file: GRO header, ATOM/HETATM records of the first PDB model, or the first model of an mmCIF
+    /// file; nil for other formats.
     public static func structureAtomCount(_ url: URL) -> Int? {
         switch url.pathExtension.lowercased() {
         case "gro":
@@ -832,13 +860,16 @@ public enum MDTrajectoryLoader {
             let lines = splitLines(String(decoding: d, as: UTF8.self))   // CRLF files too
             return lines.count > 1 ? Int(lines[1].trimmingCharacters(in: .whitespaces)) : nil
         case "pdb", "ent":
-            guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { return nil }
+            guard let text = try? readText(url) else { return nil }
             var n = 0
             for line in splitLines(text) {   // "\r\n" is one Character: split(separator: "\n") would miss CRLF lines
                 if line.hasPrefix("ENDMDL") { break }
                 if line.hasPrefix("ATOM  ") || line.hasPrefix("HETATM") { n += 1 }
             }
             return n
+        case "cif", "mmcif":
+            guard let text = try? readText(url), MMCIFFormat.looksLikeMMCIF(text) else { return nil }
+            return (try? MMCIFFormat.parse(text))?.pdb.models.first?.atoms.count
         default:
             return nil
         }

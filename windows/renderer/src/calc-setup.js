@@ -9,6 +9,7 @@ import { request, api, copyText } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 import { openJobLog, confirmGeometry, openInstallXtb, prompt } from './dialogs.js';
 import { clusterPanel, needsConnectionTest, openClusterDialog } from './clusters.js';
+import { heldFixed, solventPicker, ircBox, newIRC, stateRow } from './calc-options.js';
 import { PROGRAM_TITLES, METHODS, BASES, DISPERSIONS, ORCA_AUX, OTHER, methodsFor, basesFor, findMethod, findBasis, resolve, splitExtraKeywords } from './calc-catalog.js';
 
 const TASKS = [
@@ -19,7 +20,6 @@ const TASKS = [
 ];
 // Levels the GOAT conformer search offers (ORCA 7 SURFF, or GFN2-xTB through ORCA's xtb interface).
 const GOAT_METHODS = new Set(['SURFF', 'GFN2-xTB', 'GFN1-xTB', 'GFN-FF']);
-const SOLVENTS = ['water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dichloromethane', 'chloroform', 'thf', 'toluene', 'benzene', 'hexane', 'acetone'];
 const SOLVATION = {
   gaussian: [['pcm', 'PCM'], ['cpcm', 'CPCM'], ['smd', 'SMD']],
   orca: [['cpcm', 'CPCM'], ['smd', 'SMD']],   // + IEF-PCM (MOIST) with ORCA 7 (solvationFor)
@@ -202,6 +202,12 @@ async function confirmGeometryText(text, program) {
   return choice === 0;
 }
 
+/** Title of a new job, which names its files too: the document's file without its extension, or the title of a built structure. */
+function jobName(d) {
+  const name = d.path ? d.name.replace(/\.[^.]+$/, '') : d.summary.title || d.name;
+  return name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').trim().replace(/[. ]+$/, '') || 'job';
+}
+
 export function openCalcSetup(app, presetProgram, preset = {}) {
   // With no molecule in the viewer the setup takes its geometry from text: typed or pasted (XYZ, "El x y z" lines,
   // Z-matrix) or imported from a file (.xyz, .txt, or a Gaussian / ORCA / Q-Chem input). The engine parses it
@@ -217,8 +223,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const programs = app.engineInfo?.programs || {};
   const spec = {
     program: presetProgram || saved.program || null, task: saved.task || '',
-    title: d ? d.summary.title || d.name.replace(/\.[^.]+$/, '') : 'job', solvation: null, unrestricted: null, excitedStates: null, scan: null,
-    frozenAtoms: [], tightOptimization: !!saved.tightOptimization, nprocs: saved.nprocs || null, memoryMB: saved.memoryMB || null, extraInput: '',
+    title: d ? jobName(d) : 'job', solvation: null, unrestricted: null, excitedStates: null, scan: null,
+    frozenAtoms: [], frozenCoordinates: [], irc: newIRC(), state: { root: null, rootTriplet: false, followRoot: false }, tightOptimization: !!saved.tightOptimization, nprocs: saved.nprocs || null, memoryMB: saved.memoryMB || null, extraInput: '',
     maxIterations: saved.maxIterations ?? null, scfMaxIter: null,
   };
   // Method / basis selection: catalog id, OTHER + free text, or '' (not chosen yet).
@@ -240,7 +246,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   // What is installed here doesn't matter for a job on a cluster.
   const progLabel = (p) => `${PROGRAM_TITLES[p]}${programs[p] || cluster?.id ? '' : ' (not found)'}`;
   const prog = segmented(['orca', 'gaussian', 'qchem', 'xtb'].map((p) => ({ value: p, label: progLabel(p), title: p === 'xtb' && !programs.xtb ? 'xtb not installed' : null })), spec.program, (v) => switchProgram(v));
-  const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; goatDefaults(); changed(); });
+  const task = select([{ value: '', label: 'Choose…' }, ...TASKS], spec.task, (v) => { spec.task = v; scanBox.hidden = v !== 'scan'; showOptions(); irc.show(); showFormchk(); goatDefaults(); if (v === 'scan') readScan(); else changed(); });
   task.options[0].disabled = true;
   // GOAT runs with ORCA only, on SURFF (ORCA 7) or GFN2-xTB: picking it chooses one of those unless one is chosen.
   const goatTask = () => [...task.options].find((o) => o.value === 'conformerSearch');
@@ -285,18 +291,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const auxField = field('RI / auxiliary basis', h('div', {}, aux, auxNote));
   const methodWarn = h('div.calc-warn');
 
-  const solvModel = h('select', { onchange: () => { spec.solvation = solvModel.value ? { model: solvModel.value, solvent: solvent.value } : null; solvent.disabled = !solvModel.value; changed(); } });
-  const solvent = select([{ value: '', label: 'Solvent…' }, ...SOLVENTS], '', (v) => { if (spec.solvation) spec.solvation.solvent = v; changed(); });
-  solvent.options[0].disabled = true;
-  /** Selects a solvent, adding it to the list when an input file names one the list doesn't have. */
-  const setSolvent = (name) => {
-    const v = String(name || '');
-    const hit = [...solvent.options].find((o) => o.value && o.value.toLowerCase() === v.toLowerCase());
-    if (hit) solvent.value = hit.value;
-    else if (v) { solvent.append(h('option', { value: v }, v)); solvent.value = v; }
-    else solvent.value = '';
-    return solvent.value;
-  };
+  const solvModel = h('select', { 'aria-label': 'Solvation model', onchange: () => { spec.solvation = solvModel.value ? { model: solvModel.value, solvent: solvent.input.value.trim(), custom: spec.solvation?.custom } : null; solvent.refresh(); changed(); } });
+  const solvent = solventPicker(spec, { program: () => st.program, method: () => resolve(st, m).method, changed: () => changed() });
   const fillSolvation = () => {
     const cur = spec.solvation?.model || '';
     const opts = solvationFor(st.program);
@@ -305,13 +301,13 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     else if (cur) {   // keep a solvent model of the same family when switching programs
       const map = { alpb: 'cpcm', gbsa: 'cpcm', pcm: st.program === 'xtb' ? 'alpb' : 'cpcm', iefpcm: st.program === 'xtb' ? 'alpb' : st.program === 'orca' ? 'cpcm' : 'pcm', cpcm: st.program === 'xtb' ? 'alpb' : 'cpcm', smd: st.program === 'xtb' ? 'alpb' : 'smd' };
       const nv = opts.some(([v]) => v === map[cur]) ? map[cur] : opts[0][0];
-      solvModel.value = nv; spec.solvation = { model: nv, solvent: solvent.value };
+      solvModel.value = nv; spec.solvation = { ...spec.solvation, model: nv };
     } else solvModel.value = '';
-    solvent.disabled = !solvModel.value;
+    solvent.refresh();
   };
 
-  const charge = h('input', { type: 'number', value: m.charge, step: 1, style: { width: '70px' }, oninput: () => changed() });
-  const mult = h('input', { type: 'number', value: m.multiplicity, min: 1, step: 1, style: { width: '70px' }, oninput: () => changed() });
+  const charge = h('input', { type: 'number', 'aria-label': 'Charge', value: m.charge, step: 1, style: { width: '70px' }, oninput: () => changed() });
+  const mult = h('input', { type: 'number', 'aria-label': 'Multiplicity', value: m.multiplicity, min: 1, step: 1, style: { width: '70px' }, oninput: () => changed() });
   const unres = select([{ value: '', label: 'Automatic' }, { value: 'false', label: 'Restricted' }, { value: 'true', label: 'Unrestricted' }], '', (v) => { spec.unrestricted = v === '' ? null : v === 'true'; changed(); });
   const roots = h('input', { type: 'number', min: 0, placeholder: 'roots', style: { width: '70px' }, oninput: () => { const n = Number(roots.value); spec.excitedStates = n > 0 ? { roots: n, triplets: trip.checked, tammDancoff: tda.checked } : null; changed(); } });
   const trip = h('input', { type: 'checkbox', onchange: () => roots.dispatchEvent(new Event('input')) });
@@ -326,17 +322,29 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   const extraIn = h('textarea', { rows: 2, placeholder: 'Raw input appended verbatim (% blocks, $sections…)', style: { width: '100%', fontFamily: 'var(--mono)' }, oninput: () => { spec.extraInput = extraIn.value; changed(); } });
   const sel = d ? [...d.selection] : [];
   const scanAtoms = h('input', { type: 'text', value: sel.length >= 2 && sel.length <= 4 ? sel.map((i) => i + 1).join(' ') : '', placeholder: '1 2 (bond), 1 2 3 (angle) or 1 2 3 4', style: { width: '160px' } });
-  const scanStart = h('input', { type: 'number', step: 0.1, style: { width: '70px' } });
+  const scanStart = h('input', { type: 'number', step: 0.1, placeholder: d ? 'now' : '', title: d ? 'Empty: the value it has now' : '', style: { width: '70px' } });
   const scanEnd = h('input', { type: 'number', step: 0.1, style: { width: '70px' } });
   const scanSteps = h('input', { type: 'number', min: 2, value: 10, style: { width: '60px' } });
   const readScan = () => {
     const atoms = scanAtoms.value.trim().split(/[\s,]+/).filter(Boolean).map((x) => Number(x) - 1);
-    spec.scan = atoms.length >= 2 ? { atoms, start: Number(scanStart.value), end: Number(scanEnd.value), steps: Number(scanSteps.value) } : null;
+    const num = (el) => (el.value.trim() === '' ? null : Number(el.value));
+    const now = d && atoms.length <= 4 && new Set(atoms).size === atoms.length && atoms.every((i) => m.atoms[i]) ? () => Number(app.measureValue(m, atoms).value.toFixed(3)) : () => null;
+    spec.scan = atoms.length >= 2 ? { atoms, start: num(scanStart) ?? now(), end: num(scanEnd), steps: Number(scanSteps.value) } : null;
     changed();
   };
   if (sel.length >= 2 && sel.length <= 4) { const v = app.measureValue(m, sel).value; scanStart.value = v.toFixed(3); scanEnd.value = (v + (sel.length === 2 ? 0.8 : 30)).toFixed(3); }
   for (const i of [scanAtoms, scanStart, scanEnd, scanSteps]) i.addEventListener('input', readScan);
   const scanBox = h('div.row', { hidden: spec.task !== 'scan' }, h('label', {}, 'Scan atoms'), scanAtoms, h('label', {}, 'from'), scanStart, h('label', {}, 'to'), scanEnd, h('label', {}, 'points'), scanSteps);
+  const held = heldFixed(app, d, spec, { atoms: () => m.atoms, changed: () => changed() });
+  const irc = ircBox(spec, { program: () => st.program, orcaMajor: () => orcaMajor, changed: () => changed() });
+  const state = stateRow(spec, { program: () => st.program, changed: () => changed() });
+  /** The rows that belong to the task and program. */
+  function showOptions() {
+    held.root.hidden = !(OPT_TASKS.has(spec.task) || (spec.task === 'conformerSearch' && st.program === 'orca'));
+    irc.root.hidden = spec.task !== 'irc' || !st.program || st.program === 'xtb';
+    state.row.hidden = !spec.excitedStates || !spec.task || ['energy', 'conformerSearch'].includes(spec.task) || st.program === 'xtb'; state.show();
+    held.show();
+  }
   const dir = h('input', { type: 'text', placeholder: `Default: a new folder in ${app.settings.calcFolder || '%USERPROFILE%\\calcs\\vibeview'}`, style: { flex: 1 } });
 
   // ---------- geometry text (no molecule in the viewer) ----------
@@ -361,7 +369,11 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     geo.result = r;
     viewBtn.disabled = !r.ok;
     if (r.ok) {
-      m = { atoms: r.maxZ ? [{ z: r.maxZ }] : [], charge: r.charge, multiplicity: r.multiplicity };
+      const elements = r.elements || (r.maxZ ? [r.maxZ] : []);
+      const kept = m.atoms.map((a) => a.z).join() === elements.join();
+      m = { atoms: elements.map((z) => ({ z })), charge: r.charge, multiplicity: r.multiplicity };
+      // Other atoms now: what was held fixed names the wrong ones (a file sets its own just below).
+      if (!kept && (spec.frozenAtoms.length || spec.frozenCoordinates.length)) { spec.frozenAtoms = []; spec.frozenCoordinates = []; }
       // A charge / multiplicity written in the text fills the fields when it changes; the fields win otherwise.
       const cm = r.chargeGiven ? `${r.charge} ${r.multiplicity}` : null;
       if (cm && cm !== geo.givenCM) { charge.value = r.charge; mult.value = r.multiplicity; }
@@ -371,7 +383,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (key && key !== geo.hintKey) {
         geo.source = { text: geoEditor.value, name: null, program: r.program, route: r.route, formatLabel: r.formatLabel, hints: r };
         applyHints(r);
-      } else if (!key && geo.source && !geo.source.name) geo.source = null;
+      } else if (key && geo.source && !geo.source.name) { geo.source.text = geoEditor.value; geo.source.hints = r; }   // the same route: its text goes along
+      else if (!key && geo.source && !geo.source.name) geo.source = null;
       geo.hintKey = key;
       if (!geo.titled && r.title) spec.title = r.title.replace(/[^\w.+-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || spec.title;
     }
@@ -457,9 +470,16 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const es = x.excitedStates;
       roots.value = es?.roots ? es.roots : ''; trip.checked = !!es?.triplets; tda.checked = !!es?.tammDancoff;
       spec.excitedStates = es?.roots ? { roots: es.roots, triplets: !!es.triplets, tammDancoff: !!es.tammDancoff } : null;
+      spec.state = { root: es?.root ?? null, rootTriplet: !!es?.rootTriplet, followRoot: !!es?.followRoot };
+      spec.irc = { ...newIRC(), ...x.irc };
+      const same = !d || !r.elements || m.atoms.map((a) => a.z).join() === r.elements.join();   // else its atom numbers no longer fit
+      if (!d && r.elements) m = { ...m, atoms: r.elements.map((z) => ({ z })) };
+      if (!same && (x.frozenAtoms?.length || x.frozenCoordinates?.length)) { x.notCarried = [...(x.notCarried || []), 'the frozen atoms and coordinates (the structure has changed since)']; x.frozenAtoms = []; x.frozenCoordinates = []; }
+      spec.frozenAtoms = [...(x.frozenAtoms || [])]; spec.frozenCoordinates = (x.frozenCoordinates || []).map((c) => [...c]);
       if (x.solvation && solvationFor(st.program).some(([v]) => v === x.solvation.model)) {
-        spec.solvation = { model: x.solvation.model, solvent: setSolvent(x.solvation.solvent) };
+        spec.solvation = { model: x.solvation.model, solvent: x.solvation.solvent || '', custom: x.solvation.custom || null };
       } else spec.solvation = null;
+      solvent.set(spec.solvation);
       fillSolvation();
       extraKw.value = st.program === 'qchem' ? words.join('; ') : words.join(' ');
       extraIn.value = x.extraInput || ''; spec.extraInput = extraIn.value;
@@ -470,7 +490,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       else if (/\bD4\b/i.test(route)) st.dispersion = 'd4';
       else st.dispersion = null;
     }
-    buildMethodSel(); buildBasisSel();
+    buildMethodSel(); buildBasisSel(); showOptions(); irc.show();
   }
   /** True when calc.parseGeometry read a calculation input (not a geometry or an output file). */
   const isInputFile = (r) => !!(r?.ok && r.program && INPUT_FORMATS.has(r.format));
@@ -480,7 +500,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     if (!s) return;
     clear(sourceBar).append(
       h('span', {}, h('b', {}, s.name || `Pasted ${s.formatLabel}`), s.name ? ` (${s.formatLabel})` : '', s.route ? ` · ${s.route}` : '',
-        ' · the setup was filled in from it.'),
+        ' · the setup was filled in from it.',
+        s.hints?.setup?.notCarried?.length ? h('span.warn', {}, ` Not carried over: ${s.hints.setup.notCarried.join(', ')}. “Edit this file as the input” keeps everything.`) : ''),
       h('button.btn.small', { title: 'Put this file into the input editor below as it is, to edit and run or save it', onclick: () => useSourceAsInput() }, 'Edit this file as the input'),
       h('button.icon-btn', { title: 'Dismiss', 'aria-label': 'Dismiss', innerHTML: '&#x2715;', onclick: () => { geo.source = null; showSource(); } }));
   }
@@ -582,10 +603,10 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       const r = resolve(st, m);
       if (!r.basisHidden && (!st.basisId || (st.basisId === OTHER && !st.basisText.trim()))) out.push('basis');
     }
-    if (spec.solvation && !spec.solvation.solvent) out.push('solvent');
+    if (solvent.missing()) out.push(spec.solvation.custom ? 'solventNumbers' : 'solvent');
     return out;
   }
-  const MISSING_WORDS = { program: 'a program', task: 'a task', method: 'a method', basis: 'a basis set', solvent: 'a solvent' };
+  const MISSING_WORDS = { program: 'a program', task: 'a task', method: 'a method', basis: 'a basis set', solvent: 'a solvent', solventNumbers: 'the numbers of the custom solvent' };
   const listWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
   /** Run / Save / Copy need the required choices and an input; their tooltips say what is missing. */
   function refreshButtons() {
@@ -637,7 +658,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     const kwHint = st.methodId !== OTHER && r.method && METHODS.find((x) => x.id === st.methodId)?.label !== r.method ? `${PROGRAM_TITLES[st.program]} keyword: ${r.method}` : '';
     const bHint = !r.basisHidden && st.basisId !== OTHER && r.basis && BASES.find((x) => x.id === st.basisId)?.id !== r.basis ? `basis keyword: ${r.basis}` : '';
     if (st.methodId === 'SURFF' && st.program === 'orca' && orcaMajor != null && orcaMajor < 7) r.warnings.push(`SURFF needs ORCA 7 or later; this ORCA is version ${orcaMajor}. Use GFN2-xTB.`);
-    const goatHint = spec.task === 'conformerSearch' ? 'GOAT conformer search: the ensemble (lowest energy first) opens with its energies when the job finishes' : '';
+    const goatHint = spec.task === 'conformerSearch' ? 'GOAT conformer search: the ensemble (lowest energy first) opens with its energies and populations when the job finishes' : '';
     methodWarn.textContent = [...r.warnings, [kwHint, bHint].filter(Boolean).join(', '), goatHint].filter(Boolean).join(' · ');
     methodWarn.classList.toggle('warn', r.warnings.length > 0);
     extraKw.placeholder = st.program === 'qchem' ? '$rem lines, separated by ";" (e.g. SCF_CONVERGENCE 8; THRESH 12)' : st.program === 'xtb' ? 'Not used for xtb: edit the "# xtb …" command line at the top of the input' : st.program === 'gaussian' ? 'e.g. Int=UltraFine SCF=XQC' : 'e.g. TightSCF DefGrid3';
@@ -661,8 +682,8 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
   function setProgram(v) {
     st.program = v; spec.program = v;
     goatTaskAvailability();
-    showFormchk();
-    buildMethodSel(); buildBasisSel(); fillSolvation();
+    showOptions(); irc.show(); showFormchk();
+    goatDefaults(); buildMethodSel(); buildBasisSel(); fillSolvation();
     changed();
   }
 
@@ -673,7 +694,9 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     const it = iterationExtras(st.program, spec.task, spec.maxIterations, spec.scfMaxIter);
     s.extraKeywords = [...r.auxKeywords, ...(r.qchemRem || []), ...it.extraKeywords, ...splitExtraKeywords(st.program, extraKw.value)];
     if (st.program === 'xtb') { s.extraKeywords = []; s.extraInput = ''; }
-    delete s.maxIterations; delete s.scfMaxIter;
+    delete s.maxIterations; delete s.scfMaxIter; delete s.state;
+    if (s.excitedStates && !state.row.hidden) s.excitedStates = { ...s.excitedStates, ...(spec.state.root == null ? {} : spec.state) };
+    if (st.program === 'xtb') s.excitedStates = null;
     if (!s.nprocs) delete s.nprocs;          // blank: not written
     if (!s.memoryMB) delete s.memoryMB;
     return s;
@@ -688,7 +711,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       for (const i of c.issues || []) engineNotes.append(h('div' + (i.severity === 'error' ? '.err' : ''), {}, (i.line ? 'Line ' + i.line + ': ' : '') + i.message + (i.fixable ? ' (fixed when the job runs)' : '')));
     } catch { /* older engine */ }
   }
-  function changed() { refreshOptions(); if (geoEditor) checkChargeMultiplicity(); update(true); }
+  function changed() { refreshOptions(); showOptions(); if (geoEditor) checkChargeMultiplicity(); update(true); }
   /** What calc.preview / calc.run read the molecule from: the document, or the geometry text. */
   const source = () => (d ? { docId: d.docId } : { geometry: geomParam() });
   async function update(fromOption = false) {
@@ -717,6 +740,15 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       cluster.refresh();
       return;
     }
+    const gap = spec.task !== 'scan' || !spec.scan ? null : spec.scan.start == null ? 'from' : spec.scan.end == null ? 'to' : null;
+    if (gap) {   // (an edited input is kept)
+      generated = ''; lastErrors = [`Give the scan a value in “${gap}”.`];
+      if (!manual) editor.value = '';
+      errors.textContent = lastErrors[0]; cmdLine.textContent = ''; clear(engineNotes);
+      setManual(manual);
+      cluster.refresh();
+      return;
+    }
     try {
       const r = await request('calc.preview', { ...source(), spec: fullSpec(), remote: !!cluster.id });
       if (my !== seq) return;
@@ -726,6 +758,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       else if (fromOption && editor.value !== generated) conflict.hidden = false;
       errors.textContent = lastErrors.join(' · ');
       clear(engineNotes);
+      for (const w of r.notes || []) engineNotes.append(h('div', {}, w));
       for (const w of r.warnings || []) engineNotes.append(h('div', {}, (r.gaussian ? r.gaussian.name + ': ' : '') + w));
       inputFile = r.inputFile || inputFile;
       if (manual && (st.program === 'gaussian' || st.program === 'xtb') && editor.value.trim()) checkEdited(my);
@@ -795,16 +828,18 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     const ext = INPUT_EXT[st.program];
     const p = await saveFileDialog({ title: 'Save Input File', defaultPath: `${spec.title || 'job'}.${ext}`, filters: [{ name: 'Input file', extensions: [ext] }] });
     if (!p) return;
-    if (st.program === 'xtb') {
-      // The file is the XYZ part; the command line is shown so the run can be repeated by hand.
-      const x = splitXtbPreview(editor.value);
-      if (!x || !x.xyz.trim()) { errors.textContent = 'The xtb input needs the "# xtb …" command line followed by the XYZ geometry.'; return; }
-      await api.writeTextFile(p, x.xyz);
-      const name = p.split(/[\\/]/).pop();
-      const cmd = x.command.split(/\s+/).map((w) => (w === inputFile ? name : w)).join(' ');
-      app.status(`Wrote ${p}. Run it with: ${cmd}`);
-      toast(`Saved ${name}. Run it with: ${cmd}`, { kind: 'info', timeout: 9000 });
-    } else { await api.writeTextFile(p, editor.value); remember(); app.status(`Wrote ${p}`); }
+    try {
+      if (st.program === 'xtb') {
+        // The file is the XYZ part; the command line is shown so the run can be repeated by hand.
+        const x = splitXtbPreview(editor.value);
+        if (!x || !x.xyz.trim()) { errors.textContent = 'The xtb input needs the "# xtb …" command line followed by the XYZ geometry.'; return; }
+        await api.writeTextFile(p, x.xyz);
+        const name = p.split(/[\\/]/).pop();
+        const cmd = x.command.split(/\s+/).map((w) => (w === inputFile ? name : w)).join(' ');
+        app.status(`Wrote ${p}. Run it with: ${cmd}`);
+        toast(`Saved ${name}. Run it with: ${cmd}`, { kind: 'info', timeout: 9000 });
+      } else { await api.writeTextFile(p, editor.value); remember(); app.status(`Wrote ${p}`); }
+    } catch (e) { app.error('Could not save the input', e); }
   } }, 'Save input…');
   const copyBtn = h('button.btn', { onclick: () => { copyText(editor.value); app.status('Input copied'); } }, 'Copy');
 
@@ -837,31 +872,31 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     h('div.grid3', {},
       field('Task', task), field('Method', methodBox), basisField,
       field('Charge / multiplicity', h('div.row', { style: { margin: 0 } }, charge, mult)), dispField, auxField,
-      field('Reference', unres), field('Solvation', h('div.row', { style: { margin: 0 } }, solvModel, solvent)),
+      field('Reference', unres), field('Solvation', h('div.row', { style: { margin: 0 } }, solvModel, solvent.input, solvent.names, solvent.ownLabel)),
       field('Excited states', h('div.row', { style: { margin: 0 } }, roots, h('label.check', {}, trip, 'Triplets'), h('label.check', {}, tda, 'TDA'))),
       field('Cores / memory (MB)', h('div.row', { style: { margin: 0 } }, nprocs, mem)),
       field('Max iterations (opt / SCF)', h('div.row', { style: { margin: 0 } }, maxIter, scfIter, h('label.check', {}, tight, 'Tight'))),
     ),
     methodWarn,
-    scanBox,
+    solvent.row, state.row, scanBox, irc.root, held.root,
     field('Extra keywords', extraKw), field('Extra input', extraIn),
     h('div.row', {}, h('label', {}, 'Run on'), runOnSel), dirRow,
     h('div.calc-input-head', {}, h('span', {}, 'Input file'), h('span.hint', {}, 'editable'), badge, h('span.grow'), regenBtn),
     conflict, needNote, editor.root, cmdLine, formchkNote, moldenRow, xtbRow, engineNotes, cluster.root, errors,
   );
-  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); offClusters(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
+  const dlg = modal('Calculation Setup', body, { width: 920, onClose: () => { offInfo(); offClusters(); held.dispose(); if (geoEditor) lastGeometry = { text: geoEditor.value, fileName: geo.fileName, source: geo.source, title: spec.title, titled: !!geo.titled }; },
     footer: [h('span.grow', {}, 'Results open as a new document when the job finishes.'), copyBtn, saveInputBtn, h('button.btn', { onclick: () => guard.close() }, 'Cancel'), runBtn] });
   // Closing with hand edits loses them: ask (X, Esc, click outside, Cancel).
   const guard = guardClose(dlg, () => manual || cluster.edited, async () => (await prompt.ask({ type: 'warning', title: 'Calculation Setup',
     message: 'Discard your edits to the input?', detail: 'The input file has hand edits that were not run or saved. Closing the setup discards them.',
     buttons: ['Discard Edits', 'Keep Editing'], defaultId: 1, cancelId: 1 })) === 0);
-  goatTaskAvailability(); goatDefaults();
+  goatTaskAvailability(); goatDefaults(); showOptions();
   refreshOptions();
   showFormchk();
   // ORCA 7 adds IEF-PCM (MOIST) to the solvent models and SURFF as the GOAT level.
   askOrcaVersion().then(() => {
     if (!dlg.root.isConnected) return;
-    fillSolvation();
+    fillSolvation(); irc.show();
     const before = st.methodId;
     if (spec.task === 'conformerSearch' && before === 'GFN2-xTB' && !preset.methodId && orcaMajor >= 7) { st.methodId = ''; goatDefaults(); }
     refreshOptions(); update(true);
@@ -883,7 +918,7 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
     let r;
     try { r = await request('calc.parseGeometry', { path: d.path }); } catch { return; }
     if (!isInputFile(r) || !dlg.root.isConnected) return;
-    geo.source = { text: String(r.text || '').replace(/\r\n/g, '\n'), name: d.path.split(/[\\/]/).pop(), program: r.program, route: r.route, formatLabel: r.formatLabel };
+    geo.source = { text: String(r.text || '').replace(/\r\n/g, '\n'), name: d.path.split(/[\\/]/).pop(), program: r.program, route: r.route, formatLabel: r.formatLabel, hints: r };
     applyHints(r);
     showSource();
     changed();
@@ -905,12 +940,20 @@ export function openCalcSetup(app, presetProgram, preset = {}) {
       if (c.dispersion !== undefined) st.dispersion = c.dispersion;
       if (c.nprocs) { nprocs.value = c.nprocs; nprocs.dispatchEvent(new Event('input')); }
       if (c.memoryMB) { mem.value = c.memoryMB; mem.dispatchEvent(new Event('input')); }
-      if (c.solvation) { fillSolvation(); solvModel.value = c.solvation; spec.solvation = solvModel.value ? { model: solvModel.value, solvent: setSolvent(c.solvent || 'water') } : null; solvent.disabled = !solvModel.value; }
+      if (c.solvation) { fillSolvation(); solvModel.value = c.solvation; spec.solvation = solvModel.value ? { model: solvModel.value, solvent: c.solvent || (c.custom ? '' : 'water'), custom: c.custom } : null; solvent.set(spec.solvation); }
+      if (c.roots) { roots.value = c.roots; roots.dispatchEvent(new Event('input')); }
+      if (c.state) spec.state = { ...spec.state, ...c.state };
+      if (c.irc) Object.assign(spec.irc, c.irc);
+      showOptions(); irc.show();
+      for (const [kind, text] of c.hold || []) { held.what.value = kind; held.input.value = text; held.add(); }   // ["atoms", "1-3"], ["2", "1 2"]
+      if (c.show3D) dlg.root.querySelectorAll('.calc-held button').forEach((b) => b.textContent === 'Show in 3D' && b.click());
+      if (c.press) for (const t of [].concat(c.press)) [...dlg.root.querySelectorAll('button')].find((b) => b.textContent === t)?.click();
       changed();
     },
     /** What the controls show (smoke test). */
     controls: () => ({ program: st.program, task: task.value, method: st.methodId === OTHER ? `other:${st.methodText}` : st.methodId, basis: st.basisId === OTHER ? `other:${st.basisText}` : st.basisId,
-      dispersion: disp.value, aux: st.aux, reference: unres.value, solvation: solvModel.value, solvent: solvent.value, roots: roots.value, triplets: trip.checked, tda: tda.checked,
+      dispersion: disp.value, aux: st.aux, reference: unres.value, solvation: solvModel.value, solvent: solvent.input.value, custom: JSON.stringify(spec.solvation?.custom ?? null), frozenAtoms: spec.frozenAtoms.join(), frozenCoordinates: spec.frozenCoordinates.map((c) => c.join('-')).join(),
+      irc: Object.values(spec.irc).join(), root: spec.state.root, rootTriplet: spec.state.rootTriplet, roots: roots.value, triplets: trip.checked, tda: tda.checked,
       nprocs: nprocs.value, memoryMB: mem.value, maxIter: maxIter.value, scfIter: scfIter.value, tight: tight.checked, charge: charge.value, multiplicity: mult.value,
       extraKeywords: extraKw.value, extraInput: extraIn.value }) };
 }

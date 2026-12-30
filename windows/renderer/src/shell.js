@@ -95,8 +95,11 @@ export function installSplitters(app) {
         if (sp.classList.contains('h')) target.style.height = Math.max(100, start.h - (ev.clientY - start.y)) + 'px';
         else target.style.width = Math.max(SIDE_MIN, Math.min(SIDE_MAX, start.w + (sp.dataset.side === 'left' ? 1 : -1) * (ev.clientX - start.x))) + 'px';
       };
-      const up = () => { sp.classList.remove('dragging'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); };
-      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+      const up = () => {
+        sp.classList.remove('dragging');
+        sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up);
+      };
+      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up); sp.addEventListener('pointercancel', up);
     });
     // Double-click: back to the default size (both side panels share --side-width).
     sp.addEventListener('dblclick', () => {

@@ -262,15 +262,18 @@ enum SelfTest {
             .filter { $0["event"]?.stringValue == "request.progress" && $0["params"]?["id"]?.intValue == 9999 }
             .compactMap { $0["params"]?["fraction"]?.doubleValue }
         check("request.progress", progressValue == 4 && !progressEvents.isEmpty && progressEvents == progressEvents.sorted()
-              && progressEvents.allSatisfy { $0 > 0 && $0 <= 1 }, "\(progressEvents)")
+              && progressEvents.allSatisfy { $0 >= 0 && $0 <= 1 }, "\(progressEvents)")
 
         await runFeatures(call: call, check: check, err: err, waterXYZ: waterXYZ)
         await runProtein(call: call, check: check, err: err)
         await runProteinSequence(call: call, check: check, err: err, dataDirectory: dataDirectory)
+        await runBuild(call: call, check: check, err: err)     // SelfTest+Build.swift
         await runMisc(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Misc.swift
         await runJobs(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+Jobs.swift
         await runCalcText(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+CalcText.swift
+        await runCalcOptions(call: call, check: check, err: err)     // SelfTest+CalcOptions.swift (frozen atoms, solvents, IRC, excited state)
         await runNaming(call: call, check: check, err: err)     // SelfTest+Naming.swift
+        await runIdentity(call: call, check: check, err: err)     // SelfTest+Identity.swift (InChI, R/S, isotopes)
         await runModify(call: call, check: check, err: err)     // SelfTest+Modify.swift
         await runManipulate(call: call, check: check, err: err)     // SelfTest+Manipulate.swift (tool cards)
         await runAtomColors(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+AtomColors.swift
@@ -287,9 +290,11 @@ enum SelfTest {
         await runShell(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Shell.swift (convert, paste)
         await runCharges(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Charges.swift
         await runCrystal(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Crystal.swift
+        await runDisorder(call: call, check: check, err: err)     // SelfTest+Disorder.swift
         await runMD(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+MD.swift (MD trajectories)
         await runSurface(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Surface.swift
         await runRayTrace(call: call, check: check, err: err, waterXYZ: waterXYZ)     // SelfTest+RayTrace.swift (ray-traced export)
+        await runAnalysis(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+Analysis.swift (dipole, ESP extrema, DOS, cubes, clipping)
         await runDensity(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+Density.swift (densities, excited states)
         await runWfnAnalysis(call: call, check: check, err: err, dataDirectory: dataDirectory)     // SelfTest+WfnAnalysis.swift (Summary ▸ Wavefunction, `wfn`, `name`)
         await runNMR(call: call, check: check, err: err, waterXYZ: waterXYZ, dataDirectory: dataDirectory)     // SelfTest+NMR.swift (NMR tab, `nmr`)

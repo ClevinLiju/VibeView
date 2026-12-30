@@ -152,6 +152,7 @@ extension Checks {
             try expectClose(r.energies[2], -76.4084172560, tol: 1e-9)
             try expectClose(r.steps[2].atoms[1].position.y, 0.7668, tol: 1e-9)
             let si = r.extras?.stepInfo ?? []
+            try expect(si.count == 3, "\(si.count) step infos")
             try expectClose(si[0].maxForce ?? 0, 0.0123410, tol: 1e-9)
             try expectClose(si[1].rmsForce ?? 0, 0.0011474, tol: 1e-9)
             try expect(r.extras?.optimizationConverged == true && r.normalTermination, "converged / terminated")
@@ -192,6 +193,7 @@ extension Checks {
             try expectClose(r.energies[1], -76.40839041, tol: 1e-9)
             try expectClose(r.steps[1].atoms[1].position.y, 0.7655, tol: 1e-9)
             let si = r.extras?.stepInfo ?? []
+            try expect(si.count == 3, "\(si.count) step infos")
             try expectClose(si[1].maxForce ?? 0, 0.00199, tol: 1e-9)
             try expectClose(si[1].maxStep ?? 0, 0.00623, tol: 1e-9)
             try expect(si[2].converged == true && r.extras?.optimizationConverged == true, "converged")

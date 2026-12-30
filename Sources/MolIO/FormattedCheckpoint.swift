@@ -240,8 +240,8 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
                               position: Vec3(coords[3 * a], coords[3 * a + 1], coords[3 * a + 2]) * bohrToAngstrom))
         }
         molecule = Molecule(atoms: atoms, bonds: [], charge: int("Charge") ?? 0, multiplicity: int("Multiplicity") ?? 1, title: title)
-        alphaElectrons = max(0, int("Number of alpha electrons") ?? 0)
-        betaElectrons = max(0, int("Number of beta electrons") ?? 0)
+        alphaElectrons = min(max(0, int("Number of alpha electrons") ?? 0), 1_000_000)
+        betaElectrons = min(max(0, int("Number of beta electrons") ?? 0), 1_000_000)
         totalEnergy = real("Total Energy")
         scfEnergy = real("SCF Energy")
         if let m = reals("Mulliken Charges") {
@@ -347,7 +347,7 @@ public struct FormattedCheckpoint: Sendable, Codable, Equatable {
         wavefunction = Wavefunction(
             basis: basis, alpha: alpha, beta: beta, totalDensity: dens, spinDensity: spin,
             atomicNumbers: zs, nuclearPositions: (0..<nAtoms).map { Vec3(coords[3 * $0], coords[3 * $0 + 1], coords[3 * $0 + 2]) },
-            betaElectronCount: betaElectrons)
+            betaElectronCount: min(betaElectrons, nbf))
     }
 
     private mutating func interpretVibrations(nAtoms: Int) {

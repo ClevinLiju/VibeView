@@ -44,7 +44,11 @@ public enum GeometryEdit {
 
     static func rotate(_ m: inout Molecule, _ set: Set<Int>, about origin: Vec3, axis: Vec3, radians: Double) {
         guard simd_length(axis) > 1e-12 else { return }
-        for i in set { m.atoms[i].position = buildRotate(m.atoms[i].position, about: origin, axis: axis, angle: radians) }
+        let turn = VecMath.rotationMatrix(axis: axis, degrees: radians * 180 / .pi)
+        for i in set {
+            m.atoms[i].position = buildRotate(m.atoms[i].position, about: origin, axis: axis, angle: radians)
+            m.atoms[i].turnDisplacement(turn)
+        }
     }
 
     public static func setDistance(_ m: inout Molecule, _ a: Int, _ b: Int, to d: Double) {

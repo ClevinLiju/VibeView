@@ -15,6 +15,7 @@ const LOOKUP_SOURCES = [
   { id: 'pubchem', name: 'PubChem', placeholder: 'Name, CAS number, SMILES or CID (e.g. caffeine, 50-78-2, c1ccccc1, 2244)' },
   { id: 'pdb', name: 'RCSB PDB', placeholder: 'PDB ID or text (e.g. 1CRN, 4HHB, hemoglobin, lysozyme)' },
   { id: 'alphafold', name: 'AlphaFold', placeholder: 'UniProt accession, entry name or protein name (e.g. P69905, HBA_HUMAN, insulin)' },
+  { id: 'cod', name: 'COD', placeholder: 'Crystal structures: COD number, formula, name or cell (e.g. 1000041, NaCl, quartz, 5.64 5.64 5.64 90 90 90), then Enter' },
   { id: 'chembl', name: 'ChEMBL', placeholder: 'ChEMBL ID or name (e.g. CHEMBL25, imatinib)' },
   { id: 'drugbank', name: 'DrugBank', placeholder: 'DrugBank ID or drug name (e.g. DB00945, ibuprofen), resolved through PubChem' },
   { id: 'cactus', name: 'NCI CACTUS', placeholder: 'Name, CAS number or SMILES (NCI Chemical Identifier Resolver)' },
@@ -25,6 +26,7 @@ const SOURCE_FOOTER = {
   pubchem: 'Structures come from PubChem (3D conformers).',
   pdb: 'Entries come from the RCSB Protein Data Bank and open as PDB / mmCIF documents.',
   alphafold: 'Predicted models from the AlphaFold Protein Structure Database (Google DeepMind and EMBL-EBI, CC BY 4.0). The cartoon shows the confidence (pLDDT).',
+  cod: 'Crystal structures from the Crystallography Open Database (public domain, CC0). Please cite the original authors. The search is slow and starts with Enter.',
   chembl: 'Records come from ChEMBL (EMBL-EBI); 3D coordinates from PubChem by InChIKey, or embedded from the ChEMBL molfile.',
   drugbank: 'DrugBank has no free API: DrugBank IDs are resolved through PubChem cross-references, and the structure comes from PubChem.',
   cactus: 'NCI CACTUS resolves names, CAS numbers and SMILES; it is slower than PubChem and sometimes unavailable.',
@@ -82,11 +84,12 @@ export function openLookup(app, initialQuery = '') {
     clear(results);
     candidates.forEach((c, i) => {
       const mime = c.thumbnailMIME || 'image/png';
-      const thumb = c.thumbnailB64 ? h('img', { src: `data:${mime};base64,${c.thumbnailB64}`, alt: '' }) : h('div.thumb', {}, c.isMacromolecule ? 'no image' : '');
+      const thumb = c.thumbnailB64 ? h('img', { src: `data:${mime};base64,${c.thumbnailB64}`, alt: '' }) : h('div.thumb', {}, c.isMacromolecule || c.source === 'cod' ? 'no image' : '');
       const ids = c.source === 'pubchem' || c.source === 'drugbank'
         ? [c.formula, c.molecularWeight ? `${Number(c.molecularWeight).toFixed(2)} g/mol` : null, c.cid ? `CID ${c.cid}` : null, c.casNumber ? `CAS ${c.casNumber}` : null, c.drugBankID && c.source !== 'drugbank' ? c.drugBankID : null]
         : c.source === 'pdb' ? [`PDB ${c.identifier}`]
           : c.source === 'alphafold' ? [`UniProt ${c.identifier}`]
+          : c.source === 'cod' ? [c.formula, `COD ${c.identifier}`]
           : [c.formula, c.molecularWeight ? `${Number(c.molecularWeight).toFixed(2)} g/mol` : null];
       const link = c.webURL ? h('a.weblink', { href: c.webURL, target: '_blank', title: c.webURL, onclick: (e) => e.stopPropagation() }, 'web page ↗') : null;
       results.append(h('div.cand' + (i === chosen ? '.on' : ''), { onclick: () => { chosen = i; render(); }, ondblclick: () => { chosen = i; use('open'); } }, thumb,
@@ -110,7 +113,7 @@ export function openLookup(app, initialQuery = '') {
     const key = queryKey();
     status.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>Searching ' + escapeHTML(LOOKUP_SOURCES.find((s) => s.id === source).name) + '…';
     try {
-      const r = await request('lookup.suggest', { query: q, limit: 8, source }, { cancellable: true, onToken: (t) => { token = t; } });
+      const r = await request('lookup.suggest', { query: q, limit: source === 'cod' ? 25 : 8, source }, { cancellable: true, onToken: (t) => { token = t; } });
       if (my !== seq) return;
       candidates = r.candidates || []; chosen = 0; shownFor = key;
       const n = candidates.length;
@@ -128,7 +131,11 @@ export function openLookup(app, initialQuery = '') {
       status.textContent = e.code === 'offline' ? 'You appear to be offline.' : e.message;
     }
   };
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 450); });
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    // COD is a small public server: one search per Enter, none while typing.
+    if (source === 'cod' && input.value.trim()) status.textContent = 'Press Enter to search'; else timer = setTimeout(search, 450);
+  });
   input.addEventListener('keydown', (e) => {
     // Enter opens only what was found for the text now in the field; otherwise it searches.
     if (e.key === 'Enter') { clearTimeout(timer); if (candidates.length && shownFor === queryKey()) use('open'); else search(); }
@@ -145,8 +152,8 @@ export function openLookup(app, initialQuery = '') {
     const c = candidates[chosen]; if (!c) return;
     for (const b of [btnOpen, btnInsert, btnSketch]) b.disabled = true;
     try {
-      const from = { pdb: 'the RCSB PDB', alphafold: 'AlphaFold DB' }[c.source];
-      if (c.isMacromolecule && from && how === 'open') {
+      const from = { pdb: 'the RCSB PDB', alphafold: 'AlphaFold DB', cod: 'the Crystallography Open Database' }[c.source];
+      if ((c.isMacromolecule || c.source === 'cod') && from && how === 'open') {
         // Download the entry (.pdb, or .cif for large structures) and open it as a file: cartoon, chains, assemblies.
         status.textContent = `Downloading ${c.identifier} from ${from}…`;
         const f = await request('lookup.download', { id: c.id });
@@ -225,8 +232,12 @@ const XTB_SOLVENTS = {
   gbsa: ['acetone', 'acetonitrile', 'benzene', 'ch2cl2', 'chcl3', 'cs2', 'dmf', 'dmso', 'ether', 'water', 'methanol', 'n-hexane', 'thf', 'toluene'],
 };
 
+/** The structure a charge was typed for: another one opened in its tab starts without it. */
+const chargeOwner = (d) => `${d.summary?.formula}|${d.molecule.charge}|${d.molecule.multiplicity}`;
+
 export function defaultXTBSettings(app) {
-  return { method: 'gfn2', task: 'optimize', optLevel: 'normal', maxCycles: null, solvationModel: 'none', solvent: null, charge: null, uhf: null, electronicTemperature: null, accuracy: null, threads: 4, extraArguments: [], timeout: null, ...(app.settings.xtb || {}) };
+  const d = app.active, typed = d?.xtbCharge?.owner === (d && chargeOwner(d)) ? d?.xtbCharge : null;
+  return { method: 'gfn2', task: 'optimize', optLevel: 'normal', maxCycles: null, solvationModel: 'none', solvent: null, electronicTemperature: null, accuracy: null, threads: 4, extraArguments: [], timeout: null, ...(app.settings.xtb || {}), charge: typed?.charge ?? null, uhf: typed?.uhf ?? null };
 }
 
 // ---------- Questions (native message box; the smoke test answers them itself) ----------
@@ -306,7 +317,12 @@ export function openXTBSettings(app) {
     if (s.uhf != null && s.uhf < 0) e.push('Unpaired electrons cannot be negative.');
     errs.textContent = e.join(' '); runBtn.disabled = e.length > 0;
   }
-  const runBtn = h('button.btn.primary', { onclick: () => { app.settings.xtb = { ...s }; app.saveSettingsSoon(); dlg.close(); runXTB(app, s); } }, 'Run xtb');
+  const runBtn = h('button.btn.primary', { onclick: () => {
+    // A charge or unpaired electrons typed here belong to this structure, not to the next one.
+    app.settings.xtb = { ...s, charge: null, uhf: null };
+    if (app.active) app.active.xtbCharge = { owner: chargeOwner(app.active), charge: s.charge, uhf: s.uhf };
+    app.saveSettingsSoon(); dlg.close(); runXTB(app, s);
+  } }, 'Run xtb');
   const found = app.engineInfo?.programs?.xtb;
   if (!found) runBtn.title = 'xtb not installed';
   const dlg = modal('xtb Settings', h('div', {},
@@ -408,9 +424,11 @@ export function openExportImage(app) {
     const name = (app.active?.name || 'molecule').replace(/\.[^.]+$/, '');
     const p = await saveFileDialog({ title: 'Export Image', defaultPath: `${name}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }] });
     if (!p) return;
+    try {
+      const url = vp.exportPNG(W, H, { transparent: transparent.checked });
+      await api.writeFileBase64(p, url.split(',')[1]);
+    } catch (e) { app.error('Could not save the picture', e); return; }
     dlg.close();
-    const url = vp.exportPNG(W, H, { transparent: transparent.checked });
-    await api.writeFileBase64(p, url.split(',')[1]);
     toast(`Saved ${p.split(/[\\/]/).pop()} (${W}×${H})`, { kind: 'ok', action: { label: 'Show in Explorer', run: () => api.revealInExplorer(p) } });
   };
   const dlg = modal('Export Image', h('div', {},

@@ -30,7 +30,7 @@ extension CommandRegistry {
         for a in inv.arguments {
             let l = a.lowercased()
             if l.hasPrefix("tol=") || l.hasPrefix("tolerance=") {
-                guard let v = Double(l.split(separator: "=", maxSplits: 1)[1]), v > 0, v.isFinite else { throw CommandError("tolerance must be a positive number (Å)") }
+                guard let v = Double(l.drop { $0 != "=" }.dropFirst()), v > 0, v.isFinite else { throw CommandError("tolerance must be a positive number (Å)") }
                 tol = v
             } else { words.append(l) }
         }

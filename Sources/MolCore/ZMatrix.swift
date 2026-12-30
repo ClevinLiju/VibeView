@@ -265,7 +265,7 @@ public struct ZMatrix: Sendable, Hashable, Codable {
                 let inPlane = alpha * un + beta * vn
                 let g2 = (1 - simd_dot(inPlane, inPlane)) / denom
                 guard g2 > -1e-9 else { throw ZMatrixError.geometry(row: r, "impossible angle combination") }
-                let g = g2.squareRoot() * (row.dihedralIsSecondAngle < 0 ? -1.0 : 1.0)
+                let g = max(0, g2).squareRoot() * (row.dihedralIsSecondAngle < 0 ? -1.0 : 1.0)   // a planar centre rounds to just below 0
                 pos.append(A + dist * (inPlane + g * simd_cross(un, vn)))
             } else {
                 pos.append(ZMatrix.place(dist: dist, angle: theta, dihedral: third, a: A, b: B, c: C))
@@ -275,7 +275,7 @@ public struct ZMatrix: Sendable, Hashable, Codable {
     }
 
     /// NeRF placement: new atom P at distance `dist` from `a`, angle P-a-b = `angle`, dihedral P-a-b-c = `dihedral`.
-    static func place(dist: Double, angle: Double, dihedral: Double, a A: Vec3, b B: Vec3, c C: Vec3) -> Vec3 {
+    public static func place(dist: Double, angle: Double, dihedral: Double, a A: Vec3, b B: Vec3, c C: Vec3) -> Vec3 {
         let ab = A - B
         let bc = simd_length(ab) > 1e-12 ? simd_normalize(ab) : Vec3(0, 0, 1)
         var n = simd_cross(B - C, bc)

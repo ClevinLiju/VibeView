@@ -12,8 +12,9 @@ public enum UserFragments {
     }
 
     /// - Exactly one hydrogen selected: the whole structure, attached through that hydrogen.
-    /// - A selection cut out of a bigger structure: the selected atoms, attached through the first cut bond (a hydrogen
-    ///   is put on the anchor along it); other cut bonds on heavy atoms are capped with hydrogens.
+    /// - A selection cut out of a bigger structure: the selected atoms, attached through the first cut bond to a heavy atom,
+    ///   else the first one (a hydrogen is put on the anchor along it); other cut bonds on heavy atoms are capped with
+    ///   hydrogens. (A ring picked without its hydrogens is attached where its substituent was, not at its first C–H.)
     /// - Otherwise (nothing or everything selected, or no cut bond): the first carbon with a hydrogen, else the first
     ///   heavy atom with one.
     public static func make(id: String, name: String, from m0: Molecule, selection: Set<Int>) throws -> Fragment {
@@ -32,7 +33,7 @@ public enum UserFragments {
             let map = Dictionary(uniqueKeysWithValues: keep.enumerated().map { ($1, $0) })
             var sub = Molecule(atoms: keep.enumerated().map { k, i in var a = m.atoms[i]; a.id = k; return a }, title: name)
             for b in m.bonds { if let x = map[b.a], let y = map[b.b] { _ = sub.addBond(x, y, order: b.order) } }
-            var attach: (anchor: Int, leaving: Int)?
+            var attach: (anchor: Int, leaving: Int)?, toHeavy = false
             for i in keep where m.atoms[i].atomicNumber > 1 {
                 for j in m.buildNeighbors(of: i).sorted() where map[j] == nil {
                     let a = map[i]!
@@ -41,7 +42,9 @@ public enum UserFragments {
                     let h = Atom(id: sub.atoms.count, atomicNumber: 1, position: sub.atoms[a].position + dir * BuildElements.bondLength(z, 1))
                     sub.atoms.append(h)
                     _ = sub.addBond(a, sub.atoms.count - 1, order: .single)
-                    if attach == nil { attach = (a, sub.atoms.count - 1) }
+                    if attach == nil || (!toHeavy && m.atoms[j].atomicNumber > 1) {
+                        attach = (a, sub.atoms.count - 1); toHeavy = m.atoms[j].atomicNumber > 1
+                    }
                 }
             }
             if let at = attach { return finish(id: id, name: name, sub, anchor: at.anchor, leaving: at.leaving) }

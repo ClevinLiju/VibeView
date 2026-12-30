@@ -4,13 +4,14 @@
 // XYZ / SDF / multi-model PDB ensembles become one layer per structure.
 //
 // State per document: d.layers = [{layerId, name, molecule, fit, problem, opacity, tint, visible}], d.layerAtoms
-// ('heavy' | 'all'), d.layerMatching ('auto' | 'order' | 'graph'). Coordinates and fits live in the engine
+// ('heavy' | 'all' | 'protein': by sequence, with d.layerChain and d.layerTargetChain, '' for the most alike), d.layerMatching ('auto' | 'order' | 'graph'). Coordinates and fits live in the engine
 // (Methods+Layers.swift); opacity, tint and visibility only here.
 //
 // Entry points: File ▸ Add Layer… (Ctrl+Alt+O), View ▸ Layers panel, the command palette, Shift+drop of files on the
 // window (or a drop on the panel), and the console commands `layer …` and `rmsd …` (handled here, see consoleLayer).
 import { h, $, clear, toast } from './dom.js';
 import { request, api } from './api.js';
+import { consoleWords } from './console-words.js';
 import { sliderValueField } from './slider-value.js';
 import { LayerOverlay } from './layer-overlay.js';
 
@@ -30,6 +31,9 @@ export function buildLayers(app) {
   const layersOf = (d) => (d.layers ||= []);
   const atomsMode = (d) => d.layerAtoms || 'heavy';
   const matching = (d) => d.layerMatching || 'auto';
+  const FIT_ON = { heavy: 'heavy atoms', all: 'all atoms', protein: 'the protein chains' };
+  /** What to align on, as the engine's parameters. */
+  const alignParams = (d) => ({ atoms: atomsMode(d), matching: matching(d), ...(atomsMode(d) === 'protein' ? { chain: d.layerChain || undefined, targetChain: d.layerTargetChain || undefined } : {}) });
   const refParams = (d) => (d.frame != null ? { frame: d.frame } : {});
   const nextTint = (d, except = null) => {
     const used = new Set(layersOf(d).filter((l) => l !== except).map((l) => l.tint).filter(Boolean));
@@ -38,7 +42,7 @@ export function buildLayers(app) {
   /** Engine layer JSON merged into the display state (keeps opacity/tint/visibility of a known layer). */
   const adopt = (d, j, old = null) => ({
     layerId: j.layerId, name: j.name, molecule: j.molecule, fit: j.fit || null, problem: j.problem || null,
-    formula: j.formula, atomCount: j.atomCount,
+    formula: j.formula, atomCount: j.atomCount, chains: j.chains || null, targetChains: j.targetChains || null,
     opacity: old?.opacity ?? 0.55, tint: old ? old.tint : (layersOf(d).length < MAX_UNTINTED ? null : nextTint(d)), visible: old?.visible ?? true,
   });
   const merge = (d, list) => {
@@ -71,7 +75,8 @@ export function buildLayers(app) {
   }
 
   // ---------- actions ----------
-  async function addFiles(paths, d = app.active) {
+  /** The number of layers added. A file that can't be read is reported to the user, and to the caller in `problems` ("name: why"). */
+  async function addFiles(paths, d = app.active, problems = []) {
     if (!d || !paths?.length) return 0;
     let added = 0;
     for (const path of paths) {
@@ -79,18 +84,18 @@ export function buildLayers(app) {
       // An empty document takes the first file as its structure (macOS: the document becomes the reference).
       if (!d.molecule.atoms.length && !layersOf(d).length) {
         const nd = await app.openPath(path);
-        if (nd) d = nd;
+        if (nd) d = nd; else problems.push(`${name}: could not be opened`);
         continue;
       }
       app.setBusy?.(`Adding ${name} as a layer…`);
       try {
-        const r = await request('layer.load', { docId: d.docId, path, atoms: atomsMode(d), matching: matching(d), ...refParams(d) });
+        const r = await request('layer.load', { docId: d.docId, path, ...alignParams(d), ...refParams(d) });
         merge(d, r.layers);
         added += r.added;
         const bad = r.layers.filter((l) => l.problem).length;
         if (bad) toast(`${name}: ${r.layers.find((l) => l.problem).problem}${bad > 1 ? ` (${bad} layers)` : ''}`, { kind: 'warn' });
         if (r.truncated) toast(`${name}: only the first ${r.added} structures were added`, { kind: 'warn' });
-      } catch (e) { app.error(`Could not add ${name} as a layer`, e); } finally { app.setBusy?.(null); }
+      } catch (e) { problems.push(`${name}: ${e.message}`); app.error(`Could not add ${name} as a layer`, e); } finally { app.setBusy?.(null); }
     }
     if (added) {
       panelOpen = true;
@@ -107,18 +112,20 @@ export function buildLayers(app) {
     if (paths) await addFiles(paths, d);
   }
 
+  /** True when the layer was added. */
   async function addSnapshot() {
-    const d = app.active; if (!d || !d.molecule.atoms.length) return;
+    const d = app.active; if (!d || !d.molecule.atoms.length) return false;
     try {
       const r = await request('layer.add', { docId: d.docId, ...refParams(d), name: d.frame != null ? `Frame ${d.frame + 1}` : undefined });
       merge(d, [r.layer]); panelOpen = true; sync();
-    } catch (e) { app.error('Could not add a snapshot layer', e); }
+      return true;
+    } catch (e) { app.error('Could not add a snapshot layer', e); return false; }
   }
 
   async function addFrames(frames) {
     const d = app.active; if (!d) return;
     try {
-      const r = await request('layer.addFrames', { docId: d.docId, frames, atoms: atomsMode(d), matching: matching(d), ...refParams(d) });
+      const r = await request('layer.addFrames', { docId: d.docId, frames, ...alignParams(d), ...refParams(d) });
       merge(d, r.layers); panelOpen = true; sync();
     } catch (e) { app.error('Could not add frames as layers', e); }
   }
@@ -126,10 +133,10 @@ export function buildLayers(app) {
   async function align(layerId = null, d = app.active) {
     if (!d || !layersOf(d).length) return null;
     try {
-      const r = await call(d, 'layer.align', { ...(layerId ? { layerId } : {}), atoms: atomsMode(d), matching: matching(d), ...refParams(d) });
+      const r = await call(d, 'layer.align', { ...(layerId ? { layerId } : {}), ...alignParams(d), ...refParams(d) });
       merge(d, r.layers);
       if (d === app.active) sync();
-      if (!layerId && r.aligned) app.status?.(`Aligned ${r.aligned} layer${r.aligned === 1 ? '' : 's'} on ${atomsMode(d) === 'heavy' ? 'heavy atoms' : 'all atoms'}`);
+      if (!layerId && r.aligned) app.status?.(`Aligned ${r.aligned} layer${r.aligned === 1 ? '' : 's'} on ${FIT_ON[atomsMode(d)]}`);
       return r;
     } catch (e) { app.error('Alignment failed', e); return null; }
   }
@@ -158,13 +165,16 @@ export function buildLayers(app) {
   const list = h('div.ly-list');
   const empty = h('div.ly-empty', {}, 'Drop structure files here (or Shift+drop them anywhere on the window), or use + to add files, a snapshot of this structure or optimisation frames. Layers are aligned on the structure and their RMSD is shown.');
   const atomsSeg = h('div.segmented.ly-seg', { role: 'radiogroup' },
-    ...[['heavy', 'Heavy atoms', 'Fit on heavy atoms (hydrogens follow the fit but don\'t count)'], ['all', 'All atoms', 'Fit on every atom, hydrogens paired by position']].map(([v, label, title]) =>
+    ...[['heavy', 'Heavy atoms', 'Fit on heavy atoms (hydrogens follow the fit but don\'t count)'], ['all', 'All atoms', 'Fit on every atom, hydrogens paired by position'], ['protein', 'Protein', 'Fit on the Cα atoms of residues paired by a sequence alignment; residues that lie apart are left out']].map(([v, label, title]) =>
       h('button', { type: 'button', dataset: { value: v }, title, onclick: () => setAtoms(v) }, label)));
   const matchSel = h('select.ly-match', { title: 'How atoms are paired: Auto tries the file order and the bond graph and keeps the better fit',
     onchange: () => { const d = app.active; if (!d) return; d.layerMatching = matchSel.value; if (layersOf(d).some((l) => l.fit || l.problem)) align(); } },
     h('option', { value: 'auto' }, 'Auto'), h('option', { value: 'order' }, 'File order'), h('option', { value: 'graph' }, 'Bonds'));
+  const chainSel = (key, title) => h('select.ly-match', { title, 'aria-label': title, onchange: (ev) => { const d = app.active; if (!d) return; d[key] = ev.target.value; align(); } });
+  const layerChain = chainSel('layerChain', 'Chain of the layer to fit (Auto: the one most alike)'), targetChain = chainSel('layerTargetChain', 'Chain of the structure to fit on (Auto: the one most alike)');
+  const chainRow = h('div.ly-chains', {}, h('span', {}, 'Chain'), layerChain, h('span', {}, 'on'), targetChain);
   const alignAllBtn = h('button.btn.small.primary', { title: 'Superpose every layer on the structure (Kabsch fit) and report the RMSD', onclick: () => align() }, 'Align All');
-  const foot = h('div.ly-foot', {}, atomsSeg, matchSel, h('span.grow'), alignAllBtn);
+  const foot = h('div.ly-foot', {}, atomsSeg, matchSel, chainRow, h('span.grow'), alignAllBtn);
   const menu = h('div.ly-menu', { hidden: true });
   const addBtn = h('button.icon-btn.ly-add', { title: 'Add layers', innerHTML: '&#xFF0B;', onclick: (e) => { e.stopPropagation(); toggleMenu(); } });
   const head = h('div.ly-head', {}, h('span', {}, 'Layers'), h('span.grow'), addBtn,
@@ -203,15 +213,19 @@ export function buildLayers(app) {
     }, l.tint ? '' : 'C');
     return sw;
   };
-  let tintPop = null;
+  let tintPop = null, tintAnchor = null;
   function openTints(anchor, d, l) {
     tintPop?.remove();
+    tintAnchor = anchor;
     tintPop = h('div.ly-tints', {},
       ...LAYER_TINTS.map((c) => h('button.ly-swatch', { type: 'button', style: { background: c }, title: c, onclick: () => { setLayer(l, { tint: c }); closeTints(); render(); } })),
       h('button.ly-swatch.element', { type: 'button', title: 'Element colours', onclick: () => { setLayer(l, { tint: null }); closeTints(); render(); } }, 'C'));
     anchor.after(tintPop);
   }
-  function closeTints() { tintPop?.remove(); tintPop = null; }
+  function closeTints() {
+    if (tintPop?.contains(document.activeElement)) tintAnchor.focus();   // the keyboard goes back to the swatch it came from
+    tintPop?.remove(); tintPop = null;
+  }
   document.addEventListener('mousedown', (e) => { if (tintPop && !tintPop.contains(e.target)) closeTints(); });
 
   function render() {
@@ -224,6 +238,15 @@ export function buildLayers(app) {
     foot.hidden = !ls.length;
     for (const b of atomsSeg.children) b.classList.toggle('on', b.dataset.value === atomsMode(d));
     matchSel.value = matching(d);
+    matchSel.hidden = atomsMode(d) === 'protein'; chainRow.hidden = !matchSel.hidden;
+    for (const [sel, key, ids] of [[layerChain, 'layerChain', ls.flatMap((l) => l.chains || [])], [targetChain, 'layerTargetChain', ls.flatMap((l) => l.targetChains || [])]]) {
+      const all = [...new Set([...ids, ...(d[key] ? [d[key]] : [])])];
+      clear(sel).append(h('option', { value: '' }, 'Auto'), ...all.map((c) => h('option', { value: c }, c || '(none)')));
+      sel.value = d[key] || '';
+    }
+    // The rows are made anew: the keyboard stays on the same button of the same row.
+    const controls = (row) => [...(row?.querySelectorAll('button, input') || [])];
+    const at = [...list.children].findIndex((r) => r.contains(document.activeElement)), which = controls(list.children[at]).indexOf(document.activeElement);
     clear(list);
     for (const l of ls) {
       const pct = sliderValueField({ value: l.opacity, min: 0.05, max: 1, digits: 0, scale: 100, suffix: '%', label: 'Layer opacity', width: 44,
@@ -231,7 +254,7 @@ export function buildLayers(app) {
       const slider = h('input.ly-opacity', { type: 'range', min: 5, max: 100, step: 1, value: Math.round(l.opacity * 100), title: 'Opacity',
         oninput: () => { setLayer(l, { opacity: slider.value / 100 }); pct.show(slider.value / 100); } });
       slider.addEventListener('keydown', (e) => e.stopPropagation());
-      const status = l.fit ? h('div.ly-fit', { title: `Atoms matched by ${l.fit.method === 'order' ? 'file order' : 'bonds'}` }, `RMSD ${fmtFit(l.fit)}`)
+      const status = l.fit ? h('div.ly-fit', { title: l.fit.method === 'sequence' ? `Residues matched by sequence; ${l.fit.alignedRmsd.toFixed(2)} Å over all ${l.fit.aligned} aligned ones` : `Atoms matched by ${l.fit.method === 'order' ? 'file order' : 'bonds'}` }, `RMSD ${fmtFit(l.fit)}`)
         : l.problem ? h('div.ly-problem', {}, l.problem) : h('div.ly-note', {}, 'Not aligned (file coordinates)');
       list.append(h('div.ly-row' + (l.visible ? '' : '.off'), {},
         h('div.ly-line', {},
@@ -242,11 +265,15 @@ export function buildLayers(app) {
               ? '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg>'
               : '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".5"/><path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.3"/></svg>',
             onclick: () => { setLayer(l, { visible: !l.visible }); overlay.updateBounds(); render(); } }),
-          h('button.btn.small.ly-align', { title: `Superpose this layer on the structure (${atomsMode(d) === 'heavy' ? 'heavy atoms' : 'all atoms'})`, onclick: () => align(l.layerId) }, 'Align'),
+          h('button.btn.small.ly-align', { title: `Superpose this layer on the structure (${FIT_ON[atomsMode(d)]})`, onclick: () => align(l.layerId) }, 'Align'),
           h('button.icon-btn', { title: 'Reset to file coordinates', innerHTML: '&#x21BA;', disabled: !l.fit && !l.problem, onclick: () => reset(l) }),
           h('button.icon-btn', { title: 'Remove layer', innerHTML: '&#x2715;', onclick: () => remove(l) })),
         h('div.ly-line', {}, h('span.ly-op-ico', { innerHTML: '<svg viewBox="0 0 16 16" width="12" height="12"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>' }), slider, pct),
         status));
+    }
+    if (which >= 0) {
+      const now = controls(list.children[Math.min(at, list.children.length - 1)]);
+      (now[which] && !now[which].disabled ? now[which] : now.find((b) => !b.disabled))?.focus({ preventScroll: true });
     }
   }
 
@@ -276,7 +303,7 @@ export function buildLayers(app) {
   app.consoleIntercept = (line, print) => consoleLayer(line, print);
 
   async function consoleLayer(line, print) {
-    const words = line.trim().split(/\s+/);
+    const words = consoleWords(line);
     const cmd = words[0]?.toLowerCase();
     if (!['layer', 'layers', 'rmsd'].includes(cmd) || line.includes(';')) return false;
     const d = app.active;
@@ -298,9 +325,10 @@ export function buildLayers(app) {
     };
     try {
       if (cmd === 'rmsd') {
-        if (args[0] === 'heavy' || args[0] === 'all') { d.layerAtoms = args.shift(); render(); }
+        if (['heavy', 'all', 'protein'].includes(args[0])) { d.layerAtoms = args.shift(); render(); }
         if (args.length) {
-          const r = await request('layer.rmsd', { docId: d.docId, path: resolve(args.join(' ')), atoms: atomsMode(d), matching: matching(d), ...refParams(d) });
+          const r = await request('layer.rmsd', { docId: d.docId, path: resolve(args.join(' ')), ...alignParams(d), ...refParams(d) });
+          if (r.method === 'sequence') { print(`RMSD ${r.summary}`, 'success'); return true; }
           print(`RMSD ${r.rmsd.toFixed(4)} Å over ${r.matched} ${r.atoms === 'heavy' ? 'heavy atoms' : 'atoms'} (atoms matched by ${r.method === 'order' ? 'file order' : 'bonds'})`, 'success');
           return true;
         }
@@ -312,14 +340,17 @@ export function buildLayers(app) {
         case 'list': case 'ls': panelOpen = true; render(); return table();
         case 'add': {
           if (!args.length) return fail('usage: layer add <files...>');
-          const n = await addFiles(args.map(resolve));
-          print(`added ${n} layer(s)`, n ? 'success' : ''); return true;
+          const problems = [], n = await addFiles(args.map(resolve), d, problems);
+          if (n || !problems.length) print(`added ${n} layer(s)`, n ? 'success' : '');
+          for (const p of problems) print(p, 'error');
+          return true;
         }
-        case 'snapshot': await addSnapshot(); print(`added ${layersOf(d).at(-1)?.name || 'snapshot'}`, 'success'); return true;
+        case 'snapshot': if (!(await addSnapshot())) return fail(d.molecule.atoms.length ? 'the snapshot could not be added' : 'nothing to copy: the structure is empty'); print(`added ${layersOf(d).at(-1)?.name || 'snapshot'}`, 'success'); return true;
         case 'frames': await addFrames(args[0] || 'firstLast'); return table();
         case 'align':
-          if (args[0]) { if (!['heavy', 'all'].includes(args[0])) return fail('align on heavy or all'); d.layerAtoms = args[0]; }
-          if (args[1]) { if (!['auto', 'order', 'graph'].includes(args[1])) return fail('matching: auto, order or graph'); d.layerMatching = args[1]; }
+          if (args[0]) { if (!['heavy', 'all', 'protein'].includes(args[0])) return fail('align on heavy, all or protein'); d.layerAtoms = args[0]; }
+          if (args[0] === 'protein') { d.layerChain = args[1] || ''; d.layerTargetChain = args[2] || ''; }   // layer align protein [chain of the layer] [chain of the structure]
+          else if (args[1]) { if (!['auto', 'order', 'graph'].includes(args[1])) return fail('matching: auto, order or graph'); d.layerMatching = args[1]; }
           if (!layersOf(d).length) return fail('no layers to align');
           await align(); return table();
         case 'opacity': {

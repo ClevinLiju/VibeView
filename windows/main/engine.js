@@ -10,8 +10,11 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const LONG_METHODS = new Set([
   'analysis.orbitalSurface', 'analysis.densitySurface', 'analysis.excitedDensity', 'analysis.volumeSurface', 'analysis.wavefunction',
   'analysis.localizedOrbitals', 'analysis.orbitalMakeup', 'analysis.molecularSurface', 'session.save', 'doc.save', 'doc.export', 'doc.exportAs', 'files.convert',
-  'doc.attachCheckpoint', 'collection.open', 'md.load', 'energy.read', 'doc.openText',
-  'doc.open', 'lookup.suggest', 'lookup.structure', 'lookup.download', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
+  'doc.attachCheckpoint', 'collection.open', 'collection.filter', 'md.probe', 'md.load', 'md.series', 'energy.read', 'doc.openText',
+  'doc.open', 'doc.frameCoordinates', 'layer.load', 'layer.align', 'layer.rmsd', 'calc.parseGeometry', 'analysis.nmrReference', 'analysis.symmetry', 'analysis.symmetryElements',
+  'structure.fromSMILES', 'structure.fromSketch', 'structure.build', 'protein.setAssembly', 'files.list',
+  'lookup.suggest', 'lookup.structure', 'lookup.download', 'lookup.identify', 'edit.apply', 'calc.orcaVersion', 'session.load', 'command.execute',
+  'analysis.dipole', 'analysis.espExtrema', 'analysis.dos', 'cube.save', 'cube.combine',
   'cluster.test', 'cluster.browse', 'cluster.submit', 'cluster.poll', 'cluster.cancel',
 ]);
 const LONG_TIMEOUT_MS = 10 * 60_000;

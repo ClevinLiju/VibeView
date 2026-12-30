@@ -173,6 +173,11 @@ extension Checks {
             try expectClose(spacing, 2 * abs(s / 6) / 400, tol: 1e-9)
             // curve: a single isolated line peaks at its intensity
             let one = [NMRLine(delta: 2, intensity: 3, signal: 0)]
+            // Shifts that can't be: a shielding that was not a number, or one far outside any scale.
+            let odd = one + [NMRLine(delta: .nan, intensity: 1, signal: 0), NMRLine(delta: 1e300, intensity: 1, signal: 0), NMRLine(delta: -.infinity, intensity: 1, signal: 0)]
+            try expect(NMRSpectrum.curve(odd, fwhm: 0.01, range: 1...3, count: 500).count == 500, "curve with odd shifts")
+            let window = NMRSpectrum.defaultRange(element: 1, lines: one + [NMRLine(delta: .nan, intensity: 1, signal: 0)])
+            try expect(window.lowerBound >= -2 && window.upperBound <= 14, "\(window)")
             let pts = NMRSpectrum.curve(one, fwhm: 0.01, range: 1...3, count: 2001)
             try expectClose(pts.map(\.y).max()!, 3, tol: 1e-6)
             // ¹³C–¹³C couplings are not seen at natural abundance (1.1 %): the carbons stay singlets.

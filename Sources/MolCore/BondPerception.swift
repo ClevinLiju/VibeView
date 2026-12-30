@@ -5,6 +5,8 @@ extension Molecule {
     /// Distance-based bond perception: bond if 0.4 < d < rCov(a) + rCov(b) + tolerance.
     /// Dummy atoms are ignored. H-H pairs are limited to d <= 0.9 and each hydrogen keeps only
     /// its shortest bond. Result is sorted by (a, b); all bonds are single.
+    /// Atoms far closer together than in any real structure (coordinates in nm, or in fractions of a cell) get none: they
+    /// would mean nothing, and the rings, angles and torsions of so many take minutes. (Metals have up to 7 bonds per atom.)
     public func perceivedBonds(tolerance: Double = 0.45) -> [Bond] {
         let n = atoms.count
         if n < 2 { return [] }
@@ -15,12 +17,14 @@ extension Molecule {
         if cutoff <= 0 { return [] }
         let grid = NeighborGrid(positions: pos, cellSize: cutoff)
         var cand: [(Int, Int, Double)] = []
-        for (i, j) in grid.pairs(within: cutoff) {
+        let alternatives = alternatives()   // of a disordered crystal: never bonded to each other
+        for (i, j) in grid.pairs(within: cutoff, atMost: 200 * n + 10_000) ?? [] {
             let zi = atoms[i].atomicNumber, zj = atoms[j].atomicNumber
             if zi <= 0 || zj <= 0 { continue }
             let d = simd_length(pos[i] - pos[j])
             if d <= 0.4 || d >= rad[i] + rad[j] + tolerance { continue }
             if zi == 1 && zj == 1 && d > 0.9 { continue }
+            if let alternatives, alternatives(i, j) { continue }
             cand.append((i, j, d))
         }
         // Hydrogens keep only their shortest bond.
@@ -37,6 +41,7 @@ extension Molecule {
             if atoms[j].atomicNumber == 1 && bestPartner[j] != i { continue }
             out.append(Bond(i, j))
         }
+        if out.count > 12 * n { return [] }
         out.sort { $0.a != $1.a ? $0.a < $1.a : $0.b < $1.b }
         return out
     }

@@ -25,7 +25,7 @@
 //   "safe" (View & build, default): no command that writes files, starts programs, lists folders or closes documents
 //   (save/write, export, convert, xtb, close, ls/dir, autoopt except `autoopt off`, draw [numbers|mono] <file>).
 //   The engine's own check (MolCommand AgentPolicy.swift, `command.agentRefusal`, which knows every alias and
-//   prefix) runs too when main.js passes `engineRefusal`.  "ask" (Ask me): what "safe" refuses
+//   prefix) runs too when main.js passes `engineCheck`.  "ask" (Ask me): what "safe" refuses
 //   is put to the user, who allows it once or not. "full" (Full control): everything.
 //   Full control ends (back to "safe") when VibeView closes, after an hour, or never, as the user chose. agents.json only
 //   says "full" when it never ends; an hour is kept as "fullUntil", and until VibeView closes only in memory.
@@ -117,8 +117,11 @@ function safeModeRefusal(line) {
  * an agent misled by a text it read could give a stranger the password hash. WSL folders are on this computer.
  */
 function networkPath(text) {
-  for (const w of String(text).replace(/["']/g, '').split(/[\s;=]+/)) {
-    if (/^(?:[\\/]{2}|[\\/]\?\?[\\/])/.test(w) && (!/^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(w) || /[\\/]\.\.(?:[\\/]|$)/.test(w))) return w;
+  const t = String(text).replace(/["']/g, '');
+  // Any control character may count as white space for the program that reads the path, and an accent goes with the space before it.
+  for (const { index } of t.matchAll(/(?<=(?:^|[\p{Z}\p{C};=])\p{M}*)(?:[\\/]{2}|[\\/]\?\?[\\/])/gu)) {
+    const rest = t.slice(index);
+    if (!/^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(rest) || /[\\/]\.\.(?:[\\/\p{Z}\p{C};]|$)/u.test(rest)) return rest.split(/[\p{Z}\p{C};]/u, 1)[0];
   }
   return null;
 }
@@ -380,16 +383,40 @@ class AgentBridge {
     return ok;
   }
 
+  /** What View & build says about a command line: why it is refused, and a path on another computer in it (or null). */
+  async checkLine(line) {
+    let refusal = safeModeRefusal(line), far = networkPath(line);
+    // The engine's parser and the window split a line slightly differently (a backslash before ';', rare white space), so it
+    // checks the whole line and every command the window would run.
+    if (this.o.engineCheck) {
+      for (const l of new Set([line, ...splitCommands(line)])) {
+        let r;
+        try { r = await this.o.engineCheck(l); } catch (e) {
+          // Not checked means not allowed.
+          throw fail('unavailable', `the command could not be checked (${e.message}); try again`);
+        }
+        refusal ||= r?.refusal || null;
+        far ||= r?.networkPath || null;
+      }
+    }
+    return { refusal, far };
+  }
+
   async handle(method, p, job) {
     const mode = this.permission;
     let permission = mode === 'full' ? 'full' : 'safe';   // what this request may do
+    let refusal = null;
     if (permission !== 'full') {
       const texts = [p.command, p.path, ...(Array.isArray(p.paths) ? p.paths : [])].filter((t) => typeof t === 'string');
-      const far = texts.map((t) => networkPath(t.trim())).find(Boolean);
+      let far = texts.map((t) => networkPath(t.trim())).find(Boolean);
+      if (method === 'run' && typeof p.command === 'string' && p.command.trim()) {
+        const c = await this.checkLine(p.command);
+        refusal = c.refusal; far ||= c.far;
+      }
       if (far) {
         const ok = mode === 'ask' && await this.approved(`${method} ${texts.join('\n')}`, 'This opens files on another computer: Windows signs in there with your account.', job);
+        // A yes is for that computer only: a command that also writes files or runs programs is asked about below.
         if (!ok) throw fail('not_allowed', `${far} is on another computer, which agents can't open ${mode === 'ask' ? 'unless the user allows it' : 'in View & build mode'}. The user can open it in VibeView.`);
-        permission = 'full';
       }
     }
     switch (method) {
@@ -398,18 +425,6 @@ class AgentBridge {
         const line = typeof p.command === 'string' ? p.command : '';
         if (!line.trim()) throw fail('bad_request', 'give a command, e.g. "layer list"');
         if (permission !== 'full') {
-          let refusal = safeModeRefusal(line);
-          // The engine's parser and the window split a line slightly differently (a backslash before ';'), so it
-          // checks the whole line and every command the window would run.
-          if (this.o.engineRefusal) {
-            for (const l of new Set([line, ...splitCommands(line)])) {
-              if (refusal) break;
-              try { refusal = await this.o.engineRefusal(l); } catch (e) {
-                // Not checked means not allowed.
-                throw fail('unavailable', `the command could not be checked (${e.message}); try again`);
-              }
-            }
-          }
           if (refusal && mode === 'ask' && await this.approved(line.trim(), 'View & build does not allow this command: it writes files, runs programs, goes online, lists folders or closes documents.', job)) { permission = 'full'; break; }
           if (refusal && mode === 'ask') refusal = 'The user did not allow this command. Ask them before you try it again.';
           if (refusal) {

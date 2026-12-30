@@ -1,7 +1,7 @@
 {
   "name": "vibeview-windows",
   "productName": "VibeView",
-  "version": "0.9.1",
+  "version": "0.9.5",
   "description": "VibeView molecular builder and viewer for Windows",
   "license": "MIT",
   "author": "VibeView contributors",
@@ -14,6 +14,8 @@
     "start": "electron .",
     "icon": "node build/make-icon.js",
     "smoke": "node scripts/build.js && electron . --smoke-test ../Sources/MolChecks/TestData/io/orca/water_optfreq.out --screenshot dist/smoke.png",
+    "lint": "eslint .",
+    "test": "node scripts/build.js && node dev/test.js",
     "dist": "node scripts/build.js && electron-builder --win nsis zip",
     "dist:dir": "node scripts/build.js && electron-builder --win dir"
   },
@@ -23,6 +25,8 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
     "three": "0.170.0"
   },
   "overrides": { "tar": "^8.0.2", "minimatch": "^11.0.8", "semver": "^7.8.6" },

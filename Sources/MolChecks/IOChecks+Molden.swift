@@ -269,7 +269,8 @@ extension Checks {
         Check("io.molden.oh.orthonormal_per_spin") {
             let wf = try wfOrFail(try MoldenFile.parse(try mldFixture("oh_uhf.molden.input")))
             let S = try mldOverlapMatrix(wf.basis)
-            for set in [wf.alpha, wf.beta!] { try expect(mldOrthoDeviation(set, S) < 1e-4, "UHF set not orthonormal") }
+            guard let beta = wf.beta else { throw CheckFailure(description: "no beta orbitals") }
+            for set in [wf.alpha, beta] { try expect(mldOrthoDeviation(set, S) < 1e-4, "UHF set not orthonormal") }
         },
         Check("io.molden.roundtrip.water") {
             let a = try MoldenFile.parse(try mldFixture("water_optfreq.molden.input"))

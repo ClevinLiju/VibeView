@@ -1,7 +1,7 @@
 import Foundation
 import MolSIMD
 import MolCore
-import MolBuild
+@testable import MolBuild
 
 // MolBuild checks (Worker A, Lead 4). Registered by Lead 4 via `Checks.buildCore`.
 
@@ -137,7 +137,22 @@ extension Checks {
             }
         },
         Check("build.ff.gradientMatchesNumeric") {
-            // verify minimized energy is stable under tiny perturbation (stationary point) via finite differences
+            // The gradient against central differences of the energy, away from the minimum: bonds, angles, torsions, planes, contacts.
+            for (name, start) in [("ethynyl", FragmentLibrary.fragment(id: "ethynyl")!.molecule), ("benzene", bcBenzeneMolecule()),
+                                  ("thiophene", FragmentLibrary.fragment(id: "thiophene")!.molecule), ("ethane", bcEthane()), ("cyclohexane", bcCyclohexane())] {
+                let m = bcDistort(start, amp: 0.05), sys = UFFSystem(m), h = 1e-5
+                var x = m.atoms.flatMap { [$0.position.x, $0.position.y, $0.position.z] }
+                var g = [Double](repeating: 0, count: x.count), unused = g
+                _ = sys.evaluate(x, &g)
+                for k in x.indices {
+                    let at = x[k]
+                    x[k] = at + h; let up = sys.evaluate(x, &unused)
+                    x[k] = at - h; let down = sys.evaluate(x, &unused)
+                    x[k] = at
+                    let numeric = (up - down) / (2 * h)
+                    try expect(abs(g[k] - numeric) <= 1e-3 * max(1, abs(numeric)), "\(name), coordinate \(k): \(g[k]) vs \(numeric)")
+                }
+            }
             let m = bcDistort(FragmentLibrary.fragment(id: "ethynyl")!.molecule, amp: 0.05)
             let e0 = Cleanup.energy(m)
             let r = Cleanup.minimize(m, maxSteps: 300)
@@ -155,6 +170,36 @@ extension Checks {
             var moved = false
             for i in 0..<d.atoms.count where !frozen.contains(i) { if simd_distance(r.molecule.atoms[i].position, d.atoms[i].position) > 1e-4 { moved = true } }
             try expect(moved)
+        },
+        Check("build.ff.nearPairsInLargeStructures") {
+            // Every pair of a large structure would need gigabytes: only those within 12 Å count, none between frozen atoms.
+            let side = 13
+            var m = Molecule()
+            for i in 0..<side { for j in 0..<side { for k in 0..<side {
+                m.atoms.append(Atom(id: m.atoms.count, atomicNumber: 10, position: Vec3(Double(i), Double(j), Double(k)) * 4))
+            } } }
+            let n = m.atoms.count
+            try expect(n > UFFSystem.allPairsLimit, "\(n) atoms")
+            func near(_ keep: (Int, Int) -> Bool) -> Int {
+                var c = 0
+                for i in 0..<n { for j in (i + 1)..<max(n, i + 1) where simd_distance(m.atoms[i].position, m.atoms[j].position) <= 12 && keep(i, j) { c += 1 } }
+                return c
+            }
+            let sys = UFFSystem(m)
+            try expect(sys.pairs.count == near { _, _ in true } && sys.pairs.allSatisfy { $0.i < $0.j }, "\(sys.pairs.count) pairs")
+            // An atom that comes from far away gets its new neighbours; a small move changes nothing.
+            var x = m.atoms.flatMap { [$0.position.x, $0.position.y, $0.position.z] }
+            func ofFirst() -> Int { sys.pairs.filter { $0.i == 0 }.count }
+            let atCorner = ofFirst()
+            x[0] = -1
+            try expect(!sys.relistPairs(x) && ofFirst() == atCorner, "listed again after 1 Å")
+            for k in 0..<3 { x[k] = 26 }
+            try expect(sys.relistPairs(x) && ofFirst() > 4 * atCorner && !sys.relistPairs(x), "\(atCorner) pairs in the corner, \(ofFirst()) in the middle")
+            let frozen = Set(100..<n)
+            try expect(UFFSystem(m, frozen: frozen).pairs.count == near { i, _ in i < 100 }, "pairs between frozen atoms")
+            // Below the limit nothing is left out.
+            let small = Molecule(atoms: (0..<200).map { Atom(id: $0, atomicNumber: 10, position: Vec3(Double($0) * 4, 0, 0)) })
+            try expect(UFFSystem(small).pairs.count == 200 * 199 / 2, "small structure")
         },
         Check("build.ff.speed200") {
             var m = FragmentLibrary.fragment(id: "benzene")!.molecule
@@ -205,7 +250,8 @@ extension Checks {
                     let x = bcNeighbors(host, h)[0]
                     // anchor atom (original index shifted) bonded to host atom x
                     let ai = host.atoms.count + (f.anchor - (f.leaving < f.anchor ? 1 : 0)) - 1
-                    try expect(r.bonds.contains { Set([$0.a, $0.b]) == Set([x, ai]) } || r.bonds.contains { ($0.a == x || $0.b == x) && (ai >= 0) }, "\(hn)+\(f.id) not bonded")
+                    let xi = x - (h < x ? 1 : 0)   // (the hydrogen it replaces is gone)
+                    try expect(r.bonds.contains { Set([$0.a, $0.b]) == Set([xi, ai]) }, "\(hn)+\(f.id) not bonded")
                     // non-bonded heavy-heavy separation for simple cases
                     if hn == "methane" && f.category == .groups {
                         var heavyMin = Double.infinity

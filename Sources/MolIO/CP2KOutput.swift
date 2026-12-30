@@ -140,7 +140,7 @@ public struct CP2KOutput: Sendable {
                         j += 1
                     }
                     if !q.isEmpty { current.hirshfeld = q; i = j }
-                } else if t.fastHasPrefix("HFX_INFO| FRACTION") { exact = bracketless(t) }
+                } else if t.fastHasPrefix("HFX_INFO| FRACTION") { exact = bracketless(t).flatMap { abs($0) <= 100 ? $0 : nil } }
             case UInt8(ascii: "D"):
                 if t.fastHasPrefix("DFT| Multiplicity") { mult = bracketless(t).flatMap { $0 >= 1 && $0 < 1000 ? Int($0) : nil } ?? 1 }
                 else if t.fastHasPrefix("DFT| Charge") { charge = bracketless(t).flatMap { abs($0) < 1000 ? Int($0) : nil } ?? 0 }

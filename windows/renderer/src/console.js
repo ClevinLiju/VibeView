@@ -3,6 +3,7 @@ import { h, $, clear } from './dom.js';
 import { request, api } from './api.js';
 import { activeScheme } from './charges.js';
 import { orbitalState } from './orbitals.js';
+import { shownField } from './cubes.js';
 
 const MAX_LINES = 5000;   // printed messages kept
 
@@ -43,7 +44,7 @@ export function buildConsole(app) {
     const d = app.active;
     if (!d) { print('No document.', 'error'); return; }
     try {
-      const r = await request('command.execute', { docId: d.docId, line, ...(opts.agent ? { agent: opts.agent } : {}), ...orbitalState(d), chargeScheme: activeScheme(d) || undefined, // charges.js
+      const r = await request('command.execute', { docId: d.docId, line, ...(opts.agent ? { agent: opts.agent } : {}), ...orbitalState(d), shownField: shownField(d)?.what, chargeScheme: activeScheme(d) || undefined, // charges.js
         autoOptimise: !!app.autoOptimise?.on, autoOptimiseForceField: app.settings.autoOptimise?.forceField || 'surff' }); // auto-optimise.js
       for (const res of r.results || []) {
         for (const m of res.messages || []) print(m.text, m.level === 'error' ? 'error' : m.level === 'warning' ? 'warning' : m.level === 'success' ? 'success' : '');

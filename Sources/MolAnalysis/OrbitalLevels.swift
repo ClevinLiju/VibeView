@@ -102,23 +102,14 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
     public init(orbitals: [OrbitalInfo], tolerance: Double = 1e-3) {
         var cols: [Column] = []
         for spin in [OrbitalInfo.Spin.restricted, .alpha, .beta] {
-            let os = orbitals.filter { $0.spin == spin }.sorted { $0.index < $1.index }
-            guard !os.isEmpty else { continue }
-            var e = [Double](repeating: 0, count: (os.map(\.index).max() ?? 0))
-            var o = [Double](repeating: 0, count: e.count)
-            for x in os where x.index >= 1 {
-                e[x.index - 1] = x.energy
-                o[x.index - 1] = x.occupation ?? (x.occupied ? (spin == .restricted ? 2 : 1) : 0)
-            }
-            // Indices that were not printed stay at 0 energy; drop them by building from the printed set only.
-            let printed = Set(os.map { $0.index - 1 })
-            var c = Self.column(energies: e, occupations: o, spin: spin == .restricted ? .restricted : (spin == .alpha ? .alpha : .beta),
-                                tolerance: tolerance)
-            c.levels = c.levels.compactMap { lv in
-                let keep = lv.orbitalIndices.filter(printed.contains)
-                guard !keep.isEmpty else { return nil }
-                var l = lv; l.orbitalIndices = keep; return l
-            }
+            var printed: [Int: OrbitalInfo] = [:]
+            for x in orbitals where x.spin == spin && x.index >= 1 { printed[x.index] = x }
+            guard !printed.isEmpty else { continue }
+            // Only the orbitals in the table: programs often print just those around the gap.
+            let os = printed.values.sorted { $0.index < $1.index }
+            var c = Self.column(energies: os.map(\.energy), occupations: os.map { $0.occupation ?? ($0.occupied ? (spin == .restricted ? 2 : 1) : 0) },
+                                spin: spin == .restricted ? .restricted : (spin == .alpha ? .alpha : .beta), tolerance: tolerance)
+            for k in c.levels.indices { c.levels[k].orbitalIndices = c.levels[k].orbitalIndices.map { os[$0].index - 1 } }
             cols.append(c)
         }
         self.init(columns: cols, degeneracyTolerance: tolerance)
@@ -128,7 +119,7 @@ public struct OrbitalLevelDiagram: Sendable, Equatable {
     public func energyRange(window: Double = 10) -> ClosedRange<Double> {
         let h = columns.compactMap { $0.homo?.energyEV }.max() ?? 0
         let l = columns.compactMap { $0.lumo?.energyEV }.min() ?? h
-        return (h - window)...(l + window)
+        return (min(h, l) - window)...(max(h, l) + window)   // (the lowest empty β level can lie far below the highest α one)
     }
 }
 
@@ -142,8 +133,8 @@ public enum DensityOfStates {
                                pointCount: Int = 1500) -> Spectrum {
         let ev = energies.map { $0 * PhysConst.hartreeToEV }
         let w = weights ?? Array(repeating: 1, count: ev.count)
-        let lo = rangeEV?.lowerBound ?? ((ev.min() ?? -20) - 5 * fwhmEV)
-        let hi = rangeEV?.upperBound ?? ((ev.max() ?? 5) + 5 * fwhmEV)
+        let range = rangeEV ?? automaticRange(ev, fwhm: fwhmEV)
+        let lo = range.lowerBound, hi = range.upperBound
         let n = max(2, pointCount)
         let step = (hi - lo) / Double(n - 1)
         var y = [Double](repeating: 0, count: n)
@@ -161,6 +152,12 @@ public enum DensityOfStates {
         return Spectrum(points: pts, sticks: sticks, xLabel: "Energy (eV)", yLabel: "DOS (states/eV)")
     }
 
+    /// From a little below the lowest to a little above the highest level (eV). Energies that could not be read (NaN) don't count.
+    static func automaticRange(_ ev: [Double], fwhm: Double) -> ClosedRange<Double> {
+        let known = ev.filter(\.isFinite), margin = 5 * abs(fwhm)
+        return ((known.min() ?? -20) - margin)...((known.max() ?? 5) + margin)
+    }
+
     /// Total and occupied-only DOS for a wavefunction (alpha + beta orbitals; restricted orbitals count twice).
     public static func compute(_ wf: Wavefunction, fwhmEV: Double = 0.3, shape: LineShape = .gaussian,
                                rangeEV: ClosedRange<Double>? = nil, pointCount: Int = 1500) -> (total: Spectrum, occupied: Spectrum) {
@@ -176,7 +173,7 @@ public enum DensityOfStates {
             occ = e.indices.map { Double(($0 < nA ? 1 : 0) + ($0 < nB ? 1 : 0)) }
         }
         let evs = e.map { $0 * PhysConst.hartreeToEV }
-        let range = rangeEV ?? (((evs.min() ?? -20) - 5 * fwhmEV)...((evs.max() ?? 5) + 5 * fwhmEV))
+        let range = rangeEV ?? automaticRange(evs, fwhm: fwhmEV)
         return (compute(energies: e, weights: w, fwhmEV: fwhmEV, shape: shape, rangeEV: range, pointCount: pointCount),
                 compute(energies: e, weights: occ, fwhmEV: fwhmEV, shape: shape, rangeEV: range, pointCount: pointCount))
     }

@@ -62,11 +62,7 @@ extension GridSpec {
     }
 
     static func make(lo: Vec3, hi: Vec3, spacing: Double, maxPoints: Int) -> GridSpec {
-        let ext = hi - lo
-        var h = spacing
-        func counts(_ h: Double) -> [Int] { (0..<3).map { max(2, Int((ext[$0] / h).rounded(.up)) + 1) } }
-        var c = counts(h)
-        while c.reduce(1, *) > maxPoints { h *= 1.03; c = counts(h) }
+        let (h, c) = GridSpec.counts(over: hi - lo, spacing: spacing, maxPoints: maxPoints, growth: 1.03)
         let span = Vec3(Double(c[0] - 1), Double(c[1] - 1), Double(c[2] - 1)) * h
         let origin = (lo + hi) / 2 - span / 2
         return GridSpec(origin: origin, axes: [Vec3(h, 0, 0), Vec3(0, h, 0), Vec3(0, 0, h)], counts: c)

@@ -155,8 +155,8 @@ public final class SurfaceBand: @unchecked Sendable {
         let inverse = simd_double3x3(columns: (grid.axes[0], grid.axes[1], grid.axes[2])).inverse
         nuclei = atoms.indices.compactMap { a in
             let f = inverse * (atoms[a] * PhysConst.bohrToAngstrom - grid.origin)
-            let at = (0..<3).map { Int(f[$0].rounded()) }
-            return (0..<3).allSatisfy { at[$0] >= 0 && at[$0] < counts[$0] } ? (v[points.count + a], at) : nil
+            guard (0..<3).allSatisfy({ f[$0] > -0.5 && f[$0] < Double(counts[$0]) - 0.5 }) else { return nil }
+            return (v[points.count + a], (0..<3).map { Int(f[$0].rounded()) })
         }
         // Every point starts with the value of its sample.
         let nz = counts[2], ny = counts[1]

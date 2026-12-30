@@ -39,12 +39,14 @@ import { restoreAtStart, smokeRestore } from './window-restore.js';
 import { installShortcutKeys, smokeShortcuts } from './shortcuts.js';
 import { openPaths, smokeDrop } from './drop-router.js';
 import { installCharges, smokeCharges } from './charges.js';
+import { installIdentity } from './identity.js';
 import { installWavefunction } from './wavefunction.js';
 import { smokeCell } from './unit-cell.js';
 import { installSequenceViewer, smokeSequence } from './sequence-viewer.js';
 import { smokeAssembly } from './assembly.js';
 import { installLigandDiagram, smokeLigand } from './ligand-diagram.js';
-import { smokeProgress } from './activity.js';
+import { installRamachandran } from './ramachandran.js';
+import { installUpdateProgress, smokeProgress } from './activity.js';
 import { smokeSettings } from './settings-dialog.js';
 import { installSaveDialog, smokeSaveDialog } from './save-dialog.js';
 import { installSurfaces, smokeSurface } from './surfaces.js';
@@ -94,6 +96,7 @@ async function start() {
   buildViewportPills(app); // tool pill (top right) and display pill (top left) over the 3D view (viewport-pills.js)
   installDisplayPopover(app); // the display pill's ⋯ popover: look, effects, guides (look-panel.js)
   buildStatusBar(app);
+  installUpdateProgress(app); // the download of an update in the status bar (activity.js, main/update-install.js)
   installSplitters(app);
   installDragDrop(app);
   installCommands(app);
@@ -102,9 +105,11 @@ async function start() {
   installResidueFocus(app); // residue names, click-to-focus, `focus` console command (after buildLayers: chains consoleIntercept)
   installSequenceViewer(app); // View ▸ Sequence, console `sequence` (sequence-viewer.js; after the residue focus)
   installLigandDiagram(app); // console `ligand` (ligand-diagram.js)
+  installRamachandran(app); // console `ramachandran` (ramachandran.js)
   installAutoOptimise(app); // Build ▸ Auto-Optimise While Editing, console `autoopt` (auto-optimise.js)
   installAgent(app); // AI agents over MCP (agent.js, main/agent-server.js)
   installSMILESView(app); // console `smiles X layer` / `draw` view changes (smiles-build.js)
+  installIdentity(app); // InChI, R/S and E/Z labels, console `stereo` (identity.js)
   installCharges(app); // atomic charge schemes, View ▸ Charges, console `charges` (charges.js)
   installClusters(app); // calculations on a cluster over SSH (clusters.js)
   installLiveView(app); // steps of a running optimisation over the 3D view, taskbar progress (live-view.js)

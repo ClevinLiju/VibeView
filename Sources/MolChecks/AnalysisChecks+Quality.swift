@@ -179,7 +179,8 @@ extension Checks {
             let g = GridSpec.adaptive(wf, quality: .draft)
             let grid = ev.evaluateOrbitalFast(homo, on: g)!
             let lobes = MarchingCubes.orbitalLobes(grid: grid, isovalue: 0.03)
-            for lobe in lobes where !lobe.isEmpty {
+            try expect(lobes.count == 2 && !lobes.contains { $0.isEmpty }, "two lobes")
+            for lobe in lobes {
                 let a = MeshProcessing.analyticNormals(lobe, evaluator: ev, coefficients: homo)
                 var agree = 0
                 for i in a.normals.indices {
@@ -198,11 +199,13 @@ extension Checks {
             print(String(format: "    service: first grid %.3f s, second grid %.4f s (mesh %.3f s)", r1.timings["grid"]!, r2.timings["grid"]!, r1.timings["mesh"]!))
             try expect(r1.timings["grid"]! > 0 && r2.timings["grid"]! < r1.timings["grid"]! * 0.2 + 1e-3, "cache not faster")
             try expect(r1.meshes == r2.meshes && !r1.meshes[0].isEmpty && !r1.meshes[1].isEmpty, "same non-empty lobes")
-            // LRU: after two other qualities the first is evicted (limit 2).
-            _ = try runAsync { try await svc.grid(orbital: 0, spin: .alpha, quality: .draft) }
-            _ = try runAsync { try await svc.grid(orbital: 1, spin: .alpha, quality: .draft) }
+            // LRU: after two other orbitals the first is evicted (limit 2): what is left are their grids. It comes back the same.
+            let g0 = try runAsync { try await svc.grid(orbital: 0, spin: .alpha, quality: .draft) }
+            let g1 = try runAsync { try await svc.grid(orbital: 1, spin: .alpha, quality: .draft) }
+            let held = try runAsync { await svc.cachedBytes }
+            try expect(held == (g0.values.count + g1.values.count) * MemoryLayout<Float>.stride, "the cache holds \(held) bytes")
             let r3 = try runAsync { try await svc.surfaces(req) }
-            try expect(r3.timings["grid"]! > 0, "evicted entry should be recomputed")
+            try expect(r3.meshes == r1.meshes, "recomputed surface")
             // Decimation / smoothing options.
             let r4 = try runAsync { try await svc.surfaces(OrbitalSurfaceRequest(orbital: wf.homoIndex!, quality: .normal, smoothing: 5, maxTriangles: 2000)) }
             try expect(r4.meshes.allSatisfy { $0.triangleCount <= 2000 })

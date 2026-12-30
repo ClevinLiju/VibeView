@@ -62,7 +62,7 @@ function fakeApp() {
   app.bridge = new AgentBridge({
     userDir, logPath: path.join(userDir, 'agents.log'), getWindow: () => win, isRendererReady: () => true,
     isPackaged: false, appRoot: path.resolve(__dirname, '..'), execPath: 'x', resourcesPath: '',
-    approve: (what, _reason, stop) => app.answer(what, stop), engineRefusal: async () => null, stopCommands: () => {},
+    approve: (what, _reason, stop) => app.answer(what, stop), engineCheck: async (line) => app.engine?.(line) ?? null, stopCommands: () => {},
     ipcMain: { handle: (c, f) => ipc.set(c, f), on: (c, f) => ipc.set(c, f) },
   });
   app.configure = (s) => ipc.get('agent:configure')({}, s);
@@ -119,6 +119,10 @@ async function fullControl() {
   const c = await client();
   const save = async (id) => { c.send({ id, method: 'run', params: { command: 'save x.xyz' } }); return c.reply(id); };
   check('Full control runs save', !!(await save(1))?.result);
+  for (const [id, method] of [[90, 'lookup.suggest'], [91, 'lookup.download'], [92, 'lookup.structure']]) {
+    c.send({ id, method, params: { query: 'NaCl', source: 'cod', id: 'cod:1000041' } });
+    check(`${method} (the online databases) is out of reach of agents, even with Full control`, (await c.reply(id))?.error?.code === 'unknown_method');
+  }
   b.closed();
   check('after closing, save is refused by the bridge', (await save(2))?.error?.code === 'not_allowed');
   check('… and never reaches the window', app.ran.length === 1, app.ran.join());
@@ -186,6 +190,57 @@ async function cancelAndProgress(app, c) {
   await app.configure({ permission: 'safe' });
 }
 
+/** Ask me, and a path on another computer: a yes is for that computer, not for writing files as well. */
+async function askMe(app, c) {
+  await app.configure({ permission: 'ask' });
+  const asked = [];
+  const run = async (id, command, ...answers) => {
+    asked.length = 0; app.ran.length = 0;
+    app.answer = async (what) => { asked.push(what); return answers.shift() ?? false; };
+    c.send({ id, method: 'run', params: { command } });
+    const r = await c.reply(id);
+    return { ok: !!r?.result, code: r?.error?.code, ran: app.ran.length, asked: asked.length, permission: app.sent.filter(([ch]) => ch === 'agent-request').at(-1)[1].permission };
+  };
+  const far = '\\\\server\\share\\x';
+  let r = await run(40, `open ${far}.xyz`, true);
+  check('Ask me: after a yes a file on another computer opens, with the rights of View & build', r.ok && r.ran === 1 && r.asked === 1 && r.permission === 'safe', JSON.stringify(r));
+  r = await run(41, `export image ${far}.png`, true, false);
+  check('… writing there is a second question, and a no counts', r.code === 'not_allowed' && r.asked === 2 && r.ran === 0, JSON.stringify(r));
+  r = await run(42, `export image ${far}.png`, true, true);
+  check('… and a yes to both runs it', r.ok && r.asked === 2 && r.ran === 1 && r.permission === 'full', JSON.stringify(r));
+  r = await run(43, `open ${far}.xyz`, false);
+  check('… a no to the first opens nothing', r.code === 'not_allowed' && r.asked === 1 && r.ran === 0, JSON.stringify(r));
+  // Only the engine's parser sees the path.
+  app.engine = (line) => ({ refusal: null, networkPath: line.includes('odd') ? '\\\\odd\\share' : null });
+  r = await run(45, 'open odd', false);
+  check('… a path that only the engine finds is asked about as well', r.code === 'not_allowed' && r.asked === 1 && r.ran === 0, JSON.stringify(r));
+  await app.configure({ permission: 'safe' });
+  r = await run(44, `open ${far}.xyz`, true);
+  check('View & build refuses it without asking', r.code === 'not_allowed' && r.asked === 0 && r.ran === 0, JSON.stringify(r));
+  r = await run(46, 'open odd', true);
+  check('… and what only the engine finds', r.code === 'not_allowed' && r.asked === 0 && r.ran === 0, JSON.stringify(r));
+  app.engine = null;
+  // However it is written: the engine takes more characters for white space than JavaScript does.
+  const other = ['open\u0085\\\\s\\x', 'open \u0301\\\\s\\x', 'open \u200d\\\\s\\x', 'open //s/x', 'open "\\\\s\\x y"', 'open \\\\?\\UNC\\s\\x', 'open \\??\\UNC\\s\\x', 'layer add a.xyz //s/x',
+    'open \\\\wsl$\\u\\..\\..\\s\\x', 'open "\\\\wsl$\\u v\\..\\..\\s\\x"', 'open a.xyz;open //s/x', 'open\u3000//s/x'];
+  const here = ['open C:\\\\d\\\\x.xyz', 'open a//b.xyz', "smiles 'F/C=C\\\\F'", "smiles 'C(\\\\F)=C/F'", 'open \\\\wsl.localhost\\u\\x.xyz', 'open //wsl$/u/x.xyz', 'open cafe\u0301//x.xyz', 'measure 1 2'];
+  let k = 100; const wrong = [];
+  for (const line of other) if ((await run(k++, line)).code !== 'not_allowed') wrong.push(line);
+  for (const line of here) if (!(await run(k++, line)).ok) wrong.push(line);
+  check('View & build tells paths on another computer from those here', wrong.length === 0, JSON.stringify(wrong));
+  // The window splits the lines that it runs itself: it must see no path on another computer that the check doesn't.
+  const { consoleWords } = await import('../renderer/src/console-words.js');
+  const words = consoleWords('layer add "C:\\my files\\a.xyz" \'b c.xyz\' it\'s.xyz d"e.xyz');
+  check('quotes round a word keep its spaces', words.join('|') === 'layer|add|C:\\my files\\a.xyz|b c.xyz|it\'s.xyz|d"e.xyz', words.join('|'));
+  const missed = [];
+  for (const q of ['"', "'"]) for (const p of ['//s/x', '\\\\s\\x', '\\??\\UNC\\s\\x']) {
+    for (const line of [`layer add ${q}a${q}${p}`, `layer add ${q}a b${q}${p}`, `layer add ${q}${q}${p}`, `rmsd ${q}${p} y${q}`, `rmsd a${q}${p}${q}`, `layer add ${q}a${p}`]) {
+      if (consoleWords(line).some((w) => /^[\\/](?:[\\/]|\?\?)/.test(w)) && (await run(k++, line)).code !== 'not_allowed') missed.push(line);
+    }
+  }
+  check('… and the window opens nothing there unseen', missed.length === 0, JSON.stringify(missed));
+}
+
 async function mcpServer(app) {
   const m = mcp();
   m.send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }); await m.reply(1);
@@ -215,7 +270,8 @@ async function mcpServer(app) {
 }
 
 async function pythonClient(app, c) {
-  if (spawnSync('python', ['--version']).status !== 0) { console.log('SKIP  Python client: no python'); return; }
+  // Without Python, Windows has a stand-in of that name that opens the Store, or waits for ever.
+  if (spawnSync('python', ['--version'], { timeout: 10_000 }).status !== 0) { console.log('SKIP  Python client: no python'); return; }
   const file = path.resolve(__dirname, '..', 'mcp', 'vibeview.py');
   const py = (args, env = {}) => new Promise((res) => {
     const p = spawn('python', args, { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', PYTHONPATH: path.dirname(file), ...env } });
@@ -247,6 +303,7 @@ async function pythonClient(app, c) {
 (async () => {
   const { app, c } = await fullControl();
   await cancelAndProgress(app, c);
+  await askMe(app, c);
   await mcpServer(app);
   await pythonClient(app, c);
   c.end(); app.bridge.stop();

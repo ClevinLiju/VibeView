@@ -106,6 +106,10 @@ public extension Molecule {
                 out.atoms.append(at)
             }
             for bd in bonds { out.bonds.append(Bond(bd.a + k * n, bd.b + k * n, order: bd.order)) }
+            if let hidden = disorder?.hidden {
+                if k == 0 { out.disorder?.hidden = [] }
+                for var at in hidden { at.position += shift; out.disorder?.hidden.append(at) }
+            }
             k += 1
         } } }
         out.cell = UnitCell(origin: cell.origin, a: cell.a * Double(na), b: cell.b * Double(nb), c: cell.c * Double(nc))
@@ -123,11 +127,13 @@ public extension Molecule {
     func wrappedIntoCell() -> Molecule {
         guard let cell else { return self }
         var out = self
-        for i in out.atoms.indices {
-            var f = cell.fractional(out.atoms[i].position)
+        func wrap(_ a: inout Atom) {
+            var f = cell.fractional(a.position)
             f -= Vec3(floor(f.x), floor(f.y), floor(f.z))
-            out.atoms[i].position = cell.cartesian(f)
+            a.position = cell.cartesian(f)
         }
+        for i in out.atoms.indices { wrap(&out.atoms[i]) }
+        out.moveHiddenAtoms(wrap)
         return out
     }
 }

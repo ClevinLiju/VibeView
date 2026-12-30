@@ -64,10 +64,10 @@ public enum MolecularSurface {
         let h = spacing ?? automaticSpacing(atomCount: n, extent: rough, maxPoints: maxPoints)
         let pad = rMax + 3 * h
         lo -= Vec3(repeating: pad); hi += Vec3(repeating: pad)
-        let nx = Int(((hi.x - lo.x) / h).rounded(.up)) + 1
-        let ny = Int(((hi.y - lo.y) / h).rounded(.up)) + 1
-        let nz = Int(((hi.z - lo.z) / h).rounded(.up)) + 1
-        guard nx * ny * nz <= maxPoints * 2 else { return nil }
+        // Counted in Double: atoms extremely far apart would need more points than an Int holds.
+        let sides = (0..<3).map { ((hi[$0] - lo[$0]) / h).rounded(.up) + 1 }
+        guard sides[0] * sides[1] * sides[2] <= Double(maxPoints * 2) else { return nil }
+        let nx = Int(sides[0]), ny = Int(sides[1]), nz = Int(sides[2])
         let total = nx * ny * nz
 
         // 1. Signed distance to the grown spheres, clipped to `cap` outside (only the band near the surface matters).

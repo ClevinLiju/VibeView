@@ -13,11 +13,12 @@ import MolIO
 // - ChEMBL (EBI): REST API, molecule by ID or search by name; molfile structures.
 // - DrugBank: its API needs a paid licence, so DrugBank IDs and names are resolved through PubChem, which lists
 //   DrugBank IDs as synonyms / registry IDs. The candidates say so (`sourceNote`).
+// - Crystallography Open Database: CODClient.swift.
 // - NCI CACTUS: name / CAS / SMILES resolver with 3D SD files.
 // - SciFinder (CAS) has no public API and isn't queried; CAS numbers resolve through PubChem.
 
 public enum LookupSource: String, CaseIterable, Sendable, Codable {
-    case auto, pubchem, pdb, alphafold, chembl, drugbank, cactus
+    case auto, pubchem, pdb, alphafold, cod, chembl, drugbank, cactus
 
     public var displayName: String {
         switch self {
@@ -25,6 +26,7 @@ public enum LookupSource: String, CaseIterable, Sendable, Codable {
         case .pubchem: return "PubChem"
         case .pdb: return "RCSB PDB"
         case .alphafold: return "AlphaFold DB"
+        case .cod: return "Crystallography Open Database"
         case .chembl: return "ChEMBL"
         case .drugbank: return "DrugBank (via PubChem)"
         case .cactus: return "NCI CACTUS"
@@ -60,6 +62,7 @@ public enum LookupSourceGuess {
     public static func guess(_ query: String) -> (source: LookupSource, query: String) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if let id = pdbID(q) { return (.pdb, id) }
+        if q.lowercased().hasPrefix("cod"), let id = CODQuery.identifier(q) { return (.cod, id) }   // the number alone is a PubChem CID
         let compact = q.replacingOccurrences(of: " ", with: "")
         if isChEMBLID(compact) { return (.chembl, compact.uppercased()) }
         if isDrugBankID(compact) { return (.drugbank, compact.uppercased()) }
@@ -115,8 +118,8 @@ public struct LookupHTTP: Sendable {
             return data
         } catch {
             let e = Self.mapError(error)
-            // ChEMBL and RCSB answer 500/502/503 now and then under load: one retry after a second.
-            if retry, case .httpStatus(let c) = e, [500, 502, 503, 504].contains(c) {
+            // ChEMBL and RCSB answer 500/502/503 (or 429, too many requests) now and then under load: one retry after a second.
+            if retry, case .httpStatus(let c) = e, [429, 500, 502, 503, 504].contains(c) {
                 try await Task.sleep(nanoseconds: 1_000_000_000)
                 return try await send(req, retry: false)
             }

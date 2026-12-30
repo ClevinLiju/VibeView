@@ -47,3 +47,23 @@
 .lg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 .lg-foot { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); }
 .sq-head .grow, .lg-head .grow, .lg-foot .grow { flex: 1; }
+
+/* Metal Complex, Peptide or DNA, Add Solvent (structure-builders.js). */
+.sb .field { margin-bottom: 8px; flex: 1; min-width: 0; }
+.sb-row { display: flex; gap: 12px; }
+.sb-ligands { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.sb-ligands select { min-width: 0; width: 100%; }
+.sb textarea { width: 100%; resize: vertical; }
+.sb p.hint { font-size: 12px; color: var(--text-2); margin: 6px 0; }
+.sb-info { font-size: 12px; color: var(--text); min-height: 32px; margin-top: 8px; }
+.sb-info.warn { color: var(--warn); }
+
+/* Ramachandran plot (ramachandran.js), in a window like the ligand diagram's. */
+.rm-plot { flex: 1; min-height: 200px; position: relative; outline: none; }
+.rm-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rm-plot:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Layers panel: the chains of a fit by sequence. */
+.layers-panel .ly-foot { flex-wrap: wrap; }
+.ly-chains { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2); }
+.ly-chains[hidden] { display: none; }

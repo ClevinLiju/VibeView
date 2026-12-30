@@ -92,6 +92,7 @@ enum ExportWriter {
             }
         } else if p.has("frames") {
             let ks = try p.ints("frames")
+            guard !ks.isEmpty else { throw RPCError.badRequest("frames: no frame to export") }
             for k in ks where !(0..<frameCount).contains(k) { throw RPCError.badRequest("no frame \(k) (0..<\(frameCount))") }
             picks = d.frames.isEmpty ? [nil] : ks
         }

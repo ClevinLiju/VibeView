@@ -102,12 +102,12 @@ public struct Depiction: Sendable, Equatable {
 public enum Depictor {
     /// Prepare and lay out a depiction. `formalCharges` (index-aligned with `m.atoms`) overrides the heuristic
     /// charges derived from bond orders. `keepHydrogens` draws every hydrogen as its own atom.
-    /// `stereo` (indices of `m`): cis/trans and wedges to honour; nil reads them from 3D coordinates.
+    /// `stereo` (indices of `m`): cis/trans and wedges to honour; nil reads them from the coordinates (cis/trans also from flat ones).
     public static func depict(_ m: Molecule, formalCharges: [Int]? = nil, keepHydrogens: Bool = false,
                               stereo: StereoSpec? = nil) -> Depiction {
-        var d = prepare(m, formalCharges: formalCharges, keepHydrogens: keepHydrogens)
+        let spec = stereo ?? Stereo.perceive(m)
+        var d = prepare(m, formalCharges: formalCharges, keepHydrogens: keepHydrogens, stereo: spec)
         d.points = layout(d.molecule)
-        let spec = stereo ?? (isThreeDimensional(m) ? Stereo.perceive(m) : StereoSpec())
         if !spec.isEmpty { applyStereo(&d, source: m, spec: spec) }
         return d
     }
@@ -131,35 +131,65 @@ public enum Depictor {
 
     // MARK: Stereo in 2D
 
-    /// Make double bonds cis/trans as specified (mirroring one side) and choose wedges for tetrahedral centres.
+    /// Make double bonds cis/trans as specified (mirroring one side, or in a ring one atom) and choose wedges for tetrahedral centres.
     static func applyStereo(_ d: inout Depiction, source m: Molecule, spec: StereoSpec) {
         var toDraw = [Int: Int]()                         // source index → drawn index
         for (k, s) in d.sourceIndex.enumerated() { toDraw[s] = k }
         let dm = d.molecule
         let adj = dm.adjacency()
         // Double bonds: mirror the b side across the bond when the drawing has the wrong geometry.
-        for db in spec.doubleBonds {
-            guard let a = toDraw[db.a], let b = toDraw[db.b] else { continue }
+        struct Drawn { var a: Int, b: Int, ra: Int, rb: Int, cis: Bool }
+        let doubles = spec.doubleBonds.compactMap { db -> Drawn? in
+            guard let a = toDraw[db.a], let b = toDraw[db.b] else { return nil }
             // references must be drawn; fall back to the other substituent (flipping the relation)
             func drawnRef(_ x: Int, _ ref: Int, _ other: Int) -> (Int, Bool)? {
                 if let r = toDraw[ref] { return (r, false) }
                 if let alt = adj[x].first(where: { $0 != other }) { return (alt, true) }
                 return nil
             }
-            guard let (ra, fa) = drawnRef(a, db.refA, b), let (rb, fb) = drawnRef(b, db.refB, a) else { continue }
+            guard let (ra, fa) = drawnRef(a, db.refA, b), let (rb, fb) = drawnRef(b, db.refB, a) else { return nil }
             var wantCis = db.cis
             if fa { wantCis.toggle() }
             if fb { wantCis.toggle() }
-            let pa = d.points[a], pb = d.points[b]
-            let e = pb - pa
+            return Drawn(a: a, b: b, ra: ra, rb: rb, cis: wantCis)
+        }
+        func right(_ db: Drawn, _ points: [Vec2]) -> Bool {
+            let pa = points[db.a], e = points[db.b] - pa
             func side(_ q: Vec2) -> Double { let v = q - pa; return e.x * v.y - e.y * v.x }
-            let isCis = side(d.points[ra]) * side(d.points[rb]) > 0
-            guard isCis != wantCis else { continue }
+            return (side(points[db.ra]) * side(points[db.rb]) > 0) == db.cis
+        }
+        /// Atoms reached from `start` without going through `blocked`.
+        func reach(_ start: Int, _ blocked: Int) -> Set<Int> {
+            var seen: Set<Int> = [start], stack = [start]
+            while let x = stack.popLast() { for y in adj[x] where y != blocked && !seen.contains(y) { seen.insert(y); stack.append(y) } }
+            return seen
+        }
+        for db in doubles where !right(db, d.points) {
+            let (a, b) = (db.a, db.b), pa = d.points[a]
             // atoms on b's side (not reachable from a without crossing the double bond)
-            var seen: Set<Int> = [b], stack = [b]
-            while let x = stack.popLast() { for y in adj[x] where y != a && !seen.contains(y) { seen.insert(y); stack.append(y) } }
-            guard !seen.contains(a) else { continue }     // ring: can't flip
-            let u = simd_normalize(e)
+            let seen = reach(b, a)
+            if adj[a].contains(where: { $0 != b && seen.contains($0) }) {
+                // In a ring: one of the two atoms, with what hangs on it, is mirrored through the line between its neighbours in
+                // the ring, so that it points inwards. The one that spoils no other double bond and leaves more room.
+                var best: (points: [Vec2], wrong: Int, room: Double)?
+                for (x, y) in [(a, b), (b, a)] {
+                    let sides = adj[x].filter { $0 != y }.map { (first: $0, atoms: reach($0, x)) }
+                    let ring = sides.filter { $0.atoms.contains(y) }
+                    guard ring.count == 1 else { continue }   // (x is in two rings)
+                    let p = d.points[y], line = d.points[ring[0].first] - p
+                    guard simd_length(line) > 1e-6 else { continue }
+                    let u = simd_normalize(line), moved = sides.filter { !$0.atoms.contains(y) }.reduce(Set([x])) { $0.union($1.atoms) }
+                    var points = d.points
+                    for k in moved { let v = points[k] - p; points[k] = p + 2 * simd_dot(v, u) * u - v }
+                    var room = Double.infinity
+                    for k in moved { for o in points.indices where !moved.contains(o) && !adj[k].contains(o) { room = min(room, simd_distance(points[k], points[o])) } }
+                    let wrong = doubles.filter { !right($0, points) }.count
+                    if best == nil || (wrong, -room) < (best!.wrong, -best!.room) { best = (points, wrong, room) }
+                }
+                if let best { d.points = best.points }
+                continue
+            }
+            let u = simd_normalize(d.points[b] - pa)
             for x in seen where x != b {
                 let v = d.points[x] - pa
                 let along = simd_dot(v, u) * u
@@ -202,14 +232,16 @@ public enum Depictor {
 
     // MARK: Preparation
 
-    static func prepare(_ m: Molecule, formalCharges: [Int]?, keepHydrogens: Bool) -> Depiction {
+    /// Isotopes are drawn as atoms, and so is the hydrogen that makes a C=N–H cis or trans.
+    static func prepare(_ m: Molecule, formalCharges: [Int]?, keepHydrogens: Bool, stereo: StereoSpec = StereoSpec()) -> Depiction {
         let n = m.atoms.count
         let adj = m.adjacency()
         var fold = [Bool](repeating: false, count: n)   // hydrogen folded into its parent
         if !keepHydrogens {
-            for i in 0..<n where m.atoms[i].atomicNumber == 1 && adj[i].count == 1 && m.atoms[adj[i][0]].atomicNumber != 1 {
+            for i in 0..<n where m.atoms[i].atomicNumber == 1 && adj[i].count == 1 && m.atoms[adj[i][0]].atomicNumber != 1 && m.atoms[i].isotope == nil {
                 fold[i] = true
             }
+            for h in SMILES.imineHydrogens(m, adj, stereo) { fold[h] = false }
         }
         var newIndex = [Int](repeating: -1, count: n)
         var out = Molecule(charge: m.charge, multiplicity: m.multiplicity, title: m.title)
@@ -740,9 +772,9 @@ extension Depiction {
     public static func implicitHydrogens(z: Int, bondSum: Int, charge: Int) -> Int {
         let valences: [Int: [Int]] = [5: [3], 6: [4], 7: [3, 5], 8: [2], 15: [3, 5], 16: [2, 4, 6], 9: [1], 17: [1], 35: [1], 53: [1], 14: [4]]
         guard let vs = valences[z] else { return 0 }
-        // Isoelectronic shift: N+ behaves like C (4 bonds), O+ like N, O- like F; carbocations/carbanions and
-        // B- go to 3 and 4 bonds respectively.
-        let shift = z == 6 ? -abs(charge) : (z == 5 ? -charge : charge)
+        // Isoelectronic shift: N+ behaves like C (4 bonds), O+ like N, O- like F; carbocations/carbanions (and those of
+        // silicon) and B- go to 3 and 4 bonds respectively.
+        let shift = z == 6 || z == 14 ? -abs(charge) : (z == 5 ? -charge : charge)
         for v in vs {
             let eff = v + shift
             if eff >= bondSum { return max(0, eff - bondSum) }

@@ -55,6 +55,13 @@ extension Checks {
             for f in ["water_opt.out", "water_freq.out"] {
                 try expectSurvivesDamage(try readText(url(f)), f) { try CP2KOutput.parse($0).result }
             }
+            // The share of exact exchange as a number too large for an integer.
+            let text = try readText(url("water_freq.out"))
+            func method(_ share: String) throws -> String? {
+                try CP2KOutput.parse(text.replacingOccurrences(of: " FUNCTIONAL| BECKE88:", with: " HFX_INFO| FRACTION:      \(share)\n FUNCTIONAL| BECKE88:")).result.extras?.info?.method
+            }
+            try expect(try method("0.2000000000") == "B3LYP", "\(try method("0.2000000000") ?? "none")")
+            try expect(try method("1.0E+300") == "BLYP", "\(try method("1.0E+300") ?? "none")")
         },
     ]
 }

@@ -49,6 +49,9 @@ extension SelfTest {
         let allow = await call("command.agentRefusal", ["line": "autoopt off; measure 1 2"])
         check("command.agentRefusal", refuse["result"]?["refusal"]?.stringValue?.contains("Full control") == true
               && allow["result"]?["refusal"]?.isNull == true, err(refuse) + err(allow))
+        let odd = await call("command.agentRefusal", ["line": "open\u{85}\\\\server\\share\\x.xyz"])   // (white space only to this parser)
+        check("command.agentRefusal names a path on another computer", odd["result"]?["networkPath"]?.stringValue == "\\\\server\\share\\x.xyz"
+              && allow["result"]?["networkPath"]?.isNull == true, err(odd))
         let agentFile = NSTemporaryDirectory() + "vv-agent-\(UUID().uuidString)"
         func agentRun(_ line: String, _ level: String) async -> JSON {
             await call("command.execute", ["docId": .string(wId), "line": .string(line), "agent": .string(level)])

@@ -154,10 +154,16 @@ extension Checks {
             let lin = (0..<5).map { Vec3(0, 0, Double($0)) }
             let k2 = Geometry.kabsch(moving: lin, target: lin.map { Vec3($0.z, 0, 0) + Vec3(1, 1, 1) })
             try expect(k2.rmsd < 1e-9)
-            // weights: heavy weight on first point pins it
             let a = [Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0)]
             let k3 = Geometry.kabsch(moving: a, target: a, weights: [1, 2, 3])
             try expect(k3.rmsd < 1e-9)
+            // weights: heavy weight on first point pins it
+            let b = [Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1)], to = [Vec3(0.3, 0.2, -0.1), b[1], b[2], b[3]]
+            func miss(_ w: [Double]?) -> Double {
+                let k = Geometry.kabsch(moving: b, target: to, weights: w)
+                return simd_distance(k.rotation * b[0] + k.translation, to[0])
+            }
+            try expect(miss([1e6, 1, 1, 1]) < 1e-3 && miss(nil) > 0.05, "first point off by \(miss([1e6, 1, 1, 1])) with, \(miss(nil)) without weights")
         },
         Check("core.geometry.kabsch.large") {
             let m = chain(1500, seed: 7)
@@ -406,7 +412,7 @@ extension Checks {
             try expect(fails("O\nH 1 1.0 2 3 4"))
             try expect(fails("O\nH 1 1.0\nH 1 1.0 1 100"))
             try expect(fails("O\nH 1 1.0\n\nVariables:\nr abc"))
-            do { _ = try ZMatrix.parse("O\nH 3 1.0") } catch let e as ZMatrixError {
+            do { _ = try ZMatrix.parse("O\nH 3 1.0"); try expect(false, "a reference to an atom that doesn't exist") } catch let e as ZMatrixError {
                 if case .badReference(let row) = e { try expect(row == 1) } else { try expect(false, "\(e)") }
             }
             try expect(ZMatrixError.badReference(row: 0).description.contains("1"))
@@ -443,6 +449,19 @@ extension Checks {
             // impossible combination
             let bad = try ZMatrix.parse("C\nC 1 1.5\nC 2 1.5 1 110\nH 3 1.1 2 10 1 170 1")
             do { _ = try bad.cartesian(); try expect(false, "expected throw") } catch is ZMatrixError {}
+        },
+        Check("core.zmatrix.alternateFormPlanar") {
+            // Two angles that add up to a planar centre: rounding gave the square root of a tiny negative number (no position).
+            for a in stride(from: 95.0, through: 150, by: 2.5) {
+                for b in stride(from: 95.0, through: 150, by: 2.5) where 360 - a - b > 60 {
+                    let zm = try ZMatrix.parse("C\nC 1 1.4\nC 1 1.5 2 \(360 - a - b)\nO 1 1.2 2 \(a) 3 \(b) 1")
+                    let m = try zm.molecule()
+                    let p = m.atoms[3].position
+                    try expect(p.x.isFinite && p.y.isFinite && p.z.isFinite, "angles \(a) and \(b): \(p)")
+                    try expectClose(m.distance(3, 0), 1.2, tol: 1e-5)
+                    try expectClose(m.angle(3, 0, 1), a, tol: 1e-3)
+                }
+            }
         },
         Check("core.zmatrix.collinearReferences") {
             // acetylene-like linear chain, then an off-axis atom

@@ -147,6 +147,13 @@ extension Checks {
             try expect(r?.steps.count == r?.energies.count && x.molecule.atoms.count == 3, "xtb frames/energies")
             let opt = try XYZFormat.parse(try detText("xtb/xtbopt.xyz")).last!
             try expectClose(simd_distance(x.molecule.atoms[1].position, opt.atoms[1].position), 0, tol: 1e-9)
+            // The same files left by an earlier run in the folder: older than this run's input, so they are not its results.
+            for n in ["xtbopt.xyz", "xtbopt.log", "g98.out"] {
+                try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: xd.appendingPathComponent(n).path)
+            }
+            let old = try CalcJobResults.collect(xp, directory: xd)
+            try expect(old.result?.normalModes.isEmpty == true && (old.result?.steps.count ?? 0) <= 1, "results of an earlier run")
+            try expectClose(simd_distance(old.molecule.atoms[1].position, w.atoms[1].position), 0, tol: 1e-6)
         },
     ]
 }

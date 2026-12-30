@@ -113,8 +113,8 @@ public struct NWChemOutput: Sendable {
             if t.hasPrefix("No. of electrons :"), let v = ProgramOutputText.int(after: ":", in: l) { d.info.electrons = v; continue }
             // SCF module (HF): "alpha electrons =     5" / "beta  electrons =     4" / "charge          =   0.00"
             // (the DFT module prints "Spin multiplicity:" instead). Checked against NWChem 7.3.0.
-            if t.hasPrefix("alpha electrons ="), let v = Int(tokens(t).last ?? "") { scfAlpha = v; continue }
-            if t.hasPrefix("beta  electrons =") || t.hasPrefix("beta electrons ="), let v = Int(tokens(t).last ?? "") { scfBeta = v; continue }
+            if t.hasPrefix("alpha electrons ="), let v = boundedInt(tokens(t).last ?? "") { scfAlpha = v; continue }
+            if t.hasPrefix("beta  electrons =") || t.hasPrefix("beta electrons ="), let v = boundedInt(tokens(t).last ?? "") { scfBeta = v; continue }
             if t.hasPrefix("charge          ="), let v = Double(tokens(t).last ?? ""), v.isFinite, abs(v) < 1e6 { charge = Int(v.rounded()); continue }
             if t.hasPrefix("AO basis - number of functions:"), let v = ProgramOutputText.int(after: ":", in: l) { d.info.basisFunctions = v; continue }
             if t.hasPrefix("SCF calculation type:") { scfKind = tokens(t).last.map(String.init); continue }

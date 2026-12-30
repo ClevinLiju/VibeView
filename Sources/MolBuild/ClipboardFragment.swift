@@ -85,7 +85,7 @@ public enum ClipboardEdit {
         var f = Molecule(title: m.title)
         for (k, i) in atoms.enumerated() {
             map[i] = k
-            var a = m.atoms[i]; a.id = k
+            var a = m.atoms[i]; a.id = k; a.disorder = nil
             f.atoms.append(a)
         }
         var att = [FragmentAttachment]()
@@ -99,7 +99,10 @@ public enum ClipboardEdit {
         }
         if atoms.count == m.atoms.count { f.charge = m.charge; f.multiplicity = m.multiplicity }
         else {
-            f.charge = Int(f.atoms.reduce(0.0) { $0 + $1.charge }.rounded())
+            // Formal charges add up to the piece's own. Partial ones (Mulliken, a PDB column) don't: a neutral ring cut from a
+            // calculation would be pasted as an ion.
+            let q = f.atoms.map(\.charge), sum = q.reduce(0, +)
+            f.charge = q.allSatisfy { $0 == $0.rounded() } && abs(sum) < 1000 ? Int(sum) : 0
             f.multiplicity = 1
         }
         att.sort { $0.atom < $1.atom }

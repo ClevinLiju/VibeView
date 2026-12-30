@@ -104,8 +104,8 @@ public enum DensitySurface {
 extension ESPColorMap {
     /// Symmetric colour range around 0 from the 2nd–98th percentile of `values` (what `colorize` uses without a range).
     public static func symmetricRange(_ values: [Double]) -> ClosedRange<Double> {
-        guard !values.isEmpty else { return -0.05...0.05 }
-        let s = values.sorted()
+        let s = values.filter(\.isFinite).sorted()
+        guard !s.isEmpty else { return -0.05...0.05 }
         let lo = s[Int(Double(s.count - 1) * 0.02)], hi = s[Int(Double(s.count - 1) * 0.98)]
         let m = max(abs(lo), abs(hi), 1e-6)
         return -m...m
@@ -135,7 +135,7 @@ extension DensityOfStates {
             : [(.restricted, orbitals)]
         let ev = orbitals.map { $0.energy * PhysConst.hartreeToEV }
         let fw = max(fwhmEV, 1e-4)
-        let range = rangeEV ?? (((ev.min() ?? -20) - 5 * fw)...((ev.max() ?? 5) + 5 * fw))
+        let range = rangeEV ?? automaticRange(ev, fwhm: fw)
         let weight: Double = unrestricted ? 1 : 2
         return groups.filter { !$0.1.isEmpty }.map { spin, list in
             let e = list.map(\.energy)

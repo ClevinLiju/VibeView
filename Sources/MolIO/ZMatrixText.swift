@@ -183,7 +183,7 @@ public enum ZMatrixText {
         var source = "gaussian"
         if let k = lines.firstIndex(where: { let t = tokens($0.lowercased().replacingOccurrences(of: "*", with: "* ")); return t.count >= 4 && t[0] == "*" && t[1] == "int" }) {
             let t = tokens(lines[k].replacingOccurrences(of: "*", with: "* "))
-            guard let c = Int(t[2]), let s = Int(t[3]), s >= 1 else { throw MolIOError.unsupported("bad '* int' line: \(lines[k])") }
+            guard let c = statedCharge(t[2]), let s = statedMultiplicity(t[3]) else { throw MolIOError.unsupported("bad '* int' line: \(lines[k])") }
             charge = c; mult = s
             let body = lines[(k + 1)...].prefix { let x = $0.trimmingCharacters(in: .whitespaces).lowercased(); return x != "*" && x != "end" }
             lines = Array(body.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
@@ -192,7 +192,7 @@ public enum ZMatrixText {
             return try fromFile(.orcaInput, "orcaInput")
         } else {
             let t0 = tokens(first)
-            if t0.count == 2, let c = Int(t0[0]), let s = Int(t0[1]), s >= 1 { charge = c; mult = s; lines.removeFirst() }
+            if t0.count == 2, let c = statedCharge(t0[0]), let s = statedMultiplicity(t0[1]) { charge = c; mult = s; lines.removeFirst() }
         }
         var zm: ZMatrix
         let spec = lines.prefix { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("!") }

@@ -217,15 +217,15 @@ public actor NameLookup {
     public let useCactusFallback: Bool
     private let session: URLSession
     private let baseURL: URL
-    private let throttle = PubChemThrottle.shared
+    private let throttle: PubChemThrottle
     public private(set) var lastError: ComputeError?
     private var queryCache: [String: [LookupCandidate]] = [:]
     private var cidCache: [Int: LookupCandidate] = [:]
 
     public init(timeout: TimeInterval = 10, thumbnailSize: Int = 160, useCactusFallback: Bool = true,
-                session: URLSession = .shared, baseURL: URL = URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest")!) {
+                session: URLSession = .shared, baseURL: URL = URL(string: "https://pubchem.ncbi.nlm.nih.gov/rest")!, throttle: PubChemThrottle = .shared) {
         self.timeout = timeout; self.thumbnailSize = thumbnailSize; self.useCactusFallback = useCactusFallback
-        self.session = session; self.baseURL = baseURL
+        self.session = session; self.baseURL = baseURL; self.throttle = throttle
     }
 
     // MARK: Parsing helpers
@@ -307,7 +307,7 @@ public actor NameLookup {
         do {
             let (data, resp) = try await session.portableData(for: req)
             if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
-                if h.statusCode == 503 && retry {
+                if retry, h.statusCode == 503 || h.statusCode == 429 {   // busy, or too many requests
                     try await Task.sleep(nanoseconds: 1_000_000_000)
                     return try await send(url, form: form, retry: false)
                 }
@@ -347,7 +347,7 @@ public actor NameLookup {
     private func autocompleteTerms(_ q: String, limit: Int) async throws -> [String] {
         guard let u = URL(string: baseURL.absoluteString + "/autocomplete/compound/\(Self.enc(q))/json?limit=\(limit)") else { return [] }
         do { return Self.parseAutocomplete(try await send(u)) }
-        catch ComputeError.httpStatus { return [] }
+        catch ComputeError.httpStatus(let c) where c == 404 || c == 400 { return [] }
     }
 
     // MARK: Public API
@@ -356,6 +356,7 @@ public actor NameLookup {
         let q = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         do { return Array(try await autocompleteTerms(q, limit: limit).prefix(limit)) }
+        catch ComputeError.httpStatus { return [] }
         catch { lastError = Self.mapError(error); return [] }
     }
 
@@ -363,9 +364,13 @@ public actor NameLookup {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         lastError = nil
         guard !q.isEmpty else { return [] }
-        let key = q.lowercased()
-        if let c = queryCache[key] { return Array(c.prefix(limit)) }
+        let key = "\(limit) \(q)"   // as typed: in SMILES, c1ccccc1 and C1CCCCC1 are different molecules
+        if let c = queryCache[key] { return c }
         do {
+            var complete = true   // false when a busy server left something out
+            func terms(_ s: String, limit: Int) async throws -> [String] {
+                do { return try await autocompleteTerms(s, limit: limit) } catch ComputeError.httpStatus { complete = false; return [] }
+            }
             var entries: [(cid: Int, kind: LookupMatchKind, matched: String)] = []
             func add(_ cid: Int, _ k: LookupMatchKind, _ m: String) {
                 if !entries.contains(where: { $0.cid == cid }) { entries.append((cid, k, m)) }
@@ -389,25 +394,25 @@ public actor NameLookup {
                         // A few close relatives (isomers, salts, hydrates), never labelled isotopologues or
                         // long complexes; looked up together, not one after another.
                         let ql = n.lowercased()
-                        let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
+                        let relatives = Self.rankedTerms(try await terms(n, limit: 20), query: n)
                             .filter { $0.lowercased() != ql && Self.isVariant($0, of: ql) && Self.isPlainRelative($0) }
-                        for (t, c) in try await firstCIDs(Array(terms.prefix(3))) where !entries.contains(where: { $0.cid == c }) {
+                        for (t, c) in try await firstCIDs(Array(relatives.prefix(3))) where !entries.contains(where: { $0.cid == c }) {
                             add(c, .ambiguous, t)
                         }
                     }
                 } else {
                     // Not a PubChem name: either a class name ("xylene" -> o-/m-/p-xylene) or a typo ("cafeine").
                     let ql = n.lowercased()
-                    let terms = Self.rankedTerms(try await autocompleteTerms(n, limit: 20), query: n)
-                    let words = terms.filter { Self.containsWord($0, ql) && Self.isPlainRelative($0) }
+                    let close = Self.rankedTerms(try await terms(n, limit: 20), query: n)
+                    let words = close.filter { Self.containsWord($0, ql) && Self.isPlainRelative($0) }
                     let isomers = words.filter { Self.isIsomerName($0, of: ql) }
                     var picks = Array((isomers.isEmpty ? words : isomers).prefix(isomers.isEmpty ? 3 : 5))
                     var kind = LookupMatchKind.ambiguous
                     if picks.isEmpty {
                         // A typo: names close to what was typed, also from shorter prefixes ("ibuprofn" -> "ibupro…").
-                        var pool = terms
+                        var pool = close
                         for cut in [1, 2, 3] where n.count - cut >= 4 {
-                            pool += try await autocompleteTerms(String(n.dropLast(cut)), limit: 10)
+                            pool += try await terms(String(n.dropLast(cut)), limit: 10)
                         }
                         picks = Self.closestTerms(pool, to: n, limit: 3)
                         kind = .spellingSuggestion
@@ -429,7 +434,8 @@ public actor NameLookup {
                 c.matchKind = e.kind; c.matchedQuery = e.matched; result.append(c)
             }
             if result.isEmpty { lastError = .notFound(q) }
-            queryCache[key] = result
+            // Kept only when complete: a busy server or a cancelled request leaves out formulas, names, pictures or whole compounds.
+            if !Task.isCancelled, complete, !result.isEmpty, result.allSatisfy({ cidCache[$0.cid] != nil }) { queryCache[key] = result }
             return result
         } catch {
             lastError = Self.mapError(error)
@@ -472,9 +478,9 @@ public actor NameLookup {
                 let d = try await send(pug("compound/cid/\(list)/property/\(props)/JSON"))
                 for p in Self.parseProperties(d) { pmap[p.cid] = p }
             } catch ComputeError.httpStatus { }
-            var smap: [Int: [String]] = [:]
+            var smap: [Int: [String]] = [:], named = true
             do { smap = Self.parseSynonyms(try await send(pug("compound/cid/\(list)/synonyms/JSON"))) }
-            catch ComputeError.httpStatus { }
+            catch ComputeError.httpStatus(let c) { named = c == 404 || c == 400 }   // 404: none of them has other names
             var built: [Int: LookupCandidate] = [:]
             for cid in missing {
                 let p = pmap[cid]
@@ -498,9 +504,13 @@ public actor NameLookup {
                 for await (c, d) in group { if let d, !d.isEmpty { r[c] = d } }
                 return r
             }
-            for cid in missing { built[cid]?.thumbnail = thumbs[cid]; cidCache[cid] = built[cid] }
+            for cid in missing {
+                built[cid]?.thumbnail = thumbs[cid]
+                out[cid] = built[cid]
+                if pmap[cid]?.formula != nil, named, thumbs[cid] != nil { cidCache[cid] = built[cid] }
+            }
         }
-        for c in cidList { out[c] = cidCache[c] }
+        for c in cidList where out[c] == nil { out[c] = cidCache[c] }
         return out
     }
 }

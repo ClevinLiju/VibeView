@@ -138,7 +138,7 @@ public struct QChemOutput: Sendable {
             // "$molecule" echoed in the user input: next line "charge mult".
             guard i + 1 < lines.count else { return }
             let tk = tokens(lines[i + 1])
-            if tk.count == 2, let q = Int(tk[0]), let m = Int(tk[1]) { job.charge = q; job.multiplicity = m }
+            if tk.count == 2, let q = statedCharge(tk[0]), let m = statedMultiplicity(tk[1]) { job.charge = q; job.multiplicity = m }
         }
         while i < lines.count {
             let l = lines[i]
@@ -214,7 +214,7 @@ public struct QChemOutput: Sendable {
                         if tk.count >= 4, let sp = parseFortranDouble(tk[3]) { job.mullikenSpins.append(sp) }
                     }
                 }
-                i = j - 2; continue
+                i = max(i, j - 2); continue   // an output that ends at this line must not be read from here again
             }
             if t.hasPrefix("Dipole Moment (Debye)"), i + 1 < lines.count {
                 let tk = tokens(lines[i + 1])

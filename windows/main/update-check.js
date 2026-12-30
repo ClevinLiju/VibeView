@@ -6,17 +6,20 @@
 // newest non-draft, non-prerelease `windows-v*` tag, then compares it with the app version (windows/package.json).
 //
 // Once a day at launch (Settings ▸ General ▸ "Check for updates automatically", settings.json `checkForUpdates`)
-// and from Help ▸ Check for Updates…. A newer release is offered with "View Release" (opens the release page in the
-// browser; nothing is downloaded or installed), Later, or Skip This Version. One anonymous GET of the public release
-// list with a generic User-Agent; nothing about the user or the PC is sent.
+// and from Help ▸ Check for Updates…. A newer release is offered with "Download and Install" (update-install.js; only in
+// an installed VibeView, not in the portable one), "View Release" (opens the release page in the browser), Later, or Skip
+// This Version. One anonymous GET of the public release list with a generic User-Agent; nothing about the user or the PC
+// is sent. All questions are the main process's own message boxes, so nothing in the page, and no agent, can answer them.
 //
 // Test hooks: VIBEVIEW_UPDATE_AUTO=print checks at launch (also in smoke mode, ignoring the daily limit) and writes
-// the result to stdout instead of asking; VIBEVIEW_UPDATE_CURRENT=0.6.0 pretends to be that version.
+// the result to stdout instead of asking; VIBEVIEW_UPDATE_CURRENT=0.6.0 pretends to be that version. In a development
+// build VIBEVIEW_UPDATE_SERVER=http://127.0.0.1:<port> stands in for GitHub (dev/update-test.js).
 const fs = require('fs');
 const path = require('path');
 const { atomicWrite } = require('./atomic-write');
+const installer = require('./update-install');
 
-const REPOSITORY = 'ClevinLiju/VibeView';
+const { REPOSITORY } = installer;
 const TAG_PREFIX = 'windows-v';
 const DAY_MS = 20 * 3600 * 1000;   // "once a day": macOS waits 20 h so a morning launch isn't skipped
 
@@ -41,7 +44,7 @@ function isNewer(candidate, current) {
 }
 
 /** The newest Windows release in GitHub's release list JSON (array), or null. */
-function newestWindowsRelease(list) {
+function newestWindowsRelease(list, server = null) {
   if (!Array.isArray(list)) return null;
   let best = null;
   for (const r of list) {
@@ -49,8 +52,7 @@ function newestWindowsRelease(list) {
     const version = r.tag_name.slice(TAG_PREFIX.length).replace(/^v/i, '');
     if (!components(version).length || typeof r.html_url !== 'string' || !/^https:\/\/github\.com\//.test(r.html_url)) continue;
     if (best && !isNewer(version, best.version)) continue;
-    const exe = (r.assets || []).find((a) => (process.arch === 'arm64' ? /arm64-installer\.exe$/i : /setup.*\.exe$/i).test(a?.name || ''));
-    best = { version, tag: r.tag_name, pageURL: r.html_url, setupURL: /^https:/.test(exe?.browser_download_url || '') ? exe.browser_download_url : null, notes: String(r.body || ''), published: r.published_at || null };
+    best = { version, tag: r.tag_name, pageURL: r.html_url, install: installer.installerOf(r, version, { server }), notes: String(r.body || ''), published: r.published_at || null };
   }
   return best;
 }
@@ -66,8 +68,8 @@ function summary(notes, maxLines = 6, maxLength = 500) {
   return out;
 }
 
-async function fetchReleases({ timeoutMs = 10000 } = {}) {
-  const url = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=50`;
+async function fetchReleases({ timeoutMs = 10000, server = null } = {}) {
+  const url = `${server || 'https://api.github.com'}/repos/${REPOSITORY}/releases?per_page=50`;
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -85,17 +87,29 @@ async function fetchReleases({ timeoutMs = 10000 } = {}) {
 }
 
 class UpdateChecker {
-  /** @param {{userDir: string, settingsPath: string, version: string, smoke: boolean, isPackaged: boolean, neverOnline?: () => boolean}} o */
+  /** @param {{userDir: string, settingsPath: string, version: string, smoke: boolean, isPackaged: boolean, neverOnline?: () => boolean,
+   *   quitThen?: (run: () => Promise<void>) => void, onProgress?: (p: {version: string, received: number, total: number}|null) => void}} o
+   *  quitThen: the usual way of quitting, with its questions; `run` is called once VibeView has quit, or never. */
   constructor(o) {
     this.o = o;
     this.statePath = path.join(o.userDir, 'update-check.json');
     this.printOnly = (process.env.VIBEVIEW_UPDATE_AUTO || '').toLowerCase() === 'print';
+    this.server = o.isPackaged ? null : process.env.VIBEVIEW_UPDATE_SERVER || null;
+    this.downloading = null;   // AbortController
+    this.downloaded = null;    // update-install.js download()
   }
 
   /** The running version; nil for development builds (unless VIBEVIEW_UPDATE_CURRENT stands in). */
   currentVersion() {
     if (process.env.VIBEVIEW_UPDATE_CURRENT) return process.env.VIBEVIEW_UPDATE_CURRENT;
     return this.o.isPackaged ? this.o.version : null;
+  }
+
+  /** Whether this copy can be updated by the installer: the portable one and development builds have no uninstaller. */
+  canInstall(r) {
+    if (!r.install) return false;
+    if (!this.o.isPackaged) return !!this.server;
+    return isNewer(r.version, this.o.version) && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall VibeView.exe'));
   }
 
   enabled() {
@@ -111,6 +125,7 @@ class UpdateChecker {
   scheduleAtLaunch(getWindow, delayMs = 8000) {
     if (this.scheduled) return;   // renderer:ready again after a reload
     this.scheduled = true;
+    if (!this.o.smoke) installer.cleanUp(this.o.userDir);   // the installer of the last update
     if (!this.printOnly && (this.o.smoke || !this.enabled() || !this.currentVersion())) return;
     if (!this.printOnly) {
       const last = Date.parse(this.readState().lastCheck || '');
@@ -126,10 +141,11 @@ class UpdateChecker {
     const info = (message, detail) => dialog.showMessageBox(win || undefined, { type: 'info', title: 'VibeView', message, detail, buttons: ['OK'], noLink: true });
     const current = this.currentVersion();
     if (this.o.neverOnline?.()) { if (manual) await info('VibeView is set to never go online', 'Turn that off in Settings ▸ General ▸ Confidential to check for updates.'); return null; }
+    if (this.downloading) { if (manual) await info('An update is being downloaded', 'The status bar shows how far it is.'); return null; }
     if (!current) { if (manual) await info('This is a development build', 'Updates are checked in the installed app.'); return null; }
     let r;
     try {
-      r = newestWindowsRelease(await fetchReleases());
+      r = newestWindowsRelease(await fetchReleases({ server: this.server }), this.server);
       this.writeState({ lastCheck: new Date().toISOString() });   // not when offline: the next start tries again
     } catch (e) {
       if (this.printOnly) process.stdout.write(`update-check: failed ${e.message}\n`);
@@ -151,15 +167,58 @@ class UpdateChecker {
   async offer(r, current, win) {
     const { dialog, shell } = require('electron');
     const notes = summary(r.notes);
+    const canInstall = this.canInstall(r);
+    const asset = process.arch === 'arm64' ? `VibeView-${r.version}-arm64-installer.exe` : `VibeView-Setup-${r.version}.exe`;
+    const how = canInstall
+      ? `“Download and Install” gets the installer (${Math.round(r.install.installer.size / 1048576)} MB) from this release on GitHub, checks it, and asks again before it starts.`
+      : `The release page has the installer (${asset}); run it to update.`;
     const res = await dialog.showMessageBox(win || undefined, {
       type: 'info', title: 'VibeView',
       message: `VibeView ${r.version} for Windows is available`,
-      detail: `You have ${current}. The release page has the installer (${process.arch === 'arm64' ? `VibeView-${r.version}-arm64-installer.exe` : `VibeView-Setup-${r.version}.exe`}); run it to update.` + (notes ? `\n\n${notes}` : ''),
-      buttons: ['View Release', 'Later', 'Skip This Version'], defaultId: 0, cancelId: 1, noLink: true,
+      detail: `You have ${current}. ${how}` + (notes ? `\n\n${notes}` : ''),
+      buttons: [...(canInstall ? ['Download and Install'] : []), 'View Release', 'Later', 'Skip This Version'], defaultId: 0, cancelId: canInstall ? 2 : 1, noLink: true,
     });
-    if (res.response === 0) shell.openExternal(r.pageURL);
-    else if (res.response === 2) this.writeState({ skippedVersion: r.version });
+    const answer = res.response - (canInstall ? 1 : 0);
+    if (answer < 0) await this.install(r, win);
+    else if (answer === 0) shell.openExternal(r.pageURL);
+    else if (answer === 2) this.writeState({ skippedVersion: r.version });
   }
+
+  /** Downloads and checks the installer, asks once more, then quits VibeView in the usual way and starts it. */
+  async install(r, win) {
+    const { dialog, net } = require('electron');
+    if (this.downloading) return;
+    const ask = (o) => dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, { title: 'VibeView', noLink: true, ...o });
+    if (this.downloaded?.version !== r.version || !fs.existsSync(this.downloaded.file)) {
+      this.downloading = new AbortController();
+      const { signal } = this.downloading;
+      let percent = 0;
+      try {
+        this.downloaded = null;
+        this.o.onProgress?.({ version: r.version, received: 0, total: r.install.installer.size });
+        this.downloaded = await installer.download({ net, target: r.install, userDir: this.o.userDir, server: this.server, signal,
+          onProgress: (received, total) => {
+            if (this.o.neverOnline?.()) this.cancelDownload();   // switched on meanwhile
+            const p = Math.floor((100 * received) / total);
+            if (p !== percent) { percent = p; this.o.onProgress?.({ version: r.version, received, total }); }
+          } });
+      } catch (e) {
+        if (signal.aborted) return;
+        const res = await ask({ type: 'error', message: 'The update was not installed', detail: `${e.message}\n\nVibeView was not changed. The release page has the installer too.`,
+          buttons: ['View Release', 'Close'], defaultId: 1, cancelId: 1 });
+        if (res.response === 0) require('electron').shell.openExternal(r.pageURL);
+        return;
+      } finally { this.downloading = null; this.o.onProgress?.(null); }
+    }
+    const update = this.downloaded;
+    const res = await ask({ type: 'question', message: `Quit VibeView and install version ${r.version}?`,
+      detail: `The installer is downloaded, and its size and checksum are the ones GitHub gives for this release. The installer is not signed with a certificate, so Windows can’t confirm who made it.\n\nVibeView asks about unsaved documents and running calculations before it quits; then the installer opens.`,
+      buttons: ['Quit and Install', 'Not Now'], defaultId: 0, cancelId: 1 });
+    if (res.response === 0) this.o.quitThen?.(() => installer.start(update));
+  }
+
+  /** The Cancel button of the download, and quitting. */
+  cancelDownload() { this.downloading?.abort(); }
 }
 
 module.exports = { UpdateChecker, components, isNewer, newestWindowsRelease, summary, REPOSITORY };

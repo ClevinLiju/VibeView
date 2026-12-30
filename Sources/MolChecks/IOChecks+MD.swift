@@ -88,6 +88,51 @@ extension Checks {
             // Big-endian DCD (old SGI / some converters).
             try expect((try? DCDFormat.read(Data("not a dcd at all, really".utf8))) == nil, "rejects other files")
         },
+        Check("io.md.atomCountOfLargeFiles") {
+            // Only the first 4 KB are read for the count: a DCD of more than 341 atoms was taken for a damaged one.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vv-md-count-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let (m, t) = waterTrajectory(waters: 400, frames: 2)
+            for (ext, data) in [("xtc", XTCFormat.write(t)), ("trr", TRRFormat.write(t)), ("dcd", DCDFormat.write(t))] {
+                let url = dir.appendingPathComponent("prod." + ext)
+                try data.write(to: url)
+                try expect(MDTrajectoryLoader.atomCount(url: url) == 1200, "\(ext): \(String(describing: MDTrajectoryLoader.atomCount(url: url)))")
+            }
+            // Two structures in the folder: the one with the trajectory's atoms.
+            var other = m; other.atoms.removeLast(3); other.bonds = []
+            try GROFormat.write(other).write(to: dir.appendingPathComponent("aaa.gro"), atomically: true, encoding: .utf8)
+            try GROFormat.write(m).write(to: dir.appendingPathComponent("system.gro"), atomically: true, encoding: .utf8)
+            try expect(MDTrajectoryLoader.findTopology(for: dir.appendingPathComponent("prod.dcd"))?.lastPathComponent == "system.gro", "DCD topology")
+            try expect(DCDFormat.atomCount(DCDFormat.write(t).prefix(4096), fileSize: 5000) == nil, "a count that can't fit the file")
+        },
+        Check("io.md.cutFiles") {
+            // A run that is still going, or was killed, ends in the middle of a frame: the complete frames are read.
+            let (m, t) = waterTrajectory(waters: 20, frames: 4)
+            for (name, data, read) in [("XTC", XTCFormat.write(t), { try XTCFormat.read($0) }), ("TRR", TRRFormat.write(t), { try TRRFormat.read($0) }),
+                                       ("DCD", DCDFormat.write(t), { try DCDFormat.read($0) })] as [(String, Data, (Data) throws -> MDTrajectory)] {
+                let whole = try read(data)
+                try expect(whole.frameCount == 4 && !whole.cut, "\(name): whole file")
+                for missing in [1, 5, 100, 200] {
+                    let r = try read(data.dropLast(missing))
+                    try expect(r.frameCount == 3 && r.cut && r.coordinates == Array(whole.coordinates.prefix(3 * 180)) && r.boxes.count == 3,
+                               "\(name) without its last \(missing) bytes: \(r.frameCount) frames, cut \(r.cut)")
+                }
+                try expect((try? read(data.prefix(200))) == nil, "\(name): no complete frame is an error")
+            }
+            var gro = "", crd = "title\n"
+            for f in 0..<3 {
+                var mf = m; mf.positions = t.positions(f); gro += GROFormat.write(mf)
+                for (k, x) in t.coordinates[(f * 180)..<((f + 1) * 180)].enumerated() { crd += String(format: "%8.3f", x) + (k % 10 == 9 ? "\n" : "") }
+            }
+            try expect(try GROFormat.parse(gro).trajectory?.cut == false && AmberMdcrdFormat.read(crd, atomCount: 60).cut == false, "whole text files")
+            let g = try GROFormat.parse(String(gro.dropLast(300))).trajectory
+            try expect(g?.frameCount == 2 && g?.cut == true, "GRO: \(g?.frameCount ?? 0) frames")
+            for missing in [4, 13, 300] {
+                let c = try AmberMdcrdFormat.read(String(crd.dropLast(missing)), atomCount: 60)
+                try expect(c.frameCount == 2 && c.cut, "mdcrd without its last \(missing) characters: \(c.frameCount) frames, cut \(c.cut)")
+            }
+        },
         Check("io.md.mdcrdAndGro") {
             let (m, t) = waterTrajectory(waters: 7, frames: 3)   // 21 atoms: 63 values, 7 lines per frame
             var text = "title\n"
@@ -220,6 +265,20 @@ extension Checks {
             try expect(MDTrajectoryLoader.findTopology(for: dir.appendingPathComponent("run.xtc"))?.lastPathComponent == "box.gro", "CRLF GRO found")
             try crlf(PDBFormat.write(m)).write(to: dir.appendingPathComponent("run.pdb"), atomically: true, encoding: .utf8)
             try expect(MDTrajectoryLoader.structureAtomCount(dir.appendingPathComponent("run.pdb")) == 12, "CRLF PDB count \(String(describing: MDTrajectoryLoader.structureAtomCount(dir.appendingPathComponent("run.pdb"))))")
+            // The same-sized mmCIF of the README: a name of its own, and no GRO or PDB file next to it.
+            let cifDir = dir.appendingPathComponent("cif")
+            try FileManager.default.createDirectory(at: cifDir, withIntermediateDirectories: true)
+            try XTCFormat.write(t).write(to: cifDir.appendingPathComponent("run.xtc"))
+            let columns = ["group_PDB", "id", "type_symbol", "label_atom_id", "label_comp_id", "label_asym_id", "label_seq_id", "Cartn_x", "Cartn_y", "Cartn_z"]
+            for (name, count) in [("a_small.cif", 3), ("start.cif", 12)] {
+                let rows = m.atoms.prefix(count).enumerated().map { k, a in
+                    "HETATM \(k + 1) \(Elements.symbol(a.atomicNumber)) \(Elements.symbol(a.atomicNumber))\(k % 3) HOH A . \(a.position.x) \(a.position.y) \(a.position.z)"
+                }
+                let cif = "data_w\nloop_\n" + columns.map { "_atom_site." + $0 + "\n" }.joined() + rows.joined(separator: "\n") + "\n"
+                try cif.write(to: cifDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            }
+            try expect(MDTrajectoryLoader.structureAtomCount(cifDir.appendingPathComponent("start.cif")) == 12, "mmCIF count")
+            try expect(MDTrajectoryLoader.findTopology(for: cifDir.appendingPathComponent("run.xtc"))?.lastPathComponent == "start.cif", "mmCIF found")
             let g = try GROFormat.parse(crlf(GROFormat.write(m) + GROFormat.write(m)))
             try expect(g.molecule.atoms.count == 12 && g.trajectory?.frameCount == 2, "CRLF multi-frame GRO")
         },

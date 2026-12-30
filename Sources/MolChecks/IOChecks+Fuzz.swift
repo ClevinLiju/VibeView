@@ -45,8 +45,8 @@ enum InputFuzz {
             lines.insert(contentsOf: block, at: at)
         case "badInteger", "badFloat":
             let wantInt = kinds[kind % kinds.count] == "badInteger"
-            let values = wantInt ? ["0", "-1", "-7", "999999", "2147483648", "99999999999999999999", "3"]
-                                 : ["NaN", "nan", "inf", "-inf", "1e400", "-1e400", "*********", "0.0", "-0", "1.#QNAN"]
+            let values = wantInt ? ["0", "-1", "-7", "999999", "2147483648", "99999999999999999999", "3", "9223372036854775807", "-9223372036854775808"]
+                                 : ["NaN", "nan", "inf", "-inf", "1e400", "-1e400", "*********", "0.0", "-0", "1.#QNAN", "1.0E+300", "-1.0E+19"]
             for _ in 0..<Int.random(in: 1...4, using: &rng) {
                 let li = randomLine()
                 var toks = lines[li].split(separator: " ", omittingEmptySubsequences: false).map(String.init)
@@ -88,9 +88,12 @@ enum InputFuzz {
     /// Text test files with their detected format.
     static func corpus() -> [(name: String, text: String, format: MoleculeFileFormat)] {
         let root = testDataURL("")
-        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
+        // Folder by folder: check.ps1 links the test data (a junction), and an enumerator doesn't enter the link it starts at.
+        let files = (FolderListing.items(in: root) ?? []).map(\.url).flatMap {
+            [$0] + (FileManager.default.enumerator(at: $0, includingPropertiesForKeys: [.isRegularFileKey])?.compactMap { $0 as? URL } ?? [])
+        }
         var out: [(String, String, MoleculeFileFormat)] = []
-        for case let u as URL in e {
+        for u in files {
             guard (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                   let t = try? readText(u), t.utf8.count < 4_000_000,
                   let f = MoleculeFileFormat.detect(contents: t, fileName: u.lastPathComponent) ?? MoleculeFileFormat.detect(url: u) else { continue }
@@ -120,7 +123,7 @@ final class FuzzWatchdog: @unchecked Sendable {
 }
 
 /// A small water trajectory (atoms × frames) for the binary formats.
-private func fuzzTrajectory(waters: Int, frames: Int) -> (Molecule, MDTrajectory) {
+func fuzzTrajectory(waters: Int, frames: Int) -> (Molecule, MDTrajectory) {
     var m = Molecule()
     var t = MDTrajectory(atomCount: 3 * waters)
     for f in 0..<frames {
@@ -232,7 +235,9 @@ extension Checks {
             let dog = FuzzWatchdog(limit: env["VIBEVIEW_FUZZ_LIMIT"].flatMap(Double.init) ?? 30)
             defer { dog.stop() }
             var n = 0, threw = 0, parsed = 0
-            for (name, text, f) in InputFuzz.corpus() {
+            let corpus = InputFuzz.corpus()
+            try expect(corpus.count > 100, "only \(corpus.count) test files found")
+            for (name, text, f) in corpus {
                 for m in 0..<perFile {
                     defer { n += 1 }
                     guard n >= start, !only || n == start else { continue }

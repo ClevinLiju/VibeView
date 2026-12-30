@@ -1,6 +1,6 @@
 name: windows
 
-# The Windows port: checks, self-test, agent bridge test and installer on every push. A windows-v* tag also makes a draft
+# The Windows port: lint, checks, self-test, interface tests and installer on every push. A windows-v* tag also makes a draft
 # release with checksums and a provenance attestation, which the owner publishes. Local equivalents: scripts\windows\check.ps1
 # and scripts\windows\build.ps1. The checks and the shipped engine are two different compiles (Package.swift, VIBEVIEW_SHIP),
 # so they run as two jobs side by side; a release needs both.
@@ -19,6 +19,22 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '22.13.0'
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+
   checks:
     runs-on: windows-latest
     timeout-minutes: 180
@@ -125,6 +141,21 @@ jobs:
         working-directory: windows
         continue-on-error: true
 
+      - name: Tests without a window
+        working-directory: windows
+        timeout-minutes: 10
+        run: |
+          node node_modules/electron/install.js   # npm no longer downloads electron.exe by itself
+          node dev/test.js update com-convert look-settings clip-peaks ellipsoid
+
+      # Never seen on a runner yet, whose graphics are drawn by the processor: reported, but no reason to fail the build.
+      # Take continue-on-error out once they have passed here a few times.
+      - name: Interface tests
+        working-directory: windows
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm test
+
       # Needs a window and WebGL, which a runner may not give: reported, but no reason to fail the build.
       - name: Agent bridge test
         shell: bash
@@ -134,7 +165,6 @@ jobs:
         env:
           VIBEVIEW_PIPE: vibeview-ci
         run: |
-          node node_modules/electron/install.js   # npm no longer downloads electron.exe by itself
           VIBEVIEW_AGENTS=1 VIBEVIEW_SMOKE_AGENT=100 node_modules/electron/dist/electron.exe . \
             --smoke-test ../Sources/MolChecks/TestData/io/mol_ethanol.mol --screenshot ../.scratch/ci/app.png &
           sleep 15
@@ -150,7 +180,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/windows-v')
-    needs: [checks, build]
+    needs: [lint, checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

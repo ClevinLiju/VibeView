@@ -59,73 +59,80 @@ extension Molecule {
             }
             let target = nLocalEdges - members.count + 1
             if target <= 0 { continue }
-            let maxDepth = members.count > 400 ? 6 : Int.max
-            // Candidates.
-            var seen = Set<[Int]>()
-            var cands: [[Int]] = []
-            for v in members {
-                var visited: [Int] = [v]
-                depth[v] = 0; parent[v] = -1; branch[v] = -1
-                var k = 0
-                while k < visited.count {
-                    let x = visited[k]; k += 1
-                    if depth[x] >= maxDepth { continue }
-                    for (w, _) in adj[x] where alive[w] && depth[w] < 0 {
-                        depth[w] = depth[x] + 1; parent[w] = x
-                        branch[w] = (x == v) ? w : branch[x]
-                        visited.append(w)
-                    }
-                }
-                for x in visited where x != v {
-                    for (y, _) in adj[x] where alive[y] && x < y && depth[y] >= 0 && y != v
-                        && parent[y] != x && parent[x] != y && branch[x] != branch[y] {
-                        var px: [Int] = []
-                        var t = x
-                        while t != v { px.append(t); t = parent[t] }
-                        var ring = [v] + px.reversed()
-                        t = y
-                        while t != v { ring.append(t); t = parent[t] }
-                        var key = [Int](); key.reserveCapacity(ring.count)
-                        for i in 0..<ring.count {
-                            let a = ring[i], b = ring[(i + 1) % ring.count]
-                            key.append(edgeIndex[min(a, b) * n + max(a, b)]!)
+            // Small rings first (up to 3 atoms, then 7): mostly they are all there are, and looking for longer ones takes nearly
+            // all the time where atoms have many neighbours (metal particles). The rings found are the same either way: the
+            // candidates are taken in the order of their size.
+            let deepest = members.count > 400 ? 6 : Int.max
+            for maxDepth in [1, 3, deepest] {
+                var rings: [[Int]] = []
+                // Candidates.
+                var seen = Set<[Int]>()
+                var cands: [[Int]] = []
+                for v in members {
+                    var visited: [Int] = [v]
+                    depth[v] = 0; parent[v] = -1; branch[v] = -1
+                    var k = 0
+                    while k < visited.count {
+                        let x = visited[k]; k += 1
+                        if depth[x] >= maxDepth { continue }
+                        for (w, _) in adj[x] where alive[w] && depth[w] < 0 {
+                            depth[w] = depth[x] + 1; parent[w] = x
+                            branch[w] = (x == v) ? w : branch[x]
+                            visited.append(w)
                         }
-                        key.sort()
-                        if seen.insert(key).inserted { cands.append(ring) }
+                    }
+                    for x in visited where x != v {
+                        for (y, _) in adj[x] where alive[y] && x < y && depth[y] >= 0 && y != v
+                            && parent[y] != x && parent[x] != y && branch[x] != branch[y] {
+                            var px: [Int] = []
+                            var t = x
+                            while t != v { px.append(t); t = parent[t] }
+                            var ring = [v] + px.reversed()
+                            t = y
+                            while t != v { ring.append(t); t = parent[t] }
+                            var key = [Int](); key.reserveCapacity(ring.count)
+                            for i in 0..<ring.count {
+                                let a = ring[i], b = ring[(i + 1) % ring.count]
+                                key.append(edgeIndex[min(a, b) * n + max(a, b)]!)
+                            }
+                            key.sort()
+                            if seen.insert(key).inserted { cands.append(ring) }
+                        }
+                    }
+                    for u in visited { depth[u] = -1; parent[u] = -1; branch[u] = -1 }
+                }
+                // Order by size (stable on discovery order for determinism).
+                let order = cands.indices.sorted { (cands[$0].count, $0) < (cands[$1].count, $1) }
+                let words = (nLocalEdges + 63) / 64
+                var pivots: [Int: [UInt64]] = [:]
+                var found = 0
+                for ci in order {
+                    let ring = cands[ci]
+                    var vec = [UInt64](repeating: 0, count: words)
+                    for i in 0..<ring.count {
+                        let a = ring[i], b = ring[(i + 1) % ring.count]
+                        let le = localEdge[edgeIndex[min(a, b) * n + max(a, b)]!]!
+                        vec[le >> 6] ^= 1 << UInt64(le & 63)
+                    }
+                    // Reduce.
+                    var independent = false
+                    var w = 0
+                    while w < words {
+                        if vec[w] == 0 { w += 1; continue }
+                        let bit = vec[w].trailingZeroBitCount
+                        let p = w * 64 + bit
+                        if let basis = pivots[p] {
+                            for j in w..<words { vec[j] ^= basis[j] }
+                        } else {
+                            pivots[p] = vec; independent = true; break
+                        }
+                    }
+                    if independent {
+                        rings.append(ring); found += 1
+                        if found == target { break }
                     }
                 }
-                for u in visited { depth[u] = -1; parent[u] = -1; branch[u] = -1 }
-            }
-            // Order by size (stable on discovery order for determinism).
-            let order = cands.indices.sorted { (cands[$0].count, $0) < (cands[$1].count, $1) }
-            let words = (nLocalEdges + 63) / 64
-            var pivots: [Int: [UInt64]] = [:]
-            var found = 0
-            for ci in order {
-                let ring = cands[ci]
-                var vec = [UInt64](repeating: 0, count: words)
-                for i in 0..<ring.count {
-                    let a = ring[i], b = ring[(i + 1) % ring.count]
-                    let le = localEdge[edgeIndex[min(a, b) * n + max(a, b)]!]!
-                    vec[le >> 6] ^= 1 << UInt64(le & 63)
-                }
-                // Reduce.
-                var independent = false
-                var w = 0
-                while w < words {
-                    if vec[w] == 0 { w += 1; continue }
-                    let bit = vec[w].trailingZeroBitCount
-                    let p = w * 64 + bit
-                    if let basis = pivots[p] {
-                        for j in w..<words { vec[j] ^= basis[j] }
-                    } else {
-                        pivots[p] = vec; independent = true; break
-                    }
-                }
-                if independent {
-                    result.append(ring); found += 1
-                    if found == target { break }
-                }
+                if found == target || maxDepth == deepest { result += rings; break }
             }
         }
         result.sort {

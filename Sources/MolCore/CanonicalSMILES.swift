@@ -32,15 +32,12 @@ extension SMILES {
 
     /// Canonical ranks (0 ..< kept count) of the atoms written in a SMILES string, hydrogens folded the way
     /// `SMILES.write` folds them. Folded hydrogens get -1.
-    static func canonicalRanks(_ m: Molecule, formalCharges fc: [Int]) -> [Int] {
+    static func canonicalRanks(_ m: Molecule, formalCharges fc: [Int], stereo: StereoSpec? = nil) -> [Int] {
         let n = m.atoms.count
         let adj = m.adjacency()
-        var folded = [Bool](repeating: false, count: n)
+        let folded = foldedHydrogens(m, adj, formalCharges: fc, stereo: stereo ?? StereoSpec())
         var hCount = [Int](repeating: 0, count: n)
-        for i in 0..<n where m.atoms[i].atomicNumber == 1 && adj[i].count == 1 {
-            let p = adj[i][0]
-            if m.atoms[p].atomicNumber > 1, fc[i] == 0 { folded[i] = true; hCount[p] += 1 }
-        }
+        for i in 0..<n where folded[i] { hCount[adj[i][0]] += 1 }
         let kept = (0..<n).filter { !folded[$0] }
         var code: [Int64: Int] = [:]
         var aromatic = [Bool](repeating: false, count: n)
@@ -81,16 +78,72 @@ extension SMILES {
         // Terminal atoms first, then lighter elements; =O before -OH and [O-] (higher bond order sum first).
         var classes = assign { i in
             [keptNeighbors[i].count, m.atoms[i].atomicNumber, -keptNeighbors[i].reduce(0) { $0 + (bondCode(i, $1) == 4 ? 3 : 2 * bondCode(i, $1)) },
-             hCount[i], fc[i] + 16, aromatic[i] ? 1 : 0, ring[i] ? 1 : 0]
+             hCount[i], fc[i] + 16, aromatic[i] ? 1 : 0, ring[i] ? 1 : 0, m.atoms[i].isotope ?? 0]
         }
         classes = refine(classes)
+        let spec = stereo ?? StereoSpec()
+        func rankAt(_ t: TetraStereo, _ x: Int) -> Int { x == t.center ? -2 : rank[x] }   // (a lone pair: before a folded hydrogen)
+        func settled(_ t: TetraStereo) -> Bool { Set(t.neighbors.map { rankAt(t, $0) }).count == 4 }
+        /// The configuration in terms of the ranks so far: 1 or 2 for each atom, 0 while two of its substituents have the same rank.
+        func marks() -> [Int] {
+            var mark = [Int](repeating: 0, count: n)
+            for t in spec.tetrahedral where settled(t) {
+                if let p = t.parity(for: t.neighbors.sorted { rankAt(t, $0) < rankAt(t, $1) }) { mark[t.center] = p ? 1 : 2 }
+            }
+            /// The substituent of x with the highest rank; nil when two have the same.
+            func leading(_ x: Int, _ other: Int) -> Int? {
+                let s = adj[x].filter { $0 != other }.sorted { rank[$0] > rank[$1] }
+                return s.count > 1 && rank[s[0]] == rank[s[1]] ? nil : s.first
+            }
+            for d in spec.doubleBonds {
+                guard let x = leading(d.a, d.b), let y = leading(d.b, d.a) else { continue }
+                mark[d.a] = d.cis(refA: x, refB: y) ? 1 : 2
+                mark[d.b] = mark[d.a]
+            }
+            return mark
+        }
+        /// Tells atoms apart by the configuration as well (a diene with one trans and one cis double bond), for as long as that
+        /// makes the ranks finer.
+        func configure(_ start: Int) -> Int {
+            var classes = start
+            while !spec.isEmpty, classes < kept.count {
+                let mark = marks(), next = refine(assign { i in [rank[i], mark[i]] })
+                if next == classes { break }
+                classes = next
+            }
+            return classes
+        }
+        classes = configure(classes)
+        var part = [Int](repeating: -1, count: n)   // the molecule that each atom belongs to
+        for s in kept where part[s] < 0 {
+            var next = [s]
+            part[s] = s
+            while let i = next.popLast() { for j in keptNeighbors[i] where part[j] < 0 { part[j] = s; next.append(j) } }
+        }
         while classes < kept.count {
             var count: [Int: Int] = [:]
             for i in kept { count[rank[i], default: 0] += 1 }
-            guard let r = count.filter({ $0.value > 1 }).keys.min(),
-                  let chosen = kept.first(where: { rank[$0] == r }) else { break }
-            classes = assign { i in [rank[i] * 2 + (rank[i] == r && i != chosen ? 1 : 0)] }
-            classes = refine(classes)
+            guard let r = count.filter({ $0.value > 1 }).keys.min() else { break }
+            let alike = kept.filter { rank[$0] == r }
+            let open = spec.tetrahedral.contains { !settled($0) && part[$0.center] == part[alike[0]] }
+            func prefer(_ chosen: Int) -> Int {
+                let next = refine(assign { i in [rank[i] * 2 + (rank[i] == r && i != chosen ? 1 : 0)] })
+                return open ? configure(next) : next
+            }
+            var chosen = alike[0]
+            if open, alike.count <= 24 {
+                // The two ways round the ring of 1,4-dimethylcyclohexane are the same, but not for the configuration of its
+                // centres: the one with the lowest marks comes first.
+                let before = rank
+                var lowest: [Int]?
+                for i in alike {
+                    _ = prefer(i)
+                    let mark = marks(), these = kept.sorted { rank[$0] < rank[$1] }.map { mark[$0] }
+                    if lowest.map({ these.lexicographicallyPrecedes($0) }) ?? true { lowest = these; chosen = i }
+                    rank = before
+                }
+            }
+            classes = prefer(chosen)
         }
         return rank
     }
@@ -103,7 +156,8 @@ extension SMILES {
         let n = m.atoms.count
         guard n > 0 else { return "" }
         let fc = m.formalCharges()
-        let rank = canonicalRanks(m, formalCharges: fc)
+        let found = stereo && n <= 5000 ? spec.map { Stereo.meaningful($0, in: m) } ?? Stereo.perceive(m) : nil
+        let rank = canonicalRanks(m, formalCharges: fc, stereo: found)
         let keptCount = rank.filter { $0 >= 0 }.count
         // New order: kept atoms by rank, then folded hydrogens by the rank of their parent.
         let adj = m.adjacency()

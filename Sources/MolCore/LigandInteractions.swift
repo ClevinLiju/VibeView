@@ -212,7 +212,7 @@ public enum LigandInteractions {
                     if h.count == 4 || (isAmine(i) && (!explicit(i) || h.count + hydrogens(i).count == 4)) { out.append(Charged(positive: true, atoms: [i], center: p[i])) }
                 case 15, 16:
                     let o = h.filter { z($0.0) == 8 }.map(\.0), free = o.filter { heavy($0).count == 1 && hydrogens($0).isEmpty }
-                    if z(i) == 15 ? free.count >= 2 : (free.count >= 3 || (o.count == 4 && free.count >= 3)) { out.append(Charged(positive: false, atoms: [i] + free, center: p[i])) }
+                    if free.count >= (z(i) == 15 ? 2 : 3) { out.append(Charged(positive: false, atoms: [i] + free, center: p[i])) }
                     if z(i) == 16, h.count == 3, h.allSatisfy({ z($0.0) == 6 }) { out.append(Charged(positive: true, atoms: [i], center: p[i])) }
                 default: break
                 }

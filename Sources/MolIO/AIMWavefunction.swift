@@ -133,7 +133,7 @@ public struct AIMWavefunctionFile: Sendable {
             if parts.count > 1 { charge = parseFortranDouble(parts[1].replacingOccurrences(of: "=", with: " ").trimmingCharacters(in: .whitespaces)) ?? 0 }
             var z = IOElements.atomicNumber(label: name) ?? 0
             if !charge.isFinite { charge = 0 }
-            if z == 0, charge > 0, charge < 200 { z = Int(charge.rounded()) }
+            if z == 0, charge > 0, charge < 118.5 { z = Int(charge.rounded()) }
             f.nuclei.append(Nucleus(name: name, atomicNumber: z, position: Vec3(xyz[0], xyz[1], xyz[2]), charge: charge))
         }
         var centers: [Int] = [], types: [Int] = [], exps: [Double] = []
@@ -223,7 +223,7 @@ public struct AIMWavefunctionFile: Sendable {
     mutating func assignWFNSpins() {
         guard mos.count > 1, mos.allSatisfy({ $0.occupation <= 1.0001 }) else { return }
         for k in 1..<mos.count {
-            let jump = mos[k].number != mos[k - 1].number + 1
+            let jump = mos[k].number != mos[k - 1].number &+ 1
             let drop = mos[k].energy < mos[k - 1].energy - 1e-6 && mos[k - 1].energy != 0
             if jump || drop {
                 for j in mos.indices { mos[j].isBeta = j >= k }
@@ -281,11 +281,11 @@ public struct AIMWavefunctionFile: Sendable {
         let zs = ints("atomic numbers")
         let qs = doubles("nuclear charges")
         let xyz = doubles("nuclear cartesian coordinates")
-        guard xyz.count >= 3 * nNuc else { throw err(.wfx, "<Nuclear Cartesian Coordinates> has \(xyz.count / 3) of \(nNuc) nuclei") }
+        guard nNuc <= xyz.count / 3 else { throw err(.wfx, "<Nuclear Cartesian Coordinates> has \(xyz.count / 3) of \(nNuc) nuclei") }
         for k in 0..<nNuc {
             let name = k < names.count ? String(names[k]) : "X\(k + 1)"
             var z = k < zs.count ? zs[k] : (IOElements.atomicNumber(label: name) ?? 0)
-            if z < 0 { z = 0 }
+            if !(0...118).contains(z) { z = 0 }
             f.nuclei.append(Nucleus(name: name, atomicNumber: z, position: Vec3(xyz[3 * k], xyz[3 * k + 1], xyz[3 * k + 2]),
                                     charge: k < qs.count ? qs[k] : Double(z)))
         }

@@ -8,11 +8,14 @@ import { sessionOutlineColor, outlineColorHex } from './look-settings.js';
 import { element, elementBySymbol } from './elements.js';
 import { h, $, toast } from './dom.js';
 import { colorMenuItems } from './atom-colors.js';
+import { identityMenuItems } from './identity.js';
 import { ActivityCenter } from './activity.js';
 import { hideShownOrbital, orbitalsView, restoreOrbitals } from './orbitals.js';
 import { ORBITAL_LOOK_FACTORY } from './result-defaults.js';
 import { openInEngine } from './opening.js';
 
+/** A path as Windows writes it. The console's `open` gives "C:/x/a.xyz": one file must have one name, or it opens twice. */
+const nativePath = (p) => (p ? String(p).replace(/\//g, '\\') : null);
 /** File types Save writes back in place. */
 const SAVE_IN_PLACE = /\.(xyz|pdb|ent|mol|sdf|sd|cml|gjf|com|gau|vasp|poscar|gro)$/i;
 /**
@@ -225,7 +228,7 @@ export class App {
   // ---------- documents ----------
   makeDoc(summary, molecule, path = null) {
     const d = {
-      docId: summary.docId, summary, molecule, path: path || summary.path || null,
+      docId: summary.docId, summary, molecule, path: nativePath(path || summary.path),
       name: path ? path.split(/[\\/]/).pop() : (summary.title || 'Untitled'),
       selection: new Set(), measurements: [], dirty: false, cache: {}, frame: null, surfaces: [],
     };
@@ -244,6 +247,7 @@ export class App {
   }
 
   async openPath(path) {
+    path = nativePath(path);
     const existing = this.docs.find((d) => d.path && d.path.toLowerCase() === path.toLowerCase());
     if (existing) { this.activate(existing); return existing; }
     if (/\.vibeview$/i.test(path)) return this.loadSession(path);
@@ -473,13 +477,17 @@ export class App {
     }
     d.molecule = molecule;
     if (summary) d.summary = summary;
-    d.cache = {};
+    d.cache = d.cache.nmrLabels ? { nmrLabels: d.cache.nmrLabels } : {};   // nmr.js drops them when the structure is another one
     d.frame = null;
     if (!keepSelection) d.selection = new Set();
     else d.selection = remap(d.selection);
     for (const m of d.measurements) m.atoms = m.atoms.map(to);
     d.measurements = d.measurements.filter((m) => m.atoms.every((i) => i != null));
     this.recomputeMeasurements(d);
+    if (d.molSurface?.atoms) {   // a surface of some atoms (surfaces.js) stays with them
+      const atoms = [...remap(d.molSurface.atoms)];
+      if (atoms.length) d.molSurface = { ...d.molSurface, atoms }; else this.surfaceLayer?.hide(d);
+    }
     if (d === this.active) {
       const hadAtoms = this.viewport.positions.length > 0;
       this.viewport.setMolecule(molecule, { fit: fit || (!hadAtoms && molecule.atoms.length > 0), keepSelection: true, atomView: d.atomView });
@@ -851,9 +859,10 @@ export class App {
       const i = pick.index; const a = d.molecule.atoms[i];
       if (!d.selection.has(i)) this.setSelection([i]);
       items.push({ label: `${a.symbol}${i + 1}`, header: true });
-      items.push({ label: 'Delete atom', run: () => this.edit({ type: 'deleteAtoms', atoms: d.selection.size ? [...d.selection] : [i] }) });
+      items.push({ label: 'Delete atom', run: () => this.edit({ type: 'deleteAtoms', atoms: [i] }, { keepSelection: true }) });
       if (this.payload.kind === 'element' && this.payload.z !== a.z) items.push({ label: `Change to ${element(this.payload.z).symbol}`, run: () => this.edit({ type: 'setElement', atom: i, z: this.payload.z }) });
       items.push({ label: `Grow ${element(this.payload.kind === 'element' ? this.payload.z : 6).symbol}`, run: () => this.edit({ type: 'growAtom', from: i, z: this.payload.kind === 'element' ? this.payload.z : 6 }) });
+      items.push(...identityMenuItems(this, d, i)); // Invert centre (identity.js)
       items.push({ label: 'Select fragment', run: () => this.setSelection(this.fragmentOf(i)) });
       items.push({ label: 'Center view here', run: () => { this.viewport.target.copy(this.viewport.positions[i]); this.viewport.updateCamera(); } });
     } else if (pick?.kind === 'bond') {
@@ -982,11 +991,17 @@ export class App {
     if (v.charges) this.emit('charges-command', v.charges); // console `charges <scheme>|off` (charges.js)
     if (v.density) this.emit('density-command', v.density); // console `density …`, `excited …` (densities.js)
     if (v.nmr) this.emit('nmr-command', v.nmr); // console `nmr [nucleus] [labels|off]` (nmr.js)
+    if (v.dipole) this.emit('dipole-command', v.dipole); // console `dipole show|hide` (dipole-layer.js)
+    if (v.espExtrema) this.emit('esp-extrema-command', v.espExtrema); // console `esp extrema` (esp-extrema.js)
+    if (v.clip) this.emit('clip-command', v.clip); // console `clip` (clip-plane.js)
+    if (v.volume) this.emit('volume-command', v.volume); // console `cube subtract …` (cubes.js)
     if (v.wfn) this.emit('wfn-command', v.wfn); // console `wfn [charges <scheme>]` (wavefunction.js)
     if (v.identify) this.emit('identify-command'); // console `name` (wavefunction.js, naming.js)
     if (v.autoOptimise) this.autoOptimise?.set(v.autoOptimise.on, v.autoOptimise.forceField || undefined); // console `autoopt` (auto-optimise.js)
     if (v.symmetry) this.emit('symmetry-command', v.symmetry); // console `symmetry show|hide` (symmetry-layer.js)
+    if (typeof v.stereoLabels === 'boolean') this.emit('stereo-command', v.stereoLabels); // console `stereo labels on|off` (identity.js)
     if (typeof v.unitCell === 'boolean') this.emit('unitcell-command', v.unitCell); // console `cell show|hide` (unit-cell.js)
+    if (v.ellipsoids) this.emit('ellipsoids-command', v.ellipsoids); // console `ellipsoids [on|off] [50%]` (disorder.js)
     if (v.assembly) this.emit('assembly-command', v.assembly); // console `assembly asu|<id>` (assembly.js)
     if (v.surface) this.emit('surface-command', v.surface); // console `surface …|off` (surfaces.js)
     if (v.drawing || v.layers) this.emit('smiles-view', v); // console `draw`, `smiles X layer` (smiles-build.js)

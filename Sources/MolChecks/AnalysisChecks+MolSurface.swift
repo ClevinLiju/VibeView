@@ -18,10 +18,11 @@ extension Checks {
                 try expect(abs(res.area - area) / area < 0.03, "\(kind) area \(res.area) vs \(area)")
                 try expect(abs(res.volume - vol) / vol < 0.03, "\(kind) volume \(res.volume) vs \(vol)")
                 try expect(MarchingCubes.isClosedManifold(res.mesh), "\(kind) closed")
+                try expect(res.mesh.normals.count == res.mesh.vertices.count, "\(kind): \(res.mesh.normals.count) normals")
                 // Every vertex lies on the sphere (within a grid step) and normals point outward.
                 for (k, v) in res.mesh.vertices.enumerated() where k % 37 == 0 {
                     try expect(abs(Double(simd_length(v)) - R) < 0.15, "\(kind) vertex radius \(simd_length(v))")
-                    if k < res.mesh.normals.count { try expect(simd_dot(res.mesh.normals[k], simd_normalize(v)) > 0.5, "\(kind) outward normal") }
+                    try expect(simd_dot(res.mesh.normals[k], simd_normalize(v)) > 0.5, "\(kind) outward normal")
                 }
                 try expect(res.nearestAtom.allSatisfy { $0 == 0 }, "nearest atom")
             }

@@ -29,6 +29,7 @@ extension Engine {
         var smiles: String?        // draw a SMILES instead of a document
         var pdbPath: String? = nil // PDB documents: residues tell polymer and water from ligands
         var frame = 0
+        var stereoLabels = false      // R/S and E/Z
         var subscriptDigits = false   // free-text labels: R1 with a subscript 1
     }
 
@@ -42,6 +43,7 @@ extension Engine {
         var hydrogensAdded = 0
         var heavyAtomCount = 0
         var smiles = ""
+        var stereo: CIP.Labels?         // when asked for; atoms as in depiction.sourceIndex
     }
 
     func drawingRequest(_ p: Params) async throws -> DrawingRequest {
@@ -50,6 +52,7 @@ extension Engine {
                                  atomNumbers: p.bool("atomNumbers", default: false), colorByElement: p.bool("colorByElement", default: true),
                                  bondLength: min(80, max(8, p.optDouble("bondLength") ?? 30)), smiles: nil)
         req.subscriptDigits = p.bool("subscriptDigits", default: false)
+        req.stereoLabels = p.bool("stereoLabels", default: false)
         if let s = p.optString("smiles") {
             req.smiles = s
         } else if p.has("docId") {
@@ -67,7 +70,7 @@ extension Engine {
     }
 
     /// `drawing.depict {docId | molecule | smiles, frame?, atoms?, selection?, explicitHydrogens?, atomNumbers?,
-    /// colorByElement?, subscriptDigits?, bondLength?}` -> SVG + drawn atom positions (px, in the SVG's coordinates).
+    /// colorByElement?, subscriptDigits?, stereoLabels?, bondLength?}` -> SVG + drawn atom positions (px, in the SVG's coordinates).
     func drawingDepict(_ p: Params) async throws -> JSON {
         let req = try await drawingRequest(p)
         let input = AsyncCapture(Unchecked(req))
@@ -80,7 +83,7 @@ extension Engine {
                 "limit": Engine.drawingHeavyAtomLimit,
             ]
             guard let dep = pd.depiction else { return obj(out) }
-            let drawing = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits))
+            let drawing = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits, stereo: pd.stereo))
             var o = StructureDrawing.SVGOptions()
             o.bondLength = r.bondLength
             o.colorByElement = r.colorByElement
@@ -106,6 +109,7 @@ extension Engine {
             out["atomZ"] = dep.molecule.atoms.map(\.atomicNumber)
             out["atomLabel"] = dep.molecule.atoms.map { a -> JSON in a.pseudoLabel.map { .string($0) } ?? .null }
             out["atomCharge"] = dep.formalCharge
+            out["atomIsotope"] = dep.molecule.atoms.map { a -> JSON in a.isotope.map { .number(Double($0)) } ?? .null }
             out["bondOrders"] = dep.displayOrders.map { o -> Int in
                 switch o { case .single: return 1; case .double: return 2; case .triple: return 3; case .aromatic: return 4 }
             }
@@ -138,7 +142,7 @@ extension Engine {
                 var o = StructureDrawing.SVGOptions()
                 o.bondLength = r.bondLength
                 o.colorByElement = r.colorByElement
-                text = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits)).svg(o); ext = "svg"; mime = "image/svg+xml"
+                text = StructureDrawing(dep, options: .init(atomNumbers: r.atomNumbers, subscriptDigits: r.subscriptDigits, stereo: pd.stereo)).svg(o); ext = "svg"; mime = "image/svg+xml"
             }
             return obj(["status": "ok", "format": format, "text": text, "extension": ext, "mime": mime,
                         "subset": pd.subset, "message": pd.message, "smiles": pd.smiles])
@@ -175,6 +179,7 @@ extension Engine {
                 out.source = d.sourceIndex
                 out.heavyAtomCount = parsed.molecule.atoms.filter { $0.atomicNumber > 1 }.count
                 out.smiles = SMILES.canonical(parsed.molecule, spec: parsed.stereo)
+                if r.stereoLabels { out.stereo = CIP.labels(SMILES.identificationCopy(parsed.molecule), spec: parsed.stereo) }
             } catch {
                 out.status = "error"; out.message = "Not a valid SMILES: \(error)"
             }
@@ -224,6 +229,12 @@ extension Engine {
         var work = indices.map { m.subMolecule($0) } ?? m
         work.charge = indices == nil ? m.charge : 0
         let subCount = work.atoms.count
+        // Atoms crowded together (a damaged file) are all bonded to one another: finding the rings would take minutes.
+        if work.bonds.count > 5 * subCount + 50 {
+            out.status = "tooLarge"
+            out.message = "Too many bonds to draw in 2D (\(work.bonds.count) between \(subCount) atoms)."
+            return out
+        }
 
         // No hydrogens at all (PDB ligands, heavy-atom sketches): complete the valences so OH, NH2 read right.
         let heavyWork = work.atoms.filter { $0.atomicNumber > 1 }.count
@@ -251,6 +262,7 @@ extension Engine {
         out.smiles = SMILES.canonical(prepared, prepared: true)
         let d = Depictor.depict(prepared, keepHydrogens: r.explicitHydrogens)
         out.source = d.sourceIndex.map { $0 < subCount ? srcMap[$0] : -1 }
+        if r.stereoLabels { out.stereo = CIP.labels(prepared) }
         out.depiction = d
         return out
     }

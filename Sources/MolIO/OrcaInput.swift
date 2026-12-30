@@ -52,6 +52,7 @@ public enum OrcaInput {
         if let s = spec.solvation {
             switch s.model {
             case .smd: kw.append("CPCM")
+            case _ where s.custom != nil || s.solvent.contains(" "): kw.append("CPCM")   // described in %cpcm
             case .iefpcm: kw.append("IEFPCM(\(s.solvent))")   // ORCA 7 MOIST
             default: kw.append("CPCM(\(s.solvent))")
             }
@@ -67,14 +68,44 @@ public enum OrcaInput {
             out.append("%tddft")
             out.append("  nroots \(td.roots)")
             out.append("  tda \(td.tammDancoff ? "true" : "false")")
-            if td.triplets { out.append("  triplets true") }
+            if td.triplets || td.rootTriplet { out.append("  triplets true") }
+            if let r = td.root { out.append("  iroot \(r)") }
+            if td.rootTriplet { out.append("  irootmult triplet") }
+            if td.root != nil, td.followRoot { out.append("  followiroot true") }
             out.append("end")
         }
-        if let s = spec.solvation, s.model == .smd {
+        if let s = spec.solvation, s.model == .smd || s.custom != nil || s.solvent.contains(" ") {
             out.append("%cpcm")
-            out.append("  smd true")
-            out.append("  SMDsolvent \"\(s.solvent)\"")
+            if s.model == .smd { out.append("  smd true") }
+            if let c = s.custom {
+                func n(_ v: Double?) -> String { String(format: "%.6f", v ?? 0) }
+                out += ["  epsilon " + n(c.epsilon), "  refrac " + n(c.refractiveIndex)]
+                if s.model == .smd {   // one refractive index for 293 and 298 K
+                    out += ["  soln " + n(c.refractiveIndex), "  soln25 " + n(c.refractiveIndex), "  sola " + n(c.acidity), "  solb " + n(c.basicity),
+                            "  solg " + n(c.surfaceTension), "  solc " + n(c.aromaticity), "  solh " + n(c.halogenicity)]
+                }
+            } else { out.append("  \(s.model == .smd ? "SMDsolvent" : "solvent") \"\(s.solvent)\"") }
             out.append("end")
+        }
+        if spec.task == .irc {
+            let i = spec.irc
+            var l: [String] = []
+            switch i.direction {
+            case .both: break
+            case .forward: l.append("  Direction forward")
+            case .reverse: l.append("  Direction backward")
+            case .downhill: l.append("  Direction down")
+            }
+            if i.maxPoints != 20 { l.append("  MaxIter \(i.maxPoints)") }
+            if let s = i.stepSize { l.append("  Scale_Displ_SD \(String(format: "%.4f", s))") }
+            switch i.hessian {
+            case .numerical: l.append("  InitHess calc_numfreq")
+            case .read: l += ["  InitHess read", "  Hess_Filename \"\(i.hessianFile.trimmingCharacters(in: .whitespaces))\""]
+            default: break
+            }
+            if let w = i.massWeighted { l.append("  Follow_CoordType \(w ? "MassWeighted" : "cartesian")") }
+            if let a = i.algorithm { l.append("  Method \(a)") }
+            if !l.isEmpty { out.append("%irc"); out += l; out.append("end") }
         }
         var geom: [String] = []
         // OptTS needs a starting Hessian with the right negative eigenvalue: compute it exactly.
@@ -85,9 +116,10 @@ public enum OrcaInput {
             geom.append("    \(tag) \(s.atoms.map(String.init).joined(separator: " ")) = \(f(s.start)), \(f(s.end)), \(s.steps)")
             geom.append("  end")
         }
-        if !spec.frozenAtoms.isEmpty {
+        if spec.constrains {
             geom.append("  Constraints")
             for a in spec.frozenAtoms { geom.append("    { C \(a) C }") }
+            for c in spec.frozenCoordinates { geom.append("    { \(["", "", "B", "A", "D"][min(c.count, 4)]) \(c.map(String.init).joined(separator: " ")) C }") }
             geom.append("  end")
         }
         if !geom.isEmpty { out.append("%geom"); out.append(contentsOf: geom); out.append("end") }
@@ -98,7 +130,8 @@ public enum OrcaInput {
         for a in spec.molecule.atoms {
             let p = a.position
             let sym = IOElements.symbol(a.atomicNumber)
-            out.append(sym + String(repeating: " ", count: max(0, 2 - sym.count)) + String(format: " %14.8f %14.8f %14.8f", p.x, p.y, p.z))
+            out.append(sym + String(repeating: " ", count: max(0, 2 - sym.count)) + String(format: " %14.8f %14.8f %14.8f", p.x, p.y, p.z)
+                       + (a.isotope == nil ? "" : String(format: " M=%.6f", a.mass)))
         }
         out.append("*")
         return out.joined(separator: "\n") + "\n"
@@ -123,6 +156,8 @@ public struct OrcaInputFile: Sendable, Codable, Equatable {
     public var maxcore: Int?
     public var molecule: Molecule = Molecule()
     public var coordinateType: String = "xyz"
+    /// Atom lines with a mass ("M = 35.45") that is no nuclide's.
+    public var unreadMasses: [String] = []
     public var title: String = ""
 
     public static func read(url: URL) throws -> OrcaInputFile {
@@ -199,7 +234,7 @@ public struct OrcaInputFile: Sendable, Codable, Equatable {
             }
             if line.hasPrefix("*") {
                 let t = tokens(line.dropFirst())
-                guard t.count >= 3, let ch = Int(t[1]), let mu = Int(t[2]) else { throw fail(i, "bad coordinate header '\(line)'") }
+                guard t.count >= 3, let ch = statedCharge(t[1]), let mu = statedMultiplicity(t[2]) else { throw fail(i, "bad coordinate header '\(line)'") }
                 let kind = t[0].lowercased()
                 r.coordinateType = kind
                 var mol: Molecule
@@ -244,6 +279,8 @@ public struct OrcaInputFile: Sendable, Codable, Equatable {
                                 throw fail(i + 1 + n, "bad atom line '\(s)'")
                             }
                             atoms.append(Atom(id: atoms.count, atomicNumber: z, position: Vec3(x, y, w)))
+                            atoms[atoms.count - 1].isotope = IsotopeInput.orcaMass(String(s)).flatMap { IsotopeInput.massNumber(mass: $0, z: z) }
+                            if atoms[atoms.count - 1].isotope == nil, IsotopeInput.orcaMass(String(s)) != nil { r.unreadMasses.append(s.trimmingCharacters(in: .whitespaces)) }
                         }
                         mol = Molecule(atoms: atoms)
                     } else {

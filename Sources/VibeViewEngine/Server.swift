@@ -204,7 +204,7 @@ final class Engine: @unchecked Sendable {
         if DocumentQueue.orderedMethods.contains(method) { return true }
         if method.hasPrefix("layer.") || method.hasPrefix("fragments.") { return true }
         return ["calc.run", "xtb.run", "md.load", "md.close", "session.save", "files.convert", "collection.open", "collection.close",
-                "drawing.export", "command.writeExport", "cluster.submit", "cluster.cancel", "cluster.save", "cluster.delete"].contains(method)
+                "drawing.export", "command.writeExport", "cube.save", "cube.combine", "cluster.submit", "cluster.cancel", "cluster.save", "cluster.delete"].contains(method)
     }
 
     static let openingMethods: Set<String> = ["doc.new", "doc.open", "doc.openText", "session.load", "collection.entry", "calc.parseGeometry"]
@@ -291,6 +291,7 @@ final class Engine: @unchecked Sendable {
         case "xyztext.apply": return try await xyztextApply(p)
         // analysis
         case "analysis.measure": return try await analysisMeasure(p)
+        case "analysis.identity": return try await analysisIdentity(p)   // Methods+Identity.swift
         case "analysis.symmetry": return try await analysisSymmetry(p)
         case "analysis.symmetryElements": return try await analysisSymmetryElements(p)   // Methods+Symmetry.swift
         case "analysis.orbitals": return try await analysisOrbitals(p)
@@ -306,6 +307,12 @@ final class Engine: @unchecked Sendable {
         case "analysis.wavefunction": return try await analysisWavefunction(p)     // Methods+WfnAnalysis.swift
         case "analysis.nmr": return try await analysisNMR(p)                       // Methods+NMR.swift
         case "analysis.nmrReference": return try await analysisNMRReference(p)
+        case "analysis.nmrCompare": return try await analysisNMRCompare(p)
+        case "analysis.dipole": return try await analysisDipole(p)                 // Methods+Dipole.swift
+        case "analysis.espExtrema": return try await analysisESPExtrema(p)         // Methods+ESPExtrema.swift
+        case "analysis.dos": return try await analysisDOS(p)                       // Methods+DOS.swift
+        case "cube.save": return try await cubeSave(p)                             // Methods+Cube.swift
+        case "cube.combine": return try await cubeCombine(p)
         case "analysis.volumeSurface": return try await analysisVolumeSurface(p)
         case "analysis.modes": return try await analysisModes(p)
         case "analysis.spectrum": return try await analysisSpectrum(p)
@@ -314,6 +321,7 @@ final class Engine: @unchecked Sendable {
         case "analysis.secondaryStructure": return try await analysisSecondaryStructure(p)
         case "protein.sequence": return try await proteinSequence(p)       // Methods+ProteinSequence.swift
         case "protein.ligandDiagram": return try await proteinLigandDiagram(p)   // Methods+ProteinLigand.swift
+        case "protein.ramachandran": return try await proteinRamachandran(p)   // Methods+Ramachandran.swift
         case "protein.assemblies": return try await proteinAssemblies(p)   // Methods+ProteinAssembly.swift
         case "protein.setAssembly": return try await proteinSetAssembly(p)
         case "analysis.molecularSurface": return try await analysisMolecularSurface(p)   // Methods+Surface.swift
@@ -329,6 +337,7 @@ final class Engine: @unchecked Sendable {
         case "calc.setDefaults": return try calcSetDefaults(p)         // CalcDefaults.swift
         case "calc.preview": return try await calcPreview(p)
         case "calc.checkInput": return try await calcCheckInput(p)
+        case "calc.solvents": return try Engine.calcSolvents(p)
         case "calc.parseGeometry": return try await calcParseGeometry(p)   // Methods+Calc.swift
         case "calc.run": return try await calcRun(p)
         case "calc.cancel": return try await calcCancel(p)
@@ -361,6 +370,8 @@ final class Engine: @unchecked Sendable {
         case "lookup.identify": return try await lookupIdentify(p)   // Methods+Naming.swift
         case "drawing.depict": return try await drawingDepict(p)     // Methods+Drawing.swift (2D structure)
         case "drawing.export": return try await drawingExport(p)
+        case "structure.build": return try await structureBuild(p)         // Methods+Build.swift
+        case "structure.buildOptions": return StructureBuild.options
         case "structure.fromSMILES": return try await structureFromSMILES(p)   // Methods+SMILES.swift (offline SMILES → 3D)
         case "structure.fromSketch": return try await structureFromSketch(p)   // 2D sketch editor
         // collections + energy diagram (Methods+Collections.swift)
@@ -374,6 +385,9 @@ final class Engine: @unchecked Sendable {
         case "energy.diagram": return try await energyDiagramRender(p)
         case "crystal.supercell": return try await crystalSupercell(p)   // Methods+Crystal.swift
         case "crystal.wrap": return try await crystalWrap(p)
+        case "crystal.setDisorder": return try await crystalSetDisorder(p)   // Methods+Disorder.swift
+        case "doc.unitHint": return try await docUnitHint(p)
+        case "doc.convertUnits": return try await docConvertUnits(p)
         case "render.rayTrace": return try await renderRayTrace(p)       // Methods+RayTrace.swift (ray-traced export)
         // console
         case "command.execute": return try await commandExecute(p)

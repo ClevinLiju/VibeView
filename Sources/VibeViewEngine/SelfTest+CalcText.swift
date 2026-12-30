@@ -44,6 +44,11 @@ extension SelfTest {
         let unk = await parse("O 0 0 0.117\nQq 0 0.757 -0.469\nH 0 -0.757 -0.469\n")
         check("calc.parseGeometry unknown element line", unk["ok"]?.boolValue == false && firstError(unk).0 == 2, summary(unk))
 
+        // a word that only begins like an element is no atom
+        let word = await parse("garbage"), helium = await parse("He")
+        check("calc.parseGeometry a word is no atom", word["ok"]?.boolValue == false && firstError(word).1.contains("garbage")
+              && helium["ok"]?.boolValue == true && helium["formula"]?.stringValue == "He", summary(word) + summary(helium))
+
         // Gaussian Z-matrix with variables
         let zm = "0 1\nO\nH 1 r\nH 1 r 2 a\n\nr 0.96\na 104.5\n"
         let z = await parse(zm)
@@ -81,7 +86,14 @@ extension SelfTest {
         check("calc.parseGeometry Gaussian setup", gs["nprocs"]?.intValue == 8 && gs["memoryMB"]?.intValue == 16384 && gs["unrestricted"]?.boolValue == true
               && gs["dispersion"]?.stringValue == "d3bj" && gs["solvation"]?["model"]?.stringValue == "smd" && gs["solvation"]?["solvent"]?.stringValue == "Acetonitrile"
               && gs["excitedStates"]?["roots"]?.intValue == 6 && gs["tightOptimization"]?.boolValue == true && gs["maxIterations"]?.intValue == 50
-              && gs["scfMaxIter"]?.intValue == 200 && gx == ["Int=UltraFine", "SCF=XQC"], "\(gs)")
+              && gs["scfMaxIter"]?.intValue == 200 && gx == ["Int=UltraFine", "SCF=XQC"] && gs["notCarried"]?.arrayValue?.isEmpty == true, "\(gs)")
+        // what has no field: other tasks stay as keywords, options and sections that would be lost are named
+        let godd = "#p TDA(NStates=4,Root=2)=(Singlets) B3LYP/6-31G(d) Opt=(TS,CalcFC,NoEigenTest,ModRedundant) Polar NMR=GIAO\n\nwater\n\n0 1\n"
+            + "O -1 0.0 0.0 0.117\nH 0 0.0 0.757 -0.469\nH 0 0.0 -0.757 -0.469\n\nB 1 2 F\n\n"
+        let gu = (await parse(godd, "u.gjf"))["setup"] ?? .null
+        let lost = gu["notCarried"]?.arrayValue?.compactMap(\.stringValue) ?? [], kept = gu["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        check("calc.parseGeometry Gaussian: nothing lost unnoticed", gu["excitedStates"]?["roots"]?.intValue == 4 && gu["excitedStates"]?["tammDancoff"]?.boolValue == true
+              && kept == ["Polar", "NMR=GIAO"] && lost.count == 1 && lost[0].contains("Root=2") && gu["frozenAtoms"] == [0] && gu["frozenCoordinates"] == [[0, 1]], "\(gu)")
         let ofull = "! UKS PBE0 D4 def2-TZVP RIJCOSX def2/J TightOpt Freq CPCM(water) TightSCF\n%pal nprocs 4 end\n%maxcore 3000\n"
             + "%tddft\n  nroots 8\n  tda false\nend\n%scf\n  MaxIter 300\n  DIISMaxEq 10\nend\n* xyz 0 1\nO 0.0 0.0 0.117\nH 0.0 0.757 -0.469\nH 0.0 -0.757 -0.469\n*\n"
         let os = (await parse(ofull, "o.inp"))["setup"] ?? .null
@@ -95,7 +107,10 @@ extension SelfTest {
             + "  MEM_TOTAL 8000\n  SOLVENT_METHOD pcm\n  SCF_CONVERGENCE 8\n$end\n\n$solvent\nSolventName dmso\n$end\n"
         let qs = (await parse(qfull, "q.in"))["setup"] ?? .null
         check("calc.parseGeometry Q-Chem setup", qs["memoryMB"]?.intValue == 8000 && qs["solvation"]?["model"]?.stringValue == "pcm"
-              && qs["solvation"]?["solvent"]?.stringValue == "dmso" && qs["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) == ["SCF_CONVERGENCE 8"], "\(qs)")
+              && qs["solvation"]?["solvent"]?.stringValue == "dmso" && qs["extraKeywords"]?.arrayValue?.compactMap(\.stringValue) == ["SCF_CONVERGENCE 8"]
+              && qs["notCarried"]?.arrayValue?.isEmpty == true, "\(qs)")
+        let qscan = (await parse(qfull.replacingOccurrences(of: "JOBTYPE sp", with: "JOBTYPE pes_scan"), "q.in"))["setup"] ?? .null
+        check("calc.parseGeometry Q-Chem: another task is named", qscan["notCarried"]?.arrayValue?.compactMap(\.stringValue) == ["JOBTYPE pes_scan"], "\(qscan)")
         // cores / memory left out: nothing written (the program's defaults)
         for (prog, banned) in [("orca", ["%pal", "%maxcore"]), ("gaussian", ["%nprocshared", "%mem"]), ("qchem", ["MEM_TOTAL"])] {
             let r = await call("calc.preview", ["geometry": ["text": .string(waterXYZ)],

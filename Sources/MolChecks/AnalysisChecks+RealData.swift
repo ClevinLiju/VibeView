@@ -86,6 +86,7 @@ extension Checks {
                     // The fixtures are hand-written: h2_sto3g stores P rounded to 0.6 (MO-built 0.6027); mixed shells is synthetic.
                     if name == "h2_sto3g.fchk" { try expect(dmax < 5e-3 && abs(nF - 2) < 1e-2, "\(name) density matrices differ by \(dmax)") }
                 }
+                try expect(name != "h2_sto3g.fchk" || wf.totalDensity?.count == nbf * (nbf + 1) / 2, "\(name): no stored density")
                 print(line)
                 // MO-built density integrates to the electron count (SP, s, pure d and Cartesian d shells in the mixed file).
                 try expect(abs(nMO - Double(wf.alphaElectrons + wf.betaElectrons)) < 1e-3, "∫ρ = \(nMO)")

@@ -36,11 +36,7 @@ public struct GridSpec: Sendable, Equatable, Codable {
         for p in positions { lo = simd_min(lo, p); hi = simd_max(hi, p) }
         if positions.isEmpty { lo = .zero; hi = .zero }
         lo -= Vec3(repeating: padding); hi += Vec3(repeating: padding)
-        let ext = hi - lo
-        var h = max(spacing, 1e-3)
-        func counts(_ h: Double) -> [Int] { (0..<3).map { max(2, Int((ext[$0] / h).rounded(.up)) + 1) } }
-        var c = counts(h)
-        while c.reduce(1, *) > maxPoints { h *= 1.05; c = counts(h) }
+        let (h, c) = counts(over: hi - lo, spacing: max(spacing, 1e-3), maxPoints: maxPoints, growth: 1.05)
         // Center the grid on the box.
         let span = Vec3(Double(c[0] - 1), Double(c[1] - 1), Double(c[2] - 1)) * h
         let origin = (lo + hi) / 2 - span / 2
@@ -50,6 +46,17 @@ public struct GridSpec: Sendable, Equatable, Codable {
     public static func automatic(around molecule: Molecule, padding: Double = 4.0, spacing: Double = 0.25,
                                  maxPoints: Int = 2_000_000) -> GridSpec {
         automatic(around: molecule.atoms.map(\.position), padding: padding, spacing: spacing, maxPoints: maxPoints)
+    }
+
+    /// Points along each side of a box; the spacing grows step by step until there are at most `maxPoints`. Counted in
+    /// Double: atoms very far apart would need more points than an Int holds.
+    static func counts(over box: Vec3, spacing: Double, maxPoints: Int, growth: Double) -> (spacing: Double, counts: [Int]) {
+        let side = (0..<3).map { box[$0].isFinite ? max(0, box[$0]) : 0 }
+        var h = spacing
+        func points() -> [Double] { side.map { max(2, ($0 / h).rounded(.up) + 1) } }
+        var c = points()
+        while c[0] * c[1] * c[2] > Double(max(8, maxPoints)) { h *= growth; c = points() }
+        return (h, c.map { Int($0) })
     }
 }
 

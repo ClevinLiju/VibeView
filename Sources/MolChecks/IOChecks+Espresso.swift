@@ -60,6 +60,11 @@ extension Checks {
             for f in ["relaxation.pwo", "ho_spin.out", "si_vcrelax.pwo"] {
                 try expectSurvivesDamage(try readText(testDataURL("io/espresso/" + f)), f) { try EspressoOutput.parse($0).result }
             }
+            // A number too large for an integer ends the process if it is converted as it is.
+            let text = try readText(testDataURL("io/espresso/ho_spin.out"))
+            let changed = text.replacingOccurrences(of: "JOB DONE", with: "total magnetization       =     1.0E+300 Bohr mag/cell\n     JOB DONE")
+            let r = try EspressoOutput.parse(changed).result
+            try expect(changed != text && r.orbitals.count == 4 && r.steps[0].multiplicity < 10, "\(r.orbitals.count) levels, multiplicity \(r.steps[0].multiplicity)")
         },
     ]
 }

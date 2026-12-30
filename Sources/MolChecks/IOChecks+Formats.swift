@@ -278,7 +278,6 @@ extension Checks {
             let m2 = try XYZFormat.parse(XYZFormat.write(m))
             try expect(m2.count == 1)
             try fmtSameMolecule(m, m2[0], tol: 1e-7, bonds: false)
-            try expect(!XYZFormat.write(m).contains("\"") || true)
             try expect(XYZFormat.write(m).split(separator: "\n").count == 2 + m.atoms.count)
         },
         Check("io.xyz.variants") {
@@ -642,6 +641,25 @@ extension Checks {
             try expect(MDLMolFormat.v3000Fields(#"1 C 0 0 0 0 ATTCHORD=(2 3 4) FIELDDISP="  a b""#).count == 8)
             // An empty V3000 table is still an error.
             try fmtThrowsIOError("empty V3000") { _ = try MDLMolFormat.parse("x\n\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  END\n") }
+        },
+        Check("io.mol.bondListedTwice") {
+            // It counts once: twice, it made another valence, and a double bond ended the program.
+            let bonds = [(1, 2, 1), (2, 3, 2), (3, 2, 2)]
+            let v2000 = "x\n\n\n  3  3  0  0  0  0  0  0  0  0999 V2000\n" + ["C", "C", "O"].enumerated().map { "\($0).0 \($0 % 2).0 0.0 \($1) 0 0\n" }.joined()
+                + bonds.map { "\($0.0) \($0.1) \($0.2) 0\n" }.joined() + "M  END\n"
+            let v3000 = "x\n\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 3 3 0 0 0\nM  V30 BEGIN ATOM\n"
+                + ["C", "C", "O"].enumerated().map { "M  V30 \($0 + 1) \($1) \($0).0 \($0 % 2).0 0 0\n" }.joined() + "M  V30 END ATOM\nM  V30 BEGIN BOND\n"
+                + bonds.enumerated().map { "M  V30 \($0 + 1) \($1.2) \($1.0) \($1.1)\n" }.joined() + "M  V30 END BOND\nM  V30 END CTAB\nM  END\n"
+            let cml = "<molecule><atomArray>" + ["C", "C", "O"].enumerated().map { "<atom id=\"a\($0 + 1)\" elementType=\"\($1)\" x3=\"\($0)\" y3=\"\($0 % 2)\" z3=\"0\"/>" }.joined()
+                + "</atomArray><bondArray>" + bonds.map { "<bond atomRefs2=\"a\($0.0) a\($0.1)\" order=\"\($0.2)\"/>" }.joined() + "</bondArray></molecule>"
+            for (text, format) in [(v2000, .mol), (v3000, .mol), (cml, .cml)] as [(String, MoleculeFileFormat)] {
+                let m = try MolecularFileLoader.load(text: text, format: format).molecule
+                try expect(m.bonds == [Bond(0, 1), Bond(1, 2, order: .double)], "\(format): \(m.bonds)")
+            }
+            // … and where a structure has one all the same:
+            var m = Molecule(atoms: [Atom(id: 0, atomicNumber: 6, position: Vec3(0, 0, 0)), Atom(id: 1, atomicNumber: 6, position: Vec3(1.5, 0, 0)), Atom(id: 2, atomicNumber: 8, position: Vec3(2.1, 1.1, 0))])
+            m.bonds = [Bond(0, 1), Bond(1, 2, order: .double), Bond(1, 2, order: .double)]
+            try expect(!SMILES.write(m).isEmpty && !SMILES.canonical(m).isEmpty)
         },
         Check("io.mol.queryAtomsAndBonds") {
             // ChemDraw-style V2000 with an R group and a query bond: read, not rejected.

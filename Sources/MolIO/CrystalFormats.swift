@@ -66,7 +66,7 @@ public enum POSCARFormat {
             i += 1
         }
         let counts = tokens(lines[i]).compactMap { Int($0) }
-        guard !counts.isEmpty, counts.allSatisfy({ $0 >= 0 }) else { throw fail(i + 1, "expected atom counts") }
+        guard !counts.isEmpty, counts.allSatisfy({ (0...10_000_000).contains($0) }) else { throw fail(i + 1, "expected atom counts") }
         if symbols.isEmpty {
             // VASP 4: symbols are conventionally on the title line.
             let t = tokens(lines[0]).map(String.init).filter { IOElements.atomicNumber(exact: $0) != nil }
@@ -170,41 +170,56 @@ public enum CrystalCIFFormat {
         guard let cy = sites.columns["_atom_site_fract_y"], let cz = sites.columns["_atom_site_fract_z"] else { throw fail("incomplete atom site coordinates") }
         let cType = sites.columns["_atom_site_type_symbol"], cLabel = sites.columns["_atom_site_label"]
 
-        struct Site { var z: Int; var frac: Vec3; var label: String? }
-        var asym: [Site] = []
+        let cOcc = sites.columns["_atom_site_occupancy"], cGroup = sites.columns["_atom_site_disorder_group"], cPart = sites.columns["_atom_site_disorder_assembly"]
+        let cU = sites.columns["_atom_site_u_iso_or_equiv"], cB = sites.columns["_atom_site_b_iso_or_equiv"]
+        let tensors = displacements(loops, cell: cell)
+        func code(_ s: String) -> String? { s == "." || s == "?" || s.isEmpty ? nil : s }
+
+        var asym: [CrystalSites.Site] = []
         for r in sites.rows {
             guard let x = value(r[cx]), let y = value(r[cy]), let zc = value(r[cz]) else { continue }
             let label = cLabel.map { r[$0] }
             let sym = cType.map { r[$0] } ?? label ?? ""
-            guard let z = element(sym) ?? label.flatMap(element), z > 0 else { continue }
-            asym.append(Site(z: z, frac: Vec3(x, y, zc), label: label))
+            let deuterium = cType == nil ? nil : ["D", "T"].firstIndex(of: String(sym.prefix { $0.isLetter }).uppercased())
+            guard let z = deuterium != nil ? 1 : element(sym) ?? label.flatMap(element), z > 0 else { continue }
+            var s = CrystalSites.Site(z: z, frac: Vec3(x, y, zc), label: label)
+            s.isotope = deuterium.map { $0 + 2 }
+            s.occupancy = cOcc.flatMap { value(r[$0]) }.flatMap { (0...1.5).contains($0) ? $0 : nil }
+            if let g = cGroup.flatMap({ code(r[$0]) }) {
+                // A number, or a letter (A, B: 1, 2).
+                s.group = Int(g).flatMap { (-9999...9999).contains($0) ? $0 : nil } ?? g.uppercased().unicodeScalars.first.flatMap { ("A"..."Z").contains($0) ? Int($0.value) - 64 : nil } ?? 0
+            }
+            s.assembly = cPart.flatMap { code(r[$0]) }
+            let iso = cU.flatMap { value(r[$0]) } ?? cB.flatMap { value(r[$0]) }.map { $0 / (8 * Double.pi * Double.pi) }
+            s.u = label.flatMap { tensors[$0] } ?? iso.flatMap { $0 > 0 && $0 < 100 ? [$0] : nil }
+            asym.append(s)
         }
         guard !asym.isEmpty else { throw fail("no readable atom sites") }
 
-        // Apply every operation, wrap into [0, 1) and drop images that land on an atom already placed.
-        var placed: [Site] = []
-        for s in asym {
-            for op in ops {
-                var f = op.apply(s.frac)
-                f -= Vec3(floor(f.x), floor(f.y), floor(f.z))
-                for k in 0..<3 where f[k] > 1 - 1e-6 { f[k] = 0 }
-                let dup = placed.contains { p in
-                    guard p.z == s.z else { return false }
-                    var d = p.frac - f
-                    d -= Vec3(d.x.rounded(), d.y.rounded(), d.z.rounded())
-                    return simd_length(cell.cartesian(d)) < 0.1
-                }
-                if !dup { placed.append(Site(z: s.z, frac: f, label: s.label)) }
-            }
-        }
-        var atoms: [Atom] = []
-        for p in placed {
-            var at = Atom(id: atoms.count, atomicNumber: p.z, position: cell.cartesian(p.frac))
-            at.label = p.label
-            atoms.append(at)
-        }
+        guard asym.allSatisfy({ s in (0..<3).allSatisfy { abs(s.frac[$0]) < 1e6 } }), asym.count * ops.count <= 5_000_000 else { throw fail("impossible atom sites") }
+        let (atoms, disorder) = CrystalSites.build(asym, ops: ops, cell: cell)
         let name = items["_chemical_name_common"] ?? items["_chemical_name_systematic"] ?? items["_chemical_formula_sum"] ?? title
-        return Molecule(atoms: atoms, title: name.trimmingCharacters(in: .whitespacesAndNewlines), cell: cell)
+        var m = Molecule(atoms: atoms, title: name.trimmingCharacters(in: .whitespacesAndNewlines), cell: cell)
+        m.disorder = disorder
+        return m
+    }
+
+    /// The anisotropic displacement tensors by site label, in fractional coordinates: from Uij, Bij = 8π²Uij or βij.
+    private static func displacements(_ loops: [Loop], cell: UnitCell) -> [String: [Double]] {
+        guard let loop = loops.first(where: { $0.columns["_atom_site_aniso_label"] != nil }), let cLabel = loop.columns["_atom_site_aniso_label"] else { return [:] }
+        let ij = ["11", "22", "33", "12", "13", "23"], pi2 = Double.pi * Double.pi
+        for (kind, scale) in [("u", 1), ("b", 1 / (8 * pi2)), ("beta", 1 / (2 * pi2))] {
+            let columns = ij.compactMap { loop.columns["_atom_site_aniso_\(kind)_\($0)"] }
+            guard columns.count == 6 else { continue }
+            var out: [String: [Double]] = [:]
+            for r in loop.rows {
+                let u = columns.compactMap { value(r[$0]) }.filter { abs($0) < 1e4 }.map { $0 * scale }
+                guard u.count == 6, u.contains(where: { $0 != 0 }) else { continue }
+                out[r[cLabel]] = kind == "beta" ? u : Displacement.fractional(cif: u, cell: cell)
+            }
+            return out
+        }
+        return [:]
     }
 
     /// P1 CIF of the structure (every atom written as its own site). A structure without a cell is boxed.
@@ -220,13 +235,31 @@ public enum CrystalCIFFormat {
         out += String(format: "_cell_angle_alpha %.4f\n_cell_angle_beta %.4f\n_cell_angle_gamma %.4f\n", g.x, g.y, g.z)
         out += "_symmetry_space_group_name_H-M 'P 1'\nloop_\n_symmetry_equiv_pos_as_xyz\n'x, y, z'\n"
         out += "loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+        // What a crystal structure says beyond the positions, when it does.
+        let partial = m.atoms.contains { $0.occupancy != nil || $0.disorder != nil }, thermal = m.cell != nil && m.atoms.contains { $0.displacement != nil }
+        if partial { out += "_atom_site_occupancy\n_atom_site_disorder_assembly\n_atom_site_disorder_group\n" }
+        if thermal { out += "_atom_site_U_iso_or_equiv\n_atom_site_adp_type\n" }
+        var tensors = ""
         let shift = m.cell == nil ? (cell.a + cell.b + cell.c) / 2 - Geometry.centroid(m.atoms.map(\.position)) : Vec3(0, 0, 0)
         var perElement: [Int: Int] = [:]
         for a in m.atoms {
             let sym = IOElements.symbol(a.atomicNumber)
             perElement[a.atomicNumber, default: 0] += 1
             let f = cell.fractional(a.position + shift)
-            out += String(format: "%@%d %@ %.6f %.6f %.6f\n", sym, perElement[a.atomicNumber]!, sym, f.x, f.y, f.z)
+            let label = "\(sym)\(perElement[a.atomicNumber]!)"
+            out += String(format: "%@ %@ %.6f %.6f %.6f", label, sym, f.x, f.y, f.z)
+            if partial {
+                out += a.occupancy.map { String(format: " %.4f", $0) } ?? " 1"
+                out += a.disorder.map { " \($0.assembly + 1) \($0.component + 1)" } ?? " . ."
+            }
+            if thermal {
+                out += a.displacement.map { String(format: " %.5f %@", Displacement.equivalent($0), $0.count == 6 ? "Uani" : "Uiso") } ?? " ? ."
+                if let u = a.displacement, u.count == 6 { tensors += label + Displacement.cif(cartesian: u, cell: cell).map { String(format: " %.5f", $0) }.joined() + "\n" }
+            }
+            out += "\n"
+        }
+        if !tensors.isEmpty {
+            out += "loop_\n_atom_site_aniso_label\n" + ["11", "22", "33", "12", "13", "23"].map { "_atom_site_aniso_U_\($0)\n" }.joined() + tensors
         }
         return out
     }

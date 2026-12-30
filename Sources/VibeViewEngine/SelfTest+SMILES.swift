@@ -67,7 +67,8 @@ extension SelfTest {
         // wedges and sketch interpretation agree, for centres in rings, fused systems and E/Z double bonds.
         for smi in ["N[C@@H](C)C(=O)O", "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C",
                     "CC(C)[C@@H]1CC[C@@H](C)C[C@H]1O", "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O", "CN1CCC[C@H]1c1cccnc1",
-                    "CC/C(=C(\\c1ccccc1)c1ccccc1)c1ccccc1", "C/C=C/C=C\\C", "[C@@H](Cl)(F)Br"] {
+                    "CC/C(=C(\\c1ccccc1)c1ccccc1)c1ccccc1", "C/C=C/C=C\\C", "[C@@H](Cl)(F)Br", "OC[C@H](O)[C@@H](O)[C@H](O)CO",
+                    "C[C@H]1CC[C@@H](C)CC1", "C1CC[C@H]2CCCC[C@@H]2C1", "O[C@H]1[C@H](O)[C@@H](O)[C@H](O)[C@H](O)[C@@H]1O"] {
             let r = (await call("drawing.depict", ["smiles": .string(smi)]))["result"] ?? .null
             let xs = r["atomX"]?.arrayValue?.compactMap(\.doubleValue) ?? [], ys = r["atomY"]?.arrayValue?.compactMap(\.doubleValue) ?? []
             let zs = r["atomZ"]?.arrayValue?.compactMap(\.intValue) ?? [], qs = r["atomCharge"]?.arrayValue?.compactMap(\.intValue) ?? []

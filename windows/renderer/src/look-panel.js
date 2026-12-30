@@ -143,6 +143,25 @@ export function buildDisplayControls(app) {
     row('Orthographic', ortho, { title: 'Orthographic projection (Ctrl+Shift+O)' }),
     h('div.dp-row.dp-end', {}, reset));
 
+  // Clipping plane (clip-plane.js): belongs to the view, not to the saved options.
+  const clip = vp.clip;
+  const clipOn = h('input.vv-switch', { type: 'checkbox', 'aria-label': 'Clipping plane', onchange: () => { clip.set({ on: clipOn.checked }); root.refresh(); } });
+  const clipAxis = segmented([{ value: 'view', label: 'View', title: 'The plane faces you and turns with the view' }, ...['x', 'y', 'z'].map((a) => ({ value: a, label: a.toUpperCase(), title: `Across the ${a.toUpperCase()} axis` }))], clip.axis, (v) => clip.set({ axis: v }), 'dp-seg');
+  const clipAt = liveInput(h('input', { type: 'range', min: -1, max: 1, step: 0.05, value: 0, 'aria-label': 'Position of the clipping plane' }), (v) => clip.set({ position: Number(v) }));
+  const clipField = sliderValueField({ value: 0, min: -1000, max: 1000, digits: 1, suffix: 'Å', label: 'Position', width: 62, commit: (v) => { clip.set({ position: v }); root.refresh(); } });
+  clipAt.addEventListener('input', () => clipField.show(Number(clipAt.value)));
+  const clipFlip = h('button.btn.small', { title: 'Cut away the other side', onclick: () => clip.set({ flip: !clip.flip }) }, 'Flip');
+  const clipRows = [row('Direction', [clipAxis, clipFlip], { sub: true }), row('Position', [clipAt, clipField], { sub: true, title: 'Å from the middle of the structure', cls: '.slider' })];
+  refreshers.push(() => {
+    clip.measure();
+    clipOn.checked = clip.on; clipAxis.setValue(clip.axis);
+    clipAt.min = -clip.reach; clipAt.max = clip.reach;
+    if (document.activeElement !== clipAt) clipAt.value = clip.position;
+    clipField.show(clip.position);
+    for (const r of clipRows) r.hidden = !clip.on;
+  });
+  const clipping = section('Clipping', row('Clipping plane', clipOn, { title: 'Cut away one side of the structure and its surfaces to look inside. Pictures show it too' }), ...clipRows);
+
   // Guides
   const unit = segmented(['Å', 'nm', 'pm', 'bohr'].map((u) => ({ value: u, label: u })), o().scaleBarUnit || 'Å', (v) => set({ scaleBarUnit: v }), 'dp-seg');
   const unitRow = row('Unit', unit, { sub: true });
@@ -152,7 +171,7 @@ export function buildDisplayControls(app) {
     ...toggle('Scale bar', 'showScaleBar', 'Length bar at the bottom right of the view', [unitRow]),
     ...toggle('Hydrogen bonds', 'showHydrogenBonds', 'Dashed lines for X–H···Y contacts (H···Y up to 2.5 Å)'));
 
-  const root = h('div.dp-body', {}, look, proteins, effects, guides);
+  const root = h('div.dp-body', {}, look, proteins, effects, clipping, guides);
   root.refresh = () => { for (const f of refreshers) f(); };
   root.refresh();
   return root;
@@ -172,6 +191,7 @@ export function installDisplayPopover(app) {
   const outside = (e) => { if (pop && !pop.contains(e.target) && !anchorBtn?.contains(e.target)) close(); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   app.on('options', () => pop?.body.refresh());
+  app.viewport.on('clip', () => pop?.body.refresh());
   app.openDisplayPopover = (anchor) => {
     if (pop) { close(); return; }
     anchor ||= document.querySelector('.display-pill .pill-btn[title="Every display setting"]');

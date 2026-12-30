@@ -122,14 +122,15 @@ async function call(ctx, method, params = {}, retry = true) {
   const reply = await new Promise((resolve, reject) => {
     let greeted = false;
     const timer = setTimeout(() => { reject(new BridgeError(`VibeView did not answer ${method} in time`)); sock.destroy(); }, REPLY_TIMEOUT_MS);
-    sock.once('close', () => { clearTimeout(timer); ctx.onCancel = null; });
     let buf = '';
     let proof = '';
-    ctx.onCancel = () => {
+    const onCancel = ctx.onCancel = () => {
       if (!greeted) { sock.destroy(); reject(new Cancelled()); return; }
       sock.write(JSON.stringify({ id: nextId++, method: 'cancel', params: { id }, proof }) + '\n');
       setTimeout(() => { sock.destroy(); reject(new Cancelled()); }, CANCEL_GRACE_MS).unref();
     };
+    // A second try may have taken over by the time this connection is closed.
+    sock.once('close', () => { clearTimeout(timer); if (ctx.onCancel === onCancel) ctx.onCancel = null; });
     sock.setEncoding('utf8');
     const answer = (line) => {
       let msg;

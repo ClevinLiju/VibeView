@@ -45,14 +45,14 @@ extension Engine {
     }
 
     /// Puts a built structure where `target` says; returns the extra result fields.
-    func placeBuilt(_ m: Molecule, target: String, docId: String?, name: String) async throws -> [String: JSON] {
+    func placeBuilt(_ m: Molecule, target: String, docId: String?, name: String, action: String = "Structure from SMILES") async throws -> [String: JSON] {
         var out: [String: JSON] = ["target": .string(target)]
         switch target {
         case "none", "":
             break
         case "replace":
             guard let id = docId else { throw RPCError.badRequest("replace needs docId") }
-            let d = try await store.commit(id, name: "Structure from SMILES", molecule: m)
+            let d = try await store.commit(id, name: action, molecule: m)
             out["summary"] = d.summary()
         case "new":
             let id = await store.newId()
@@ -108,6 +108,7 @@ extension Engine {
             guard z >= 0, z < Elements.all.count else { throw RPCError.badRequest("invalid atomic number \(z)") }
             s.molecule.atoms.append(Atom(id: i, atomicNumber: z, position: .zero))
             s.molecule.atoms[i].pseudoLabel = PseudoLabel.clean(ap.optString("label"))
+            s.molecule.atoms[i].isotope = ap.optInt("isotope").flatMap { Isotopes.isPossible($0, z: z) ? $0 : nil }
             s.points.append(Vec2(ap.optDouble("x") ?? 0, ap.optDouble("y") ?? 0))
             let q = ap.optInt("charge") ?? 0
             guard abs(q) <= 20 else { throw RPCError.badRequest("charge \(q) is out of range") }
@@ -148,8 +149,6 @@ extension Engine {
         }
         let adj = m.adjacency()
         var spec = StereoSpec()
-        let ranks = Stereo.ranks(m)
-        let candidates = Set(Stereo.candidateCenters(m, ranks: ranks))
         // Tetrahedral centres: 3D points from the drawing, wedge ends up (+z), hash ends down; hydrogens point away
         // from the drawn neighbours, opposite the wedges.
         var zAt: [Int: [Int: Double]] = [:]     // centre → neighbour → z
@@ -158,8 +157,9 @@ extension Engine {
             let other = b.a == from ? b.b : b.a
             zAt[from, default: [:]][other] = solid ? 1 : -1
         }
-        for (c, zs) in zAt.sorted(by: { $0.key < $1.key }) where candidates.contains(c) {
-            let nb = adj[c]
+        for (c, zs) in zAt.sorted(by: { $0.key < $1.key }) {
+            // Three neighbours leave a lone pair at S and P (the centre itself stands for it, Stereo.swift).
+            let nb = adj[c].count == 3 ? adj[c] + [c] : adj[c]
             guard nb.count == 4 else { continue }
             let pc = s.points[c]
             let drawn = nb.filter { $0 < n }
@@ -185,7 +185,8 @@ extension Engine {
             }
         }
         // Double bonds: cis/trans as drawn (skipped when a substituent lies on the bond's line).
-        for (a, b) in Stereo.candidateDoubleBonds(m, ranks: ranks) where a < n && b < n {
+        for bond in m.bonds where bond.order == .double && bond.a < n && bond.b < n {
+            let (a, b) = (bond.a, bond.b)
             guard let ra = adj[a].first(where: { $0 != b && $0 < n }), let rb = adj[b].first(where: { $0 != a && $0 < n }) else { continue }
             let pa = s.points[a], e = s.points[b] - pa
             let el = simd_length(e)
@@ -195,7 +196,8 @@ extension Engine {
             guard abs(sa) > 0.15, abs(sb) > 0.15 else { continue }
             spec.doubleBonds.append(DoubleBondStereo(a: a, b: b, refA: ra, refB: rb, cis: sa * sb > 0))
         }
-        return (m, q, spec, d.hydrogenCount)
+        // (A wedge at an atom that is no centre says nothing.)
+        return (m, q, Stereo.meaningful(spec, in: m), d.hydrogenCount)
     }
 
     func structureFromSketch(_ p: Params) async throws -> JSON {

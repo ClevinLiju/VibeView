@@ -51,7 +51,7 @@ extension Engine {
     /// coordinate is missing or absurd.
     static func usable(_ m0: Molecule) -> Molecule? {
         var m = m0
-        guard m.atoms.allSatisfy({ a in (0..<3).allSatisfy { abs(a.position[$0]) <= DocumentStore.coordinateLimit } }) else { return nil }
+        guard m.firstMisplacedAtom == nil else { return nil }
         for i in m.atoms.indices where !(0...118).contains(m.atoms[i].atomicNumber) { m.atoms[i].atomicNumber = 0 }
         m.bonds = m.bonds.map { Bond($0.a, $0.b, order: $0.order) }   // a < b
         m.renumberAtomIDs()

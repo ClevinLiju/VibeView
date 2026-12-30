@@ -87,7 +87,10 @@ public struct AnimationExportRequest: Equatable, Sendable {
                 let v = try number(try value(), "frame rate")
                 guard v <= 60 else { throw CommandError("fps must be 60 or less") }
                 r.fps = v
-            case "duration", "seconds": r.duration = try number(try value(), "duration")
+            case "duration", "seconds":
+                let v = try number(try value(), "duration")
+                guard v <= 3600 else { throw CommandError("duration must be 3600 s or less") }
+                r.duration = v
             case "loops", "cycles", "repeat":
                 guard let n = Int(try value()), (1...100).contains(n) else { throw CommandError("loops must be 1–100") }
                 r.loops = n

@@ -20,8 +20,8 @@ extension SelfTest {
         check("density: total at the default isovalue", triangles(tot["result"]?["meshes"]?.arrayValue) > 50
               && tot["result"]?["isovalue"]?.doubleValue == 0.02 && (tot["result"]?["info"]?.stringValue ?? "").hasPrefix("Electron density"), err(tot))
         let tot2 = await call("analysis.densitySurface", ["docId": .string(wId), "kind": "total", "quality": "draft", "isovalue": 0.1])
-        check("density: cached grid, new isovalue gives a smaller surface",
-              triangles(tot2["result"]?["meshes"]?.arrayValue) < triangles(tot["result"]?["meshes"]?.arrayValue), err(tot2))
+        let inner = triangles(tot2["result"]?["meshes"]?.arrayValue)
+        check("density: cached grid, new isovalue gives a smaller surface", inner > 0 && inner < triangles(tot["result"]?["meshes"]?.arrayValue), err(tot2))
         let spin0 = await call("analysis.densitySurface", ["docId": .string(wId), "kind": "spin", "quality": "draft"])
         check("density: closed shell has no spin density", spin0["error"]?["code"]?.stringValue == "not_found"
               && (spin0["error"]?["message"]?.stringValue ?? "").contains("Closed shell"), err(spin0))

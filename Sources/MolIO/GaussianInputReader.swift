@@ -146,7 +146,7 @@ public enum GaussianInputReader {
             var pairs: [ChargeMultiplicity] = []
             var k = 0
             while k < cmFields.count {
-                guard let c = Int(cmFields[k]), let m = Int(cmFields[k + 1]), m >= 1 else {
+                guard let c = statedCharge(cmFields[k]), let m = statedMultiplicity(cmFields[k + 1]) else {
                     throw err(i + 1, "malformed charge/multiplicity '\(cmFields[k]) \(cmFields[k + 1])'")
                 }
                 pairs.append(ChargeMultiplicity(charge: c, multiplicity: m))
@@ -318,7 +318,6 @@ public enum GaussianInputReader {
                 rows.append(Row(label: label, line: lineNo, z: z, isCartesian: true, vals: c, freeze: freeze, spec: spec, trailing: Array(tail)))
             } else {
                 let base = n >= 6 ? 6 : (n >= 4 ? 4 : (n >= 2 ? 2 : 0))
-                guard n == base || n > base else { throw err(lineNo, "malformed atom line") }
                 if n == 1 || n == 3 { throw err(lineNo, "malformed atom line '\(lines[li - 1].trimmingCharacters(in: .whitespaces))'") }
                 let need = min(rows.count, 3)
                 guard base / 2 == need else {
@@ -353,6 +352,7 @@ public enum GaussianInputReader {
                 }
                 var a = Atom(id: k, atomicNumber: row.z, position: Vec3(x, y, zz))
                 a.label = labelFor(row.label, z: row.z)
+                a.isotope = IsotopeInput.massNumber(label: String(row.label), z: row.z)
                 atoms.append(a); specs.append(row.spec)
             }
             job.molecule.atoms = atoms
@@ -368,6 +368,7 @@ public enum GaussianInputReader {
             if isDummyLabel(row.label) { continue }
             var a = Atom(id: atoms.count, atomicNumber: row.z, position: .zero)
             a.label = labelFor(row.label, z: row.z)
+            a.isotope = IsotopeInput.massNumber(label: String(row.label), z: row.z)
             atoms.append(a); specs.append(row.spec)
         }
         job.molecule.atoms = atoms

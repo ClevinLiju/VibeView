@@ -102,7 +102,9 @@ struct AlignedOrbital: Sendable {
                         let rest = sh.cutoff2 - x * x - y * y
                         if rest <= 0 { continue }
                         let half = rest.squareRoot(), mid = sh.center.z - o.z
-                        let low = max(zLow, Int(((mid - half) / h.z).rounded(.up))), high = min(zHigh - 1, Int(((mid + half) / h.z).rounded(.down)))
+                        // Limited to the grid as Double: a damaged exponent reaches further than an Int counts.
+                        let low = Int(max(Double(zLow), min(Double(zHigh), ((mid - half) / h.z).rounded(.up))))
+                        let high = Int(min(Double(zHigh - 1), max(Double(zLow - 1), ((mid + half) / h.z).rounded(.down))))
                         if low > high { continue }
                         let L = sh.l
                         // Polynomial in z on this line.

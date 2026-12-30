@@ -10,7 +10,7 @@ extension Checks {
         analysisTypes, analysisSurface, analysisOrbitals, analysisSpectra, analysisRealData, analysisLevels,
         analysisQuality, analysisExcited, analysisMolSurface, analysisProgress, analysisDensity, analysisPopulation,
         analysisLocalization, analysisIBO, analysisComposition, analysisPathOrbitals, analysisQuadratureSpeed,
-        analysisRealSpace, analysisSpeed, analysisLinearAlgebra, analysisBand,
+        analysisRealSpace, analysisSpeed, analysisLinearAlgebra, analysisBand, analysisFeatures,
     ]
     static let analysis: [Check] = analysisLists.flatMap { $0 }
 

@@ -88,7 +88,8 @@ extension Checks {
             try expect(s.source == .spin && s.axis == .x && s.width == 300 && s.height == nil && s.framesPerLoop == 96)
             let bad: [[String]] = [["gif", "a.gif"], ["gif", "a.gif", "vibration"], ["gif", "a.gif", "vibration", "0"], ["gif", "a.mp4", "spin"],
                                    ["mp4", "a.mp4", "spin", "transparent"], ["gif", "a.gif", "spin", "fps", "500"], ["gif", "a.gif", "spin", "640"],
-                                   ["gif", "a.gif", "spin", "look", "neon"], ["gif", "a.gif", "dance"], ["gif", "a.gif", "spin", "loops", "0"]]
+                                   ["gif", "a.gif", "spin", "look", "neon"], ["gif", "a.gif", "dance"], ["gif", "a.gif", "spin", "loops", "0"],
+                                   ["gif", "a.gif", "spin", "duration", "1e18"]]
             for b in bad {
                 do { _ = try ExportCommand.parse(b); throw CheckFailure(description: "accepted \(b)") } catch is CommandError {}
             }

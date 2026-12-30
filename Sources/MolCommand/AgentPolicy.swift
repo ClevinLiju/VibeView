@@ -1,4 +1,5 @@
 import Foundation
+import MolIO
 #if os(Windows)
 import WinSDK
 #endif
@@ -19,6 +20,30 @@ public enum AgentCommandPolicy {
     /// The 2D files `draw` writes (draw, draw flat|edit|tilt and draw 'SMILES' only drive the 2D panel).
     static let drawingExtensions: Set<String> = ["svg", "png", "pdf", "cdxml", "mol"]
 
+    /// The file a path names once "." and ".." are worked out: a.svg for "a.svg/." and "a.svg/x/..". Text only: looking at
+    /// the disk could already reach another computer.
+    static func fileName(_ path: String) -> String {
+        var parts: [Substring] = []
+        for p in path.split(whereSeparator: { $0 == "/" || $0 == "\\" }) {
+            if p == ".." { _ = parts.popLast(); continue }
+            var name = p
+            while let last = name.last, last == "." || last == " " { name.removeLast() }   // Windows drops them as well
+            if !name.isEmpty { parts.append(name) }
+        }
+        return parts.last.map(String.init) ?? ""
+    }
+
+    /// The first path on another computer in `line`, or nil. Opening one signs in there with the user's account, so agents need the
+    /// user's yes for it. Read by the parser that runs the line: it knows more kinds of white space than JavaScript does.
+    public static func networkPath(_ line: String) -> String? {
+        guard let cmds = try? CommandTokenizer.parse(line) else { return nil }
+        for word in cmds.flatMap({ [$0.name] + $0.arguments }) {
+            if ReferencedPath.networkHost(word) != nil { return word }
+            if let p = ReferencedPath.networkPaths(in: word).first { return p }
+        }
+        return nil
+    }
+
     /// Why `line` isn't allowed in View & Build mode, or nil when it is. Lines that don't parse are left to the executor.
     public static func viewAndBuildRefusal(_ line: String, registry: CommandRegistry) -> String? {
         guard let cmds = try? CommandTokenizer.parse(line) else { return nil }
@@ -29,9 +54,11 @@ public enum AgentCommandPolicy {
             case "draw":
                 // As the command reads it: numbers and mono are flags, the first other word is the file (or a mode or SMILES).
                 if let file = c.arguments.first(where: { $0 != "numbers" && $0 != "mono" }),
-                   drawingExtensions.contains((file as NSString).pathExtension.lowercased()) { reason = "writes files" }
+                   drawingExtensions.contains((fileName(file) as NSString).pathExtension.lowercased()) { reason = "writes files" }
             case "open":
                 if c.arguments.contains(where: CommandPaths.hasWildcard) { reason = "lists folders" }
+            case "cube":
+                if ["save", "write"].contains(c.arguments.first?.lowercased()) { reason = "writes files" }
             case "orbital":
                 // 'orbital path' runs xtb, ORCA or Gaussian at every frame.
                 if c.arguments.first?.lowercased() == "path", c.arguments.dropFirst().first?.lowercased() != "off" {
@@ -71,7 +98,7 @@ public enum AgentFilePolicy {
             return "agents can't write files named '\(name)'"
         }
         let target = realPath(url)
-        if target.contains("/start menu/") || target.contains("/appdata/roaming/vibeview/") {
+        if ["/start menu/", "/appdata/roaming/vibeview/", "/appdata/local/programs/vibeview/"].contains(where: target.contains) {
             return "agents can't write into \(url.deletingLastPathComponent().path)"
         }
         for f in ownFolders where target.hasPrefix(realPath(f) + "/") { return "agents can't write into VibeView's own folder" }
@@ -80,8 +107,14 @@ public enum AgentFilePolicy {
 
     /// The path in lower case with "/" between the parts, links and short names (PROGRA~1) resolved as far as it exists.
     static func realPath(_ url: URL) -> String {
+        #if os(Windows)
+        var existing = CommandPaths.collapsed(url), rest: [String] = []
+        let top = existing.path.hasPrefix("//") ? 3 : 1   // ["/", server, share]
+        #else
         var existing = url.standardizedFileURL, rest: [String] = []
-        while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
+        let top = 1
+        #endif
+        while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > top {
             rest.insert(existing.lastPathComponent, at: 0)
             existing.deleteLastPathComponent()
         }
@@ -101,6 +134,8 @@ public enum AgentFilePolicy {
         p = p.replacingOccurrences(of: "\\", with: "/")
         if p.hasPrefix("//?/") { p.removeFirst(4) }
         while p.hasSuffix("/") { p.removeLast() }
+        // \\this-pc\C$\Users is C:\Users. (Taken for any computer: its names and addresses are too many to know.)
         return ([p] + rest).joined(separator: "/").lowercased()
+            .replacingOccurrences(of: #"^(unc/|//?)[^/]+/([a-z])\$(?=/|$)"#, with: "$2:", options: .regularExpression)
     }
 }

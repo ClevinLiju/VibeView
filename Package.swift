@@ -12,7 +12,11 @@ let testable: [SwiftSetting] = shipping ? [] : [.unsafeFlags(["-enable-testing"]
 var targets: [Target] = [
     // `simd` replacement: re-exports Apple's simd on Darwin, pure-Swift implementation elsewhere.
     .target(name: "MolSIMD", swiftSettings: testable),
-    .target(name: "MolCore", dependencies: ["MolSIMD"], swiftSettings: testable),
+    // The IUPAC InChI library, unmodified, behind a small C interface (shim.c). Its headers find each other by relative paths.
+    .target(name: "CInChI", exclude: ["inchi/LICENSE", "inchi/VERSION.txt"],
+            cSettings: [.define("TARGET_API_LIB", to: "1"), .headerSearchPath("inchi/INCHI_BASE/src"), .headerSearchPath("inchi/INCHI_API/libinchi/src"),
+                        .define("_CRT_SECURE_NO_WARNINGS", .when(platforms: [.windows]))]),
+    .target(name: "MolCore", dependencies: ["CInChI", "MolSIMD"], swiftSettings: testable),
     .target(name: "MolIO", dependencies: ["MolCore", "MolSIMD"], swiftSettings: testable),
     .target(name: "MolBuild", dependencies: ["MolCore", "MolSIMD"], swiftSettings: testable),
     .target(name: "MolAnalysis", dependencies: ["MolCore", "MolIO", "MolSIMD"], swiftSettings: testable),

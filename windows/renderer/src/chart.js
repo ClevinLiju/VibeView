@@ -49,7 +49,10 @@ export class XYChart {
    *   overlay: {x, y, peaks: bool} (a measured spectrum in the same axes, drawn over the curve; peaks: as sticks),
    *   behind: [Float32Array] (more curves on the same x, drawn faintly behind the curve: the single conformers of a mean),
    *   integrals: [{x: [], y: [0…1]}] (NMR integral steps, in the upper part of the plot), labels: [{x, text}] (above the peaks),
-   *   legend: [{text, faint: bool}] (the mean and its conformers)}
+   *   legend: [{text, faint: bool, color}] (the mean and its conformers; the curves below),
+   *   curves: [{y: Float32Array, color, fill: bool}] (more curves on the same x, in colours of their own: dos.js),
+   *   marks: [{x, text}] (dashed upright lines), points: [{x, y, label}] (dots, for a scatter plot),
+   *   peaks: [{x, y, text}] (values written at the peaks, the tallest first: peak-labels.js)}
    * Values below zero (circular dichroism) get their own half of the plot and a zero line.
    */
   set(data) { this.data = data; this.draw(); }
@@ -95,7 +98,7 @@ export class XYChart {
     const xs = d.x || [], ys = d.y || [];
     for (let i = 0; i < xs.length; i++) { xmin = Math.min(xmin, xs[i]); xmax = Math.max(xmax, xs[i]); ymax = Math.max(ymax, ys[i]); ymin = Math.min(ymin, ys[i]); }
     for (const s of d.sticks || []) { xmin = Math.min(xmin, s.x); xmax = Math.max(xmax, s.x); }
-    for (const c of d.behind || []) for (let i = 0; i < c.length; i++) { ymax = Math.max(ymax, c[i]); ymin = Math.min(ymin, c[i]); }
+    for (const c of [...(d.behind || []), ...(d.curves || []).map((k) => k.y)]) for (let i = 0; i < c.length; i++) { ymax = Math.max(ymax, c[i]); ymin = Math.min(ymin, c[i]); }
     if (d.xRange) [xmin, xmax] = d.xRange;
     if (this.view) [xmin, xmax] = this.view;
     if (!Number.isFinite(xmin)) { xmin = 0; xmax = 1; }
@@ -103,7 +106,7 @@ export class XYChart {
     let stickMax = 0, stickMin = 0;
     for (const s of d.sticks || []) { stickMax = Math.max(stickMax, s.height); stickMin = Math.min(stickMin, s.height); }
     // A spectrum with values below zero (energy profiles have them too, and keep their own scale).
-    const signed = Math.min(ymin, stickMin) < 0 && !!(d.sticks?.length || d.behind);
+    const signed = Math.min(ymin, stickMin) < 0 && !!(d.sticks?.length || d.behind || d.curves);
     return { xmin, xmax, ymin, ymax: ymax || (signed ? -0.06 * ymin : 1), stickMax: stickMax || (signed ? -0.06 * stickMin : 1), stickMin, signed };
   }
 
@@ -139,17 +142,18 @@ export class XYChart {
   drawIntegrals(ctx, steps, b, lay) {
     ctx.save();
     ctx.strokeStyle = css('--measured'); ctx.lineWidth = 1.3; ctx.lineJoin = 'round';
-    const texts = [];
+    const texts = [], boxes = [];
     for (const s of steps) {
       ctx.beginPath();
       s.x.forEach((x, i) => { const px = this.xToPx(x, b, lay), py = lay.T + lay.ph * (0.62 - 0.34 * s.y[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
       ctx.stroke();
       if (s.text && lay.ph > 60) {   // the number of protons, at the end of the step
         const px = this.xToPx(s.x[s.x.length - 1], b, lay), py = lay.T + lay.ph * (0.62 - 0.34 * s.y[s.y.length - 1]);
-        if (px > lay.L && px < lay.L + lay.pw - 14) { ctx.font = '11px "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = css('--measured'); const up = texts.some((t) => Math.abs(t - px) < 24) ? 13 : 0; texts.push(px); ctx.fillText(s.text, px + 3, py - up); }
+        if (px > lay.L && px < lay.L + lay.pw - 14) { ctx.font = '11px "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = css('--measured'); const up = texts.some((t) => Math.abs(t - px) < 24) ? 13 : 0; texts.push(px); ctx.fillText(s.text, px + 3, py - up); boxes.push([px - 8, py - up - 7, px + 5 + ctx.measureText(s.text).width, py - up + 7]); }
       }
     }
     ctx.restore();
+    return boxes;
   }
 
   /** Texts at the top of the plot, on up to three rows; one that would cover another is left out (zooming in brings it back). */
@@ -166,6 +170,30 @@ export class XYChart {
       if (row < 0) continue;
       rows[row].push([px - half, px + half]);
       ctx.fillText(l.text, px, lay.T + 4 + row * 14);
+    }
+    ctx.restore();
+  }
+
+  /** Values at the peaks, tallest first, beyond the tip (below it where the curve points down). One that would cover another text
+   *  moves outwards on a thin line, or is left out when there is no room. */
+  drawPeaks(ctx, peaks, b, lay, yPx, base, taken) {
+    ctx.save();
+    ctx.font = '11px "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1;
+    const placed = [...taken], right = lay.L + lay.pw, bottom = lay.T + lay.ph;
+    for (const p of peaks) {
+      if (p.x < b.xmin || p.x > b.xmax) continue;
+      const px = this.xToPx(p.x, b, lay), py = Math.min(bottom, Math.max(lay.T, yPx(p.y))), down = p.y < base ? 1 : -1;
+      const half = ctx.measureText(p.text).width / 2 + 2, cx = Math.min(right - half, Math.max(lay.L + half, px));
+      // Beyond the tip, up to four rows away; else beside it.
+      for (const [x, k] of [[cx, 0], [cx, 1], [cx, 2], [cx, 3], [px + half + 3, -1], [px - half - 3, -1], [px + half + 3, -2], [px - half - 3, -2]]) {
+        const y = k < 0 ? py - down * (13 * -k - 9) : py + down * (9 + 13 * k), box = [x - half, y - 7, x + half, y + 7];
+        if (box[1] < lay.T || box[3] > bottom || box[0] < lay.L || box[2] > right) continue;
+        if (placed.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+        placed.push(box);
+        if (k > 0) { ctx.strokeStyle = css('--text-3'); ctx.beginPath(); ctx.moveTo(px, py + down * 2); ctx.lineTo(px, y - down * 7); ctx.stroke(); }
+        ctx.fillStyle = css('--text'); ctx.fillText(p.text, x, y);
+        break;
+      }
     }
     ctx.restore();
   }
@@ -192,11 +220,12 @@ export class XYChart {
     ctx.globalAlpha = 0.8; ctx.fillStyle = css('--panel'); ctx.fillRect(x - 3, y - 2, w - 2, lines.length * 14 + 4);
     lines.forEach((l, i) => {
       const py = y + 7 + i * 14;
-      ctx.strokeStyle = l.faint ? css('--text-2') : css('--accent'); ctx.lineWidth = l.faint ? 1 : 2; ctx.globalAlpha = l.faint ? 0.6 : 1;
+      ctx.strokeStyle = l.color || (l.faint ? css('--text-2') : css('--accent')); ctx.lineWidth = l.faint ? 1 : 2; ctx.globalAlpha = l.faint ? 0.6 : 1;
       ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x + 16, py); ctx.stroke();
       ctx.globalAlpha = 1; ctx.fillStyle = css('--text'); ctx.fillText(l.text, x + 22, py);
     });
     ctx.restore();
+    return [x - 3, y - 2, x + w - 5, y + lines.length * 14 + 2];
   }
 
   stickAt(px) {
@@ -226,7 +255,7 @@ export class XYChart {
     const hasCurve = !!(d.x && d.x.length);
     // Sticks without a curve span the plot themselves; otherwise the larger of the two directions sets their scale.
     const low = hasCurve ? b.ymin : b.stickMin;
-    const y0 = d.yRange ? d.yRange[0] : b.signed ? low * 1.08 : Math.min(0, low);
+    const y0 = d.yRange ? d.yRange[0] : b.signed ? low * (d.peaks?.length ? 1.2 : 1.08) : Math.min(0, low);
     const base = d.baseline ?? 0;
     const yScale = (y, max) => lay.T + lay.ph - ((y - y0) / (max - y0)) * lay.ph;
     // grid + axes
@@ -239,7 +268,7 @@ export class XYChart {
       ctx.fillText(Math.abs(step) >= 1 ? x.toFixed(0) : x.toFixed(Math.max(0, -Math.floor(Math.log10(step)))), px, lay.T + lay.ph + 4);
     }
     // Room above the peaks for the rows of labels.
-    const head = d.labels?.length ? Math.min(0.4 * lay.ph, 14 * Math.max(1, Math.min(3, Math.floor((lay.ph * 0.4) / 14))) + 6) : 0;
+    const head = d.labels?.length ? Math.min(0.4 * lay.ph, 14 * Math.max(1, Math.min(3, Math.floor((lay.ph * 0.4) / 14))) + 6) : d.peaks?.length ? Math.min(0.2 * lay.ph, 18) : 0;
     const ymaxCurve = d.yRange ? d.yRange[1] : (hasCurve ? b.ymax * 1.08 : b.stickMax * 1.08) * (lay.ph / Math.max(1, lay.ph - head));
     const ystep = niceStep(ymaxCurve - y0, 4);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
@@ -261,6 +290,17 @@ export class XYChart {
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
+    }
+    if (hasCurve) for (const c of d.curves || []) {
+      ctx.strokeStyle = ctx.fillStyle = c.color; ctx.lineWidth = 1.5; ctx.beginPath();
+      for (let i = 0; i < d.x.length; i++) { const px = this.xToPx(d.x[i], b, lay), py = yScale(c.y[i], ymaxCurve); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      if (!c.fill) { ctx.stroke(); continue; }
+      ctx.lineTo(this.xToPx(d.x[d.x.length - 1], b, lay), yScale(base, ymaxCurve)); ctx.lineTo(this.xToPx(d.x[0], b, lay), yScale(base, ymaxCurve)); ctx.closePath();
+      ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    for (const m of d.marks || []) {
+      const px = this.xToPx(m.x, b, lay);
+      ctx.strokeStyle = text; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(px, lay.T); ctx.lineTo(px, lay.T + lay.ph); ctx.stroke(); ctx.setLineDash([]);
     }
     // sticks (scaled to the curve height so both read together; one scale for up and down)
     const sticks = d.sticks || [];
@@ -294,10 +334,13 @@ export class XYChart {
       }
     }
     if (d.overlay) this.drawOverlay(ctx, d.overlay, b, lay, (y) => yScale(y, ymaxCurve), base);
-    if (d.integrals) this.drawIntegrals(ctx, d.integrals, b, lay);
+    const steps = d.integrals ? this.drawIntegrals(ctx, d.integrals, b, lay) : [];
+    for (const p of d.points || []) { ctx.fillStyle = p.color || accent; ctx.beginPath(); ctx.arc(this.xToPx(p.x, b, lay), yScale(p.y, ymaxCurve), 3.5, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
-    if (d.labels) this.drawLabels(ctx, d.labels, b, lay);
-    if (d.legend) this.drawLegend(ctx, d.legend, b, lay, (y) => yScale(y, ymaxCurve));
+    const taken = [...steps];
+    if (d.labels) { this.drawLabels(ctx, d.labels, b, lay); this.labelRows.forEach((r, k) => { for (const [a, z] of r) taken.push([a, lay.T + 3 + 14 * k, z, lay.T + 17 + 14 * k]); }); }
+    if (d.legend) taken.push(this.drawLegend(ctx, d.legend, b, lay, (y) => yScale(y, ymaxCurve)));
+    if (d.peaks) this.drawPeaks(ctx, d.peaks, b, lay, (y) => yScale(y, ymaxCurve), base, taken);
     // hover readout
     if (this.hoverX != null && this.hoverX > lay.L && this.hoverX < lay.L + lay.pw) {
       ctx.strokeStyle = css('--text-3'); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(this.hoverX + 0.5, lay.T); ctx.lineTo(this.hoverX + 0.5, lay.T + lay.ph); ctx.stroke(); ctx.setLineDash([]);

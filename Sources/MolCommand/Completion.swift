@@ -5,13 +5,10 @@ import MolCore
 public enum CommandCompleter {
     public static func candidates(for line: String, cursor: Int? = nil, cwd: URL, molecule: Molecule? = nil,
                                   registry: CommandRegistry = .standard) -> [String] {
-        let chars = Array(line)
-        let upTo = String(chars.prefix(min(max(cursor ?? chars.count, 0), chars.count)))
-        // Current command segment, naive split (quotes ignored).
-        let seg = upTo.split(omittingEmptySubsequences: false, whereSeparator: { $0 == ";" || $0 == "\n" }).last.map(String.init) ?? ""
-        let endsWithSpace = seg.last?.isWhitespace ?? false
-        var words = seg.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        let partial = endsWithSpace || words.isEmpty ? "" : words.removeLast()
+        let chars = Array(line.prefix(max(cursor ?? line.count, 0)))
+        let (command, start, quote) = lastWord(chars)
+        let words = (try? CommandTokenizer.parse(String(chars[command..<start])))?.last.map { [$0.name] + $0.arguments } ?? []
+        let partial = (try? CommandTokenizer.parse("word " + String(chars[start...]) + (quote.map(String.init) ?? "")))?.first?.arguments.first ?? ""
         func filter(_ xs: [String]) -> [String] {
             let p = partial.lowercased()
             return Array(Set(xs.filter { $0.lowercased().hasPrefix(p) })).sorted()
@@ -26,13 +23,13 @@ public enum CommandCompleter {
         let elements = elementSymbols(molecule)
         let specWords = ["all", "none", "sel", "selection", "fragment", "within", "of", "and", "or", "not"]
         switch def.name {
-        case "open": return paths(partial, cwd)
-        case "cd": return paths(partial, cwd, dirsOnly: true)
-        case "ls": return paths(partial, cwd)
-        case "save": return n == 1 ? paths(partial, cwd) : filter(["xyz", "pdb", "mol", "sdf", "cml", "gaussianInput", "orcaInput", "qchemInput"])
+        case "open": return paths(partial, quote, cwd)
+        case "cd": return paths(partial, quote, cwd, dirsOnly: true)
+        case "ls": return paths(partial, quote, cwd)
+        case "save": return n == 1 ? paths(partial, quote, cwd) : filter(["xyz", "pdb", "mol", "sdf", "cml", "gaussianInput", "orcaInput", "qchemInput"])
         case "export":
             if n == 1 { return filter(["image", "gif", "mp4", "mov", "csv", "structure"]) }
-            if n == 2 { return paths(partial, cwd) }
+            if n == 2 { return paths(partial, quote, cwd) }
             let kind = words[1].lowercased()
             if n == 3 && ["gif", "mp4", "mov"].contains(kind) { return filter(["vibration", "trajectory", "spin"]) }
             if n == 3 && kind == "csv" { return filter(CSVTableName.allCases.map(\.rawValue)) }
@@ -75,18 +72,63 @@ public enum CommandCompleter {
         return (1..<Elements.all.count).map { Elements.all[$0].symbol }
     }
 
-    private static func paths(_ partial: String, _ cwd: URL, dirsOnly: Bool = false) -> [String] {
+    /// Where the word being completed starts, counted in characters: a candidate replaces the line from there to the cursor.
+    public static func wordStart(in line: String, cursor: Int? = nil) -> Int {
+        lastWord(Array(line.prefix(max(cursor ?? line.count, 0)))).start
+    }
+
+    /// By CommandTokenizer's rules: where the last command starts, where its last word does (at the end after a space), and the
+    /// quote that word is still in.
+    private static func lastWord(_ chars: [Character]) -> (command: Int, start: Int, quote: Character?) {
+        var command = 0, start: Int?, quote: Character?, i = 0
+        while i < chars.count {
+            let c = chars[i], next = i + 1 < chars.count ? chars[i + 1] : nil
+            if c == "\\", let next {
+                let escaped: Bool
+                if let quote {   // \\, and \" unless that quote ends the word ("C:\dir\")
+                    escaped = next == "\\" || (next == quote && i + 2 < chars.count && !chars[i + 2].isWhitespace && chars[i + 2] != ";")
+                } else { escaped = next.isWhitespace || ";#\"'".contains(next) }
+                if escaped { start = start ?? i; i += 2; continue }
+            }
+            if quote != nil { if c == quote { quote = nil } }
+            else if c == ";" || c.isNewline { command = i + 1; start = nil }
+            else if c.isWhitespace { start = nil }
+            else {
+                start = start ?? i
+                if c == "\"" || c == "'" { quote = c }
+            }
+            i += 1
+        }
+        return (command, start ?? chars.count, quote)
+    }
+
+    /// A path as it has to be typed: in the quotes it was begun with (closed after a file), or with "\" before spaces and quotes.
+    private static func typed(_ path: String, _ quote: Character?, isFolder: Bool) -> String {
+        if let quote {
+            // \' before a space ends the word: a name with an apostrophe goes in the other quotes.
+            let q = path.contains(quote) && !path.contains("\"") ? "\"" : String(quote)
+            return q + path.replacingOccurrences(of: q, with: "\\" + q) + (isFolder ? "" : q)
+        }
+        return (path.hasPrefix("#") ? "\\" : "") + path.map { $0.isWhitespace || ";\"'".contains($0) ? "\\\($0)" : String($0) }.joined()
+    }
+
+    private static func paths(_ partial: String, _ quote: Character?, _ cwd: URL, dirsOnly: Bool = false) -> [String] {
         let slash = partial.lastIndex(where: CommandPaths.isSeparator)
         let dirText = slash.map { String(partial[...$0]) } ?? ""
         let namePrefix = slash.map { String(partial[partial.index(after: $0)...]) } ?? partial
         let dirURL = dirText.isEmpty ? cwd : CommandPaths.resolve(dirText, cwd: cwd)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dirURL.path)) ?? []
         var out: [String] = []
-        for n in names.sorted() where n.hasPrefix(namePrefix) && (namePrefix.hasPrefix(".") || !n.hasPrefix(".")) {
+        #if os(Windows)
+        let starts: (String) -> Bool = { $0.lowercased().hasPrefix(namePrefix.lowercased()) }   // names differ by more than case
+        #else
+        let starts: (String) -> Bool = { $0.hasPrefix(namePrefix) }
+        #endif
+        for n in names.sorted() where starts(n) && (namePrefix.hasPrefix(".") || !n.hasPrefix(".")) {
             var d: ObjCBool = false
             FileManager.default.fileExists(atPath: dirURL.appendingPathComponent(n).path, isDirectory: &d)
             if dirsOnly && !d.boolValue { continue }
-            out.append(dirText + n + (d.boolValue ? "/" : ""))
+            out.append(typed(dirText + n + (d.boolValue ? "/" : ""), quote, isFolder: d.boolValue))
         }
         return out
     }

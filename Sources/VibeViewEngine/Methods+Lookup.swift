@@ -26,6 +26,7 @@ extension Engine {
             .pubchem: "Names, CAS numbers, SMILES and CIDs. 3D conformers.",
             .pdb: "Proteins and nucleic acids: a 4-character PDB ID or free text. Opens as a PDB document.",
             .alphafold: "Predicted protein structures: a UniProt accession (P69905) or a protein name.",
+            .cod: "Crystal structures (small molecules, minerals, materials): a COD number, formula, name, words of the title, or a cell. Opens as a CIF document.",
             .chembl: "Bioactive molecules: CHEMBL ID or name.",
             .drugbank: StructureLookup.drugBankNote,
             .cactus: StructureLookup.cactusNote,

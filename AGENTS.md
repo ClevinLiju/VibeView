@@ -119,15 +119,22 @@ layer align [heavy|all] superpose every layer on the structure (Kabsch) and show
 layer list | show N | hide N | opacity N|all 0.5 | tint N red|element | remove N|all
 rmsd [heavy|all] [file] RMSD of every layer, or of one file, against the structure
 traj load <file> | <frame> | first | last | play | stop | speed <fps>|max | vsync on|off | whole on|off | align on|off | use | off   MD trajectories (XTC, TRR, DCD, mdcrd, GRO)
-convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/cml/cif/vasp/gjf/inp/qcin (next to it, never overwrites)
+convert <file> <fmt|out.ext>   write a file as xyz/pdb/mol/sdf/mol2/cml/cif/vasp/gjf/inp/qcin (next to it, never overwrites)
 cell [show|hide|wrap]   periodic cell: parameters, volume, density (CIF, POSCAR, extended XYZ)
 supercell 2 | 2 2 1     repeat the periodic cell
 charges [<scheme>|list|off]   colour by partial charge: Mulliken, Löwdin, Hirshfeld, Becke, CM5, NBO, APT, ChelpG, MK, ESP, xtb
 surface [ses|sas|vdw|off] [element|chain|hydrophobicity|charge|uniform] [solid|transparent|mesh|dots] [selection|all] [probe=1.4]
-density total|esp|spin|off [iso]   electron density, ESP-mapped density or spin density from the wavefunction
+density total|esp|spin|elf|nci|off [iso]   electron density, ESP-mapped density, spin density, ELF or NCI from the wavefunction
 wfn [charges mulliken|lowdin|becke]   wavefunction analysis: charges, bond orders, dipole (colour atoms by them)
+inchi                   InChI and InChIKey, offline
+stereo [labels on|off] | stereo invert <atom>   R/S and E/Z;  isotope <atoms> <mass>|off
+complex octahedral Co3+ Cl*2 en*2   metal complex;  build peptide|dna <sequence>;  solvate water padding=10 seed=3
+layer align protein [chain] [chain]   superpose by sequence;  rmsd protein;  ramachandran [list|close]
+disorder [major|all|<component>] [in <assembly>]   ellipsoids [on|off] [50%]   (crystals)
+dipole [show|hide]      esp extrema [on|off]   clip [on|off] [view|x|y|z] [Å] [flip]
+cube save|add|subtract|scale   volumes as cube files (`help cube`)
 name                    identify the structure on PubChem (name, IUPAC, CAS, InChIKey)
-excited <n> [difference|hole|nto|nto-electron|off] [iso]   draw an excited state (TD-DFT output + wavefunction)
+excited <n> [difference|hole|electron|nto|nto-electron|off] [iso]   draw an excited state (TD-DFT output + wavefunction)
 select <atoms>          color <atoms> <colour>   style ball|stick|spacefill|wire|cartoon
 shift dx dy dz [all]    move the selection (or everything) by Å;  shift rotate x y z [origin|centre|atom N] [all]
 shift origin|principal  centre the structure / align its principal axes;  select grow|fragment;  tool select|place|link|gauge|delete
@@ -143,8 +150,7 @@ export image fig.png [width 2000] [transparent]  help [command]
 export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft shadows, AO), in the background
 ```
 
-`layer …` and `rmsd …` paths with spaces: use `vibeview_compare_structures` or `vibeview_open_file` with
-`as_layer: true` instead.
+Put a path with spaces in quotes (`open "C:\My files\a.xyz"`, `layer add "C:\My files\a.xyz"`).
 
 ### Security model
 
@@ -156,7 +162,7 @@ export image fig.png width 3000 raytrace [samples 16]   ray-traced picture (soft
   the app. `vibeview-mcp` first makes the program at the other end prove that it knows the token too, and never sends the
   token itself, so a program that took the pipe's name learns nothing.
 - **Agents can** (same dialog) sets what agents may do. **View & build** (the default) refuses commands that write
-  files, start work or look around the disk: `save` (`write`), `export`, `convert`, `xtb`, `close`, `ls`, `autoopt`
+  files, start work or look around the disk: `save` (`write`), `export`, `cube save`, `convert`, `xtb`, `close`, `ls`, `autoopt`
   (except `autoopt off`), `orbital path` (except `orbital path off`), `name` (it sends the structure to PubChem) and `draw [numbers|mono] <file>`, `open` with wildcards, and any path on another computer (`\\server\…`, except WSL); they fail with `not_allowed` and a note in the console.
   **Ask me** is View & build, but VibeView shows you each command it would refuse, and runs it once if you allow it (no
   answer within 100 s counts as no). **Full control** allows everything, except writing programs, scripts or shortcuts (`.bat`, `.ps1`, `.lnk`…) or into the
@@ -215,6 +221,7 @@ development overrides, and `vibeview-mcp` passes no `VIBEVIEW_*` variable on to 
 | `VIBEVIEW_SMOKE_AGENT=<s>[\|settings]` | Smoke mode: stay open while an MCP client drives the app (until 4 s after its last request, at most `<s>` s); `settings` opens the AI Agents dialog for the screenshot. |
 | `VIBEVIEW_CRASH_AUTO=print` | Instead of asking to report a crash from the last run, writes the headline and the GitHub issue link to stdout. |
 | `VIBEVIEW_UPDATE_AUTO=print` | Checks GitHub for the newest `windows-v*` release at launch and writes the result to stdout instead of asking. `VIBEVIEW_UPDATE_CURRENT=0.6.0` pretends to be that version (development builds are otherwise never checked). |
+| `VIBEVIEW_UPDATE_SERVER=<url>` | Stands in for GitHub when an update is downloaded (development builds only). |
 | `VIBEVIEW_SMOKE_PROFILE=shared` | Smoke runs normally read the user's settings without writing them and keep browser storage in a temporary folder; `shared` uses the real profile. |
 | `VIBEVIEW_SMOKE_GLASS=1` / `VIBEVIEW_MATERIAL=none\|mica\|acrylic` | Show a smoke window on screen with the window material / override the material. |
 | `VIBEVIEW_SMOKE_SAVE=<name>\|<folder>` | Smoke mode: drives the in-app Save dialog (save, overwrite sheet, cancel, new folder, typed path) into `<folder>`. |

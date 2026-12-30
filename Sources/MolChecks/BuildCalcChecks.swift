@@ -358,7 +358,8 @@ extension Checks {
             let a = s.commandArguments(inputFileName: "a.xyz")
             try expect(a == ["a.xyz", "--ohess", "--chrg", "-1", "--uhf", "1", "--gfnff", "--alpb", "dmso", "-P", "2"], "\(a)")
             s.xtbMethod = .gfn1; s.solvation = .none; s.extraKeywords = "--verbose"
-            try expect(s.commandArguments(inputFileName: "a.xyz").contains("1") && s.commandArguments(inputFileName: "a.xyz").last == "--verbose", "gfn1/extra")
+            let b = s.commandArguments(inputFileName: "a.xyz")
+            try expect(b == ["a.xyz", "--ohess", "--chrg", "-1", "--uhf", "1", "--gfn", "1", "-P", "2", "--verbose"], "\(b)")
         },
         Check("build.calc.validate.programs") {
             var s = setup(.xtb, .excitedStates)

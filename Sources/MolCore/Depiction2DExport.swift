@@ -33,9 +33,10 @@ extension Depiction {
             if let l = pseudo {
                 attrs += PseudoLabel.rGroup(l) != nil ? " NodeType=\"GenericNickname\" GenericNickname=\"\(l)\"" : " NodeType=\"Unspecified\""
                 attrs += " NeedsClean=\"yes\""
-            } else if z != 6 { attrs += " Element=\"\(z)\" NumHydrogens=\"\(hydrogenCount[i])\" NeedsClean=\"yes\"" }
+            } else if z != 6 || a.isotope != nil { attrs += " Element=\"\(z)\" NumHydrogens=\"\(hydrogenCount[i])\" NeedsClean=\"yes\"" }
+            if let n = a.isotope { attrs += " Isotope=\"\(n)\"" }
             if formalCharge[i] != 0 { attrs += " Charge=\"\(formalCharge[i])\"" }
-            let labelled = z != 6 || formalCharge[i] != 0 || adj[i].isEmpty
+            let labelled = z != 6 || a.isotope != nil || formalCharge[i] != 0 || adj[i].isEmpty
             if let l = pseudo {
                 let left = StructureDrawing.extendsLeft(i, points: points, adj: adj)
                 let (x0, x1) = StructureDrawing.labelExtent(l, left: left, subscriptDigits: subscriptDigits)
@@ -46,7 +47,8 @@ extension Depiction {
                 if !digits.isEmpty { out += "<s font=\"3\" size=\"10\" face=\"32\">\(digits)</s>" }
                 out += "</t></n>\n"
             } else if labelled {
-                let sym = z == 0 ? "X" : Elements.element(z).symbol
+                let deuterium = z == 1 && (a.isotope == 2 || a.isotope == 3)
+                let sym = z == 0 ? "X" : deuterium ? a.isotopeSymbol : (a.isotope.map(String.init) ?? "") + Elements.element(z).symbol
                 let h = hydrogenCount[i] == 0 ? "" : hydrogenCount[i] == 1 ? "H" : "H\(hydrogenCount[i])"
                 // Bonds coming from the right put the hydrogens on the left (HO–, H2N–).
                 var mean = 0.0
@@ -54,7 +56,7 @@ extension Depiction {
                 let left = !adj[i].isEmpty && mean > 0.25 * Double(adj[i].count)
                 let text = left ? h + sym : sym + h
                 let just = left ? "Right" : "Left"
-                out += "<n \(attrs) AS=\"N\"><t p=\"\(f(X(i) - 3.5)) \(f(Y(i) + 3.5))\" LabelJustification=\"\(just)\" LabelAlignment=\"\(just)\">"
+                out += "<n \(attrs) AS=\"N\"><t p=\"\(f(X(i) + (left ? 3.5 : -3.5))) \(f(Y(i) + 3.5))\" LabelJustification=\"\(just)\" LabelAlignment=\"\(just)\">"
                 out += "<s font=\"3\" size=\"10\" face=\"96\">\(esc(text))</s></t></n>\n"
             } else {
                 out += "<n \(attrs) AS=\"N\"/>\n"
@@ -84,7 +86,8 @@ extension Depiction {
     public func molfile2D(bondLength: Double = 1.5) -> String {
         func pad(_ s: String, _ w: Int) -> String { String(repeating: " ", count: max(0, w - s.count)) + s }
         let n = molecule.atoms.count, nb = molecule.bonds.count
-        var out = (molecule.title.isEmpty ? "" : String(molecule.title.prefix(80))) + "\n  VibeView      2D\n\n"
+        let title = molecule.title.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")   // one line
+        var out = String(title.prefix(80)) + "\n  VibeView      2D\n\n"
         out += pad("\(min(n, 999))", 3) + pad("\(min(nb, 999))", 3) + "  0  0  0  0  0  0  0  0999 V2000\n"
         for (i, a) in molecule.atoms.enumerated() {
             let x = String(format: "%.4f", points[i].x * bondLength), y = String(format: "%.4f", points[i].y * bondLength)

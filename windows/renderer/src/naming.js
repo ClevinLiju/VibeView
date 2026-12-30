@@ -2,6 +2,7 @@
 // The "Name" section of the inspector lives here; inspector.js only places it.
 import { h, clear, toast } from './dom.js';
 import { request, copyText } from './api.js';
+import { localIdentity } from './identity.js';
 
 const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
 
@@ -9,7 +10,7 @@ const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 function structureKey(m) {
   if (!m) return '';
   let s = `${m.charge}|${m.atoms.length}|`;
-  for (const a of m.atoms) s += a.z + ',';
+  for (const a of m.atoms) s += a.z + (a.isotope ? `i${a.isotope}` : '') + ',';
   for (const b of m.bonds) s += `${b.a}-${b.b}-${b.order};`;
   return s;
 }
@@ -91,9 +92,10 @@ function copyButton(app, text, what) {
  *  Name → structure is Build ▸ Name → Structure… (Ctrl+L, lookup dialog). */
 export function buildNamingSection(app) {
   const identifyBtn = h('button.btn.small', { title: 'Find the name of the structure in the viewer on PubChem (Ctrl+Shift+L)', onclick: () => identifyActive(app, { force: true }) }, 'Identify');
+  const local = h('div.naming-body');   // InChI, worked out here (identity.js)
   const body = h('div.naming-body');
   const status = h('div.naming-status');
-  const root = h('div.section.naming', {}, h('h3', {}, h('span', {}, 'Name'), h('span.grow'), identifyBtn), body, status);
+  const root = h('div.section.naming', {}, h('h3', {}, h('span', {}, 'Name'), h('span.grow'), identifyBtn), local, body, status);
 
   const row = (label, value, { copy = true, mono = false, link = null, wrap = false } = {}) => {
     if (value == null || value === '') return null;
@@ -103,11 +105,16 @@ export function buildNamingSection(app) {
   };
 
   const render = () => {
-    const d = app.active; clear(body); clear(status);
+    const d = app.active; clear(body); clear(status); clear(local);
     root.hidden = !d || !d.molecule.atoms.length || !!d.molecule.cell;
     identifyBtn.disabled = !d || !d.molecule.atoms.length || !!d?.cache.identityPending;
     identifyBtn.textContent = d?.cache.identity ? 'Re-identify' : 'Identify';
     if (!d) return;
+    const l = localIdentity(app, d);
+    if (l?.inchi) {
+      const hint = [l.inchiNote, l.hydrogensAdded ? 'The missing hydrogens were added for it.' : null].filter(Boolean).join(' ');
+      local.append(row('InChI', l.inchi, { mono: true }), row('InChIKey', l.inchiKey, { mono: true }), ...(hint ? [h('div.naming-status', {}, hint)] : []));
+    } else if (l?.inchiError) local.append(h('div.naming-status', {}, l.inchiError));
     if (d.cache.identityPending) { status.append(h('span.spinner'), ' Asking PubChem…'); return; }
     const id = d.cache.identity;
     if (!id) {
@@ -123,8 +130,6 @@ export function buildNamingSection(app) {
         row('IUPAC', p.iupacName, { wrap: true }),
         row('Formula', p.formula || r.formula),
         row('SMILES', p.smiles || r.smiles, { mono: true }),
-        row('InChIKey', p.inchiKey, { mono: true }),
-        row('InChI', p.inchi, { mono: true }),
         row('CAS', p.casNumber),
         row('CID', p.cid, { link: p.webURL }),
         (p.synonyms || []).length > 1 ? h('div.naming-syn', { title: p.synonyms.join('\n') }, 'Also: ' + p.synonyms.filter((s) => s !== p.title).slice(0, 5).join(', ')) : null,
@@ -134,6 +139,7 @@ export function buildNamingSection(app) {
       body.append(...[row('Formula', r.formulaWithCharge || r.formula), row('SMILES', r.smiles, { mono: true })].filter(Boolean));
     }
     const notes = [];
+    if (p?.inchiKey && l?.inchiKey && p.inchiKey !== l.inchiKey) notes.push(`PubChem’s record has another InChIKey (${p.inchiKey}): ${p.inchiKey.slice(0, 14) === l.inchiKey.slice(0, 14) ? 'its configuration, isotopes or charge differ' : 'it is another structure'}.`);
     if (r.status === 'found' && p?.matchedBy === 'smiles') notes.push('Matched by connectivity only (stereochemistry not checked).');
     if (r.status === 'found' && p?.matchedBy === 'sdf' && /[@/\\]/.test(p.smiles || '')) notes.push('Stereochemistry read from the 3D geometry.');
     if (r.hydrogensAdded) notes.push(`The structure has no hydrogens: ${r.hydrogensAdded} were added for identification (${r.completedFormula}).`);
@@ -145,6 +151,7 @@ export function buildNamingSection(app) {
   };
 
   app.on('identity', (d) => { if (d === app.active) render(); });
+  app.on('local-identity', (d) => { if (d === app.active) render(); });
   app.on('doc', render);
   app.on('molecule', render);
   render();

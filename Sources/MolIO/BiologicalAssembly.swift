@@ -24,6 +24,11 @@ public enum AssemblyBuilder {
     public struct Plan: Sendable, Equatable {
         public var operators: [[Double]] = []
         public var copies: [Copy] = []
+        /// The rotation of a copy's operator.
+        func rotation(_ copy: Int) -> simd_double3x3 {
+            let o = operators[copies[copy].unit]
+            return simd_double3x3(rows: [Vec3(o[0], o[1], o[2]), Vec3(o[4], o[5], o[6]), Vec3(o[8], o[9], o[10])])
+        }
     }
 
     /// The copies of the chains in `present`, in the order of the file's operators.
@@ -97,7 +102,12 @@ public enum AssemblyBuilder {
         let e = expand(positions: m.atoms.map(\.position), chains: chains, plan: plan)
         var out = m
         out.assembly = a.id
-        out.atoms = e.atoms.enumerated().map { k, p in var x = m.atoms[p.source]; x.id = k; x.position = p.position; return x }
+        out.disorder = nil   // the alternatives are those of the file's own atoms
+        out.atoms = e.atoms.enumerated().map { k, p in
+            var x = m.atoms[p.source]; x.id = k; x.position = p.position; x.disorder = nil
+            if x.displacement?.count == 6 { x.turnDisplacement(plan.rotation(p.copy)) }
+            return x
+        }
         out.bonds = []
         out.bonds.reserveCapacity(m.bonds.count * max(1, plan.operators.count))
         var seen = Set<Int64>()

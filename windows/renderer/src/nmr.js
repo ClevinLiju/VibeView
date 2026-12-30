@@ -10,6 +10,8 @@ import { saveFileDialog } from './save-dialog.js';
 import { XYChart } from './chart.js';
 import { chartExportButton } from './chart-export.js';
 import { ensembleControls, requestAveraged } from './spectra-ensemble.js';
+import { peakControls, peakSettings } from './peak-labels.js';
+import { openNMRComparison } from './nmr-compare.js';
 
 const PREFS_KEY = 'vibeview.nmr';
 const ZOOMS = [5, 2, 1, 0.5, 0.2, 0.1];
@@ -49,10 +51,13 @@ export function lorentzian(lines, fwhm, x) {
 const f2 = (v) => (v == null || !Number.isFinite(v) ? '–' : v.toFixed(2));
 const f3 = (v) => (v == null || !Number.isFinite(v) ? '' : v.toFixed(3));
 
+/** What the δ labels were made for: elements and bonds. Moving atoms doesn't change it. */
+const structureOf = (d) => `${d.molecule.atoms.map((a) => a.z)}|${d.molecule.bonds.map((b) => [b.a, b.b])}`;
+
 /** Shows or hides the δ labels of a document in the 3D view (viewport labelMode `custom` + labelOverrides). */
 function setLabels(app, d, map) {
   const vp = app.viewport;
-  d.cache.nmrLabels = map ? { map, atomCount: d.summary.atomCount } : null;
+  d.cache.nmrLabels = map ? { map, structure: structureOf(d) } : null;
   if (app.active !== d) return;
   vp.labelOverrides = map || null;
   if (map) vp.setOptions({ labelMode: 'custom' });
@@ -78,12 +83,10 @@ export function installNMRCommands(app) {
     if (v.labels) setLabels(app, d, v.labels);
     app.emit('results-tab', 'nmr');
   });
-  app.on('doc', (d) => { app.viewport.labelOverrides = d?.cache?.nmrLabels?.map || null; });
-  app.on('molecule', () => {
-    // Labels belong to the atoms they were made for: drop them when the structure changes size.
-    const d = app.active, l = d?.cache?.nmrLabels;
-    if (l && d.summary.atomCount !== l.atomCount) setLabels(app, d, null);
-  });
+  // Labels belong to the atoms they were made for: gone when an edit or another file changes the structure.
+  const drop = () => { const d = app.active, l = d?.cache?.nmrLabels; if (l && l.structure !== structureOf(d)) setLabels(app, d, null); };
+  app.on('doc', (d) => { drop(); app.viewport.labelOverrides = d?.cache?.nmrLabels?.map || null; });
+  app.on('molecule', drop);
 }
 
 export function buildNMRTab(app, d, body) {
@@ -127,13 +130,15 @@ export function buildNMRTab(app, d, body) {
   const referenceSet = () => referenceSets().find((s) => s.id === (st.referenceId || data?.bestReferenceId));
   const symbolOf = (el) => elements().find((e) => e.element === el)?.symbol || String(el);
 
+  const shiftParams = () => {
+    const referenceId = st.referenceId || null, loaded = loadedReferences.find((s) => s.id === referenceId);
+    return { referenceId, reference: { ...(loaded ? loaded.values : {}), ...st.typed }, equivalence: prefs.equivalence };
+  };
+  const compareParams = () => { const e = data?.ensemble && ensemble.params(); return { ...shiftParams(), ...(e ? { ensemble: e } : {}) }; };
   let loads = 0;
   async function load() {
-    const refId = st.referenceId || null;
-    const loaded = loadedReferences.find((s) => s.id === refId);
-    const reference = { ...(loaded ? loaded.values : {}), ...st.typed };
     try {
-      const params = { referenceId: refId, reference, equivalence: prefs.equivalence, multiplets: prefs.multiplets, protonMHz: prefs.protonMHz };
+      const params = { ...shiftParams(), multiplets: prefs.multiplets, protonMHz: prefs.protonMHz };
       const my = ++loads;
       const r = await requestAveraged(ensemble, (more) => request('analysis.nmr', { docId: d.docId, ...params, ...more }));
       const each = r.ensemble ? await Promise.all(r.ensemble.rows.map((x) => request('analysis.nmr', { docId: x.docId, ...params }).catch(() => null))) : [];
@@ -211,6 +216,7 @@ export function buildNMRTab(app, d, body) {
       check('multiplets', 'Multiplets (first order)', 'Split signals by the computed J couplings to ¹H, ¹⁹F and ³¹P, first order: right when the shifts are much further apart than J. Roofing and other second-order effects are not shown. ¹³C and other nuclei are shown decoupled from ¹H', load);
       if (prefs.multiplets) check('names', 'Names', 'Write the pattern and its couplings over the peaks', renderSpectrum);
     }
+    row2.append(peakControls(renderSpectrum));
     if (z() === 1) check('integrals', 'Integrals', 'Integral steps and the number of protons under each group of peaks', renderSpectrum);
   }
 
@@ -233,6 +239,8 @@ export function buildNMRTab(app, d, body) {
     note.append(h('span.grow'));
     note.append(h('button.btn.small', { disabled: !data.atomsMatch, title: 'Label every nucleus with its chemical shift in the 3D view',
       onclick: () => { setLabels(app, d, labelsOn(app, d) ? null : labelMap(data)); renderNote(); } }, labelsOn(app, d) ? 'Hide Labels' : 'Show δ as Labels'));
+    note.append(h('button.btn.small', { title: `Type or paste measured ${i.label} shifts and compare them with the computed ones`, disabled: v == null, onclick: () => openNMRComparison(app, d, {
+      nucleus: { element: z(), label: i.label, symbol: symbolOf(z()) }, text: st.measured?.[z()], keep: (t) => { (st.measured ||= {})[z()] = t; }, params: compareParams }) }, 'Compare…'));
     const own = st.zoom && !ZOOMS.includes(st.zoom);   // set with the wheel
     const zoom = select([{ value: '', label: 'Zoom: all' }, ...(own ? [{ value: String(st.zoom), label: `Zoom ${Number(st.zoom.toPrecision(2))} ppm` }] : []), ...ZOOMS.map((w) => ({ value: String(w), label: `Zoom ${w} ppm` }))], st.zoom ? String(st.zoom) : '', (v) => {
       if (!v) { st.zoom = null; renderSpectrum(); return; }
@@ -284,8 +292,20 @@ export function buildNMRTab(app, d, body) {
         label: `δ ${l.delta.toFixed(3)} · ${s.atoms.map((a) => symbolOf(s.element) + (a + 1)).join(', ')}` };
     });
     chart.set({ x, y, sticks, xLabel: 'δ (ppm)', yLabel: 'Intensity', reversed: true, xRange: [lo, hi], line: true,
-      stickColor: 'rgba(120,126,138,0.75)', ...peakTexts(lo, hi), ...(behind ? { behind, legend: ensemble.legend() } : {}) });
+      stickColor: 'rgba(120,126,138,0.75)', ...peakTexts(lo, hi), ...(peakSettings.on ? { peaks: signalPeaks(lines, x, y) } : {}), ...(behind ? { behind, legend: ensemble.legend() } : {}) });
     chart.select(st.selected ?? null);
+  }
+
+  /** δ of every signal at the top of its lines (peak-labels.js: the lines of a multiplet belong to one shift). */
+  function signalPeaks(lines, x, y) {
+    const tops = new Map();
+    for (const l of lines) {
+      let a = 0, b = x.length - 1;
+      while (a < b) { const m = (a + b) >> 1; if (x[m] < l.delta) a = m + 1; else b = m; }
+      tops.set(l.signal, Math.max(tops.get(l.signal) || 0, y[a]));
+    }
+    return [...tops].filter(([, top]) => top >= peakSettings.percent / 100).sort((p, q) => q[1] - p[1])
+      .map(([k, top]) => ({ x: data.signals[k].delta, y: top, text: data.signals[k].delta.toFixed(2).replace('-', '−') }));
   }
 
   /** Names of the multiplets and the ¹H integrals: {labels, integrals} for the chart. */

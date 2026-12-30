@@ -31,14 +31,14 @@ extension Molecule {
         return formula + (mag == 1 ? "" : "\(mag)") + (charge > 0 ? "+" : "-")
     }
 
-    /// Average molecular weight in u.
+    /// Average molecular weight in u (stated isotopes with their own mass).
     public var molecularWeight: Double {
-        atoms.reduce(0) { $0 + ($1.atomicNumber > 0 ? $1.element.mass : 0) }
+        atoms.reduce(0) { $0 + ($1.atomicNumber > 0 ? $1.mass : 0) }
     }
 
     /// Monoisotopic mass in u (most abundant isotope); average mass where unknown.
     public var monoisotopicMass: Double {
-        atoms.reduce(0) { $0 + ($1.atomicNumber > 0 ? Molecule.monoMass($1.atomicNumber) : 0) }
+        atoms.reduce(0) { $0 + ($1.atomicNumber > 0 ? ($1.isotope != nil ? $1.mass : Molecule.monoMass($1.atomicNumber)) : 0) }
     }
 
     static func monoMass(_ z: Int) -> Double { monoisotopicTable[z] ?? Elements.element(z).mass }

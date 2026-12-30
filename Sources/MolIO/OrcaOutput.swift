@@ -520,7 +520,7 @@ public struct OrcaOutput: Sendable, Codable, Equatable {
                 while k < L.count {
                     let t = tokens(L[k])
                     if t.count >= 4, t[0].hasSuffix(":"), let idx = Int(t[0].dropLast()), let v = Double(raman ? t[2] : t[3]) {
-                        if idx < out.allNormalModes.count {
+                        if out.allNormalModes.indices.contains(idx) {
                             if raman { out.allNormalModes[idx].ramanActivity = v } else { out.allNormalModes[idx].irIntensity = v }
                         }
                         rows += 1
@@ -791,7 +791,7 @@ public struct OrcaEngrad: Sendable, Codable, Equatable {
             cur.append(s)
         }
         if !cur.isEmpty { sections.append(cur) }
-        guard sections.count >= 4, let n = Int(sections[0][0]), n > 0, let e = Double(sections[1][0]) else { throw fail("not an engrad file") }
+        guard sections.count >= 4, let n = Int(sections[0][0]), n > 0, n <= sections[2].count, let e = Double(sections[1][0]) else { throw fail("not an engrad file") }
         let g = sections[2].compactMap { parseFortranDouble($0) }
         guard g.count == 3 * n, sections[2].count == 3 * n else { throw fail("gradient has \(g.count) values, expected \(3 * n)") }
         guard sections[3].count == n else { throw fail("atom block has \(sections[3].count) rows, expected \(n)") }

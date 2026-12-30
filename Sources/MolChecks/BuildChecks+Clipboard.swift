@@ -55,6 +55,16 @@ fileprivate func clipCheckTMS(_ r: (molecule: Molecule, newAtoms: Range<Int>), h
 
 extension Checks {
     static let buildClipboard: [Check] = [
+        Check("build.clipboard.chargeOfAPiece") {
+            // Partial charges (a calculation, a PDB column) say nothing about the charge of a piece; formal ones add up to it.
+            var m = try SMILES3D.build("c1ccccc1CC(=O)O")
+            for i in m.atoms.indices { m.atoms[i].charge = i < 6 ? -0.15 : 0.05 }
+            try expect(try ClipboardEdit.extract(m, atoms: Array(0..<6)).molecule.charge == 0, "partial charges")
+            for i in m.atoms.indices { m.atoms[i].charge = i == 9 ? -1 : 0 }
+            try expect(try ClipboardEdit.extract(m, atoms: [7, 8, 9]).molecule.charge == -1, "formal charges")
+            m.atoms[7].charge = .nan
+            try expect(try ClipboardEdit.extract(m, atoms: [7, 8, 9]).molecule.charge == 0, "a charge that isn't a number")
+        },
         Check("build.clipboard.copyRecordsAttachment") {
             let tmsPh = try clipGroup("Si.trimethylsilyl", onFirstHOf: try clipBenzene())
             try expect(clipCounts(tmsPh) == [6: 9, 1: 14, 14: 1], "PhSiMe3 \(clipCounts(tmsPh))")

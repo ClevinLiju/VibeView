@@ -72,7 +72,10 @@ public struct NeighborGrid: Sendable {
     }
 
     /// All index pairs (i < j) with distance <= radius, each once, sorted.
-    public func pairs(within radius: Double) -> [(Int, Int)] {
+    public func pairs(within radius: Double) -> [(Int, Int)] { pairs(within: radius, atMost: .max) ?? [] }
+
+    /// The same, or nil as soon as there are more than `limit`.
+    public func pairs(within radius: Double, atMost limit: Int) -> [(Int, Int)]? {
         guard radius >= 0, radius.isFinite else { return [] }
         let span = max(1, Int((radius * inv).rounded(.up)))
         let r2 = radius * radius
@@ -95,6 +98,7 @@ public struct NeighborGrid: Sendable {
             }
             tmp.sort()
             for j in tmp { out.append((i, j)) }
+            if out.count > limit { return nil }
         }
         return out
     }

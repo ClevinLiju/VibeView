@@ -93,7 +93,7 @@ public struct PubChemClient: Sendable {
         do { records = try MDLMolFormat.parse(text) } catch { throw ComputeError.parse("\(error)") }
         guard let rec = records.first, !rec.molecule.atoms.isEmpty else { throw ComputeError.parse("SDF has no atoms") }
         var mol = rec.molecule
-        let flat = Set(mol.atoms.map { Int(($0.position.z * 1000).rounded()) }).count <= 1
+        let flat = Set(mol.atoms.map { ($0.position.z * 1000).rounded() }).count <= 1
         let threeD = is3D ?? !flat
         if !threeD { mol = embed2D(mol) }
         let cid = (rec.value(for: "PUBCHEM_COMPOUND_CID") ?? rec.value(for: "PUBCHEM_CID")).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }

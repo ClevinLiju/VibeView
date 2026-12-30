@@ -54,11 +54,7 @@ enum RunInfoUtil {
     /// First integer found in `s` after `label` (case-insensitive), skipping ':' '|' '=' and spaces.
     static func intAfter(_ label: String, in s: String) -> Int? {
         guard let r = s.range(of: label, options: .caseInsensitive) else { return nil }
-        for t in s[r.upperBound...].split(whereSeparator: { " :|=\t".contains($0) }) {
-            if let v = Int(t) { return v }
-            return nil
-        }
-        return nil
+        return s[r.upperBound...].split(whereSeparator: { " :|=\t".contains($0) }).first.flatMap { boundedInt($0) }
     }
 
     /// Append `s` unless already present.
@@ -84,7 +80,10 @@ extension GaussianLog {
             if key == "mem", memBytes == nil { memBytes = memoryBytes(val) }
         }
         info.cores = cores
-        if let b = memBytes { info.memoryPerCoreMB = Int(b / 1_048_576.0 / Double(max(1, cores ?? 1))) }
+        if let b = memBytes {
+            let mb = b / 1_048_576.0 / Double(max(1, cores ?? 1))
+            if mb < 1e12 { info.memoryPerCoreMB = Int(mb) }
+        }
 
         // Route sections.
         var routes: [String] = []
@@ -151,7 +150,7 @@ extension GaussianLog {
                 }
             }
             if info.electrons == nil, l.fastContains("alpha electrons"), l.fastContains("beta electrons") {
-                let nums = l.split(separator: " ").compactMap { Int($0) }
+                let nums = l.split(separator: " ").compactMap { boundedInt($0) }
                 if nums.count >= 2 { info.electrons = nums[0] + nums[1] }
             }
         }

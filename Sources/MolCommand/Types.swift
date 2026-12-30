@@ -101,7 +101,7 @@ public struct CommandColor: Sendable, Equatable {
         var t = s.lowercased()
         if let n = named[t] { return CommandColor(r: Double(n.0) / 255, g: Double(n.1) / 255, b: Double(n.2) / 255) }
         if t.hasPrefix("#") { t.removeFirst() }
-        guard t.allSatisfy({ $0.isHexDigit }) else { return nil }
+        guard t.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }   // (full-width digits count as hex digits, but not for Int(_:radix:))
         let h = Array(t)
         func v(_ a: Character, _ b: Character) -> Double { Double(Int(String([a, b]), radix: 16)!) / 255 }
         switch h.count {

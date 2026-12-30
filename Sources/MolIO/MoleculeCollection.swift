@@ -59,8 +59,7 @@ public struct MoleculeCollection: Sendable {
     }
 
     public static func read(url: URL, maxEntries: Int = maxEntries) throws -> MoleculeCollection {
-        let data = try Data(contentsOf: url)
-        let text = String(decoding: data, as: UTF8.self)
+        let text = try readText(url)   // Excel writes a byte-order mark, UTF-16 or the Windows code page
         let ext = url.pathExtension.lowercased()
         return try parse(text, kind: kind(forExtension: ext), separator: ext == "tsv" || ext == "tab" ? "\t" : nil,
                          fileName: url.lastPathComponent, maxEntries: maxEntries)
@@ -159,21 +158,29 @@ public struct MoleculeCollection: Sendable {
 
     // MARK: CSV / TSV
 
-    /// Splits one CSV line (quoted fields with "" escapes).
-    public static func splitCSV(_ line: Substring, separator: Character) -> [String] {
-        var out: [String] = [], cur = "", quoted = false
+    /// Splits one CSV line (quoted fields with "" escapes). A quote inside a field is part of it (4,4',4"-trimethyl…).
+    public static func splitCSV(_ line: Substring, separator: Character) -> [String] { split(line, separator: separator).fields }
+
+    /// `open`: the last field's quote is not closed on this line. `loose`: more text follows a closing quote (`"5" pipe`).
+    private static func split(_ line: Substring, separator: Character) -> (fields: [String], open: Bool, loose: Bool) {
+        var out: [String] = [], cur = "", quoted = false, closed = false, loose = false
         var it = line.makeIterator()
         var pending: Character? = nil
         while let ch = pending ?? it.next() {
             pending = nil
-            if ch == "\"" {
+            if ch == "\"", quoted || cur.allSatisfy(\.isWhitespace) {
                 if quoted, let n = it.next() {
-                    if n == "\"" { cur.append("\"") } else { quoted = false; pending = n }
+                    if n == "\"" { cur.append("\"") } else { quoted = false; closed = true; pending = n }
                 } else { quoted.toggle() }
-            } else if ch == separator && !quoted { out.append(cur); cur = "" } else { cur.append(ch) }
+            } else if ch == separator && !quoted {
+                out.append(cur); cur = ""; closed = false
+            } else {
+                if closed, !ch.isWhitespace { loose = true }
+                cur.append(ch)
+            }
         }
         out.append(cur)
-        return out.map { $0.trimmingCharacters(in: .whitespaces) }
+        return (out.map { $0.trimmingCharacters(in: .whitespaces) }, quoted, loose)
     }
 
     static func readTable(_ text: String, separator: Character?, maxEntries: Int) throws -> MoleculeCollection {
@@ -181,7 +188,25 @@ public struct MoleculeCollection: Sendable {
         guard let head = lines.first else { throw ReadError(message: "The file is empty") }
         let sep: Character = separator ?? (head.contains("\t") ? "\t" : (head.filter { $0 == ";" }.count > head.filter { $0 == "," }.count ? ";" : ","))
         let header = splitCSV(head, separator: sep)
-        var rows = lines.dropFirst().map { splitCSV($0, separator: sep) }
+        var rows: [[String]] = []
+        var next = 1
+        while next < lines.count, rows.count <= maxEntries {
+            var row = split(lines[next], separator: sep), joined = String(lines[next])
+            next += 1
+            if row.open {   // a cell with several lines goes on below; a stray quote (5" pipe) does not
+                for j in next..<min(lines.count, next + 100) {
+                    joined += "\n" + lines[j]
+                    guard lines[j].contains("\"") else { continue }
+                    let r = split(Substring(joined), separator: sep)
+                    if !r.open { if !r.loose { row = r; next = j + 1 }; break }
+                }
+                if row.open {
+                    let rest = row.fields.removeLast()
+                    row.fields += rest.split(separator: sep, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+                }
+            }
+            rows.append(row.fields)
+        }
         var truncated = false
         if rows.count > maxEntries { rows = Array(rows.prefix(maxEntries)); truncated = true }
         var smilesCol = header.firstIndex { $0.lowercased().contains("smiles") }

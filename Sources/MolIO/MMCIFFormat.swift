@@ -238,24 +238,44 @@ public enum MMCIFFormat {
         let title = (cats["_struct"]?["title"]?.first ?? nil) ?? ""
         var models: [Molecule] = [], records: [[PDBAtomRecord]] = []
         var dropped = 0
+        let tensors = displacements(cats["_atom_site_anisotrop"])
         for key in site.models {
-            var atoms = site.atoms[key] ?? [], recs = site.recs[key] ?? []
+            var atoms = site.atoms[key] ?? [], recs = site.recs[key] ?? [], disorder: Disorder?
+            if !tensors.isEmpty {
+                for i in atoms.indices { atoms[i].displacement = tensors[recs[i].serial] }
+                AltLocs.addIsotropic(&atoms, recs)
+            }
             if !keepAltLocs {
                 let keep = PDBFormat.preferredAltLocs(recs)
                 if keep.count < atoms.count {
                     dropped += atoms.count - keep.count
-                    atoms = keep.enumerated().map { (k, i) in var a = atoms[i]; a.id = k; return a }
+                    (atoms, disorder) = AltLocs.split(atoms, recs, keep: keep)
                     recs = keep.map { recs[$0] }
                 }
             }
             var m = Molecule(atoms: atoms, charge: recs.reduce(0) { $0 + $1.formalCharge })
             m.title = title
+            m.disorder = disorder
             models.append(m); records.append(recs)
         }
         var f = PDBFile(models: models, cell: cell(cats), atomRecords: records,
                         assemblies: assemblies(cats, labelToAuth: site.labelToAuth, labelOrder: site.labelOrder))
         f.droppedAltLocAtoms = dropped
         return MMCIFFile(pdb: f, secondary: secondary(cats), polymers: polymers(cats, labelToAuth: site.labelToAuth, entry: entry), title: title, entryID: entry)
+    }
+
+    /// Uij by atom id. In PDBx files they refer to the Cartesian axes of the coordinates, as in PDB's ANISOU.
+    private static func displacements(_ c: Category?) -> [Int: [Double]] {
+        guard let c, let ids = c["id"] else { return [:] }
+        let columns = ["11", "22", "33", "12", "13", "23"].compactMap { ij in c["u[\(ij.prefix(1))][\(ij.suffix(1))]"] }
+        guard columns.count == 6 else { return [:] }
+        var out: [Int: [Double]] = [:]
+        for (r, id) in ids.enumerated() {
+            guard let id = id.flatMap({ Int($0) }) else { continue }
+            let u = columns.compactMap { $0.indices.contains(r) ? $0[r].flatMap(Double.init) : nil }.filter { abs($0) < 1e4 }
+            if u.count == 6, u.contains(where: { $0 != 0 }) { out[id] = u }
+        }
+        return out
     }
 
     private static func polymers(_ cats: [String: Category], labelToAuth: [String: String], entry: String) -> PolymerInfo {
@@ -269,7 +289,7 @@ public enum MMCIFFormat {
                 let chain = value(c, "pdb_strand_id", r) ?? labelToAuth[label] ?? label
                 guard last[chain] != id else { continue }   // microheterogeneity: the first residue
                 last[chain] = id
-                out.sequences[chain, default: []].append(StatedResidue(name: mon, seq: (value(c, "pdb_seq_num", r) ?? value(c, "auth_seq_num", r)).flatMap { Int($0) },
+                out.sequences[chain, default: []].append(StatedResidue(name: mon, seq: int(value(c, "pdb_seq_num", r) ?? value(c, "auth_seq_num", r)),
                                                                        iCode: value(c, "pdb_ins_code", r) ?? ""))
             }
         } else if let c = cats["_entity_poly_seq"], let p = cats["_entity_poly"] {
@@ -347,7 +367,7 @@ public enum MMCIFFormat {
                 if key != lastKey, s.labelToAuth[la] == nil { s.labelToAuth[la] = chain; s.labelOrder.append(la) }
                 lastKey = key
             }
-            let fc = val(.charge).flatMap { Int($0) } ?? 0
+            let fc = int(val(.charge), limit: 99) ?? 0
             let n = s.atoms[model]!.count
             var a = Atom(id: n, atomicNumber: zn, position: Vec3(x, y, z))
             a.label = name.isEmpty ? nil : name
@@ -355,13 +375,16 @@ public enum MMCIFFormat {
             var rec = PDBAtomRecord(
                 serial: val(.id).flatMap { Int($0) } ?? (n + 1), name: name, altLoc: val(.alt) ?? "",
                 resName: val(.authComp) ?? val(.labelComp) ?? "UNL", chainID: chain,
-                resSeq: (val(.authSeq) ?? val(.labelSeq)).flatMap { Int($0) } ?? 0, iCode: val(.ins) ?? "",
+                resSeq: int(val(.authSeq) ?? val(.labelSeq)) ?? 0, iCode: val(.ins) ?? "",
                 occupancy: val(.occ).flatMap(Double.init) ?? 1.0, tempFactor: val(.b).flatMap(Double.init) ?? 0,
                 element: IOElements.symbol(zn), formalCharge: fc, isHetero: (val(.group) ?? "ATOM").uppercased() == "HETATM")
-            rec.labelSeq = val(.labelSeq).flatMap { Int($0) }
+            rec.labelSeq = int(val(.labelSeq))
             s.recs[model]!.append(rec)
         }
     }
+
+    /// A residue number or charge. One so large that it can only be damage counts as missing: they are added up later.
+    private static func int(_ s: String?, limit: Int = 99_999_999) -> Int? { s.flatMap { Int($0) }.flatMap { (-limit...limit).contains($0) ? $0 : nil } }
 
     // MARK: Other categories
 
@@ -389,8 +412,8 @@ public enum MMCIFFormat {
                 let type = (value(c, "conf_type_id", r) ?? "").uppercased()
                 guard type.hasPrefix("HELX"),
                       let chain = value(c, "beg_auth_asym_id", r) ?? value(c, "beg_label_asym_id", r),
-                      let s = (value(c, "beg_auth_seq_id", r) ?? value(c, "beg_label_seq_id", r)).flatMap({ Int($0) }),
-                      let e = (value(c, "end_auth_seq_id", r) ?? value(c, "end_label_seq_id", r)).flatMap({ Int($0) }) else { continue }
+                      let s = int(value(c, "beg_auth_seq_id", r) ?? value(c, "beg_label_seq_id", r)),
+                      let e = int(value(c, "end_auth_seq_id", r) ?? value(c, "end_label_seq_id", r)) else { continue }
                 let cls = value(c, "pdbx_pdb_helix_class", r).flatMap { Int($0) } ?? 1
                 out.append(MMCIFSecondaryRange(chain: chain, startSeq: s, startICode: value(c, "pdbx_beg_pdb_ins_code", r) ?? "",
                                                endSeq: e, endICode: value(c, "pdbx_end_pdb_ins_code", r) ?? "",
@@ -400,8 +423,8 @@ public enum MMCIFFormat {
         if let c = cats["_struct_sheet_range"] {
             for r in 0..<rows(c) {
                 guard let chain = value(c, "beg_auth_asym_id", r) ?? value(c, "beg_label_asym_id", r),
-                      let s = (value(c, "beg_auth_seq_id", r) ?? value(c, "beg_label_seq_id", r)).flatMap({ Int($0) }),
-                      let e = (value(c, "end_auth_seq_id", r) ?? value(c, "end_label_seq_id", r)).flatMap({ Int($0) }) else { continue }
+                      let s = int(value(c, "beg_auth_seq_id", r) ?? value(c, "beg_label_seq_id", r)),
+                      let e = int(value(c, "end_auth_seq_id", r) ?? value(c, "end_label_seq_id", r)) else { continue }
                 out.append(MMCIFSecondaryRange(chain: chain, startSeq: s, startICode: value(c, "pdbx_beg_pdb_ins_code", r) ?? "",
                                                endSeq: e, endICode: value(c, "pdbx_end_pdb_ins_code", r) ?? "", kind: "E"))
             }
@@ -466,7 +489,7 @@ public enum MMCIFFormat {
             var mats: [[Double]] = [PDBAssembly.identity]
             for factor in operatorFactors(expr) {
                 let fm = factor.compactMap { ops[$0] }
-                guard !fm.isEmpty else { continue }
+                guard !fm.isEmpty, mats.count * fm.count <= 100_000 else { continue }   // more copies than any real assembly has
                 mats = mats.flatMap { a in fm.map { compose(a, $0) } }
             }
             if let k = out.firstIndex(where: { $0.id == aid }) {

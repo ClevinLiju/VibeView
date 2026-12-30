@@ -1,6 +1,7 @@
 import Foundation
 import MolCore
 import MolBuild
+import enum MolIO.FolderListing
 import enum MolCompute.ProgramLocator
 
 // Library sidebar ▸ My Fragments (macOS 2c7e232 / ddd0007 / 42261e9 / ff77034, VibeViewApp/Palette/MyFragments.swift).
@@ -29,12 +30,31 @@ enum MyFragmentFiles {
     }
     static func url(_ id: String) -> URL { directory.appendingPathComponent(id + ".json") }
 
-    /// Every readable fragment in the folder (registered), sorted by name.
+    /// The file of a saved fragment: <id>.json, or whatever it is called when it was renamed or copied into the folder.
+    static func file(_ id: String) -> URL? {
+        func holds(_ u: URL) -> Bool { (try? Data(contentsOf: u)).flatMap { try? UserFragments.decode($0) }?.id == id }
+        let own = url(id)
+        if holds(own) { return own }
+        return savedFiles().first(where: holds)
+    }
+
+    /// Every .json file in the folder (which may be a link to one kept elsewhere).
+    private static func savedFiles() -> [URL] {
+        (FolderListing.items(in: directory) ?? []).filter { !$0.isFolder && $0.url.pathExtension.lowercased() == "json" }.map(\.url)
+    }
+
+    /// Every readable fragment in the folder (registered), sorted by name. A file copied in the folder becomes a fragment of its
+    /// own, with a new id: otherwise renaming or deleting one of the two could take the other.
     static func loadAll() -> [Fragment] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        var out: [Fragment] = []
-        for u in files where u.pathExtension.lowercased() == "json" {
-            guard let d = try? Data(contentsOf: u), let f = try? UserFragments.decode(d) else { continue }
+        let files = savedFiles().sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let read = files.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? UserFragments.decode($0) }.map { (u, $0) } }
+        var out: [Fragment] = [], taken = Set(read.filter { $0.lastPathComponent == $1.id + ".json" }.map { $1.id })
+        for (u, one) in read {
+            var f = one
+            if u.lastPathComponent != f.id + ".json", !taken.insert(f.id).inserted {
+                f = Fragment(id: newID(), name: f.name, category: f.category, molecule: f.molecule, anchor: f.anchor, leaving: f.leaving)
+                guard (try? UserFragments.encode(f).write(to: u, options: .atomic)) != nil else { continue }
+            }
             FragmentLibrary.register(f)
             out.append(f)
         }
@@ -43,7 +63,7 @@ enum MyFragmentFiles {
 
     /// One saved fragment by id (registered), nil if there is no such file.
     static func load(id: String) -> Fragment? {
-        guard UserFragments.isValidID(id), let d = try? Data(contentsOf: url(id)), let f = try? UserFragments.decode(d), f.id == id else { return nil }
+        guard UserFragments.isValidID(id), let u = file(id), let d = try? Data(contentsOf: u), let f = try? UserFragments.decode(d) else { return nil }
         FragmentLibrary.register(f)
         return f
     }
@@ -51,7 +71,7 @@ enum MyFragmentFiles {
     static func write(_ f: Fragment) throws {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try UserFragments.encode(f).write(to: url(f.id), options: .atomic)
+            try UserFragments.encode(f).write(to: file(f.id) ?? url(f.id), options: .atomic)
         } catch { throw RPCError.io("Couldn't save the fragment: \(error.localizedDescription)") }
         FragmentLibrary.register(f)
     }
@@ -141,7 +161,7 @@ extension Engine {
     func fragmentsDelete(_ p: Params) throws -> JSON {
         let id = try p.string("id")
         guard UserFragments.isValidID(id) else { throw RPCError.badRequest("not a saved fragment id: '\(id)'") }
-        let u = MyFragmentFiles.url(id)
+        let u = MyFragmentFiles.file(id) ?? MyFragmentFiles.url(id)
         let existed = FileManager.default.fileExists(atPath: u.path)
         if existed {
             do { try FileManager.default.removeItem(at: u) } catch { throw RPCError.io("Couldn't delete the fragment: \(error.localizedDescription)") }

@@ -6,6 +6,7 @@
 //   a.progress(0.4);   // fraction 0..1, or null for "unknown" (indeterminate bar)
 //   a.done();
 import { h } from './dom.js';
+import { api } from './api.js';
 
 let nextId = 1;
 
@@ -99,6 +100,16 @@ export function buildActivityView(app, bar, before = null) {
 export function installActivity(app) {
   if (!app.activity) app.activity = new ActivityCenter(app);
   return app.activity;
+}
+
+/** The download of an update (main/update-install.js): progress and Cancel; the questions are the main process's. */
+export function installUpdateProgress(app) {
+  let a = null;
+  api.onUpdateProgress((p) => {
+    if (!p) { a?.done(); a = null; return; }
+    a ??= app.activity.start(`Downloading VibeView ${p.version}…`, { cancel: () => api.cancelUpdate() });
+    a.progress(p.received / p.total);
+  });
 }
 
 /**

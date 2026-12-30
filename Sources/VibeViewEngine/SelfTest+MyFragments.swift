@@ -71,9 +71,28 @@ extension SelfTest {
         let placed = await call("edit.apply", ["docId": bid, "op": ["type": "placeFragment", "fragmentId": .string(fid), "at": .number(Double(h))]])
         check("fragments: place a saved fragment", placed["result"]?["summary"]?["formula"]?.stringValue == "C8H10O", placed["result"]?["summary"]?["formula"]?.stringValue ?? err(placed))
 
+        // The file under another name (renamed in Explorer, or a colleague's): still this fragment, in the same file.
+        let other = MyFragmentFiles.directory.appendingPathComponent("from a colleague.json")
+        try? FileManager.default.moveItem(at: MyFragmentFiles.url(fid), to: other)
+        let rn2 = await call("fragments.rename", ["id": .string(fid), "name": "Ethanol (moved)"])
+        check("fragments: a file under another name", rn2["result"]?["fragment"]?["name"]?.stringValue == "Ethanol (moved)"
+              && FileManager.default.fileExists(atPath: other.path) && !FileManager.default.fileExists(atPath: MyFragmentFiles.url(fid).path), err(rn2))
         let del = await call("fragments.delete", ["id": .string(fid)])
         let left = await call("fragments.list", [:])
         check("fragments.delete", del["result"]?["deleted"]?.boolValue == true && left["result"]?["fragments"]?.arrayValue?.count == 1, err(del))
+        // A file copied in the folder is another fragment.
+        let one = left["result"]?["fragments"]?.arrayValue?.first?["id"]?.stringValue ?? ""
+        try? FileManager.default.copyItem(at: MyFragmentFiles.url(one), to: MyFragmentFiles.directory.appendingPathComponent("a copy.json"))
+        func listed() async -> [(id: String, name: String)] {
+            ((await call("fragments.list", [:]))["result"]?["fragments"]?.arrayValue ?? []).map { ($0["id"]?.stringValue ?? "", $0["name"]?.stringValue ?? "") }
+        }
+        let copy = await listed().first { $0.id != one }?.id ?? ""
+        _ = await call("fragments.rename", ["id": .string(copy), "name": "The copy"])
+        let both = await listed()
+        _ = await call("fragments.delete", ["id": .string(copy)])
+        let remaining = await listed().map(\.id)
+        check("fragments: a copied file", both.count == 2 && both.first { $0.id == one }?.name != "The copy" && both.first { $0.id == copy }?.name == "The copy"
+              && remaining == [one], "\(both), then \(remaining)")
         let evil = await call("fragments.delete", ["id": "../settings"])
         check("fragments.delete refuses a path", evil["error"]?["code"]?.stringValue == "bad_request", err(evil))
     }

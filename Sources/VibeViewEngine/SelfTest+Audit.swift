@@ -56,7 +56,7 @@ extension SelfTest {
         let console = await call("command.execute", ["docId": .string(id), "line": .string("save \"" + dir.appendingPathComponent("w3.gjf").path + "\"")])
         check("audit: console save keeps the Gaussian setup", read("w3.gjf").lowercased().contains("freq geom=allcheck") && read("w3.gjf").contains("B 1 2 F"), err(console))
         let s2 = await call("doc.summary", ["docId": .string(id)])
-        check("audit: saved document is unmodified", s2["result"]?["modified"]?.boolValue != true && s2["result"]?["dirty"]?.boolValue != true, "")
+        check("audit: saved document is unmodified", s2["result"]?["isDirty"]?.boolValue == false, err(s2))
 
         // Remembered defaults of the Calculation Setup in files written outside it.
         CalcDefaults.install(ProgramPaths())
@@ -77,10 +77,11 @@ extension SelfTest {
         check("audit: defaults reset", reset == plain, "")
 
         // Layers go with their document.
-        _ = await call("layer.add", ["docId": .string(wid), "name": "a"])
+        let la = await call("layer.add", ["docId": .string(wid), "name": "a"])
+        let layer = la["result"]?["layer"]?["layerId"]?.stringValue ?? ""
         _ = await call("doc.close", ["docId": .string(wid)])
-        let ls = await call("layer.remove", ["docId": .string(wid), "all": true])
-        check("audit: layers released on close", (ls["result"]?["layers"]?.arrayValue ?? []).isEmpty, "")
+        let ls = await call("layer.remove", ["docId": .string(wid), "layerId": .string(layer)])
+        check("audit: layers released on close", !layer.isEmpty && ls["error"]?["code"]?.stringValue == "not_found", "'\(layer)' " + err(la) + err(ls))
 
         // Sessions: bonds to atoms that don't exist, an unknown element, a NaN charge.
         let session = #"{"format":"vibeview-session","version":1,"documents":[{"title":"odd","molecule":{"atoms":[{"id":0,"atomicNumber":6,"position":[0,0,0],"charge":0},{"id":1,"atomicNumber":4000,"position":[0,0,1.4],"charge":0}],"bonds":[{"a":0,"b":1,"order":1},{"a":7,"b":0,"order":1},{"a":-3,"b":1,"order":2}],"charge":0,"multiplicity":1,"title":"odd"}}]}"#
@@ -144,6 +145,9 @@ extension SelfTest {
         let skipped = await call("session.load", ["path": .string(net.path), "network": "skip"])
         check("audit: network files in a session are asked about", asked["error"]?["code"]?.stringValue == "needs_approval"
               && skipped["result"] != nil && Date().timeIntervalSince(t0) < 2, err(asked))
+        let gro = await call("doc.openText", ["text": "water\n    1\n    1SOL     OW    1   0.1x0   0.100   0.100\n   1.0 1.0 1.0\n", "fileName": "water.gro"])
+        check("audit: a damaged .gro file says what is wrong", gro["error"]?["code"]?.stringValue == "parse_error"
+              && gro["error"]?["message"]?.stringValue == "GRO line 3: bad coordinates", err(gro))
         let atom = await call("doc.openText", ["text": "1\nx\nO 0 0 0\n", "format": "xyz"])["result"]?["docId"]?.stringValue ?? ""
         let ext = await call("calc.run", ["docId": .string(atom), "spec": ["program": "orca", "method": "HF", "basis": "def2-SVP"],
                                           "directory": .string(dir.appendingPathComponent("never").path), "inputText": "! ExtOpt\n%method ProgExt \"x.cmd\" end\n* xyz 0 1\nO 0 0 0\n*\n"])

@@ -190,6 +190,18 @@ public func parseFortranDouble<S: StringProtocol>(_ s: S) -> Double? {
     return Double(fixed)
 }
 
+/// A whole number from a file that goes into arithmetic: nil beyond ±`limit`. Taken as they are, damaged numbers would
+/// overflow when they are added up, and that ends the process.
+public func boundedInt<S: StringProtocol>(_ s: S, limit: Int = 1_000_000_000) -> Int? {
+    Int(s).flatMap { (-limit...limit).contains($0) ? $0 : nil }
+}
+
+/// The total charge a file states (at most ±9999).
+public func statedCharge<S: StringProtocol>(_ s: S) -> Int? { boundedInt(s, limit: 9_999) }
+
+/// The spin multiplicity a file states (1 to 9999).
+public func statedMultiplicity<S: StringProtocol>(_ s: S) -> Int? { boundedInt(s, limit: 9_999).flatMap { $0 >= 1 ? $0 : nil } }
+
 /// Read a text file as UTF-8, falling back to Latin-1. A leading byte-order mark is removed; files with a
 /// UTF-16 BOM (Windows Notepad "Unicode") are decoded as UTF-16. Line endings are left as they are
 /// (`splitLines` accepts \n, \r\n and \r).

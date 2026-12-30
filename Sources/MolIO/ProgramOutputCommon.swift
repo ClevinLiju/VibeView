@@ -137,7 +137,7 @@ enum ProgramOutputText {
 
     static func int(after marker: String, in l: Substring) -> Int? {
         guard let r = l.range(of: marker) else { return nil }
-        return tokens(l[r.upperBound...]).first.flatMap { Int($0) }
+        return tokens(l[r.upperBound...]).first.flatMap { boundedInt($0) }
     }
 
     static func trimmed(_ s: Substring) -> String { s.trimmingCharacters(in: .whitespaces) }

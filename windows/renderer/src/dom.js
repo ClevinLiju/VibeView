@@ -89,7 +89,8 @@ export function select(options, value, onChange) {
 /** Modal dialog. Returns {root, close}. */
 export function modal(title, body, { width = 560, onClose, footer, cls = '' } = {}) {
   const backdrop = h('div.modal-backdrop');
-  const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey, true); onClose && onClose(); };
+  let behind = [];   // Tab stays in the dialog
+  const close = () => { backdrop.remove(); for (const el of behind) el.inert = false; behind = []; document.removeEventListener('keydown', onKey, true); onClose && onClose(); };
   const onKey = (e) => { if (e.key === 'Escape' && [...document.querySelectorAll('.modal-backdrop')].pop() === backdrop) { e.stopPropagation(); close(); } };   // the top one only
   const dialog = h('div.modal' + (cls ? '.' + cls : ''), { role: 'dialog', 'aria-label': title, style: { width: width + 'px' } },
     h('div.modal-head', {}, h('h2', {}, title), h('button.icon-btn.close', { title: 'Close (Esc)', onclick: close, innerHTML: '&#x2715;' })),
@@ -98,6 +99,8 @@ export function modal(title, body, { width = 560, onClose, footer, cls = '' } = 
   backdrop.append(dialog);
   backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
   document.addEventListener('keydown', onKey, true);
+  behind = [...document.body.children].filter((el) => !el.inert && !el.matches('.toasts, script'));
+  for (const el of behind) el.inert = true;
   document.body.append(backdrop);
   setTimeout(() => { const f = dialog.querySelector('[autofocus], input, select, textarea, button.primary'); f && f.focus(); }, 0);
   return { root: dialog, close };

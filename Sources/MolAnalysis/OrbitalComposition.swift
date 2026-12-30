@@ -14,6 +14,7 @@ public enum OrbitalComposition {
     }
 
     /// Shares of every orbital of `spin` (beta falls back to alpha), largest first, those under `minimum` left out.
+    /// A negative `minimum` keeps the negative Mulliken shares too, so that the shares are those of the population analysis.
     public static func shares(_ wf: Wavefunction, spin: WavefunctionSurfaces.Spin = .alpha, minimum: Double = 0.05,
                               isCancelled: (@Sendable () -> Bool)? = nil) -> [[Share]] {
         let set = spin == .beta ? (wf.beta ?? wf.alpha) : wf.alpha
@@ -42,7 +43,7 @@ public enum OrbitalComposition {
             for a in 0..<nAtoms {
                 var t = 0.0, bestL = 0, bestV = -Double.infinity
                 for l in 0..<nL { let v = byAtomL[a * nL + l]; t += v; if v > bestV { bestV = v; bestL = l } }
-                if t > 0 { shares.append(Share(atom: a, fraction: t, l: bestL)); total += t }
+                if t > 0 || minimum < 0 { shares.append(Share(atom: a, fraction: t, l: bestL)); total += t }
             }
             guard total > 0 else { continue }
             shares = shares.map { Share(atom: $0.atom, fraction: $0.fraction / total, l: $0.l) }

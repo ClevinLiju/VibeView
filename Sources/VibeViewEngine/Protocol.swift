@@ -64,16 +64,19 @@ struct RPCError: Error, CustomStringConvertible {
         }
         if let e = error as? ClipboardError { return .badRequest(e.errorDescription ?? "\(e)") }
         if let e = error as? SMILESError { return .badRequest("\(e)") }
+        if let e = error as? InChI.Failure { return .badRequest(e.description) }
         if let e = error as? AlignmentError { return .badRequest(e.description) }
         if let e = error as? BuildError { return .badRequest(e.errorDescription ?? "\(e)") }
         if let e = error as? CommandError { return .badRequest(e.message) }
         if let e = error as? OrbitalSurfaceError { return .badRequest(e.description) }
         if let e = error as? JSONParseError { return .parse(e.description) }
+        if let e = error as? MDFormatError { return .parse(e.errorDescription ?? "\(e)") }   // (a .gro file opened as a structure)
         if error is DecodingError { return .badRequest("invalid parameters: \(error)") }
         let ns = error as NSError
         if ns.domain == NSCocoaErrorDomain || ns.domain == NSPOSIXErrorDomain {
             return .io(ns.localizedDescription)
         }
+        if let s = (error as? LocalizedError)?.errorDescription { return .badRequest(s) }
         return .internalError("\(error)")
     }
 
@@ -178,7 +181,10 @@ enum JSONShapes {
                 "label": a.label.map { .string($0) } ?? .null,
                 "color": a.customColor.map { .array([.number($0.x), .number($0.y), .number($0.z)]) } ?? .null,
             ]
+            if let i = a.isotope { o["isotope"] = .number(Double(i)); o["mass"] = .number(a.mass) }   // only on atoms with a stated isotope
             if let l = a.pseudoLabel { o["pseudoLabel"] = .string(l) }   // only on labelled atoms (R1, Ar…)
+            if let r = a.residue { o["residue"] = .array([.string(r.name), .string(r.chain), .number(Double(r.seq))]) }   // only on built polymers and solvent
+            DisorderJSON.add(a, to: &o)   // only for crystal structures that state them
             atoms.append(.object(o))
         }
         let bonds: [JSON] = m.bonds.map {
@@ -188,6 +194,7 @@ enum JSONShapes {
             "title": .string(m.title), "charge": .number(Double(m.charge)), "multiplicity": .number(Double(m.multiplicity)),
             "atoms": .array(atoms), "bonds": .array(bonds),
             "cell": CrystalJSON.cell(m),   // Methods+Crystal.swift; null for molecules
+            "disorder": DisorderJSON.model(m),   // Methods+Disorder.swift; null without alternatives
             "assembly": m.assembly.map { .string($0) } ?? .null,   // Methods+ProteinAssembly.swift; null: the file's own atoms
         ])
     }
@@ -200,6 +207,7 @@ enum JSONShapes {
         m.title = o["title"]?.stringValue ?? ""
         m.charge = o["charge"]?.intValue ?? 0
         m.multiplicity = max(1, o["multiplicity"]?.intValue ?? 1)
+        var tag: ResidueTag?   // shared by the atoms of one residue
         for (i, aj) in (o["atoms"]?.arrayValue ?? []).enumerated() {
             guard let ao = aj.objectValue else { throw RPCError.badRequest("atom \(i) must be an object") }
             var z = ao["z"]?.intValue
@@ -211,6 +219,12 @@ enum JSONShapes {
             a.label = ao["label"]?.stringValue
             a.customColor = try AtomColorOps.color(ao["color"])
             a.pseudoLabel = PseudoLabel.clean(ao["pseudoLabel"]?.stringValue)
+            a.isotope = ao["isotope"]?.intValue.flatMap { Isotopes.isPossible($0, z: zz) ? $0 : nil }
+            if let r = ao["residue"]?.arrayValue, r.count == 3, let name = r[0].stringValue, let chain = r[1].stringValue, let seq = r[2].intValue {
+                if tag?.name != name || tag?.chain != chain || tag?.seq != seq { tag = ResidueTag(name: name, chain: chain, seq: seq) }
+                a.residue = tag
+            }
+            DisorderJSON.read(ao, into: &a)
             m.atoms.append(a)
         }
         for (k, bj) in (o["bonds"]?.arrayValue ?? []).enumerated() {
