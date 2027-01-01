@@ -361,6 +361,7 @@ enum EditOps {
             let a = try op.int("atom"), z = try op.int("z")
             try checkAtoms([a], in: m, name: "atom")
             guard z >= 0, z < Elements.all.count else { throw RPCError.badRequest("invalid atomic number \(z)") }
+            try Builder.checkChange(m, a, to: z)
             Editing.setElement(&m, atom: a, to: z, adjustHydrogens: op.bool("adjustHydrogens", default: true))
             return ("Change Element", m)
         case "addBond":
@@ -376,7 +377,11 @@ enum EditOps {
             let a = try op.int("a"), b = try op.int("b")
             try checkAtoms([a, b], in: m)
             guard m.areBonded(a, b) else { throw RPCError.badRequest("atoms \(a) and \(b) are not bonded") }
-            Editing.setBondOrder(&m, a, b, try JSONShapes.bondOrder(op["order"]), adjustHydrogens: op.bool("adjustHydrogens", default: true))
+            let order = try JSONShapes.bondOrder(op["order"])
+            if let now = m.bonds.first(where: { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) })?.order, order.rawValue > now.rawValue {
+                for (x, y) in [(a, b), (b, a)] { try Builder.checkChange(m, x, to: m.atoms[x].atomicNumber, bond: (to: y, order: order)) }
+            }
+            Editing.setBondOrder(&m, a, b, order, adjustHydrogens: op.bool("adjustHydrogens", default: true))
             return ("Change Bond Order", m)
         case "placeFragment", "placeElement":
             let item: BuildItem

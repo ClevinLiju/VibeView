@@ -27,6 +27,7 @@ extension Engine {
         var colorByElement: Bool
         var bondLength: Double
         var smiles: String?        // draw a SMILES instead of a document
+        var sketch: SketchInput? = nil // draw the 2D editor's sketch as it is
         var pdbPath: String? = nil // PDB documents: residues tell polymer and water from ligands
         var frame = 0
         var stereoLabels = false      // R/S and E/Z
@@ -53,7 +54,9 @@ extension Engine {
                                  bondLength: min(80, max(8, p.optDouble("bondLength") ?? 30)), smiles: nil)
         req.subscriptDigits = p.bool("subscriptDigits", default: false)
         req.stereoLabels = p.bool("stereoLabels", default: false)
-        if let s = p.optString("smiles") {
+        if let s = p["sketch"] {
+            req.sketch = try Engine.sketchInput(Params(s))
+        } else if let s = p.optString("smiles") {
             req.smiles = s
         } else if p.has("docId") {
             let d = try await store.get(try p.docId())
@@ -64,12 +67,12 @@ extension Engine {
         } else if let j = p["molecule"] {
             req.molecule = try JSONShapes.molecule(from: j)
         } else {
-            throw RPCError.badRequest("drawing.depict needs docId, molecule or smiles")
+            throw RPCError.badRequest("drawing.depict needs docId, molecule, smiles or sketch")
         }
         return req
     }
 
-    /// `drawing.depict {docId | molecule | smiles, frame?, atoms?, selection?, explicitHydrogens?, atomNumbers?,
+    /// `drawing.depict {docId | molecule | smiles | sketch, frame?, atoms?, selection?, explicitHydrogens?, atomNumbers?,
     /// colorByElement?, subscriptDigits?, stereoLabels?, bondLength?}` -> SVG + drawn atom positions (px, in the SVG's coordinates).
     func drawingDepict(_ p: Params) async throws -> JSON {
         let req = try await drawingRequest(p)
@@ -168,6 +171,16 @@ extension Engine {
 
     static func prepareDrawing(_ r: DrawingRequest) -> PreparedDrawing {
         var out = PreparedDrawing()
+        if let s = r.sketch {
+            out.subset = "sketch"
+            guard !s.points.isEmpty else { out.status = "empty"; out.message = "The sketch is empty."; return out }
+            var d = Depiction.sketch(s.molecule, points: s.points, charges: s.charges)
+            for (k, from, solid) in s.wedges { d.wedges[k] = Depiction.Wedge(from: from, kind: solid ? .solid : .hashed) }
+            out.depiction = d
+            out.source = d.sourceIndex
+            out.heavyAtomCount = s.molecule.atoms.filter { $0.atomicNumber > 1 }.count
+            return out
+        }
         if let smi = r.smiles {
             out.subset = "smiles"
             do {

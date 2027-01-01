@@ -197,6 +197,22 @@ public extension Builder {
         // three aromatic bond-orders they'd need 3 bonds.
         if bonds > mx { throw BuildError.valenceExceeded(symbol: BuildElements.symbol(z), bonds: bonds, maximum: mx) }
     }
+
+    /// The most bonds (orders added up) an element has in any usual structure, charged and hypervalent ones too: nitro, CO,
+    /// H3O+, BF4-, PF6-, perchlorate. Atoms carry no formal charge here, so this is wider than `maximumValence`.
+    private static let mostBonds = [1: 1, 5: 4, 6: 4, 7: 5, 8: 3, 9: 1, 14: 6, 15: 6, 16: 6, 17: 7, 35: 7, 53: 7]
+
+    /// Refuses to turn atom `i` into element `z`, or to give its bond to `bond.to` another order, when the heavy atoms on it then
+    /// need more bonds than the element can have. (Its own hydrogens make room.)
+    public static func checkChange(_ m: Molecule, _ i: Int, to z: Int, bond: (to: Int, order: BondOrder)? = nil) throws {
+        guard let mx = mostBonds[z] else { return }
+        if let bond, z == 1 || m.atoms[bond.to].atomicNumber == 1 { return }   // a bond to hydrogen stays single
+        var orders = m.buildNeighbors(of: i).filter { $0 != bond?.to && !isTerminalH(m, $0) }.compactMap { m.buildBond(i, $0)?.order }
+        if let bond { orders.append(bond.order) }
+        let sum = orders.reduce(0.0) { $0 + $1.rawValue }
+        let bonds = Int(orders.contains(.aromatic) ? floor(sum + 1e-6) : sum.rounded())
+        if bonds > mx { throw BuildError.valenceExceeded(symbol: BuildElements.symbol(z), bonds: bonds, maximum: mx) }
+    }
 }
 
 // MARK: - Bond tool

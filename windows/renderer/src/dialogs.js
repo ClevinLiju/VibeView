@@ -1,7 +1,6 @@
-// Dialogs: name lookup, calculation setup, xtb settings, image export, job log, about, shortcuts.
+// Dialogs: name lookup, calculation setup, xtb settings, job log, about, shortcuts.
 import { h, clear, modal, field, select, segmented, toast } from './dom.js';
 import { request, api } from './api.js';
-import { saveFileDialog } from './save-dialog.js';
 import { escapeHTML } from './app.js';
 import { identifyActive, openByName } from './naming.js';
 import { openCalcSetup as openCalcSetupForXtb } from './calc-setup.js';
@@ -402,40 +401,6 @@ export function openInstallXtb(app) {
     footer: [removeBtn, h('span.grow'), cancelBtn, h('button.btn', { onclick: () => dlg.close() }, 'Close'), installBtn] });
   show();
   return { dialog: dlg, install: go };
-}
-
-// ---------- Export image ----------
-export function openExportImage(app) {
-  const vp = app.viewport;
-  const s = app.settings.export || { scale: 2, width: Math.round(vp.width * 2), height: Math.round(vp.height * 2), transparent: false };
-  const w = h('input', { type: 'number', min: 64, max: 8192, value: s.width, style: { width: '90px' } });
-  const hh = h('input', { type: 'number', min: 64, max: 8192, value: s.height, style: { width: '90px' } });
-  const keep = h('input', { type: 'checkbox', checked: true });
-  const transparent = h('input', { type: 'checkbox', checked: !!s.transparent });
-  const aspect = vp.width / vp.height;
-  w.addEventListener('input', () => { if (keep.checked) hh.value = Math.round(Number(w.value) / aspect); });
-  hh.addEventListener('input', () => { if (keep.checked) w.value = Math.round(Number(hh.value) * aspect); });
-  const presets = h('div.btn-row', {}, [1, 2, 3, 4].map((k) => h('button.btn.small', { onclick: () => { w.value = Math.round(vp.width * k); hh.value = Math.round(vp.height * k); } }, `${k}×`)),
-    h('button.btn.small', { onclick: () => { w.value = 1920; hh.value = keep.checked ? Math.round(1920 / aspect) : 1080; } }, '1920 wide'),
-    h('button.btn.small', { onclick: () => { w.value = 3000; hh.value = keep.checked ? Math.round(3000 / aspect) : 2000; } }, '3000 wide (print)'));
-  const go = async () => {
-    const W = Math.max(64, Math.min(8192, Number(w.value) || 1600)), H = Math.max(64, Math.min(8192, Number(hh.value) || 1200));
-    app.settings.export = { width: W, height: H, transparent: transparent.checked }; app.saveSettingsSoon();
-    const name = (app.active?.name || 'molecule').replace(/\.[^.]+$/, '');
-    const p = await saveFileDialog({ title: 'Export Image', defaultPath: `${name}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }] });
-    if (!p) return;
-    try {
-      const url = vp.exportPNG(W, H, { transparent: transparent.checked });
-      await api.writeFileBase64(p, url.split(',')[1]);
-    } catch (e) { app.error('Could not save the picture', e); return; }
-    dlg.close();
-    toast(`Saved ${p.split(/[\\/]/).pop()} (${W}×${H})`, { kind: 'ok', action: { label: 'Show in Explorer', run: () => api.revealInExplorer(p) } });
-  };
-  const dlg = modal('Export Image', h('div', {},
-    h('div.row', {}, h('label', {}, 'Width'), w, h('label', {}, 'Height'), hh, h('span', {}, 'px')),
-    h('label.check', {}, keep, 'Keep the window\'s aspect ratio'), h('label.check', {}, transparent, 'Transparent background'),
-    h('div', { style: { margin: '8px 0 4px', fontSize: '12px', color: 'var(--text-2)' } }, 'Presets'), presets,
-  ), { width: 470, footer: [h('button.btn', { onclick: () => dlg.close() }, 'Cancel'), h('button.btn.primary', { onclick: go }, 'Export…')] });
 }
 
 // ---------- Job log ----------

@@ -86,7 +86,18 @@ extension SelfTest {
         let reMol = (await call("doc.molecule", ["docId": .string(reId)]))["result"] ?? .null
         check("drawing: labels survive a molfile", labels(reMol) == ["Ar", "R1"], err(re))
 
+        // The 2D editor's sketch is exported as drawn: positions, wedge, charge.
+        let drawn: JSON = ["atoms": [["z": 6, "x": 0, "y": 0], ["z": 6, "x": 1, "y": 0.25], ["z": 7, "x": -0.5, "y": 1, "charge": 1], ["z": 17, "x": -0.5, "y": -1]],
+                           "bonds": [["a": 0, "b": 1], ["a": 0, "b": 2, "stereo": "wedge"], ["a": 0, "b": 3, "stereo": "hash"]]]
+        let sm = await call("drawing.export", ["sketch": drawn, "format": "mol"]), smText = sm["result"]?["text"]?.stringValue ?? ""
+        check("drawing: sketch to molfile", smText.contains("    1.5000    0.3750") && smText.contains("  1  3  1  1") && smText.contains("  1  4  1  6")
+                && smText.contains("M  CHG  1   3   1"), err(sm))
+        let ss = await call("drawing.export", ["sketch": drawn, "format": "svg"])
+        check("drawing: sketch to SVG", ss["result"]?["text"]?.stringValue?.contains("Cl</text>") == true, err(ss))
+        let se = await call("drawing.export", ["sketch": ["atoms": []], "format": "svg"])
+        check("drawing: empty sketch", se["result"]?["status"]?.stringValue == "empty", err(se))
+
         let none = await call("drawing.depict", [:])
-        check("drawing: needs docId, molecule or smiles", none["error"]?["code"]?.stringValue == "bad_request", err(none))
+        check("drawing: needs docId, molecule, smiles or sketch", none["error"]?["code"]?.stringValue == "bad_request", err(none))
     }
 }

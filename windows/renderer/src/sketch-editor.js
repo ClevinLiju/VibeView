@@ -1,13 +1,14 @@
 // 2D sketch editor (macOS 0.5.2 DrawingPanel "Edit" mode: SketchModel.swift / SketchCanvas.swift), plus wedge and
 // hash bonds for stereo. Draw a molecule in 2D (atoms, single/double/triple bonds, wedges/hashes, elements, rings,
-// zig-zag chains, charges, free-text labels (R1, Ar), erase, undo/redo, clean-up), then "Render 3D" builds it as the structure, a new document
-// or a layer. Hydrogens are implicit (normal valences), as in ChemDraw. Model units are bond lengths, y up.
+// zig-zag chains, charges, free-text labels (R1, Ar), move, erase, undo/redo, clean-up), then "Render 3D" builds it as the structure, a new document
+// or a layer, and SVG / CDXML / MOL save the drawing as it is. Hydrogens are implicit (normal valences), as in ChemDraw. Model units are bond lengths, y up.
 //
 // Engine: structure.fromSketch (live SMILES with @/@@ from the wedges and / \ from the drawn double bonds; build;
-// layout clean-up), drawing.depict (load the 3D structure's drawing). Opened from Build ▸ 2D Sketch Editor… (Ctrl+Alt+K),
+// layout clean-up), drawing.depict (load the 3D structure's drawing), drawing.export (save). Opened from Build ▸ 2D Sketch Editor… (Ctrl+Alt+K),
 // the 2D Structure section's Edit button, `draw edit` / `draw 'SMILES'` in the console.
 import { h, modal, toast } from './dom.js';
 import { request, copyText } from './api.js';
+import { FORMATS, saveDrawing } from './drawing2d.js';
 import { adoptBuilt, stereoText } from './smiles-build.js';
 import { element as elementData } from './elements.js';
 
@@ -21,6 +22,7 @@ const VALENCES = { 5: [3], 6: [4], 7: [3, 5], 8: [2], 15: [3, 5], 16: [2, 4, 6],
 
 const ICONS = {
   draw: '<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/><path d="M14 6l3 3"/>',
+  move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   chain: '<path d="M3 16l4.5-6 4.5 6 4.5-6 4.5 6"/>',
   single: '<path d="M5 19L19 5"/>',
   double: '<path d="M4 16L16 4M8 20L20 8"/>',
@@ -46,6 +48,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 const TOOLS = [
   { id: 'draw', icon: 'draw', title: 'Draw (D): click to add a carbon, click an atom to grow a bond, drag between atoms to bond them, click a bond to cycle single → double → triple' },
+  { id: 'move', icon: 'move', title: 'Move (M): drag an atom or a bond. With Shift, swing the whole branch around the atom it hangs from, keeping its bond lengths' },
   { id: 'chain', icon: 'chain', title: 'Chain: drag to draw a zig-zag carbon chain' },
   { sep: true },
   { id: 'bond1', icon: 'single', title: 'Single bond (1): click a bond to make it single, or grow from an atom' },
@@ -130,6 +133,54 @@ export class SketchModel {
     return 0;
   }
 
+  /** How many bonds atom i has beyond what its element and charge can take: {over, most, bonds}, or null without a limit
+   *  (labels, metals). N and Cl, Br take more once they have a double bond (nitro and perchlorate drawn without charges). */
+  excess(i) {
+    const { z, q, label } = this.atoms[i];
+    if (label || !VALENCES[z]) return null;
+    let bonds = 0, n = 0, multiple = false;
+    for (const b of this.bonds) {
+      const other = b.a === i ? b.b : b.b === i ? b.a : -1;
+      if (other < 0 || (this.atoms[other].z && !VALENCES[this.atoms[other].z])) continue;   // a metal: the bond costs nothing
+      bonds += b.order; n += 1; multiple ||= b.order > 1;
+    }
+    const most = { 1: 1, 5: q < 0 ? 4 : 3, 6: q ? 3 : 4, 7: q > 0 ? 4 : q < 0 ? 2 : multiple && n <= 3 ? 5 : 3, 8: q > 0 ? 3 : q < 0 ? 1 : 2, 9: 1,
+      14: q < 0 ? 6 : 4, 15: q > 0 ? 4 : q < 0 ? 6 : 5, 16: 6, 17: multiple ? 7 : 1, 35: multiple ? 7 : 1, 53: 7 }[z];
+    return { over: Math.max(0, bonds - most), most, bonds };
+  }
+  /** Atoms on top of each other, and bonds of separate fragments that cross. */
+  overlaps() {
+    const part = this.atoms.map((_, i) => i);
+    const root = (i) => { while (part[i] !== i) i = part[i]; return i; };
+    for (const b of this.bonds) part[root(b.a)] = root(b.b);
+    let count = 0;
+    this.atoms.forEach((a, i) => { for (let j = 0; j < i; j++) if (dist(a.p, this.atoms[j].p) < 0.25) count++; });
+    const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    this.bonds.forEach((x, k) => {
+      const a = this.atoms[x.a].p, b = this.atoms[x.b].p;
+      for (let l = 0; l < k; l++) {
+        const y = this.bonds[l]; if (root(x.a) === root(y.a)) continue;
+        const c = this.atoms[y.a].p, d = this.atoms[y.b].p;
+        if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) count++;
+      }
+    });
+    return count;
+  }
+  /** Why the edit since the last snapshot can't stand, or null. What was already wrong before it (a loaded structure) may stay. */
+  refusal() {
+    const old = new SketchModel(); old.restore(this.undoStack.at(-1));
+    for (let i = 0; i < this.atoms.length; i++) {
+      const e = this.excess(i);
+      if (!e?.over || e.over <= ((i < old.atoms.length && old.excess(i)?.over) || 0)) continue;
+      const { z, q } = this.atoms[i], name = SYMBOLS[z] + (q ? (q > 0 ? '+' : '−') : '');
+      const hint = !q && (z === 7 || z === 8) ? ' Give it a + charge first.' : !q && z === 5 ? ' Give it a − charge first.' : '';
+      return `${name} can't take ${e.bonds} bonds (at most ${e.most}).${hint}`;
+    }
+    return this.overlaps() > old.overlaps() ? 'That would lie on top of another part of the drawing.' : null;
+  }
+  /** The next order of a bond: single, double, triple, single, leaving out a triple bond that has no room. (After a snapshot.) */
+  cycle(b) { b.order = (b.order % 3) + 1; if (b.order === 3 && this.refusal()) b.order = 1; }
+
   atomNear(p, r = 0.28) {
     let best = -1, bd = r;
     this.atoms.forEach((a, i) => { const d = dist(p, a.p); if (d < bd) { bd = d; best = i; } });
@@ -173,6 +224,27 @@ export class SketchModel {
   deleteAtom(i) {
     this.bonds = this.bonds.filter((b) => b.a !== i && b.b !== i).map((b) => ({ ...b, a: b.a > i ? b.a - 1 : b.a, b: b.b > i ? b.b - 1 : b.b }));
     this.atoms.splice(i, 1);
+  }
+
+  /** The branch that atom i belongs to: the smallest part with i in it that one bond outside rings cuts off, and the atom it hangs from. */
+  branch(i) {
+    let best = null;
+    for (const b of this.bonds) for (const [start, pivot] of [[b.a, b.b], [b.b, b.a]]) {
+      const ids = new Set([start]), stack = [start];
+      while (stack.length) { const x = stack.pop(); for (const y of this.neighbours(x)) if (!(x === start && y === pivot) && !ids.has(y)) { ids.add(y); stack.push(y); } }
+      if (ids.has(i) && !ids.has(pivot) && (!best || ids.size < best.ids.length)) best = { ids: [...ids], pivot };
+    }
+    return best;
+  }
+  /** Starts moving what is at p: an atom, a bond, or with `swing` a branch. Returns a function that takes the pointer's place, or null. */
+  mover(p, swing) {
+    const hit = this.hit(p); if (!hit) return null;
+    const b = this.bonds[hit.bond];
+    const arm = swing ? (b ? [b.a, b.b] : [hit.atom]).map((i) => this.branch(i)).filter(Boolean).sort((x, y) => x.ids.length - y.ids.length)[0] : null;
+    const ids = arm ? arm.ids : b ? [b.a, b.b] : [hit.atom];
+    const from = ids.map((i) => this.atoms[i].p), c = arm && this.atoms[arm.pivot].p;
+    const angle = (q) => (Math.atan2(q[1] - c[1], q[0] - c[0]) * 180) / Math.PI;
+    return (q) => ids.forEach((i, k) => { this.atoms[i].p = arm ? add(c, rot(sub(from[k], c), angle(q) - angle(p))) : add(from[k], sub(q, p)); });
   }
 
   /** Snapped end point of a drag from atom i toward p: 30° steps, one bond length, onto an atom nearby. */
@@ -327,10 +399,11 @@ export function openSketchEditor(app, opts = {}) {
     new: h('button.btn', { title: 'Build it in 3D as a new document', onclick: () => render3D('new') }, 'New document'),
     layer: h('button.btn', { title: 'Build it in 3D and overlay it on the structure', onclick: () => render3D('layer') }, 'Add as layer'),
   };
+  const saveBtns = Object.entries(FORMATS).map(([format, f]) => h('button.btn', { title: `Save the drawing as ${f.name}…`, onclick: () => saveDrawing(app, 'sketch', { sketch: model.payload(), format }) }, f.ext.toUpperCase() + '…'));
   const body = h('div.sk', {}, toolRow, elRow, stage, h('div.sk-status', {}, smilesText, copyBtn, h('span.grow'), infoText));
   const m = modal('2D Editor', body, {
     width: W + 34, cls: 'sk-modal',
-    footer: [loadBtn, h('span.grow'), renderBtns.layer, renderBtns.new, renderBtns.replace],
+    footer: [loadBtn, ...saveBtns, h('span.grow'), renderBtns.layer, renderBtns.new, renderBtns.replace],
     onClose: () => { open = null; app.sketchEditor = null; app.sketchTool = tool; document.removeEventListener('keydown', onKey, true); },
   });
   open = m;
@@ -483,7 +556,7 @@ export function openSketchEditor(app, opts = {}) {
     hintWrap.hidden = !model.isEmpty;
     startBtn.hidden = !app.active?.molecule.atoms.length;
     undoBtn.disabled = !model.undoStack.length; redoBtn.disabled = !model.redoStack.length;
-    for (const b of [cleanBtn, fitBtn, clearBtn]) b.disabled = model.isEmpty;
+    for (const b of [cleanBtn, fitBtn, clearBtn, ...saveBtns]) b.disabled = model.isEmpty;
     for (const b of Object.values(renderBtns)) b.disabled = model.isEmpty;
     renderBtns.layer.disabled = model.isEmpty || !app.active?.molecule.atoms.length;
     loadBtn.disabled = !app.active?.molecule.atoms.length;
@@ -507,7 +580,7 @@ export function openSketchEditor(app, opts = {}) {
       done = true;
       const text = input.value.trim();
       input.remove();
-      if (save && text !== old && model.atoms[i] === a) { model.snapshot(); model.setLabel(i, text); changed(); }
+      if (save && text !== old && model.atoms[i] === a) { model.snapshot(); model.setLabel(i, text); edited(); }
     };
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
@@ -526,6 +599,12 @@ export function openSketchEditor(app, opts = {}) {
     render();
     clearTimeout(liveTimer);
     liveTimer = setTimeout(updateLive, 120);
+  }
+  /** After an edit by hand: taken back, with the reason, when an atom would get too many bonds or fragments would overlap. */
+  function edited() {
+    const why = model.refusal();
+    if (why) { model.restore(model.undoStack.pop()); toast(why, { kind: 'warn' }); }
+    changed();
   }
   async function updateLive() {
     const my = ++liveSeq;
@@ -594,28 +673,28 @@ export function openSketchEditor(app, opts = {}) {
   function click(p) {
     const hit = model.hit(p);
     const rs = ringSize();
-    if (rs) { model.snapshot(); model.addRing(model.ringFor(rs, hit, p), tool === 'ring6a' && (hit?.atom == null || !model.neighbours(hit.atom).length)); return changed(); }
+    if (rs) { model.snapshot(); model.addRing(model.ringFor(rs, hit, p), tool === 'ring6a' && (hit?.atom == null || !model.neighbours(hit.atom).length)); return edited(); }
     switch (tool) {
       case 'draw': case 'chain':
         model.snapshot();
         if (!hit) model.addAtom(element === 6 || tool === 'chain' ? 6 : element, p);
         else if (hit.atom != null) model.grow(hit.atom, 6);
-        else { const b = model.bonds[hit.bond]; b.order = b.order === 1 ? 2 : b.order === 2 ? 3 : 1; b.stereo = null; }
-        return changed();
+        else { const b = model.bonds[hit.bond]; model.cycle(b); b.stereo = null; }
+        return edited();
       case 'element':
         if (hit?.bond != null) return;
         model.snapshot();
         if (!hit) model.addAtom(element, p);
         else if (model.atoms[hit.atom].z === element && !model.atoms[hit.atom].label) model.grow(hit.atom, element);
         else model.setElement(hit.atom, element);
-        return changed();
+        return edited();
       case 'bond1': case 'bond2': case 'bond3': {
         const o = bondOrderOfTool();
         model.snapshot();
         if (!hit) { const a = model.addAtom(6, p); model.grow(a, 6, o); }
         else if (hit.atom != null) model.grow(hit.atom, 6, o);
         else { const b = model.bonds[hit.bond]; b.order = b.order === o && o !== 1 ? 1 : o; b.stereo = null; }
-        return changed();
+        return edited();
       }
       case 'wedge': case 'hash': {
         const st = stereoOfTool();
@@ -631,12 +710,12 @@ export function openSketchEditor(app, opts = {}) {
             b.order = 1; b.stereo = st;
           }
         }
-        return changed();
+        return edited();
       }
       case 'plus': case 'minus':
         if (hit?.atom == null) return;
         model.snapshot(); model.atoms[hit.atom].q += tool === 'plus' ? 1 : -1;
-        return changed();
+        return edited();
       case 'label':
         if (hit?.atom != null) editLabel(hit.atom);
         return;
@@ -649,8 +728,9 @@ export function openSketchEditor(app, opts = {}) {
     }
   }
 
-  function dragEnd(a, b) {
-    if (tool === 'chain') { model.commitChain(a, b); return changed(); }
+  function dragEnd(a, b, swing = false) {
+    if (tool === 'move') { const move = model.mover(a, swing); if (move) { model.snapshot(); move(b); edited(); } return; }
+    if (tool === 'chain') { if (model.chainPoints(a, b).length < 2) return changed(); model.commitChain(a, b); return edited(); }
     if (ringSize() || ['plus', 'minus', 'erase', 'label'].includes(tool)) return click(a);
     const order = bondOrderOfTool(), st = stereoOfTool();
     const z = newElement();
@@ -662,16 +742,16 @@ export function openSketchEditor(app, opts = {}) {
     let j = end.atom;
     if (j < 0) j = model.addAtom(z, end.p);
     const k = model.bondIndex(i, j);
-    if (k >= 0) { const bd = model.bonds[k]; if (st) { bd.order = 1; bd.stereo = st; if (bd.a !== i) [bd.a, bd.b] = [bd.b, bd.a]; } else bd.order = order === 1 ? (bd.order % 3) + 1 : order; }
+    if (k >= 0) { const bd = model.bonds[k]; if (st) { bd.order = 1; bd.stereo = st; if (bd.a !== i) [bd.a, bd.b] = [bd.b, bd.a]; } else if (order === 1) model.cycle(bd); else bd.order = order; }
     else model.addBond(i, j, st ? 1 : order, st);
-    changed();
+    edited();
   }
 
   function updateGhost(p) {
     const rs = ringSize();
     if (rs && !drag) { ghost = { ring: model.ringFor(rs, model.hit(p), p) }; return; }
     if (drag && tool === 'chain') { ghost = { chain: model.chainPoints(drag.start, p) }; return; }
-    if (drag && drag.moved && !ringSize() && !['plus', 'minus', 'erase', 'label'].includes(tool)) {
+    if (drag && drag.moved && !ringSize() && !['plus', 'minus', 'erase', 'label', 'move'].includes(tool)) {
       const s = model.atomNear(drag.start);
       const from = s >= 0 ? model.atoms[s].p : drag.start;
       if (s >= 0) { const e = model.snapEnd(s, p); ghost = e ? { bond: [from, e.p], newAtom: e.atom < 0 } : null; }
@@ -700,10 +780,14 @@ export function openSketchEditor(app, opts = {}) {
     }
     const p = toModel(e);
     if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) drag.moved = true;
+    if (drag?.moved && tool === 'move') {
+      if (drag.move === undefined) { drag.move = model.mover(drag.start, e.shiftKey); if (drag.move) model.snapshot(); }
+      drag.move?.(p);
+    }
     const hv = drag ? null : model.hit(p);
     hover = hv;
     updateGhost(p);
-    svg.style.cursor = tool === 'erase' ? (hv ? 'pointer' : 'default') : 'crosshair';
+    svg.style.cursor = tool === 'erase' ? (hv ? 'pointer' : 'default') : tool === 'move' ? (hv || drag?.move ? 'move' : 'default') : 'crosshair';
     render();
   });
   svg.addEventListener('pointerup', (e) => {
@@ -711,7 +795,7 @@ export function openSketchEditor(app, opts = {}) {
     if (!drag) return;
     const d = drag; drag = null; ghost = null;
     const p = toModel(e);
-    if (!d.moved) click(d.start); else dragEnd(d.start, p);
+    if (!d.moved) click(d.start); else if (tool !== 'move') dragEnd(d.start, p); else if (d.move) edited();
     hover = model.hit(p); updateGhost(p); render();
   });
   svg.addEventListener('pointerleave', () => { if (!drag) { hover = null; ghost = null; render(); } });
@@ -746,11 +830,11 @@ export function openSketchEditor(app, opts = {}) {
     // over an atom: element keys change it (ChemDraw-like); + / - charges
     if (hover?.atom != null && ELEMENT_KEYS[k] && !e.shiftKey) {
       e.preventDefault(); e.stopPropagation();
-      model.snapshot(); model.setElement(hover.atom, ELEMENT_KEYS[k]); return changed();
+      model.snapshot(); model.setElement(hover.atom, ELEMENT_KEYS[k]); return edited();
     }
     if (hover?.atom != null && (k === '+' || k === '-' || k === '=')) {
       e.preventDefault(); e.stopPropagation();
-      model.snapshot(); model.atoms[hover.atom].q += k === '-' ? -1 : 1; return changed();
+      model.snapshot(); model.atoms[hover.atom].q += k === '-' ? -1 : 1; return edited();
     }
     // T or Shift+L (L alone is chlorine): label the atom under the pointer, or pick the Label tool
     if (k === 't' ? !e.shiftKey : k === 'l' && e.shiftKey) {
@@ -758,7 +842,7 @@ export function openSketchEditor(app, opts = {}) {
       if (hover?.atom != null) editLabel(hover.atom); else setTool('label');
       return;
     }
-    const toolKeys = { d: 'draw', '1': 'bond1', '2': 'bond2', '3': 'bond3', w: 'wedge', q: 'hash', e: 'erase' };
+    const toolKeys = { d: 'draw', m: 'move', '1': 'bond1', '2': 'bond2', '3': 'bond3', w: 'wedge', q: 'hash', e: 'erase' };
     if (toolKeys[k] && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); setTool(toolKeys[k]); }
   }
   document.addEventListener('keydown', onKey, true);
@@ -769,7 +853,7 @@ export function openSketchEditor(app, opts = {}) {
     /** Edit ▸ Undo / Redo while the editor is open (commands.js). */
     menuUndo: (redo) => { if (performance.now() - lastKeyUndo < 400) return; if (redo ? model.redo() : model.undo()) changed(); },
     /** Smoke test: click / drag in model coordinates. */
-    click: (p) => click(p), drag: (a, b) => dragEnd(a, b), hoverAt: (p) => { hover = model.hit(p); updateGhost(p); render(); },
+    click: (p) => click(p), drag: (a, b, swing) => dragEnd(a, b, swing), hoverAt: (p) => { hover = model.hit(p); updateGhost(p); render(); },
     live: () => live, refresh: () => updateLive(),
   };
   setTool(tool);
@@ -783,7 +867,7 @@ export function openSketchEditor(app, opts = {}) {
 
 /**
  * Smoke test (VIBEVIEW_SMOKE_SKETCH): steps joined by ";": "smiles:<SMILES>", "structure", "tool:<id>",
- * "click:x,y", "drag:x1,y1,x2,y2", "hover:x,y", "element:<Z>", "label:x,y,text" (through the text field), "redo", "render:<replace|new|layer>", "clean", "undo".
+ * "click:x,y", "drag:x1,y1,x2,y2", "swing:x1,y1,x2,y2" (Shift+drag with the Move tool), "hover:x,y", "element:<Z>", "label:x,y,text" (through the text field), "redo", "render:<replace|new|layer>", "clean", "undo".
  */
 export async function smokeSketch(app, spec, log) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -800,6 +884,7 @@ export async function smokeSketch(app, spec, log) {
     else if (cmd === 'element') ed.setElement(Number(arg));
     else if (cmd === 'click') ed.click([nums[0], nums[1]]);
     else if (cmd === 'drag') ed.drag([nums[0], nums[1]], [nums[2], nums[3]]);
+    else if (cmd === 'swing') { ed.setTool('move'); ed.drag([nums[0], nums[1]], [nums[2], nums[3]], true); }
     else if (cmd === 'hover') ed.hoverAt([nums[0], nums[1]]);
     else if (cmd === 'clean') await ed.cleanUp();
     else if (cmd === 'undo') ed.undo();

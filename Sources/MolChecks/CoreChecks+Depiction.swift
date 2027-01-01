@@ -65,6 +65,20 @@ extension Checks {
             let svg = drawing.svg()
             try expect(svg.hasPrefix("<svg") && svg.contains(">N<") && svg.contains("\u{2212}"))
         },
+        Check("depict.two bonds out of a ring atom share the free angle") {
+            // The ring of atom `c` is the biggest one, hangs from a bigger one, or hangs from a chain.
+            for (smi, c, want) in [("CC1(O)CCCCC1", 1, 80.0), ("c1ccc2ccccc2c1C3(C)CCCCC3", 10, 80.0), ("c1ccc2ccccc2c1COC3(C)CCCC3", 12, 84.0)] {
+                let d = try Depictor.depict(smiles: smi)
+                let out = d.molecule.adjacency()[c].filter { !d.molecule.isRingBond(c, $0) }, ring = d.molecule.adjacency()[c].filter { d.molecule.isRingBond(c, $0) }
+                func angle(_ i: Int, _ j: Int) -> Double {
+                    let u = simd_normalize(d.points[i] - d.points[c]), v = simd_normalize(d.points[j] - d.points[c])
+                    return acos(max(-1, min(1, simd_dot(u, v)))) * 180 / .pi
+                }
+                try expect(out.count == 2 && ring.count == 2, smi)
+                try expectClose(angle(out[0], out[1]), want, tol: 0.5)
+                for o in out { try expectClose(ring.map { angle(o, $0) }.min()!, want, tol: 0.5) }
+            }
+        },
         Check("depict.chain zig-zags at 120°") {
             let d = try Depictor.depict(smiles: "CCCCCC")
             for i in 1..<5 {

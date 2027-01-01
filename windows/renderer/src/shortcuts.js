@@ -15,6 +15,7 @@ export const SHORTCUT_SECTIONS = [
     e('Ctrl+Alt+O', 'Add layer from files (overlay, align, RMSD)'),
     e('Ctrl+Shift+E', 'Export (structure, image, animation, data)'),
     e('Ctrl+E', 'Export image'),
+    e('Ctrl+Shift+P', 'Copy image of the 3D view'),
     e('Ctrl+W', 'Close document'),
     e('Alt+F4', 'Exit'),
     e('Drop files', 'Open them (folders join the Files sidebar; .smi/.csv open as collections)'),

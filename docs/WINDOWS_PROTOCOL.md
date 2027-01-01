@@ -598,6 +598,8 @@ document atom index shown in that row. Every edit is one undo step.
   `atoms` draws only those atoms (plus their hydrogens). Structures with more than 300 heavy atoms are not drawn whole:
   the `selection` is drawn when it is non-empty and fits, otherwise the largest small piece (2–150 heavy atoms, carbon
   preferred: the ligand), otherwise `status: "tooLarge"` with a message.
+  `sketch: { atoms, bonds }` (as in `structure.fromSketch`) instead of a document draws the 2D editor's sketch where its
+  atoms are (subset "sketch", no `smiles`).
 - `drawing.export { …same as drawing.depict…, format: "svg"|"cdxml"|"mol" }` → `{ status, format, text, extension,
   mime, subset, message, smiles }`. CDXML uses the ACS Document 1996 settings (opens editable in ChemDraw); the 2D
   molfile is V2000 with the drawing's coordinates (1.5 Å bonds) and `M  CHG` lines.

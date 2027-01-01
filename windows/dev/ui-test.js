@@ -3,7 +3,7 @@
 // menu items. Everything runs in a throwaway profile, with the window off the screen and without going online.
 //   npx electron dev/ui-test.js edit|views|update        (all of them: npm test)
 // VIBEVIEW_ENGINE=<exe> uses another engine; VV_UI_KEEP=<folder> writes a picture of the window after every step.
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage, shell, ipcMain } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -61,6 +61,8 @@ dialog.showSaveDialog = async () => { nativeDialogs++; return { canceled: true }
 dialog.showErrorBox = (t, m) => trouble(`${t}: ${m}`);
 for (const f of ['openExternal', 'openPath']) shell[f] = async (p) => { opened.push(p); return ''; };
 shell.showItemInFolder = (p) => { opened.push(p); };
+let copied = null;         // what Copy Image put on the clipboard (not on the user's own)
+clipboard.write = async (items) => { copied = items[0]; };
 app.addRecentDocument = app.clearRecentDocuments = () => {};
 BrowserWindow.prototype.show = function () { this.setSkipTaskbar(true); this.setPosition(-6000, 0); this.showInactive(); };
 BrowserWindow.prototype.focus = BrowserWindow.prototype.flashFrame = BrowserWindow.prototype.setProgressBar = () => {};
@@ -238,6 +240,98 @@ const parts = {
       must(b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(16) === 400, 'not a PNG 400 wide');
       win.webContents.send('open-file', pdb);
       must(await until((a) => a.active.name === 'out.pdb' && a.active.molecule.atoms.length === 13), 'the PDB does not open');
+    });
+    await test('copy the view as a picture, cropped', async () => {
+      const copy = async (crop, transparent) => {
+        copied = null;
+        await page((a, c, t) => { a.settings.exportImage2 = { width: 900, height: 700, format: 'png', transparent: t, crop: c, quality: 92 }; }, crop, transparent);
+        menu('Edit', 'Copy Image');
+        if (!must(await until(here(() => copied)), 'nothing on the clipboard')) return null;
+        const img = nativeImage.createFromBuffer(Buffer.from(await (await copied.getType('image/png')).arrayBuffer())), { width, height } = img.getSize(), px = img.toBitmap();
+        let x0 = width, x1 = -1, y0 = height, y1 = -1;
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (px[4 * (y * width + x) + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        return { width, height, margins: [x0, y0, width - 1 - x1, height - 1 - y1] };
+      };
+      const whole = await copy(false, true), cut = await copy(true, true), filled = await copy(true, false);
+      must(whole.width === 900 && Math.min(...whole.margins) >= 0, JSON.stringify(whole));
+      must(cut.width < 900 && cut.height < whole.height && cut.margins.every((m) => m === cut.margins[0] && m > 0), JSON.stringify(cut));
+      must(filled.width === cut.width && filled.height === cut.height && filled.margins.every((m) => m === 0), `a background leaves holes: ${JSON.stringify(filled)}`);
+      for (const [format, raytrace] of [['jpeg', false], ['png', true]]) {
+        const file = inHome('Documents', raytrace ? 'traced.png' : 'cropped.jpg');
+        await page((a, t, r) => { a.settings.exportImage2 = { width: 600, height: 450, format: t, transparent: true, crop: true, quality: 92, raytrace: r, rtSamples: 4 }; a.command('file.exportImage'); }, format, raytrace);
+        await page(() => document.querySelector('.modal .btn.primary').click());
+        must(await until(() => document.querySelector('.save-dialog .sd-name') && !document.querySelector('.sd-list.loading')), 'no Save dialog');
+        await page(() => { const n = document.querySelector('.sd-name'); n.focus(); n.select(); });
+        await type(file); await press('Enter');
+        if (!must(await until(here(() => fs.existsSync(file) && fs.statSync(file).size > 0), [], 30000), `no file: ${file}`)) return;
+        if (process.env.VV_UI_KEEP) fs.copyFileSync(file, path.join(process.env.VV_UI_KEEP, path.basename(file)));
+        const { width, height } = nativeImage.createFromBuffer(fs.readFileSync(file)).getSize();
+        must(width > 50 && height > 50 && width < 600 && height < 450, `${format}: ${width}×${height} is not cropped`);
+        await until(() => !document.querySelector('.modal'));
+      }
+    });
+    await test('2D editor: move an atom, swing a branch, save the drawing', async () => {
+      menu('Build', '2D Editor…');
+      must(await until((a) => a.sketchEditor), 'no editor');
+      must(await page((a) => a.sketchEditor.loadSMILES('CC(=O)Nc1ccc2ccccc2c1')), 'SMILES not loaded');
+      await press('M');
+      const model = () => page((a) => { const m = a.sketchEditor.model; return { p: m.atoms.map((x) => x.p), len: m.bonds.map((b) => Math.hypot(...[0, 1].map((k) => m.atoms[b.a].p[k] - m.atoms[b.b].p[k]))), undo: m.undoStack.length }; });
+      const label = (z) => page((a, t) => { const r = [...document.querySelectorAll('.sk-canvas text')].find((e) => e.textContent === t).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, z);
+      const drag = async (from, by, modifiers = []) => {
+        for (const [type, k] of [['mouseMove', 0], ['mouseDown', 0], ['mouseMove', 0.5], ['mouseMove', 1], ['mouseUp', 1]]) {
+          win.webContents.sendInputEvent({ type, x: Math.round(from[0] + k * by[0]), y: Math.round(from[1] + k * by[1]), button: 'left', clickCount: 1, modifiers: type === 'mouseMove' && k ? [...modifiers, 'leftButtonDown'] : modifiers });
+          await sleep(30);
+        }
+      };
+      const moved = (x, y) => x.p.filter((q, i) => Math.hypot(q[0] - y.p[i][0], q[1] - y.p[i][1]) > 0.01).length;
+      const start = await model();
+      await drag(await label('O'), [25, -20]);
+      const one = await model();
+      must(moved(start, one) === 1 && one.undo === start.undo + 1, `${moved(start, one)} atoms moved, ${one.undo - start.undo} undo steps`);
+      await drag(await label('N'), [30, 30], ['shift']);
+      const swung = await model();
+      must(moved(one, swung) > 1 && swung.len.every((l, i) => Math.abs(l - one.len[i]) < 1e-6), `${moved(one, swung)} atoms swung, or bond lengths changed`);
+      const mol = inHome('Documents', 'sketch.mol');
+      await page(() => [...document.querySelectorAll('.sk-modal button')].find((b) => b.textContent === 'MOL…').click());
+      must(await until(() => document.querySelector('.save-dialog .sd-name') && !document.querySelector('.sd-list.loading')), 'no Save dialog');
+      await page(() => { const n = document.querySelector('.sd-name'); n.focus(); n.select(); });
+      await type(mol); await press('Enter');
+      must(await until(here(() => fs.existsSync(mol))), 'no file');
+      const rows = fs.readFileSync(mol, 'utf8').split('\n').slice(4, 4 + swung.p.length).map((l) => [Number(l.slice(0, 10)), Number(l.slice(10, 20))]);
+      must(rows.every((r, i) => Math.hypot(r[0] - 1.5 * swung.p[i][0], r[1] - 1.5 * swung.p[i][1]) < 1e-3), 'the file does not hold the drawing as it was left');
+      await page((a) => a.sketchEditor.undo()); await page((a) => a.sketchEditor.undo());
+      must(moved(start, await model()) === 0, 'undo does not bring the drawing back');
+      await page((a) => a.sketchEditor.close());
+      must(await noModal(), 'still open');
+    });
+    await test('2D editor: no more bonds than an atom can have, nothing on top of each other', async () => {
+      await page((a) => a.command('build.sketch'));
+      must(await until((a) => a.sketchEditor), 'no editor');
+      // [SMILES, tool, atom (or bond, as a pair), whether the click may change the drawing]
+      const wrong = await page(async (a) => {
+        const out = [], ed = a.sketchEditor, m = ed.model;
+        const at = (i) => (Array.isArray(i) ? [0, 1].map((k) => (m.atoms[i[0]].p[k] + m.atoms[i[1]].p[k]) / 2) : m.atoms[i].p);
+        for (const [smiles, tool, i, want] of [
+          ['CC(C)(C)C', 'draw', 1, false], ['CC(C)C', 'draw', 1, true], ['CC(C)(C)C', 'draw', [0, 1], false], ['CN(C)C', 'draw', 1, false], ['C[NH+](C)C', 'draw', 1, true],
+          ['C[N+](C)(C)C', 'minus', 1, false], ['COC', 'bond1', 1, false], ['CF', 'bond1', 1, false], ['CS(=O)C', 'bond2', 1, true], ['CN=O', 'bond1', 1, true],
+          ['CC(C)(C)C', 'ring6', 1, false], ['C[Si](C)(C)C', 'plus', 0, true]]) {
+          await ed.loadSMILES(smiles); ed.setTool(tool);
+          const before = m.state(), undo = m.undoStack.length;
+          ed.click(at(i));
+          if ((m.state() !== before) !== want || m.undoStack.length !== undo + (want ? 1 : 0)) out.push(`${tool} on ${smiles}`);
+        }
+        await ed.loadSMILES('CC(C)=C(C)C'); ed.setTool('draw');   // no triple bond here: back to single
+        const double = m.bonds.find((b) => b.order === 2); ed.click(at([double.a, double.b]));
+        if (m.bonds.some((b) => b.order !== 1)) out.push('a double bond without room for a third is stuck');
+        await ed.loadSMILES('c1ccccc1.CO'); ed.setTool('move');
+        const before = m.state(), c = m.atoms.findIndex((x) => x.z === 8);
+        ed.drag(at(c), at(0)); if (m.state() !== before) out.push('an atom was dropped on another');
+        ed.drag(at(c), [at(c)[0] + 0.3, at(c)[1] + 0.2]); if (m.state() === before) out.push('a free move was refused');
+        ed.close();
+        return out;
+      });
+      must(!wrong.length, wrong.join('; '));
+      must(await noModal(), 'still open');
     });
     await test('settings are kept', async () => {
       await page((a) => { a.settings.uiTheme = 'dark'; a.saveSettingsSoon(); });

@@ -46,6 +46,7 @@ function buildMenu({ send, recent, openPath, clearRecent, logDir, dev, quit, rep
         c('Paste Replacing &Atom', 'edit.pasteReplace', 'Ctrl+Shift+V'),
         // The selection, or the whole structure, as text for other programs (renderer clipboard.js copyAs).
         { label: 'Copy A&s', submenu: [c('&XYZ', 'edit.copyAs.xyz'), c('&MDL Molfile', 'edit.copyAs.mol'), c('&SMILES', 'edit.copyAs.smiles')] },
+        c('Copy Ima&ge', 'edit.copyImage', 'Ctrl+Shift+P'),
         c('&Delete Selection', 'edit.delete'),
         { type: 'separator' },
         c('Select &All', 'edit.selectAll', 'Ctrl+A'),

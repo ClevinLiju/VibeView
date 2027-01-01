@@ -32,6 +32,7 @@ public struct Depiction: Sendable, Equatable {
         /// The stereocentre (narrow end).
         public var from: Int
         public var kind: Kind
+        public init(from: Int, kind: Kind) { self.from = from; self.kind = kind }
     }
 
     /// Bounding box of the points.
@@ -508,12 +509,29 @@ private struct ComponentLayout {
         let outLocal = nb.isEmpty ? Vec2(1, 0) : simd_normalize(a - mean / Double(nb.count))
         let want = simd_normalize(pos[from] - pos[anchor])
         let rot = atan2(want.y, want.x) - atan2(outLocal.y, outLocal.x)
-        let c = cos(rot), sn = sin(rot)
-        for x in systemAtoms[s] {
-            let d = local[x]! - a
-            pos[x] = pos[anchor] + Vec2(c * d.x - sn * d.y, sn * d.x + c * d.y)
-            placed[x] = true
+        // A ring atom with more bonds out of the ring than `from`: turn the ring so that they all share the free angle evenly
+        // (80° each on a six-membered ring). With `from` in the middle of it, the next one would be squeezed in at 60°.
+        let outside = adj[anchor].filter { local[$0] == nil }.count
+        var turns = [0.0]
+        if nb.count == 2, outside > 1 {
+            let inner = acos(max(-1, min(1, simd_dot(simd_normalize(local[nb[0]]! - a), simd_normalize(local[nb[1]]! - a)))))
+            let off = (2 * .pi - inner) * (0.5 - 1 / Double(outside + 1))
+            turns = [off, -off]
         }
+        var best: (points: [(Int, Vec2)], crowd: Double)?
+        for t in turns {
+            let c = cos(rot + t), sn = sin(rot + t)
+            let points = systemAtoms[s].map { x -> (Int, Vec2) in
+                let d = local[x]! - a
+                return (x, pos[anchor] + Vec2(c * d.x - sn * d.y, sn * d.x + c * d.y))
+            }
+            var crowd = 0.0
+            if turns.count > 1 {
+                for (x, q) in points where x != anchor { for y in atoms where placed[y] && y != anchor { crowd += 1 / max(simd_distance_squared(pos[y], q), 0.09) } }
+            }
+            if best == nil || crowd < best!.crowd - 1e-6 { best = (points, crowd) }
+        }
+        for (x, q) in best!.points { pos[x] = q; placed[x] = true }
     }
 
     /// Local coordinates of a ring system.

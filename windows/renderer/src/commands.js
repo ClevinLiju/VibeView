@@ -6,11 +6,11 @@ import { openPalette } from './palette.js';
 import { openPeriodicTable } from './sidebar.js';
 import { detectSymmetry } from './inspector.js';
 import { invertSelected, showStereoLabels } from './identity.js';
-import { openLookup, openCalcSetup, openXTBSettings, runXTB, defaultXTBSettings, openExportImage, openJobLog, openChargeDialog, openAbout, openShortcuts, openProgramPaths, openInstallXtb } from './dialogs.js';
+import { openLookup, openCalcSetup, openXTBSettings, runXTB, defaultXTBSettings, openJobLog, openChargeDialog, openAbout, openShortcuts, openProgramPaths, openInstallXtb } from './dialogs.js';
 import { toast } from './dom.js';
 import { openZMatrixDialog, showZMatrixTab, showCoordinates } from './zmatrix.js';
 import { myFragments } from './my-fragments.js';
-import { openExport } from './export.js';
+import { openExport, copyView } from './export.js';
 import { identifyActive } from './naming.js';
 import { toggleDrawingSection } from './drawing2d.js';
 import { openAgentSettings } from './agent.js';
@@ -53,6 +53,7 @@ export const CATALOG = [
   { id: 'edit.copy', title: 'Copy selected atoms, or the whole structure (fragment + molfile)', category: 'Edit', key: 'Ctrl+C', keywords: 'clipboard fragment group molfile smiles' },
   { id: 'edit.paste', title: 'Paste (fragment, coordinates, SMILES, or a structure file’s text)', category: 'Edit', key: 'Ctrl+V', keywords: 'clipboard fragment smiles xyz mol coordinates gaussian orca output cif poscar' },
   { id: 'edit.pasteReplace', title: 'Paste replacing the selected atom', category: 'Edit', key: 'Ctrl+Shift+V', keywords: 'clipboard fragment substituent replace hydrogen group tms' },
+  { id: 'edit.copyImage', title: 'Copy image of the 3D view', category: 'Edit', key: 'Ctrl+Shift+P', keywords: 'clipboard picture png paste powerpoint word' },
   { id: 'edit.copyAs.xyz', title: 'Copy as XYZ (selection or whole structure)', category: 'Edit', keywords: 'clipboard coordinates text' },
   { id: 'edit.copyAs.mol', title: 'Copy as MDL molfile', category: 'Edit', keywords: 'clipboard molfile chemdraw' },
   { id: 'edit.copyAs.smiles', title: 'Copy as SMILES', category: 'Edit', keywords: 'clipboard smiles text' },
@@ -177,7 +178,7 @@ export function installCommands(app) {
     'file.save': () => app.save(),
     'file.saveAs': () => app.save(undefined, { as: true }),
     'file.saveSession': () => app.saveSession(),
-    'file.exportImage': () => openExportImage(app),
+    'file.exportImage': () => openExport(app, 'image'),
     'file.export': (arg) => openExport(app, arg?.tab || 'structure', arg || {}),
     'file.exportAnimation': (arg) => openExport(app, 'animation', arg || {}),
     'file.supportingInfo': () => openSupportingInfo(app),   // supporting-info.js
@@ -192,6 +193,7 @@ export function installCommands(app) {
     'edit.copy': () => (behindDialog() ? api.editRole('copy') : app.clipboard?.copy()),
     'edit.paste': () => (behindDialog() ? undefined : app.clipboard?.paste()),
     'edit.pasteReplace': () => (dialogOpen() ? undefined : app.clipboard?.paste({ replace: true })),
+    'edit.copyImage': () => copyView(app),
     'edit.copyAs.xyz': () => app.clipboard?.copyAs('xyz'),   // clipboard.js
     'edit.copyAs.mol': () => app.clipboard?.copyAs('mol'),
     'edit.copyAs.smiles': () => app.clipboard?.copyAs('smiles'),

@@ -2,7 +2,7 @@
 // trajectories, vibrational modes and turntable spins, and result tables as CSV.
 // Files are written only to paths picked in a Save dialog (main.js keeps that allowlist).
 import { h, clear, modal, select, segmented, toast, decodeF32 } from './dom.js';
-import { api, request } from './api.js';
+import { api, request, copyImage as copyPNG } from './api.js';
 import { saveFileDialog } from './save-dialog.js';
 import { GifEncoder, buildPalette, frameDelays } from './gif.js';
 import { RT_QUALITY, rayTraceView } from './raytrace.js';
@@ -129,17 +129,53 @@ async function dataURLToCanvas(url, W, H, canvas) {
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext('2d', { willReadFrequently: true });
   g.clearRect(0, 0, W, H);
+  g.imageSmoothingQuality = 'high';
   g.drawImage(img, 0, 0, W, H);
   return c;
 }
 
-/** Renders the viewport as PNG or JPEG; returns base64 (no data: prefix). */
-export async function renderImage(vp, { width, height, format = 'png', transparent = false, quality = 0.92 }) {
-  const url = vp.exportPNG(width, height, { transparent: transparent && format === 'png' });
-  if (format === 'png') return url.split(',')[1];
-  const c = await dataURLToCanvas(url, width, height);
-  // JPEG has no alpha: compose over the viewport background (exportPNG already painted it).
-  return c.toDataURL('image/jpeg', quality).split(',')[1];
+/** The viewport at W×H on a canvas: rendered up to `supersample`× larger and filtered down, for smooth edges. */
+function renderSupersampled(vp, W, H, { transparent = false, supersample = 2 } = {}) {
+  // Within the GPU's texture limit, and about 40 Mpx: the 4× MSAA half-float target alone takes 32 bytes a pixel.
+  const maxTex = vp.renderer?.capabilities?.maxTextureSize || 8192;
+  const k = Math.max(1, Math.min(supersample, Math.floor(maxTex / Math.max(W, H)), Math.floor(Math.sqrt(40e6 / (W * H)))));
+  return dataURLToCanvas(vp.exportPNG(W * k, H * k, { transparent }), W, H);
+}
+
+/** Cuts the empty margins off a transparent picture, all but 2 %, and puts `background` (null: nothing) behind it. */
+function cropToDrawing(c, background) {
+  const W = c.width, H = c.height;
+  const px = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0, k = 3; y < H; y++) for (let x = 0; x < W; x++, k += 4) if (px[k]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+  if (x1 < 0) { x0 = y0 = 0; x1 = W - 1; y1 = H - 1; }   // nothing in view
+  const w = x1 - x0 + 1, hgt = y1 - y0 + 1, m = Math.round(0.02 * Math.max(w, hgt));
+  const out = document.createElement('canvas'); out.width = w + 2 * m; out.height = hgt + 2 * m;
+  const g = out.getContext('2d', { willReadFrequently: true });
+  if (background) { g.fillStyle = background; g.fillRect(0, 0, out.width, out.height); }
+  g.drawImage(c, m - x0, m - y0);
+  return out;
+}
+const sceneColour = (vp) => '#' + vp.backgroundColor().getHexString();
+
+/** The view as a canvas; with `crop` it is smaller than width × height. */
+async function renderPicture(vp, { width, height, transparent = false, crop = false }) {
+  const c = await renderSupersampled(vp, width, height, { transparent: transparent || crop });
+  return crop ? cropToDrawing(c, transparent ? null : sceneColour(vp)) : c;
+}
+
+const pictureDefaults = (vp) => ({ width: Math.round(vp.width * 2), height: Math.round(vp.height * 2), format: 'png', transparent: false, quality: 92 });
+
+/** Edit ▸ Copy Image: the view on the clipboard, as the Export dialog was last set (size, transparency, crop). Never ray-traced. */
+export async function copyView(app, s = null) {
+  const vp = app.viewport;
+  if (!app.active?.molecule?.atoms?.length) { toast('Nothing to copy: the document is empty', { kind: 'warn' }); return; }
+  if (!s) { s = app.settings.exportImage2 || pictureDefaults(vp); s = { ...s, height: Math.max(64, Math.round((s.width * vp.height) / vp.width)) }; }   // the window's shape now
+  try {
+    const c = await renderPicture(vp, { ...s, transparent: s.transparent && s.format === 'png' });
+    await copyPNG(c.toDataURL('image/png').split(',')[1]);
+    app.status(`Image copied (${c.width}×${c.height})`);
+  } catch (e) { app.error('Could not copy the image', e); }
 }
 
 /** Encodes a canvas as PNG / JPEG / TIFF bytes (dpi written into the file when given). */
@@ -166,12 +202,13 @@ function rayTraceStatus(p, W, H, r) {
 
 function buildImagePane(app, d, ctx) {
   const vp = app.viewport;
-  const s = app.settings.exportImage2 || { width: Math.round(vp.width * 2), height: Math.round(vp.height * 2), format: 'png', transparent: false, quality: 92 };
-  const w = h('input', { type: 'number', min: 64, max: 8192, value: s.width, style: { width: '86px' } });
-  const hh = h('input', { type: 'number', min: 64, max: 8192, value: s.height, style: { width: '86px' } });
+  const s = app.settings.exportImage2 || pictureDefaults(vp);
+  const w = h('input', { type: 'number', min: 64, max: 8192, value: s.width, 'aria-label': 'Width', style: { width: '86px' } });
+  const hh = h('input', { type: 'number', min: 64, max: 8192, value: s.height, 'aria-label': 'Height', style: { width: '86px' } });
   const keep = h('input', { type: 'checkbox', checked: true });
   const transparent = h('input', { type: 'checkbox', checked: !!s.transparent });
-  const quality = h('input', { type: 'number', min: 40, max: 100, value: s.quality || 92, style: { width: '60px' } });
+  const crop = h('input', { type: 'checkbox', checked: !!s.crop });
+  const quality = h('input', { type: 'number', min: 40, max: 100, value: s.quality || 92, 'aria-label': 'JPEG quality', style: { width: '60px' } });
   // Ray-traced (macOS 6c6b59a): exact spheres and cylinders, soft shadows, ambient occlusion; runs in the background.
   const raytrace = h('input', { type: 'checkbox', checked: !!s.raytrace });
   let rtSamples = s.rtSamples || 16;
@@ -182,37 +219,43 @@ function buildImagePane(app, d, ctx) {
   w.addEventListener('input', () => { if (keep.checked) hh.value = Math.round(Number(w.value) / aspect); });
   hh.addEventListener('input', () => { if (keep.checked) w.value = Math.round(Number(hh.value) * aspect); });
   let format = s.format || 'png';
-  const rowT = h('label.check', {}, transparent, 'Transparent background');
+  const rowT = h('label.check', {}, transparent, 'Transparent background (PNG only)');
   const rowQ = h('div.row', {}, h('label', {}, 'JPEG quality'), quality, h('span', {}, '%'));
-  const upd = () => { rowT.hidden = format !== 'png'; rowQ.hidden = format !== 'jpeg'; };
+  const upd = () => { transparent.disabled = format !== 'png'; rowQ.hidden = format !== 'jpeg'; };
   const fmt = segmented([{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }], format, (v) => { format = v; upd(); });
   const presets = h('div.btn-row', {}, [1, 2, 3, 4].map((k) => h('button.btn.small', { onclick: () => { w.value = Math.round(vp.width * k); hh.value = Math.round(vp.height * k); } }, `${k}×`)),
     h('button.btn.small', { onclick: () => { w.value = 1920; hh.value = keep.checked ? Math.round(1920 / aspect) : 1080; } }, '1920 wide'),
     h('button.btn.small', { onclick: () => { w.value = 3000; hh.value = keep.checked ? Math.round(3000 / aspect) : 2000; } }, '3000 wide (print)'));
   upd();
-  ctx.run = async () => {
+  /** The dialog's settings, kept for the next time. */
+  const chosen = () => {
     const W = Math.max(64, Math.min(8192, Number(w.value) || 1600)), H = Math.max(64, Math.min(8192, Number(hh.value) || 1200));
-    app.settings.exportImage2 = { width: W, height: H, format, transparent: transparent.checked, quality: Number(quality.value) || 92, raytrace: raytrace.checked, rtSamples }; app.saveSettingsSoon();
+    app.settings.exportImage2 = { width: W, height: H, format, transparent: transparent.checked, crop: crop.checked, quality: Number(quality.value) || 92, raytrace: raytrace.checked, rtSamples }; app.saveSettingsSoon();
+    return app.settings.exportImage2;
+  };
+  const copyBtn = h('button.btn', { title: 'Copy the picture, to paste into PowerPoint, Word… (not ray-traced)', onclick: () => copyView(app, chosen()) }, 'Copy image');
+  ctx.run = async () => {
+    const { width: W, height: H } = chosen(), tr = transparent.checked && format === 'png', cut = crop.checked, q = (Number(quality.value) || 92) / 100;
     const ext = format === 'png' ? 'png' : 'jpg';
     const p = await saveFileDialog({ title: 'Export Image', defaultPath: `${baseName(d)}.${ext}`, filters: [format === 'png' ? { name: 'PNG image', extensions: ['png'] } : { name: 'JPEG image', extensions: ['jpg', 'jpeg'] }] });
     if (!p) return;
     if (raytrace.checked) {
       // In the background, like macOS: the dialog closes, the status bar shows progress and Cancel.
       ctx.close();
-      const tr = transparent.checked && format === 'png';
+      const background = tr ? null : sceneColour(vp);   // (the view may change while it is traced)
       try {
-        const r = await rayTraceView(app, { width: W, height: H, samples: rtSamples, transparent: tr, label: shortPath(p) });
-        const bytes = await encodeCanvas(r.canvas, format, { quality: (Number(quality.value) || 92) / 100, transparent: tr });
-        await api.writeFileBase64(p, bytesToB64(bytes));
-        savedToast(p, ` (ray-traced, ${W}×${H}, ${r.samples} samples, ${r.seconds.toFixed(1)} s)`);
-        app.status?.(rayTraceStatus(p, W, H, r));
+        const r = await rayTraceView(app, { width: W, height: H, samples: rtSamples, transparent: tr || cut, label: shortPath(p) });
+        const c = cut ? cropToDrawing(r.canvas, background) : r.canvas;
+        await api.writeFileBase64(p, bytesToB64(await encodeCanvas(c, format, { quality: q, transparent: tr })));
+        savedToast(p, ` (ray-traced, ${c.width}×${c.height}, ${r.samples} samples, ${r.seconds.toFixed(1)} s)`);
+        app.status?.(rayTraceStatus(p, c.width, c.height, r));
       } catch (e) { if (e.code === 'cancelled') app.status?.('Ray tracing cancelled'); else app.error('Ray-traced export failed', e); }
       return;
     }
     try {
-      const b64 = await renderImage(vp, { width: W, height: H, format, transparent: transparent.checked, quality: (Number(quality.value) || 92) / 100 });
-      await api.writeFileBase64(p, b64);
-      savedToast(p, ` (${W}×${H})`);
+      const c = await renderPicture(vp, { width: W, height: H, transparent: tr, crop: cut });
+      await api.writeFileBase64(p, bytesToB64(await encodeCanvas(c, format, { quality: q, transparent: tr })));
+      savedToast(p, ` (${c.width}×${c.height})`);
       ctx.close();
     } catch (e) { app.error('Image export failed', e); }
   };
@@ -220,8 +263,10 @@ function buildImagePane(app, d, ctx) {
   return h('div.export-pane', {},
     h('div.row', {}, h('label', { style: { width: '90px' } }, 'Format'), fmt),
     h('div.row', {}, h('label', { style: { width: '90px' } }, 'Size'), w, h('span', {}, '×'), hh, h('span', {}, 'px')),
-    h('label.check', {}, keep, 'Keep the window\'s aspect ratio'), rowT, rowQ, rowRT,
-    h('div', { style: { margin: '8px 0 4px', fontSize: '12px', color: 'var(--text-2)' } }, 'Presets'), presets);
+    h('label.check', {}, keep, 'Keep the window\'s aspect ratio'), rowT,
+    h('label.check', { title: 'Cut off the empty margins. The picture gets smaller than the size above.' }, crop, 'Crop to the molecule'), rowQ, rowRT,
+    h('div', { style: { margin: '8px 0 4px', fontSize: '12px', color: 'var(--text-2)' } }, 'Presets'), presets,
+    h('div.btn-row', { style: { marginTop: '12px' } }, copyBtn));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -827,12 +872,7 @@ function consoleImageSize(vp, r) {
 export async function renderConsoleImage(vp, r) {
   const [W, H] = consoleImageSize(vp, r);
   const transparent = !!r.transparent && r.format !== 'jpeg';
-  // Supersampling: render larger and filter down, within the GPU's texture limit.
-  const ss = Math.max(1, Math.min(4, r.supersample | 0 || 1));
-  const maxTex = vp.renderer?.capabilities?.maxTextureSize || 8192;
-  const k = Math.max(1, Math.min(ss, Math.floor(maxTex / Math.max(W, H)) || 1));
-  const url = vp.exportPNG(W * k, H * k, { transparent });
-  const c = await dataURLToCanvas(url, W, H);
+  const c = await renderSupersampled(vp, W, H, { transparent, supersample: Math.max(1, Math.min(4, r.supersample | 0 || 1)) });
   const g = c.getContext('2d', { willReadFrequently: true });
   const dpi = r.dpi || 300;
   if (r.format === 'tiff') return { bytes: encodeTIFF(g.getImageData(0, 0, W, H).data, W, H, { alpha: transparent, dpi }), W, H };
@@ -963,7 +1003,7 @@ export async function runSmokeExports(app, spec, log) {
     }
     if (all || want.has('image')) {
       for (const format of ['png', 'jpeg']) {
-        const b64 = await renderImage(app.viewport, { width: 640, height: 480, format, transparent: format === 'png' });
+        const b64 = bytesToB64(await encodeCanvas(await renderPicture(app.viewport, { width: 640, height: 480, transparent: format === 'png' }), format));
         const p = await write(`export-${base}.${format === 'png' ? 'png' : 'jpg'}`, b64);
         log(`image ${format}: ${Math.round(b64.length * 0.75 / 1024)} KB -> ${shortPath(p)}`);
       }

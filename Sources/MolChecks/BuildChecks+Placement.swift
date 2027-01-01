@@ -107,6 +107,21 @@ extension Checks {
                 m = try Builder.click(.element(6), on: .atom(h), in: m)
             }
             let extra = m.buildAddAtom(6, at: Vec3(4, 4, 4))
+            // Changing an element or a bond order: the same for atoms that are full, but not for nitro, CO or BF4-.
+            func refused(_ work: () throws -> Void) -> Bool { do { try work(); return false } catch { return true } }
+            func star(_ z: Int, _ arms: [(Int, BondOrder)]) -> Molecule {
+                var s = Molecule(); _ = s.addAtom(atomicNumber: z, position: .zero)
+                for (k, arm) in arms.enumerated() { _ = s.addAtom(atomicNumber: arm.0, position: Vec3(Double(k + 1), 0, 0)); _ = s.addBond(0, k + 1, order: arm.1) }
+                return s
+            }
+            let full = star(6, [(6, .single), (6, .single), (6, .single), (6, .single)])
+            try expect(refused { try Builder.checkChange(full, 0, to: 6, bond: (to: 1, order: .double)) }, "C with a double and three single bonds")
+            try expect(refused { try Builder.checkChange(full, 0, to: 8) } && refused { try Builder.checkChange(full, 0, to: 9) }, "O or F with four bonds")
+            try expect(!refused { try Builder.checkChange(full, 0, to: 14); try Builder.checkChange(full, 0, to: 7); try Builder.checkChange(full, 0, to: 26) })
+            try expect(!refused { try Builder.checkChange(star(6, [(6, .single), (1, .single), (1, .single), (1, .single)]), 0, to: 6, bond: (to: 1, order: .triple)) }, "hydrogens make room")
+            try expect(!refused { try Builder.checkChange(star(7, [(6, .single), (8, .double), (8, .single)]), 0, to: 7, bond: (to: 3, order: .double)) }, "nitro")
+            try expect(!refused { try Builder.checkChange(star(8, [(6, .double)]), 0, to: 8, bond: (to: 1, order: .triple)) }, "CO")
+            try expect(!refused { try Builder.checkChange(star(6, [(6, .aromatic), (6, .aromatic), (6, .single)]), 0, to: 6, bond: (to: 3, order: .aromatic)) }, "fused ring atom")
             do { _ = try Editing.connect(m, 0, extra); try expect(false, "5-valent C accepted") } catch let x as BuildError { if case .valenceExceeded = x {} else { try expect(false, "\(x)") } }
         },
         Check("build.geom.editMovesSmallerSide") {

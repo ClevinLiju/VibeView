@@ -113,7 +113,7 @@ export function buildInspector(app) {
     head.textContent = `Bond ${a + 1} – ${b + 1}`;
     const v = app.measureValue(d.molecule, [a, b]).value;
     const len = numField(v, 4, (x) => { if (x > 0.2) app.setMeasurementValue({ kind: 'distance', atoms: [a, b] }, x); }, 'Length');
-    const order = select(BOND_ORDERS, String(bond.order), (o) => app.edit({ type: 'setBondOrder', a: bond.a, b: bond.b, order: Number(o) }, { keepSelection: true }));
+    const order = select(BOND_ORDERS, String(bond.order), (o) => app.edit({ type: 'setBondOrder', a: bond.a, b: bond.b, order: Number(o) }, { keepSelection: true }).then((r) => { if (!r) order.value = String(bond.order); }));   // refused: too many bonds
     order.classList.add('ins-pop');
     clear(body).append(
       h('div.ins-row', { title: 'Type a length and press Enter: the smaller side of the structure moves' }, h('span.ins-k', {}, 'Length'), len, h('span.ins-unit', {}, 'Å')),

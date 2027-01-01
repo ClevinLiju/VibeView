@@ -11,7 +11,7 @@ const EDIT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const ENLARGE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
 const FOLD_KEY = 'vibeview.drawing2d.folded';
 const HL_FILL = '#3B82F6';
-const FORMATS = {
+export const FORMATS = {
   svg: { name: 'SVG image', ext: 'svg' },
   cdxml: { name: 'ChemDraw (CDXML)', ext: 'cdxml' },
   mol: { name: 'MDL Molfile (2D)', ext: 'mol' },
@@ -70,12 +70,15 @@ function depictParams(app, d, extra = {}) {
   return { docId: d.docId, selection: sel, stereoLabels: !!app.stereoLabels, ...extra };
 }
 
-async function exportAs(app, d, format, opts = {}) {
+function exportAs(app, d, format, opts = {}) { return saveDrawing(app, baseName(d), depictParams(app, d, { format, ...opts })); }
+
+/** Saves a drawing (`params` of drawing.export) where the user chooses. */
+export async function saveDrawing(app, name, params) {
   try {
-    const r = await request('drawing.export', depictParams(app, d, { format, ...opts }));
+    const r = await request('drawing.export', params);
     if (r.status !== 'ok' || !r.text) { toast(r.message || 'Nothing to export.', { kind: 'warn' }); return; }
-    const f = FORMATS[format];
-    const p = await saveFileDialog({ title: `Save 2D structure as ${f.name}`, defaultPath: `${baseName(d)}-2d.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }, { name: 'All files', extensions: ['*'] }] });
+    const f = FORMATS[params.format];
+    const p = await saveFileDialog({ title: `Save 2D structure as ${f.name}`, defaultPath: `${name}-2d.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }, { name: 'All files', extensions: ['*'] }] });
     if (!p) return;
     await api.writeTextFile(p, r.text);
     app.status(`Saved ${p.split(/[\\/]/).pop()}`);
